@@ -170,6 +170,8 @@ PATCHES = (
 	'cjk-baseline.patch',
 	# The dual-watch status chip is DW in every language
 	'dual-chip-dw.patch',
+	# ...and the host flow test expects that chip
+	'dual-chip-dw-tests.patch',
 	# Home zone line clear of the status strip; no stale value text on action rows (CPS lock showed AGC)
 	'home-spacing-cps-agc.patch',
 	# Slashed zero in JetBrains Mono, and the Zone scan speed / empty-channel dwell Chinese labels

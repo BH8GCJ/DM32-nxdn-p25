@@ -1,0 +1,23 @@
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2207,9 +2207,9 @@
+ 	const sim_geom_t *g = &sim_geoms[0];
+ #if CONFIG_DUAL_WATCH
+ 	sim_reset(g, SIM_MAP_K);
+-	bool dual_ok = sim_run("quick 7 ctx 3 5 ok expect:dual=1 expect:shows=DUAL", err, sizeof err);
++	bool dual_ok = sim_run("quick 7 ctx 3 5 ok expect:dual=1 expect:shows=DW", err, sizeof err);
+ 	ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, 1);
+-	if (!dual_ok || !sim_run("wait:200 expect:dual=1 expect:shows=DUAL expect:hides=Heard", err, sizeof err)) {
++	if (!dual_ok || !sim_run("wait:200 expect:dual=1 expect:shows=DW expect:hides=Heard", err, sizeof err)) {
+ 		printf("FAIL compact Dual Watch: %s\n", err);
+ 		fails++;
+ 	}
+@@ -2307,7 +2307,7 @@
+ 		ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, 1);
+ 		if (!sim_run("quick 7 ctx 3 5 ok wait:200 expect:dual=1 expect:centered=COUNTY_DMR "
+ 			     "expect:centered=TG_3100", err, sizeof err) ||
+-		    (!sim_run("expect:shows=DUAL", err, sizeof err) && !sim_run("expect:shows=DW", err, sizeof err))) {
++		    !sim_run("expect:shows=DW", err, sizeof err)) {
+ 			printf("FAIL Centered Home watch indicator [%s]: %s\n", sizes[i], err);
+ 			fails++;
+ 		}
