@@ -1,0 +1,11 @@
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4950,7 +4950,7 @@
+ #: core/ui/ui_screens.c
+ msgctxt "TOP_CHIP_DUAL"
+ msgid "DUAL"
+-msgstr "双守"
++msgstr "DW"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "TOP_CHIP_SCAN"

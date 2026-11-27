@@ -253,6 +253,8 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
 	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.
 	run('git', 'apply', '--binary', PATCH_DIR / 'pin-read-zh.patch', cwd=tree)
+	# The dual-watch status chip reads DW, not 双守, in the Chinese UI.
+	run('git', 'apply', '--binary', PATCH_DIR / 'dual-chip-dw.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
