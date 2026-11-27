@@ -249,6 +249,8 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'issue119-tier3-rx.patch', cwd=tree)
 	# Chinese polish touches strings added by rssi-graph and monitor-scan, so it goes after them.
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
+	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.
+	run('git', 'apply', '--binary', PATCH_DIR / 'pin-read-zh.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
