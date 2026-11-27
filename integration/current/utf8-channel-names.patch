@@ -1,0 +1,97 @@
+--- a/core/codeplug/codeplug.c
++++ b/core/codeplug/codeplug.c
+@@ -347,13 +347,14 @@
+ 	}
+ }
+ 
+-// A Latin-1 name field (codeplug-stock-tyt.md 2): printable text (0x20-0x7E, 0xA0-0xFE) up to the first 0x00 or
+-// 0xFF, only 0x00 or 0xFF after it. A UTF-16 name fails: its second byte is 0x00 and printable bytes follow
++// A name field (codeplug-stock-tyt.md 2): printable text, Latin-1 or UTF-8 (0x20-0xFE except 0x7F), up to the
++// first 0x00 or 0xFF, only 0x00 or 0xFF after it. UTF-8 names let the radio draw Chinese channel names; a
++// UTF-16 name still fails: its second byte is 0x00 and printable bytes follow
+ static bool latin_name(const uint8_t *p, unsigned len, bool *empty)
+ {
+ 	unsigned n = 0;
+ 	while (n < len && p[n] != 0x00 && p[n] != 0xFF) {
+-		if (p[n] < 0x20u || (p[n] > 0x7Eu && p[n] < 0xA0u)) {
++		if (p[n] < 0x20u || p[n] == 0x7Fu) {
+ 			return false;
+ 		}
+ 		n++;
+--- a/site/static/js/codeplug/fields.js
++++ b/site/static/js/codeplug/fields.js
+@@ -115,25 +115,28 @@
+ 	b[off + 1] = w >> 8;
+ }
+ 
+-// A name field: text up to the first 0x00 or 0xFF. Bytes are Latin-1, as the radio's font takes them
++// A name field: text up to the first 0x00 or 0xFF. Bytes are UTF-8 (the radio draws them with the CJK face
++// when the build has one) or Latin-1 for names an older tool wrote
+ export function getName(b, off, len) {
+-	let s = "";
+-	for (let i = 0; i < len; i++) {
+-		const c = b[off + i];
+-		if (c === 0x00 || c === 0xFF) break;
+-		s += String.fromCharCode(c);
++	let end = off;
++	while (end < off + len && b[end] !== 0x00 && b[end] !== 0xFF) end++;
++	const bytes = b.subarray(off, end);
++	try {
++		return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
++	} catch {
++		let s = "";
++		for (const c of bytes) s += String.fromCharCode(c);
++		return s;
+ 	}
+-	return s;
+ }
+ 
+-// The text, then 0xFF padding. Characters outside Latin-1 become '?'
++// The text as UTF-8, then 0xFF padding; a character that would cross the field's end is dropped
+ export function putName(b, off, len, text) {
+ 	b.fill(0xFF, off, off + len);
+-	const s = String(text ?? "");
+-	for (let i = 0; i < len && i < s.length; i++) {
+-		const c = s.charCodeAt(i);
+-		b[off + i] = c < 0x100 && c !== 0xFF ? c : 0x3F;
+-	}
++	const bytes = new TextEncoder().encode(String(text ?? ""));
++	let n = Math.min(bytes.length, len);
++	while (n > 0 && n < bytes.length && (bytes[n] & 0xC0) === 0x80) n--;
++	b.set(bytes.subarray(0, n), off);
+ }
+ 
+ // 24-bit coordinate (7.3.3): bit 23 sign (south / west), bits 22-15 whole degrees, bits 14-0 1/10000 degree
+--- a/site/static/js/codeplug/detect.js
++++ b/site/static/js/codeplug/detect.js
+@@ -13,19 +13,26 @@
+ import { STOCK, stockBytes, stockEvidence, stockDmrId, RDT_MD380, RDT_UV380 } from "./stock_tyt.js";
+ import { DM32_STOCK, stockEvidence as dm32Evidence } from "./stock_baofeng.js";
+ 
+-// A Latin-1 name field: {text, ok}; ok when the text is printable and only 0x00 or 0xFF follow it
++// A name field: {text, ok}; Latin-1 or UTF-8, with only 0x00 or 0xFF after it. UTF-8 lets the radio draw
++// Chinese channel names; Latin-1 names written by older tools still read
+ export function latinName(b, off, len) {
+-	let text = "", ok = true, end = false;
++	let bytes = [], ok = true, end = false;
+ 	for (let i = 0; i < len; i++) {
+ 		const c = b[off + i];
+ 		if (end) {
+ 			if (c !== 0x00 && c !== 0xFF) ok = false;
+ 		} else if (c === 0x00 || c === 0xFF) end = true;
+ 		else {
+-			if (c < 0x20 || (c > 0x7E && c < 0xA0)) ok = false;
+-			text += String.fromCharCode(c);
++			if (c < 0x20 || c === 0x7F) ok = false;
++			bytes.push(c);
+ 		}
+ 	}
++	let text;
++	try {
++		text = new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
++	} catch {
++		text = String.fromCharCode(...bytes);
++	}
+ 	return { text, ok };
+ }
+ 

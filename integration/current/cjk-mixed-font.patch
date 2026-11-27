@@ -1,0 +1,112 @@
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -709,6 +709,13 @@
+ 	return false;
+ }
+ 
++// For the UI's font choice: a line with a CJK character must stay on a 16 px font, or a taller Latin font draws the
++// ASCII beside it at two or three times the height (the channel name's "V").
++bool gfx_text_has_wide(const char *s)
++{
++	return has_wide(s);
++}
++
+ // The CJK cut: at the end, one whole character at a time, never inside one (docs/spec/ui.md 2.5). Chinese has no spaces
+ // to cut at the middle, and the start of a short line carries its meaning
+ static void fit_cjk(const font_t *f, const char *s, int max_w, char *out, size_t out_len)
+--- a/core/ui/gfx.h
++++ b/core/ui/gfx.h
+@@ -90,6 +90,8 @@
+ // name, a message or another catalog carries), so Latin text keeps working in a build with the CJK face. gfx.c decodes
+ // with it, and so does the UI where it wraps or cuts text by character
+ uint32_t gfx_utf8_next(const char *s, int *len);
++// True when s holds a CJK character: a line that mixes one with Latin text must use a 16 px font on both sides
++bool gfx_text_has_wide(const char *s);
+ // The end cut (keep the start): by whole characters when the text has a wide character, at a word for Latin text
+ void gfx_text_fit_end(const font_t *f, const char *s, int max_w, char *out, size_t out_len);
+ #endif
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -30,6 +30,18 @@
+ ui_layout_t ui_layout;
+ static const font_t *font_largest;	// the large text setting's font (large_font)
+ 
++// A line with a CJK character has to stay on the 16 px font: the CJK glyphs are 16 px tall and bottom-aligned, so a
++// 12x24 or 16x32 Latin font would draw any ASCII beside them ("蜂鸟…V") at two or three times their height.
++static bool wide_text(const char *s)
++{
++#if CONFIG_LANG_ZH
++	return gfx_text_has_wide(s);
++#else
++	(void)s;
++	return false;
++#endif
++}
++
+ // Colors carry meaning only (P5); every color cue also has a word. On 1 bpp panels everything is ink on paper
+ // and pills are inverse video
+ ui_colors_t ui_col;
+@@ -1518,8 +1530,8 @@
+ 	int avail = w - x;
+ 	if (v->temporary)
+ 		avail -= L->medium->w;
+-	const font_t *nf = L->large;
+-	if (gfx_text_width(nf, v->ch.name) > avail)
++	const font_t *nf = wide_text(v->ch.name) ? L->small : L->large;
++	if (nf != L->small && gfx_text_width(nf, v->ch.name) > avail)
+ 		nf = L->medium;
+ 	if (gfx_text_width(nf, v->ch.name) > avail)
+ 		nf = L->small;
+@@ -1625,6 +1637,9 @@
+ 		sb_freq(&b, v->ch.tx_hz);
+ 		sb_str(&b, TEXT_ALT_CLOSE);
+ 	}
++	// A Chinese target name uses the 16 px font: the 12x24 Latin font would dwarf its ASCII ("TG 91")
++	if (wide_text(buf))
++		f = L->small;
+ 	// Too wide: shorter text, never a smaller font
+ 	int icon_w = gfx_text_width(f, GLYPH_ARROW);
+ 	char fit[40];
+@@ -2239,8 +2254,9 @@
+ static void draw_talk_dmr(const radio_view_t *v, bool label_first)
+ {
+ 	const ui_layout_t *L = &ui_layout;
+-	const font_t *f = L->medium;
+ 	const radio_dmr_view_t *d = &v->dmr;
++	// A Chinese talker/talkgroup name stays on the 16 px font, so its ASCII ("TG 91") is not three times the height
++	const font_t *f = d->target_name != NULL && wide_text(d->target_name) ? L->small : L->medium;
+ 	char buf[88], fit[48];
+ 	sbuf_t b;
+ 	color_t c = ui_col.fg;
+@@ -2839,14 +2855,16 @@
+ {
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *fonts[] = { font_largest, L->large, L->medium };
++	bool wide = wide_text(text);
+ 	bool more = true;
+ 	for (int level = 0; more; level++) {
+ 		gfx_text_alt(text, level, out, cap, &more);
+ 		for (unsigned i = 0; i < sizeof fonts / sizeof fonts[0]; i++)
+-			if (fonts[i]->h <= room && gfx_text_width(fonts[i], out) <= gfx_width())
++			if ((!wide || fonts[i]->h <= CJK_FONT_H) &&
++			    fonts[i]->h <= room && gfx_text_width(fonts[i], out) <= gfx_width())
+ 				return fonts[i];
+ 	}
+-	return L->medium;	// out: the shortest form, shortened when drawn
++	return wide ? L->small : L->medium;	// a wide line has no font taller than the 16 px CJK glyphs
+ }
+ 
+ // Large-text Home (accessibility): the status strip, the channel and the talk target, each as large as fits
+@@ -3232,10 +3250,11 @@
+ 	sb_init(&nb, num, sizeof num);
+ 	sb_u32(&nb, p->number, 1);
+ 	dual_name(s, i, buf, sizeof buf);
++	bool wide = wide_text(buf);
+ 	int room = gfx_width() - dual_x0(nf) - dual_pill_w("PTT") - L->small->w / 2 - 1;
+ 	for (unsigned k = 0; k < 3; k++) {
+ 		const font_t *f = order[k];
+-		if (f->h > nf->h)
++		if (f->h > nf->h || (wide && f->h > CJK_FONT_H))
+ 			continue;
+ 		const font_t *mf = dual_num_font(f);
+ 		int need = gfx_text_width(f, buf) + (p->vfo ? 0 : gfx_text_width(mf, num) + mf->w / 2);

@@ -160,6 +160,14 @@ PATCHES = (
 	'issue79-ysf-channel-deviation.patch',
 	'dm32-vfo-broadcast.patch',
 	'ysf-caller-crc.patch',
+	# CJK bitmap glyphs for the local channel names (the generator's --chars-file source)
+	'cjk-channel-names.patch',
+	# UTF-8 channel/zone/contact names in the codeplug and the web CPS (Latin-1 names still read)
+	'utf8-channel-names.patch',
+	# Mixed CJK/Latin lines stay on the 16 px font (a 16x32 Latin 'V' beside 16 px Chinese)
+	'cjk-mixed-font.patch',
+	# Slashed zero in JetBrains Mono, and the Zone scan speed / empty-channel dwell Chinese labels
+	'slashed-zero-zone-zh.patch',
 )
 
 
@@ -304,6 +312,15 @@ def main():
 	options['M17'] = 'n' if 'm17' in disabled else 'y'
 	options['MDC1200'] = 'n' if 'mdc1200' in disabled else 'y'
 	options['DSTAR'] = 'y' if dstar else 'n'
+	# English and Chinese only: no Spanish table in the image. The radio still starts in English,
+	# because CONFIG_LANG_DEFAULT_ZH stays at its default n (no language default is set here).
+	options['LANG_ES'] = 'n'
+	# Chinese is built in so Settings > Display > Language offers it.
+	options['LANG_ZH'] = 'y'
+	# KISS TNC on the programming cable (Tools > APRS > KISS on USB): the APRS AFSK backend.
+	# NET_KISS (KISS over TCP) follows it and NET_TCP, so both are on in the normal build.
+	if 'aprs' not in disabled:
+		options['APRS_AFSK'] = 'y'
 	options.update({name: 'y' if key in args.with_modules else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
