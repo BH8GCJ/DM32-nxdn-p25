@@ -18,3 +18,19 @@
  	default: break;
  	}
  	if (gfx_bpp() == 1)
+@@ -768,11 +768,11 @@
+ 		lx = gfx_text(f, lx + f->w, ty, dual, swarn);
+ 	else
+ #endif
+-	if (s->scanning && strip_fits(f, lx, rx, TR(TOP_CHIP_SCAN, "SCAN")))
+-		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_SCAN, "SCAN"), swarn);
++	if (s->scanning && strip_fits(f, lx, rx, "SCAN"))
++		lx = gfx_text(f, lx + f->w, ty, "SCAN", swarn);
+ #if CONFIG_DMR_ROAMING
+-	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, TR(TOP_CHIP_ROAM, "ROAM")))
+-		lx = gfx_text(f, lx + f->w, ty, TR(TOP_CHIP_ROAM, "ROAM"), swarn);	// searching the zone's sites
++	else if (v->roam.state == RROAM_STATE_SEARCH && strip_fits(f, lx, rx, "ROAM"))
++		lx = gfx_text(f, lx + f->w, ty, "ROAM", swarn);	// searching the zone's sites
+ #endif
+ 	else if (v->monitor && !v->aprs_tx && strip_fits(f, lx, rx, "MON"))
+ 		lx = gfx_text(f, lx + f->w, ty, "MON", swarn);
