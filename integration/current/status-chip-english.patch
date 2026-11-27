@@ -1,0 +1,20 @@
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -609,7 +609,7 @@
+ 	bool centered = centered_home() && !titled;
+ 	int ph = L->strip_h - 1;
+ 	bool merged = titled && gfx_height() < UI_TALL_PX;
+-	const char *word = TR(TOP_STATE_IDLE, "IDLE");
++	const char *word = "IDLE";	// the status chip speaks the same few English words in every language
+ 	color_t pbg = ui_col.idle, pfg = ui_col.pill_fg;
+ 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
+ 	// beside the mode
+@@ -622,7 +622,7 @@
+ 	switch (st) {
+ 	case RS_RX: word = "RX"; pbg = ui_col.rx; pfg = colored_pill_fg(); break;
+ 	case RS_TX: word = v->aprs_tx ? "TX APRS" : "TX"; pbg = ui_col.tx; break;
+-	case RS_TX_DENIED: word = TR(TOP_STATE_NO_TX, "NO TX"); pbg = ui_col.warn; pfg = colored_pill_fg(); break;
++	case RS_TX_DENIED: word = "NO TX"; pbg = ui_col.warn; pfg = colored_pill_fg(); break;
+ 	default: break;
+ 	}
+ 	if (gfx_bpp() == 1)
