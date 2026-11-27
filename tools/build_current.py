@@ -168,6 +168,8 @@ PATCHES = (
 	'cjk-mixed-font.patch',
 	# CJK ink sits on the Latin baseline instead of the bottom of the font cell
 	'cjk-baseline.patch',
+	# The dual-watch status chip is DW in every language
+	'dual-chip-dw.patch',
 	# Slashed zero in JetBrains Mono, and the Zone scan speed / empty-channel dwell Chinese labels
 	'slashed-zero-zone-zh.patch',
 )
@@ -253,8 +255,6 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
 	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.
 	run('git', 'apply', '--binary', PATCH_DIR / 'pin-read-zh.patch', cwd=tree)
-	# The dual-watch status chip reads DW, not 双守, in the Chinese UI.
-	run('git', 'apply', '--binary', PATCH_DIR / 'dual-chip-dw.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 

@@ -1,11 +1,13 @@
---- a/core/ui/lang/zh.po
-+++ b/core/ui/lang/zh.po
-@@ -4950,7 +4950,7 @@
- #: core/ui/ui_screens.c
- msgctxt "TOP_CHIP_DUAL"
- msgid "DUAL"
--msgstr "双守"
-+msgstr "DW"
- 
- #: core/ui/ui_screens.c
- msgctxt "TOP_CHIP_SCAN"
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -761,9 +761,7 @@
+ 			lx = draw_clear_voice(f, lx + f->w / 2, ty, sfg);
+ 	}
+ #if CONFIG_DUAL_WATCH
+-	const char *dual = TR(TOP_CHIP_DUAL, "DUAL");
+-	if (!strip_fits(f, lx, rx, dual))
+-		dual = "DW";
++	const char *dual = "DW";	// the same compact chip in every language
+ 	if (s->dual.on && !v->aprs_tx && strip_fits(f, lx, rx, dual))
+ 		lx = gfx_text(f, lx + f->w, ty, dual, swarn);
+ 	else
