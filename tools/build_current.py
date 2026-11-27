@@ -166,6 +166,8 @@ PATCHES = (
 	'utf8-channel-names.patch',
 	# Mixed CJK/Latin lines stay on the 16 px font (a 16x32 Latin 'V' beside 16 px Chinese)
 	'cjk-mixed-font.patch',
+	# CJK ink sits on the Latin baseline instead of the bottom of the font cell
+	'cjk-baseline.patch',
 	# Slashed zero in JetBrains Mono, and the Zone scan speed / empty-channel dwell Chinese labels
 	'slashed-zero-zone-zh.patch',
 )

@@ -1,0 +1,17 @@
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -548,7 +548,13 @@
+ 		int top = 0, rows = 0;
+ 		if (cp > 0xFF) {
+ 			g = cjk_font_glyph(cp);
+-			top = f->h - CJK_FONT_H;	// the bottom of the cell: on the Latin baseline
++			// The CJK cell's last inked row is CJK_FONT_H - 2; put it on the
++			// Latin baseline (ascent - 1), not at the bottom of a cell that
++			// also holds descender rows. A cell too short clips the glyph.
++			top = f->h >= CJK_FONT_H ? f->ascent - (CJK_FONT_H - 1)
++						 : f->h - CJK_FONT_H;
++			if (top < 0 && f->h >= CJK_FONT_H)
++				top = 0;	// 9x18: one row below the baseline, but no row cut
+ 			rows = CJK_FONT_H;
+ 			if (top < 0) {			// a cell shorter than the glyph (a layout that must not hold Chinese): clip it to the cell
+ 				rows += top;		// top is negative: the rows above the cell go
