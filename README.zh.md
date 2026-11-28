@@ -28,6 +28,14 @@ VFO 可接收 88 MHz 以上、108 MHz 以下的**商用 FM**。要收听 **105.7
 | YSF | System Fusion V/D-1、DN 和 VW |
 | D-STAR | VFO 和存储信道中的 DV 单工。保存已在软件中验证；RF 测试待完成 |
 
+## 使用 CHIRP 编程
+
+社区提供了一个测试版驱动，适用于 [PocketCHIRP](https://pocketchirp.com)
+和 [桌面版 CHIRP](https://chirpmyradio.com)。下载
+[`pc_dm32uv_multimode.py`](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/116#issuecomment-7207860534)，
+然后选择 **PC-DM-32UV Multimode** 型号。该驱动版本基于固件 `8ec4a85d` 准备。
+写入电台前请先备份 codeplug。
+
 ## RSSI 曲线
 
 打开 **菜单 → 工具 → RSSI 曲线** 查看当前调谐频率的 dBm 强度，
@@ -40,7 +48,9 @@ VFO 可接收 88 MHz 以上、108 MHz 以下的**商用 FM**。要收听 **105.7
 Monitor Scan 会扫描 VHF/UHF 网格，用 RSSI 决定
 何时尝试解码器，并让电台保持只收。
 你可以停在某个结果上收听，并把频率保存为
-RX Only 信道。
+RX Only 信道。在 VFO 中打开快捷菜单，按 **#** 进入
+**信号 → 近距离扫描**。选择 **Digital** 可搜索 DMR、NXDN、YSF
+以及本构建中启用的其他数字模式。
 
 Morse 工具从 RF 包络中解码脉冲，可让你
 在扬声器上练习文本、CQ、呼号和 73。在刷机工具的 **Custom

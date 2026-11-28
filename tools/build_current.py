@@ -257,6 +257,13 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-scan-call-replay.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'issue121-aprs-dual-watch.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'issue119-tier3-rx.patch', cwd=tree)
+	# Upstream 4ebc641: Motorola SMS prefix, M17 voice deadline, mic-gain range, FM squelch.
+	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-tms-text-prefix.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'issue118-m17-voice-deadline.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'issue117-mic-gain-range.patch', cwd=tree)
+	if dstar:
+		run('git', 'apply', '--binary', PATCH_DIR / 'issue117-dstar-gain-range-test.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-fm-rx-squelch.patch', cwd=tree)
 	# Chinese polish touches strings added by rssi-graph and monitor-scan, so it goes after them.
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
 	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.

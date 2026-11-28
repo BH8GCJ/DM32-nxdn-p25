@@ -28,6 +28,14 @@ this branch's changes in [`integration/current/base.patch`](integration/current/
 | YSF | System Fusion V/D-1, DN and VW |
 | D-STAR | DV simplex in the VFO and in memories. Saving verified in software; RF tests pending |
 
+## CHIRP programming
+
+The community shares a beta driver for [PocketCHIRP](https://pocketchirp.com)
+and [desktop CHIRP](https://chirpmyradio.com). Download
+[`pc_dm32uv_multimode.py`](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/116#issuecomment-7207860534)
+and select the **PC-DM-32UV Multimode** model. The driver version was prepared
+with firmware `8ec4a85d`. Keep a copy of the codeplug before writing to the radio.
+
 ## RSSI graph
 
 Open **Menu → Tools → RSSI Graph** to see the dBm strength of the tuned frequency,
@@ -40,7 +48,9 @@ when rotating a directional antenna. Gaps mean a receiver reading was missed.
 Monitor Scan sweeps a VHF/UHF grid, uses RSSI to decide
 when to try the decoders, and keeps the radio receive-only.
 You can stop on a result, listen to it and save the frequency
-as an RX Only channel.
+as an RX Only channel. From the VFO, open the quick menu and press **#** to
+open **Signals → Nearby Scan**. Select **Digital** to search DMR, NXDN, YSF
+and the other digital modes enabled in the build.
 
 The Morse tool decodes pulses from the RF envelope and lets you
 practice on the speaker with text, CQ, your callsign and 73. In **Custom
