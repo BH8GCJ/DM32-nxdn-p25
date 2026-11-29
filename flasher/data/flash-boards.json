@@ -1,9 +1,79 @@
 {
  "format": "rfoundry-flash-boards/1",
  "manifest_format": "rfoundry-release/1",
- "boards": [
-  "dm32"
- ],
+ "boards": {
+  "dm32": {
+   "id": "dm32",
+   "name": "Baofeng DM-32UV",
+   "family": "serial-loader",
+   "app_base": 50380800,
+   "flash_end": 51380224,
+   "sectors": [
+    {
+     "index": 0,
+     "addr": 50380800,
+     "size": 901120
+    },
+    {
+     "index": 1,
+     "addr": 51281920,
+     "size": 98304
+    }
+   ],
+   "codec": {
+    "id": "dm32-049",
+    "windows": [
+     [
+      51281920,
+      98304
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "DM32.01.01.049.bin",
+     "DM32.00.01.046HRVocoder.bin"
+    ],
+    "former": []
+   },
+   "debuglink_names": [
+    "DM-32UV",
+    "DM-32",
+    "dm32"
+   ],
+   "releasable": true,
+   "keep_codec_supported": false,
+   "key_sha256": null,
+   "codec_tagged": true,
+   "dfu_ids": null,
+   "dfu_string1": null,
+   "dfu_product": null,
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     50331648,
+     50380800
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "data",
+     "start": 4096,
+     "end": 823296,
+     "what": "factory calibration: the stock codeplug area's 4 KB page tagged 2, which can be any page of it (hardware-dm32.md 10.1, 11.1)"
+    },
+    {
+     "mem": "data",
+     "start": 7405568,
+     "end": 7409664,
+     "what": "a decoded calibration copy an earlier firmware left, the fallback when no factory page is found (hardware-dm32.md 10.1, 17)"
+    }
+   ],
+   "rom_base": 50331648,
+   "cps_radio_types": []
+  }
+ },
  "profiles": {
   "0314efd4c62625661a2d693261ae682dff8a1b075a30620f3dbda4be065de32d": {
    "name": "DM-1701(CSV)-V02.06.bin",
