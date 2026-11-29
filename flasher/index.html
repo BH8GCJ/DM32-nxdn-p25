@@ -1,0 +1,148 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="zh" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DM32 网页写频与刷写器 · DM32 Web CPS &amp; Flasher</title>
+<meta name="description" content="适用于数字电台的开源多模固件。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="DM32 Web CPS &amp; Flasher">
+<meta property="og:title" content="DM32 网页写频与刷写器 · DM32 Web CPS &amp; Flasher">
+<meta property="og:description" content="适用于数字电台的开源多模固件。">
+<meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/flasher/">
+<meta property="og:locale" content="zh_CN">
+<meta name="generator" content="site/build_dm32.py (RadioFoundry site generator) e89121e9">
+<link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/flasher/">
+<link rel="alternate" hreflang="en" href="https://bh8gcj.github.io/DM32-nxdn-p25/flasher/en/">
+<link rel="alternate" hreflang="es" href="https://bh8gcj.github.io/DM32-nxdn-p25/flasher/es/">
+<link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/flasher/">
+<link rel="icon" href="static/img/favicon-lyra.png?v=a0eda2ab47" type="image/png" sizes="180x180">
+<link rel="apple-touch-icon" href="static/img/favicon-lyra.png?v=a0eda2ab47">
+<link rel="stylesheet" href="static/css/tokens.css?v=a0eda2ab47">
+<link rel="stylesheet" href="static/css/site.css?v=a0eda2ab47">
+<link rel="stylesheet" href="static/css/station.css?v=a0eda2ab47">
+<script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body class="page-home" data-root="" data-home="" data-gl-more="更多">
+<a class="skip" href="#main">跳到内容</a>
+<header class="site-header">
+	<div class="wrap header-row">
+		<a class="brand" href="index.html">
+			<img class="brand-avatar" src="static/img/lyra.png?v=a0eda2ab47" alt="" width="36" height="36">
+			<span>DM32 <b>Web CPS &amp; Flasher</b></span>
+		</a>
+		<div class="header-tools">
+			<details class="lang-switch"><summary aria-label="语言" title="语言">ZH</summary><nav aria-label="语言"><a href="index.html" aria-current="true" lang="zh" hreflang="zh" data-hint="本站也提供简体中文版。" data-go="查看简体中文版" data-no="不用了，谢谢">简体中文</a><a href="en/index.html" lang="en" hreflang="en" data-hint="This site is also in English." data-go="View in English" data-no="No, thanks">English</a><a href="es/index.html" lang="es" hreflang="es" data-hint="Este sitio también está en español." data-go="Ver en español" data-no="No, gracias">Español</a></nav></details>
+			<button class="theme-toggle" type="button" aria-label="切换浅色和深色" title="切换浅色和深色">◐</button>
+			<button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">菜单</button>
+		</div>
+		<nav id="site-nav" class="site-nav" aria-label="主导航">
+			<a href="index.html" aria-current="page">首页</a><a href="flash/index.html">安装</a><a href="codeplug/index.html">电台频率</a>
+		</nav>
+	</div>
+</header>
+<main id="main">
+<section class="home-hero">
+	<div class="wrap hero-layout">
+		<div class="hero-copy">
+			<p class="eyebrow">Baofeng DM-32UV</p>
+			<h1>DM32 写频与刷写器</h1>
+			<p class="lead">在浏览器里刷写 DM-32UV 固件、备份和恢复电台、编辑信道与中文信道名。</p>
+			<div class="actions">
+				<a class="btn btn-primary" href="flash/index.html">开始刷写 <span aria-hidden="true">→</span></a>
+				<a class="btn btn-ghost" href="codeplug/index.html">配置文件编辑器</a>
+			</div>
+			<p class="hero-requirements">需要桌面版 Chrome 或 Edge（Web Serial）以及电台的写频线。</p>
+		</div>
+		<figure class="hero-radio">
+			<img src="static/img/radios/dm32.svg" alt="Baofeng DM-32UV" width="590" height="1580" fetchpriority="high">
+		</figure>
+	</div>
+</section>
+
+<section class="wrap home-section" aria-labelledby="served-firmware">
+	<div class="release-card">
+		<div>
+			<h2 id="served-firmware"><span class="release-dot" aria-hidden="true"></span>此刷写器提供的固件</h2>
+			<p class="release-name">NXDN-P25-DM32 <code id="fw-version">2026.11.29-60c3ea1b</code></p>
+		</div>
+		<dl class="release-meta">
+			<div><dt>镜像大小</dt><dd id="fw-size">857836 B</dd></div>
+			<div><dt>SHA-256</dt><dd><code id="fw-sha256">d4b7d715c7a87cbfb6f6184731029fb7e6fc30f677f2ae628aee2714574a7db7</code></dd></div>
+		</dl>
+		<div class="release-links">
+			<a class="btn" id="fw-image" href="firmware/dm32/rfoundry-dm32-experimental-2026.11.29-60c3ea1b.bin" download>下载 .bin <span aria-hidden="true">↓</span></a>
+			<div>
+				<a id="fw-manifest" href="firmware/dm32/rfoundry-dm32-experimental-2026.11.29-60c3ea1b.json">清单</a>
+				<a id="fw-notes" href="https://github.com/BH8GCJ/DM32-nxdn-p25/releases/tag/v2026.11.29-60c3ea1b">发布说明</a>
+			</div>
+		</div>
+	</div>
+</section>
+
+<section class="wrap home-section" aria-labelledby="tools-title">
+	<h2 id="tools-title">电台工具</h2>
+	<div class="home-tools">
+		<a class="tool-card" href="flash/index.html">
+			<h3>刷写器</h3>
+			<p>安装或更新固件、备份电台、恢复备份，或试用模拟器。</p>
+			<span class="tool-arrow" aria-hidden="true">→</span>
+		</a>
+		<a class="tool-card" href="codeplug/index.html">
+			<h3>配置文件编辑器</h3>
+			<p>读写信道、区域、联系人、AES-256 密钥和 DMR ID 数据库。导入或导出文件，离线编辑。</p>
+			<span class="tool-arrow" aria-hidden="true">→</span>
+		</a>
+	</div>
+</section>
+
+<section class="wrap home-section" aria-labelledby="modes-title">
+	<h2 id="modes-title">电台模式</h2>
+	<ul class="mode-list">
+		<li><b>YSF</b><span>C4FM 语音，V/D-1、DN 和 VW</span></li>
+		<li><b>NXDN</b><span>常规数字语音</span></li>
+		<li><b>P25</b><span>常规语音和集群</span></li>
+		<li><b>DMR</b><span>数字语音、联系人和通话组</span></li>
+		<li><b>FM</b><span>模拟语音</span></li>
+		<li><b>AM</b><span>航空波段接收</span></li>
+	</ul>
+</section>
+
+<section class="wrap home-section home-help" aria-label="刷写和恢复">
+	<div class="setup-card">
+		<h2>DM-32UV 更新模式</h2>
+		<ol>
+			<li>关闭电台，把写频线连接到电脑。</li>
+			<li>按住 PTT 和 SK1，同时打开电台。</li>
+			<li>绿色 LED 表示电台进入更新模式。</li>
+		</ol>
+		<p class="small muted">刷写器会在每一步提示如何操作电台。通常按提示关机再开机即可；更新模式是工厂引导程序的备用方式。</p>
+	</div>
+	<div class="setup-card">
+		<h2>AMBE 编解码器从哪里来</h2>
+		<p class="muted">本站只提供不含 AMBE 编解码器的固件镜像（DVSI 专有）。刷写器会从电台内存（备份时读取）或你选择的原始宝锋固件文件中取出编解码器，并在浏览器内合并。编解码器不会上传到任何服务器，也不在此分发。</p>
+		<p class="notice warn"><strong>实验性固件。</strong> 请保留刷写器提供的恢复备份。YSF 语音改动已在软件中测试，仍需实机验证。</p>
+	</div>
+	<details class="project-credits">
+		<summary>致谢</summary>
+		<ul>
+			<li><a href="https://github.com/radiofoundry/radiofoundry">RadioFoundry</a> — 原始网页刷写器和配置文件编辑器（MIT，The RadioFoundry Authors）。</li>
+			<li><a href="https://github.com/tylerwatt12/Open25-DM32">Open25-DM32</a> — 固件基础（GPL-3.0）。</li>
+			<li><a href="https://github.com/BH8GCJ/DM32-nxdn-p25">DM32-nxdn-p25 (lyra XE1POC)</a> — P25/NXDN 派生版本，以及本站的改编。</li>
+		</ul>
+	</details>
+</section>
+
+</main>
+<footer class="site-footer">
+	
+	<div class="wrap footer-row">
+		<p>RadioFoundry 采用 MIT 许可证 · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">源代码</a></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">更新日志</a> · e89121e9-dirty · <time datetime="2026-11-29T19:20Z">2026-11-29 19:20 UTC</time></p>
+	</div>
+</footer>
+<script type="module" src="static/js/site.js?v=a0eda2ab47"></script>
+
+</body>
+</html>
