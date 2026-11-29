@@ -1,0 +1,316 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="zh" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NXDN Type-C trunking · RadioFoundry</title>
+<meta name="description" content="适用于数字电台的开源多模固件。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RadioFoundry">
+<meta property="og:title" content="NXDN Type-C trunking · RadioFoundry">
+<meta property="og:description" content="适用于数字电台的开源多模固件。">
+<meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/docs/spec/nxdn-trunking.html">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=403bb52e77">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="运行 RadioFoundry 的各款电台，每台显示不同的屏幕。">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="generator" content="site/build.py e89121e9">
+<link rel="alternate" hreflang="en" href="https://bh8gcj.github.io/DM32-nxdn-p25/en/docs/spec/nxdn-trunking.html">
+<link rel="alternate" hreflang="es" href="https://bh8gcj.github.io/DM32-nxdn-p25/es/docs/spec/nxdn-trunking.html">
+<link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/spec/nxdn-trunking.html">
+<link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/spec/nxdn-trunking.html">
+<link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/spec/nxdn-trunking.html">
+<link rel="icon" href="../../static/img/icon.svg?v=403bb52e77" type="image/svg+xml">
+<link rel="icon" href="../../static/img/icon-32.png?v=403bb52e77" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../static/img/apple-touch-icon.png?v=403bb52e77">
+<link rel="stylesheet" href="../../static/css/tokens.css?v=403bb52e77">
+<link rel="stylesheet" href="../../static/css/site.css?v=403bb52e77">
+<script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body class="page-doc" data-root="../../" data-home="../../" data-gl-more="更多">
+<a class="skip" href="#main">跳到内容</a>
+<header class="site-header">
+	<div class="wrap header-row">
+		<a class="brand" href="../../index.html">
+			<img src="../../static/img/icon.svg?v=403bb52e77" alt="" width="28" height="28">
+			<span>Radio<b>Foundry</b></span>
+		</a>
+		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">菜单</button>
+		<nav id="site-nav" class="site-nav" aria-label="主导航"><a href="../../radios/index.html">电台</a><a href="../../features/index.html">功能</a><a href="../../flash/index.html">安装</a><a href="../../codeplug/index.html">电台频率</a><a href="../../docs/index.html" aria-current="page">文档</a><a href="../../screenshots/index.html">屏幕截图</a><a href="../../tools/index.html">工具</a></nav>
+		<div class="header-tools">
+			<details class="lang-switch"><summary aria-label="语言" title="语言">ZH</summary><nav aria-label="语言"><a href="../../en/docs/spec/nxdn-trunking.html" lang="en" hreflang="en" data-hint="This site is also in English." data-go="View in English" data-no="No, thanks">English</a><a href="../../es/docs/spec/nxdn-trunking.html" lang="es" hreflang="es" data-hint="Este sitio también está en español." data-go="Ver en español" data-no="No, gracias">Español</a><a href="../../it/docs/spec/nxdn-trunking.html" lang="it" hreflang="it" data-hint="Questo sito è disponibile anche in italiano." data-go="Leggi in italiano" data-no="No, grazie">Italiano</a><a href="../../docs/spec/nxdn-trunking.html" aria-current="true" lang="zh" hreflang="zh" data-hint="本站也提供简体中文版。" data-go="查看简体中文版" data-no="不用了，谢谢">简体中文</a></nav></details>
+			<button class="theme-toggle" type="button" aria-label="切换浅色和深色" title="切换浅色和深色">◐</button>
+		</div>
+	</div>
+</header>
+<main id="main">
+<div class="wrap doc-layout">
+	<aside class="doc-side" aria-label="规范">
+		<p class="eyebrow"><a href="../../docs/index.html">文档</a> / 规范</p>
+		<ul><li><a href="index.html">Specifications</a></li><li><a href="air-encryption.html">Voice encryption of the air modes (`CONFIG_AIR_AES`)</a></li><li><a href="air-interface.html">Air interface</a></li><li><a href="airband-and-broadcast.html">Air band AM receive and broadcast FM receive</a></li><li><a href="aprs.html">APRS</a></li><li><a href="capabilities.html">Capabilities</a></li><li><a href="channel-modes.html">Channel modes</a></li><li><a href="codec-dm1701.html">DM-1701: hosting the AMBE+2 codec</a></li><li><a href="codec-dm1801pro.html">DM-1801 Pro: the AMBE+2 codec and how it is called</a></li><li><a href="codec-dm32.html">DM-32UV: hosting the AMBE+2 codec</a></li><li><a href="codec-md380.html">MD-380: hosting the AMBE+2 codec</a></li><li><a href="codec-md9600.html">MD-9600: hosting the AMBE+2 codec</a></li><li><a href="codec-mduv380.html">MD-UV380 / MD-UV390: hosting the AMBE+2 codec</a></li><li><a href="codec-placement.html">Codec placement: moving the stock codec to where RadioFoundry wants it</a></li><li><a href="codeplug-native.html">Native codeplug (draft)</a></li><li><a href="codeplug-port.html">Codeplug port: vendor codeplug to RadioFoundry</a></li><li><a href="codeplug-settings.html">Codeplug settings area</a></li><li><a href="codeplug-stock-tyt.html">Stock TYT-family codeplugs</a></li><li><a href="cps-fast.html">Fast codeplug protocol</a></li><li><a href="cps-protocol.html">CPS protocol</a></li><li><a href="crash-log.html">Crash log</a></li><li><a href="debuglink.html">USB debug link</a></li><li><a href="dm32-migration.html">DM-32UV flashing and migration from the vendor firmware</a></li><li><a href="dm32-stock-codeplug.html">DM-32UV stock codeplug</a></li><li><a href="dm32-stock-cps.html">DM-32UV vendor programming protocol (interop facts)</a></li><li><a href="dmr-data.html">DMR data services</a></li><li><a href="dmr-emergency.html">DMR emergency</a></li><li><a href="dmr-modem.html">DMR modem behavior and the `dmr_modem` HAL contract</a></li><li><a href="dmr-roaming.html">DMR repeater roaming</a></li><li><a href="dmr-trunking-codeplug.html">DMR Tier III in the codeplug</a></li><li><a href="dmr-trunking.html">DMR Tier III trunking (mobile station)</a></li><li><a href="dmr-voice.html">DMR voice calls</a></li><li><a href="gotchas.html">Gotchas: DMR modem and radio bring-up</a></li><li><a href="hardware-anytone.html">Anytone AT-D868UV / AT-D878UV / AT-D578UV hardware</a></li><li><a href="hardware-db25d.html">Radioddity DB25-D PRO hardware</a></li><li><a href="hardware-dm1701.html">Baofeng DM-1701 hardware (and its STM32 siblings)</a></li><li><a href="hardware-dm1801pro.html">Baofeng DM-1801 Pro hardware</a></li><li><a href="hardware-dm32.html">Baofeng DM-32UV hardware</a></li><li><a href="hardware-gd88.html">Radioddity GD-88 (Kydera DR-880UV) hardware</a></li><li><a href="hardware-md380.html">TYT MD-380 hardware (MD-390, Retevis RT3, and the &quot;G&quot; GPS models)</a></li><li><a href="hardware-md9600.html">TYT MD-9600 / Retevis RT90 hardware (mobile)</a></li><li><a href="hardware-mduv380.html">TYT MD-UV380 hardware (MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W)</a></li><li><a href="hardware-rt10.html">Retevis RT10 hardware</a></li><li><a href="hrc6000-registers.html">HR_C6000 register reference</a></li><li><a href="iddb-compact.html">Compact DMR ID database (format C)</a></li><li><a href="m17.html">M17</a></li><li><a href="md380-migration.html">MD-380 migration from stock firmware</a></li><li><a href="mdns.html">mDNS and DNS-SD on the USB network link</a></li><li><a href="mmdvm-protocol.html">The MMDVM modem protocol, as a DMR-only radio must speak it</a></li><li><a href="modem-hrc6000.html">HR_C6000 as a DMR modem</a></li><li><a href="modem-hrc7000.html">HR_C7000 as a DMR modem</a></li><li><a href="nand-sectors.html">NOR-like sectors over NAND</a></li><li><a href="nxdn-codeplug.html">NXDN in the codeplug</a></li><li><a href="nxdn-trunking.html" aria-current="page">NXDN Type-C trunking</a></li><li><a href="nxdn.html">NXDN</a></li><li><a href="open-firmware-cps.html">Open-firmware CPS interoperability</a></li><li><a href="p25-codeplug.html">P25 in the codeplug</a></li><li><a href="p25-trunking.html">P25 trunking</a></li><li><a href="p25.html">P25</a></li><li><a href="pa-keyup.html">DMR PA key-up</a></li><li><a href="position.html">Position</a></li><li><a href="ppp.html">PPP on the serial host link</a></li><li><a href="qdmr-yaml.html">qdmr YAML codeplug</a></li><li><a href="radio-features.html">Everyday radio features</a></li><li><a href="radios.html">Radios: hardware survey and port plan</a></li><li><a href="rx2-link.html">The second receiver&#x27;s link</a></li><li><a href="settings-store.html">Settings store and safe flash writes</a></li><li><a href="sfr.html">Single frequency repeater (SFR)</a></li><li><a href="snmp.html">SNMP agent</a></li><li><a href="split-duplex.html">Split duplex repeater (two radios as one duplex MMDVM modem)</a></li><li><a href="stub-entry.html">Stub entry</a></li><li><a href="stub-stm32f4.html">STM32F4 flash stub</a></li><li><a href="tcp-services.html">TCP services on the USB network link</a></li><li><a href="tftp.html">TFTP codeplug access on the USB network link</a></li><li><a href="ui.html">The user interface</a></li><li><a href="usb-audio.html">Analog and DMR voice over USB: feasibility and design</a></li><li><a href="usb-network.html">USB network personality and the IP gateway</a></li><li><a href="watchdog.html">Hardware watchdog</a></li><li><a href="ysf-codeplug.html">YSF in the codeplug</a></li><li><a href="ysf.html">YSF (Yaesu System Fusion) / C4FM</a></li><li><a href="zone-share.html">Zone sharing over DMR data</a></li></ul>
+	</aside>
+	<article class="prose doc-body">
+		
+		<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 lyra XE1POC -->
+<h1 id="nxdn-type-c-trunking">NXDN Type-C trunking</h1>
+<p>An NXDN channel (or the NXDN <abbr class="gl" tabindex="0" title="Variable frequency oscillator: tuning any frequency by hand instead of a stored channel." data-more="../user/22-glossary.html#t-vfo">VFO</abbr>) marked trunked camps on a Type-C site's control channel, reads its CAC, follows
+the voice channel assignments it wants and comes back when the call's voice stops. Where the channel may <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">transmit</abbr> it
+also registers with the site and, on PTT, asks for a voice channel and transmits on the one assigned. Both rates
+(NXDN48 at 4800 bit/s, NXDN96 at 9600 bit/s) work the same way: the rate is the channel's and is used on the control
+channel and the voice channels alike.</p>
+<p>The firmware is <code>core/nxdn/nxdn_trunk.c</code> (the follower), <code>core/nxdn/nxdn_frame.c</code> (CAC and long CAC),
+<code>nxdn_rx.c</code> (control channel frames), <code>nxdn_call.c</code> and <code>nxdn_engine.c</code> (the inbound burst, RTCH on a traffic
+channel), <code>core/radio/radio_nxdn.c</code> (the radio side) and <code>core/radio/radio_sm.c</code> (PTT, the grant and the bursts, shared
+with P25 trunking). Section numbers are NXDN <abbr class="gl" tabindex="0" title="One of the two time slots of a DMR channel, TS1 and TS2." data-more="../user/22-glossary.html#t-timeslot">TS</abbr> 1-A's.</p>
+<p>Status: host tests only (<code>tests/host/nxdnTest.c</code> testCac and testLongCac, <code>tests/host/nxdnTrunkTest.c</code>,
+<code>tests/host/uiFlowTest.c</code> &quot;NXDN trunk&quot;). <strong>Not verified against a real Type-C site.</strong> The coding of the CAC (CRC-16,
+puncturing, interleaving) agrees with DSD-FME's decoder bit for bit (its <abbr class="gl" tabindex="0" title="Cyclic redundancy check: a checksum that detects damaged data." data-more="../dev/glossary.html#t-crc">CRC</abbr> check and puncture table); the long CAC,
+the inbound LICH and the message layouts follow SDRTrunk's decoder. Nothing here has been checked against a site's
+own receiver: test first on a system you are authorized to use.</p>
+<h2 id="1-what-it-does">1. What it does</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Control channel</td>
+<td>The channel's <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> frequency; its <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> frequency is the control channel's inbound one. One per channel</td>
+</tr>
+<tr>
+<td>Frames taken</td>
+<td>LICH <abbr class="gl" tabindex="0" title="Radio frequency: the signal in the air, as opposed to audio or data inside the radio." data-more="../user/22-glossary.html#t-rf">RF</abbr> = RCCH, USC = CAC, direction outbound. RDCH/RTCH as before</td>
+</tr>
+<tr>
+<td>CAC (outbound)</td>
+<td>155 bits (SR 8, message 144, 3 spare), CRC-16 x16+x12+x5+1 (register loaded with ones), 4 tail bits, K = 5 code, of each 14 coded bits the 4th and 12th erased (300 bits), 25 x 12 interleaver, behind the LICH</td>
+</tr>
+<tr>
+<td>Long CAC (inbound)</td>
+<td>136 bits (SR 8, message 128), the same CRC-16, 4 tail bits, of each 26 coded bits the 2nd, 8th, 10th, 12th and 20th erased (252 bits), 21 x 12 interleaver. LICH 0x08 (RCCH, long CAC, inbound). A burst is the preamble, FSW, LICH and the long CAC (144 symbols), sent as soon as the radio can</td>
+</tr>
+<tr>
+<td>RAN</td>
+<td>The channel's RX RAN filters the CAC's SR (0: any); bursts carry the TX RAN</td>
+</tr>
+<tr>
+<td>Messages read</td>
+<td>SITE_INFO (0x18): location ID and channel access information. VCALL_ASSGN (0x04), VCALL_ASSGN_DUP (0x05). REG_RESP (0x20). VCALL_RESP (0x01)</td>
+</tr>
+<tr>
+<td>Messages sent</td>
+<td>REG_REQ (0x20): the location ID's first 19 bits, our unit, our group. VCALL_REQ (0x01): group or individual call, 4800 or 9600 EHR, our unit, the <abbr class="gl" tabindex="0" title="Where PTT goes: a talkgroup, a person or all call." data-more="../user/22-glossary.html#t-talk-target">talk target</abbr></td>
+</tr>
+<tr>
+<td>Followed</td>
+<td>Group calls to the channel's group, calls to all (65535), individual calls to our unit ID; with &quot;every group&quot; or <abbr class="gl" tabindex="0" title="Playing every talkgroup on the timeslot (promiscuous mode; &quot;hear all&quot; in older RadioFoundry builds)." data-more="../user/22-glossary.html#t-digital-monitor">digital monitor</abbr>, every group call. While a voice request waits, no other call is followed</td>
+</tr>
+<tr>
+<td>Voice channel</td>
+<td>Tuned at 12.5 kHz like a conventional channel; RTCH frames are taken; every call there plays</td>
+</tr>
+<tr>
+<td>Back to control</td>
+<td>Listening: no voice for 1 s (also the grace for the first frame), or 120 s on one call. The call just left is not followed again for 1.5 s. Talking: when our transmission ends</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="2-channel-numbers-to-frequencies">2. Channel numbers to frequencies</h2>
+<p>SITE_INFO bits 88-111 hold the channel access information: bit 88 RCN, 89-90 step, 91-93 base.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>RCN</th>
+<th>Assignment field</th>
+<th><abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">Receive</abbr></th>
+<th><abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">Transmit</abbr></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 (DFA)</td>
+<td>bandwidth (2 bits, 62-63), OFN (16 bits, 64-79), IFN (16 bits, 80-95)</td>
+<td>base + OFN x step</td>
+<td>base + IFN x step</td>
+</tr>
+<tr>
+<td>0, or no SITE_INFO yet</td>
+<td>channel number (10 bits, 62-71)</td>
+<td>plan base + number x plan spacing</td>
+<td>receive + the control channel's duplex offset (its TX minus its RX)</td>
+</tr>
+</tbody>
+</table></div>
+<p>DFA base 1: 100 MHz, 2: 330 MHz, 3: 400 MHz, 4: 750 MHz (DSD-FME; SDRTrunk reads 4 as 450 MHz: to confirm on air);
+step 2: 1.25 kHz, 3: 3.125 kHz. Other values, or channel numbers without a plan: not followed (and a voice request
+assigned there fails).</p>
+<h2 id="3-transmitting">3. Transmitting</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Behaviour</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Registration</td>
+<td>On the control channel, once SITE_INFO is heard (or after 2 s), REG_REQ goes out; no answer in 1 s: sent again, 3 tries, then a new round after 10 s, doubled up to 60 s. REG_RESP causes 0x01, 0x04, 0x05, 0x21, 0x24, 0x25 register; others are refused and retried the same way</td>
+</tr>
+<tr>
+<td>PTT</td>
+<td>Refused until registered (&quot;Release PTT, try again&quot;). Registered: VCALL_REQ goes out (from a voice channel heard, back to control first); 3 tries 1 s apart. VCALL_RESP 0x10: wait for the assignment; 0x30-0x3F: queued, up to 10 s; others: refused</td>
+</tr>
+<tr>
+<td>Grant</td>
+<td>VCALL_ASSGN with our unit as source and our target as destination: the receiver goes to the voice channel and the radio <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">transmits</abbr> on its inbound frequency (section 2), RTCH, inbound, with the channel's RAN, unit and target, and AES when the channel has it</td>
+</tr>
+<tr>
+<td>End</td>
+<td>PTT released: the release frame, then back to the control channel. Released before the grant: the request is dropped</td>
+</tr>
+<tr>
+<td>Transmit allowed</td>
+<td>The channel (its tag) allows transmitting, its control TX frequency is in a board TX band, it has a unit ID and the board transmits the rate; otherwise the channel listens only</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="4-the-codeplug-and-the-radio">4. The codeplug and the radio</h2>
+<p>The NXDN conventional block (nxdn-codeplug.md 2) grows by seven octets. A block of 5 octets or fewer is conventional.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Offset</th>
+<th>Size</th>
+<th>Field</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>5</td>
+<td>1</td>
+<td>Bit 0: trunked (the <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> frequency is the control channel). Bit 1: follow every group (read only with bit 0). Bits 2-7: 0</td>
+</tr>
+<tr>
+<td>6</td>
+<td>4</td>
+<td>Plan base, Hz, little endian; 0 = no plan</td>
+</tr>
+<tr>
+<td>10</td>
+<td>2</td>
+<td>Plan spacing in 125 Hz; 0 = no plan</td>
+</tr>
+</tbody>
+</table></div>
+<p>The radio writes octets 0-5 when it saves a channel; the tag rewrite keeps 6-11 (the plan is the <abbr class="gl" tabindex="0" title="The radio&#x27;s programming: channels, zones, contacts, talkgroup lists, DMR ID." data-more="../dev/cps-and-codeplug.html">Codeplug</abbr> Editor's).
+The contact gives the group followed and called (a private contact: an individual call, no group followed). The unit
+ID is the channel's or the radio's (nxdn-codeplug.md 1).</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Codeplug Editor, NXDN channel</td>
+<td>Trunked, Follow every group, Channel plan base, Channel plan spacing</td>
+</tr>
+<tr>
+<td>Radio, channel editor</td>
+<td>Row <strong>Trunk</strong> under Rate: Off, Group, All groups (a press steps through them). Saved with the channel</td>
+</tr>
+<tr>
+<td>Radio, VFO quick menu (NXDN)</td>
+<td>Tile 9 <strong>Trunk</strong> in place of Bright: Off, Grp, All. The <abbr class="gl" tabindex="0" title="Variable frequency oscillator: tuning any frequency by hand instead of a stored channel." data-more="../user/22-glossary.html#t-vfo">VFO</abbr>'s RX frequency is the control channel, its <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> frequency the inbound one, DFA only (no plan), the <abbr class="gl" tabindex="0" title="A DMR group number. Everyone listening to it hears calls to it." data-more="../user/22-glossary.html#t-talkgroup">TG</abbr> tile's group. The value ends in <code>?</code> while not registered and <code>*</code> on a voice channel. Saving the VFO as a channel keeps it</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="5-limits">5. Limits</h2>
+<ul>
+<li>One control channel; no adjacent-site or alternate control channel hunt, no roaming.</li>
+<li>Bursts go out when the radio is ready, not aligned to the outbound frame timing; a site that needs aligned random
+access may miss some (they are sent again).</li>
+<li>No group registration (GRP_REG_REQ), registration clearing, authentication, emergency, data, status or
+short-message services. Late entry into our own granted channel only through the assignment.</li>
+<li>Channel-number sites need the linear plan; a site whose numbers are not linear needs a per-channel table (not
+implemented). The <abbr class="gl" tabindex="0" title="Variable frequency oscillator: tuning any frequency by hand instead of a stored channel." data-more="../user/22-glossary.html#t-vfo">VFO</abbr> has no plan.</li>
+</ul>
+<h2 id="6-diagnostics">6. Diagnostics</h2>
+<p>Run <code>python3 tools/rfoundry_debug.py view --section nxdn_trunk</code> while the channel is on a Type-C site.
+The counters describe the current follower session. Compare two readings while the control channel is on air.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Key (prefix <code>nxdn.trunk.</code>)</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cac_ok</code>, <code>cac_fail</code>, <code>cac_dropped</code></td>
+<td>Valid <abbr class="gl" tabindex="0" title="Cyclic redundancy check: a checksum that detects damaged data." data-more="../dev/glossary.html#t-crc">CRC</abbr>, failed CRC or discarded before the follower received it. A valid CRC with a mismatched RAN also increments <code>nxdn.ran_rejects</code> in the <code>nxdn</code> view</td>
+</tr>
+<tr>
+<td><code>control_hz</code>, <code>listen_hz</code></td>
+<td>Configured control channel and the frequency selected by the follower. These values do not indicate synthesizer lock or useful signal strength</td>
+</tr>
+<tr>
+<td><code>site_known</code>, <code>location</code>, <code>dfa</code>, <code>base</code>, <code>step</code></td>
+<td>SITE_INFO received, its location ID and frequency assignment parameters</td>
+</tr>
+<tr>
+<td><code>assigns</code>, <code>assigned_chan</code>, <code>assigned_hz</code></td>
+<td>Number of voice assignments and the channel number or OFN and frequency derived from the last one (0 Hz: no usable plan)</td>
+</tr>
+<tr>
+<td><code>follows</code>, <code>refusals</code>, <code>reason</code></td>
+<td>Voice assignments accepted and rejected. Last refusal 0: none, 1: no plan, 2: recent call rejoin guard, 3: frequency refused by the receiver</td>
+</tr>
+<tr>
+<td><code>tx_enabled</code></td>
+<td>1 when the follower is configured to register and request voice. Other <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">transmit</abbr> gates still apply</td>
+</tr>
+</tbody>
+</table></div>
+
+		<nav class="prev-next"></nav>
+		<p class="muted small"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/blob/main/docs/spec/nxdn-trunking.md">查看本页源码</a></p>
+	</article>
+	<aside class="doc-toc" aria-label="本页内容">
+		<p class="eyebrow">本页内容</p>
+		<ul><li class="l2"><a href="#1-what-it-does">1. What it does</a></li><li class="l2"><a href="#2-channel-numbers-to-frequencies">2. Channel numbers to frequencies</a></li><li class="l2"><a href="#3-transmitting">3. Transmitting</a></li><li class="l2"><a href="#4-the-codeplug-and-the-radio">4. The codeplug and the radio</a></li><li class="l2"><a href="#5-limits">5. Limits</a></li><li class="l2"><a href="#6-diagnostics">6. Diagnostics</a></li></ul>
+	</aside>
+</div>
+
+</main>
+<footer class="site-footer">
+	<div class="wrap footer-help">
+		<a class="help-card" href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">
+			<span class="icon icon-facebook help-card-icon" aria-hidden="true"></span>
+			<span><strong>加入 RadioFoundry 社区</strong><span class="small muted">在 Facebook 上提问、获取电台使用帮助和最新消息。</span></span>
+		</a>
+		<a class="help-card" href="https://github.com/BH8GCJ/DM32-nxdn-p25/issues/new/choose" target="_blank" rel="noopener">
+			<span class="icon icon-github help-card-icon" aria-hidden="true"></span>
+			<span><strong>发现了错误？希望支持您的电台？</strong><span class="small muted">在 GitHub 上提交问题。</span></span>
+		</a>
+	</div>
+	
+	<div class="wrap footer-row">
+		<p>RadioFoundry 采用 MIT 许可证 · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">源代码</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">社区</a> · <a href="../../docs/index.html">文档</a></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">更新日志</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-11-29T18:55Z">2026-11-29 18:55 UTC</time></p>
+	</div>
+</footer>
+<script type="module" src="../../static/js/site.js?v=403bb52e77"></script>
+
+</body>
+</html>

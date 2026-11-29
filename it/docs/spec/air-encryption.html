@@ -1,0 +1,483 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="it" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voice encryption of the air modes (`CONFIG_AIR_AES`) · RadioFoundry</title>
+<meta name="description" content="Firmware multimodo open source per radio digitali.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RadioFoundry">
+<meta property="og:title" content="Voice encryption of the air modes (`CONFIG_AIR_AES`) · RadioFoundry">
+<meta property="og:description" content="Firmware multimodo open source per radio digitali.">
+<meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/spec/air-encryption.html">
+<meta property="og:locale" content="it_IT">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=403bb52e77">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="Le radio su cui gira RadioFoundry, ognuna con una schermata diversa.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="generator" content="site/build.py e89121e9">
+<link rel="alternate" hreflang="en" href="https://bh8gcj.github.io/DM32-nxdn-p25/en/docs/spec/air-encryption.html">
+<link rel="alternate" hreflang="es" href="https://bh8gcj.github.io/DM32-nxdn-p25/es/docs/spec/air-encryption.html">
+<link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/spec/air-encryption.html">
+<link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/spec/air-encryption.html">
+<link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/spec/air-encryption.html">
+<link rel="icon" href="../../../static/img/icon.svg?v=403bb52e77" type="image/svg+xml">
+<link rel="icon" href="../../../static/img/icon-32.png?v=403bb52e77" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=403bb52e77">
+<link rel="stylesheet" href="../../../static/css/tokens.css?v=403bb52e77">
+<link rel="stylesheet" href="../../../static/css/site.css?v=403bb52e77">
+<script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body class="page-doc" data-root="../../../" data-home="../../../it/" data-gl-more="Altro">
+<a class="skip" href="#main">Vai al contenuto</a>
+<header class="site-header">
+	<div class="wrap header-row">
+		<a class="brand" href="../../../it/index.html">
+			<img src="../../../static/img/icon.svg?v=403bb52e77" alt="" width="28" height="28">
+			<span>Radio<b>Foundry</b></span>
+		</a>
+		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+		<nav id="site-nav" class="site-nav" aria-label="Principale"><a href="../../../it/radios/index.html">Radio</a><a href="../../../it/features/index.html">Funzioni</a><a href="../../../it/flash/index.html">Installa</a><a href="../../../it/codeplug/index.html">Codeplug</a><a href="../../../it/docs/index.html" aria-current="page">Documenti</a><a href="../../../it/screenshots/index.html">Schermate</a><a href="../../../it/tools/index.html">Strumenti</a></nav>
+		<div class="header-tools">
+			<details class="lang-switch"><summary aria-label="Lingua" title="Lingua">IT</summary><nav aria-label="Lingua"><a href="../../../en/docs/spec/air-encryption.html" lang="en" hreflang="en" data-hint="This site is also in English." data-go="View in English" data-no="No, thanks">English</a><a href="../../../es/docs/spec/air-encryption.html" lang="es" hreflang="es" data-hint="Este sitio también está en español." data-go="Ver en español" data-no="No, gracias">Español</a><a href="../../../it/docs/spec/air-encryption.html" aria-current="true" lang="it" hreflang="it" data-hint="Questo sito è disponibile anche in italiano." data-go="Leggi in italiano" data-no="No, grazie">Italiano</a><a href="../../../docs/spec/air-encryption.html" lang="zh" hreflang="zh" data-hint="本站也提供简体中文版。" data-go="查看简体中文版" data-no="不用了，谢谢">简体中文</a></nav></details>
+			<button class="theme-toggle" type="button" aria-label="Passa da chiaro a scuro" title="Passa da chiaro a scuro">◐</button>
+		</div>
+	</div>
+</header>
+<main id="main">
+<div class="wrap doc-layout">
+	<aside class="doc-side" aria-label="Specifiche">
+		<p class="eyebrow"><a href="../../../it/docs/index.html">Documentazione</a> / Specifiche</p>
+		<ul><li><a href="index.html">Specifications</a></li><li><a href="air-encryption.html" aria-current="page">Voice encryption of the air modes (`CONFIG_AIR_AES`)</a></li><li><a href="air-interface.html">Air interface</a></li><li><a href="airband-and-broadcast.html">Air band AM receive and broadcast FM receive</a></li><li><a href="aprs.html">APRS</a></li><li><a href="capabilities.html">Capabilities</a></li><li><a href="channel-modes.html">Channel modes</a></li><li><a href="codec-dm1701.html">DM-1701: hosting the AMBE+2 codec</a></li><li><a href="codec-dm1801pro.html">DM-1801 Pro: the AMBE+2 codec and how it is called</a></li><li><a href="codec-dm32.html">DM-32UV: hosting the AMBE+2 codec</a></li><li><a href="codec-md380.html">MD-380: hosting the AMBE+2 codec</a></li><li><a href="codec-md9600.html">MD-9600: hosting the AMBE+2 codec</a></li><li><a href="codec-mduv380.html">MD-UV380 / MD-UV390: hosting the AMBE+2 codec</a></li><li><a href="codec-placement.html">Codec placement: moving the stock codec to where RadioFoundry wants it</a></li><li><a href="codeplug-native.html">Native codeplug (draft)</a></li><li><a href="codeplug-port.html">Codeplug port: vendor codeplug to RadioFoundry</a></li><li><a href="codeplug-settings.html">Codeplug settings area</a></li><li><a href="codeplug-stock-tyt.html">Stock TYT-family codeplugs</a></li><li><a href="cps-fast.html">Fast codeplug protocol</a></li><li><a href="cps-protocol.html">CPS protocol</a></li><li><a href="crash-log.html">Crash log</a></li><li><a href="debuglink.html">USB debug link</a></li><li><a href="dm32-migration.html">DM-32UV flashing and migration from the vendor firmware</a></li><li><a href="dm32-stock-codeplug.html">DM-32UV stock codeplug</a></li><li><a href="dm32-stock-cps.html">DM-32UV vendor programming protocol (interop facts)</a></li><li><a href="dmr-data.html">DMR data services</a></li><li><a href="dmr-emergency.html">DMR emergency</a></li><li><a href="dmr-modem.html">DMR modem behavior and the `dmr_modem` HAL contract</a></li><li><a href="dmr-roaming.html">DMR repeater roaming</a></li><li><a href="dmr-trunking-codeplug.html">DMR Tier III in the codeplug</a></li><li><a href="dmr-trunking.html">DMR Tier III trunking (mobile station)</a></li><li><a href="dmr-voice.html">DMR voice calls</a></li><li><a href="gotchas.html">Gotchas: DMR modem and radio bring-up</a></li><li><a href="hardware-anytone.html">Anytone AT-D868UV / AT-D878UV / AT-D578UV hardware</a></li><li><a href="hardware-db25d.html">Radioddity DB25-D PRO hardware</a></li><li><a href="hardware-dm1701.html">Baofeng DM-1701 hardware (and its STM32 siblings)</a></li><li><a href="hardware-dm1801pro.html">Baofeng DM-1801 Pro hardware</a></li><li><a href="hardware-dm32.html">Baofeng DM-32UV hardware</a></li><li><a href="hardware-gd88.html">Radioddity GD-88 (Kydera DR-880UV) hardware</a></li><li><a href="hardware-md380.html">TYT MD-380 hardware (MD-390, Retevis RT3, and the &quot;G&quot; GPS models)</a></li><li><a href="hardware-md9600.html">TYT MD-9600 / Retevis RT90 hardware (mobile)</a></li><li><a href="hardware-mduv380.html">TYT MD-UV380 hardware (MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W)</a></li><li><a href="hardware-rt10.html">Retevis RT10 hardware</a></li><li><a href="hrc6000-registers.html">HR_C6000 register reference</a></li><li><a href="iddb-compact.html">Compact DMR ID database (format C)</a></li><li><a href="m17.html">M17</a></li><li><a href="md380-migration.html">MD-380 migration from stock firmware</a></li><li><a href="mdns.html">mDNS and DNS-SD on the USB network link</a></li><li><a href="mmdvm-protocol.html">The MMDVM modem protocol, as a DMR-only radio must speak it</a></li><li><a href="modem-hrc6000.html">HR_C6000 as a DMR modem</a></li><li><a href="modem-hrc7000.html">HR_C7000 as a DMR modem</a></li><li><a href="nand-sectors.html">NOR-like sectors over NAND</a></li><li><a href="nxdn-codeplug.html">NXDN in the codeplug</a></li><li><a href="nxdn-trunking.html">NXDN Type-C trunking</a></li><li><a href="nxdn.html">NXDN</a></li><li><a href="open-firmware-cps.html">Open-firmware CPS interoperability</a></li><li><a href="p25-codeplug.html">P25 in the codeplug</a></li><li><a href="p25-trunking.html">P25 trunking</a></li><li><a href="p25.html">P25</a></li><li><a href="pa-keyup.html">DMR PA key-up</a></li><li><a href="position.html">Position</a></li><li><a href="ppp.html">PPP on the serial host link</a></li><li><a href="qdmr-yaml.html">qdmr YAML codeplug</a></li><li><a href="radio-features.html">Everyday radio features</a></li><li><a href="radios.html">Radios: hardware survey and port plan</a></li><li><a href="rx2-link.html">The second receiver&#x27;s link</a></li><li><a href="settings-store.html">Settings store and safe flash writes</a></li><li><a href="sfr.html">Single frequency repeater (SFR)</a></li><li><a href="snmp.html">SNMP agent</a></li><li><a href="split-duplex.html">Split duplex repeater (two radios as one duplex MMDVM modem)</a></li><li><a href="stub-entry.html">Stub entry</a></li><li><a href="stub-stm32f4.html">STM32F4 flash stub</a></li><li><a href="tcp-services.html">TCP services on the USB network link</a></li><li><a href="tftp.html">TFTP codeplug access on the USB network link</a></li><li><a href="ui.html">The user interface</a></li><li><a href="usb-audio.html">Analog and DMR voice over USB: feasibility and design</a></li><li><a href="usb-network.html">USB network personality and the IP gateway</a></li><li><a href="watchdog.html">Hardware watchdog</a></li><li><a href="ysf-codeplug.html">YSF in the codeplug</a></li><li><a href="ysf.html">YSF (Yaesu System Fusion) / C4FM</a></li><li><a href="zone-share.html">Zone sharing over DMR data</a></li></ul>
+	</aside>
+	<article class="prose doc-body">
+		<p class="notice">Questa pagina non è ancora tradotta; è mostrata in inglese.</p>
+		<div lang="zh"><!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 lyra XE1POC -->
+<h1 id="voice-encryption-of-the-air-modes-config_air_aes">Voice encryption of the air modes (<code>CONFIG_AIR_AES</code>)</h1>
+<p>P25 and NXDN conventional channels can send their voice encrypted with AES-256 and play calls encrypted with the same
+key. <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> supports AES-128, AES-256 and ARC4-40 as privacy key types (8). The AES cipher is in <code>core/crypto</code>
+(FIPS 197, checked against its vectors), the P25 part in <code>core/p25/p25_aes.c</code>
+and <code>p25_call.c</code>, the NXDN part in <code>core/nxdn/nxdn_aes.c</code> and <code>nxdn_call.c</code>. Where the law forbids encryption (amateur
+frequencies in most countries) the owner leaves a channel's key off: nothing here is on until a channel says so.</p>
+<p><strong>Status.</strong> Both keystreams follow the standards' layout. NXDN matches the 32 encrypted voice channels of the
+standard's own test vector (<abbr class="gl" tabindex="0" title="One of the two time slots of a DMR channel, TS1 and TS2." data-more="../user/22-glossary.html#t-timeslot">TS</abbr> 1-D 7.2.1.3); P25 matches the masks OP25 computes for one key and indicator
+(TIA-102.AAAD-A layout). Tested between two instances of this firmware (host tests, two engines and a radio core, both
+modes). Not checked against another maker's radio on air: section 6 lists what that leaves open.</p>
+<h2 id="1-keys-indicators-and-the-settings">1. Keys, indicators and the settings</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Key</td>
+<td>32 octets. Kept in the keyring (4); a channel names one by key ID</td>
+</tr>
+<tr>
+<td>Channel</td>
+<td>Its parameter block says AES on or off and the key ID (2.4, 3.4). Off: the channel is clear, as ever</td>
+</tr>
+<tr>
+<td>No key</td>
+<td>A channel with AES on whose key is not in the keyring plays nothing encrypted and <strong>refuses PTT</strong>: it never sends in the clear instead</td>
+</tr>
+<tr>
+<td>Unique IV</td>
+<td>Output feedback leaks the plaintext if a key is used twice with the same IV. Every transmission takes a fresh one from <code>air_nonce()</code>: AES-256 under the key of <code>epoch (2) / transmission count (4) / time in ms (4) / zeros</code>. The epoch is <code>settings_t.air_epoch</code>, raised by one at each boot, so no start repeats another's; the count restarts at 0 at each boot</td>
+</tr>
+<tr>
+<td>Secrets</td>
+<td>The keyring uses traffic-key records (<a href="channel-modes.html">channel-modes.md</a> 5.4). <abbr class="gl" tabindex="0" title="The radio&#x27;s programming: channels, zones, contacts, talkgroup lists, DMR ID." data-more="../dev/cps-and-codeplug.html">Codeplug</abbr> exports and zone shares omit key material.</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="2-p25-codeplug_kind_p25">2. P25 (<code>CODEPLUG_KIND_P25</code>)</h2>
+<h3 id="21-on-air">2.1 On air</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Algorithm id</td>
+<td><code>0x84</code> (AES-256) or <code>0x81</code> (DES-OFB), in the header (HDU) and in every LDU2's encryption sync</td>
+</tr>
+<tr>
+<td>Key id</td>
+<td>16 bits, in the same places</td>
+</tr>
+<tr>
+<td>Message indicator</td>
+<td>72 bits on air: the first 64 are the cipher's, the last 8 are sent as 0 (and ignored on <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">receive</abbr>). The HDU carries the first superframe's; each LDU2 carries the <strong>next</strong> superframe's</td>
+</tr>
+<tr>
+<td>Next indicator</td>
+<td>The LFSR x^64 + x^62 + x^46 + x^38 + x^27 + x^15 + 1 shifted 64 times: what an LDU2 sends, and what a receiver steps to when an LDU2's encryption sync is lost</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="22-the-keystream">2.2 The keystream</h3>
+<p>Output feedback (SP 800-38A 6.4), key = the channel's, 128-bit IV = the 64-bit indicator followed by the indicator
+stepped once (2.1). The first 16 octets of output are discarded. Then, per superframe:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Stream octets (after the discarded 16)</th>
+<th>Use</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0-10</td>
+<td>Not applied (the interval before the first voice frame)</td>
+</tr>
+<tr>
+<td>11-98</td>
+<td>LDU1 voice frames 1-8, 11 octets each</td>
+</tr>
+<tr>
+<td>99-100</td>
+<td>LDU1 low-speed data (sent clear here: the octets are skipped)</td>
+</tr>
+<tr>
+<td>101-111</td>
+<td>LDU1 voice frame 9</td>
+</tr>
+<tr>
+<td>112-212</td>
+<td>LDU2 the same way: frames 1-8, two LSD octets, frame 9</td>
+</tr>
+</tbody>
+</table></div>
+<p>The 88 bits of a frame (u0-u7 packed first bit first) are XORed <strong>before their <abbr class="gl" tabindex="0" title="Forward error correction: extra bits that let the receiver repair errors without a resend." data-more="../dev/glossary.html#t-fec">FEC</abbr></strong> (the IMBE frame is encoded after,
+as for clear voice), so encrypted voice has the frame structure, status symbols and error correction of clear voice.
+Silence frames sent to fill an LDU are encrypted too.</p>
+<h3 id="23-receive">2.3 Receive</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Case</th>
+<th>What happens</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>AES-256, the key id of the channel's key, the indicator known</td>
+<td>Played, decrypted. The call's fields show as for any call; the call line says <code>AES</code></td>
+</tr>
+<tr>
+<td>Another key id, another algorithm, or no key</td>
+<td>The call is shown, not played: &quot;Encrypted: not played&quot;</td>
+</tr>
+<tr>
+<td>A late entry</td>
+<td>The first LDU2's encryption sync gives the next superframe's indicator: voice plays from the following LDU1. Each LDU2 resynchronizes</td>
+</tr>
+<tr>
+<td>Wrong key</td>
+<td>Noise: the engine cannot tell (there is no check value)</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="24-the-channel-block">2.4 The channel block</h3>
+<p>Bytes 5-7 of the P25 conventional parameter block (<a href="p25-codeplug.html">p25-codeplug.md</a> 2): byte 5 bit 0 AES-256 on, bytes
+6-7 the key ID (little endian). Blocks without them (older <abbr class="gl" tabindex="0" title="The radio&#x27;s programming: channels, zones, contacts, talkgroup lists, DMR ID." data-more="../dev/cps-and-codeplug.html">codeplugs</abbr>) are clear.</p>
+<h3 id="25-legacy-des-ofb-config_p25_des">2.5 Legacy DES-OFB (<code>CONFIG_P25_DES</code>)</h3>
+<p>A conventional P25 Phase 1 memory channel in the <abbr class="gl" tabindex="0" title="Customer programming software: the program that writes the codeplug. RadioFoundry uses qdmr." data-more="../user/04-programming.html">CPS</abbr> can use single DES-OFB and an eight-octet traffic key of
+algorithm <code>0x81</code>. This is for interoperability with legacy systems. NIST withdrew single DES because its
+56 effective key bits provide insufficient protection for modern use. The IV is the first eight octets of
+the <abbr class="gl" tabindex="0" title="Message indicator: the value that changes with each call and keys its encryption. It travels in the PI header." data-more="../dev/glossary.html#t-mi">message indicator</abbr>. Discard the first eight keystream octets, then use the same voice and low-speed-data
+intervals as the AES layout above. The two LDUs start their first voice frames at keystream octets 19 and 120
+(zero-based). The HDU and LDU2 carry the selected algorithm and KID, and the LDU1 marks the call encrypted.</p>
+<p>The channel's parameter block sets both bits 0 and 1 in byte 5. Firmware that understands the selector refuses
+PTT if its DES-OFB feature or the exact typed key is unavailable. The legacy encryption bit remains set for
+older readers that implement the AES guard. Use current firmware and CPS for DES channels, since older
+versions interpret that bit as AES-256 and cannot read the DES selection. AES and clear channel encodings are
+unchanged. Changing the NAC or destination on the radio preserves the CPS selection.</p>
+<p>Host vectors compare voice frames before and after the low-speed-data intervals in both LDUs against OpenSSL
+DES-OFB. Loopback tests exercise encrypted RX and <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> across superframes, matching key IDs and disabled builds.
+Over-the-air interoperability with a second radio is unverified.</p>
+<h2 id="3-nxdn-codeplug_kind_nxdn">3. NXDN (<code>CODEPLUG_KIND_NXDN</code>)</h2>
+<h3 id="31-on-air">3.1 On air</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Cipher type</td>
+<td>3 (AES), in the VCALL</td>
+</tr>
+<tr>
+<td>Key id</td>
+<td>6 bits (0-63), in the VCALL</td>
+</tr>
+<tr>
+<td>IV</td>
+<td>64 bits, in a VCALL_IV (<abbr class="gl" tabindex="0" title="One of the two time slots of a DMR channel, TS1 and TS2." data-more="../user/22-glossary.html#t-timeslot">TS</abbr> 1-A 6.4.1.2: octet 0 type <code>0x03</code>, octets 1-8 the IV; 72 bits, so it fits a SACCH superframe)</td>
+</tr>
+<tr>
+<td>Where the IV goes</td>
+<td>The header frame's second FACCH1: the first session's IV. Then the SACCH alternates: the VCALL in a session's first superframe, a VCALL_IV with the <strong>next</strong> session's IV in its second (TS 1-D 5.4.4.2 (4)). At 9600 bit/s the frames that carry FACCH1 send the VCALL and the next session's VCALL_IV</td>
+</tr>
+</tbody>
+</table></div>
+<h3 id="32-the-keystream">3.2 The keystream</h3>
+<p>TS 1-D 5.3.3 and 5.4.4.2. An <strong>encryption session</strong> is two superframes (8 frames, 32 VCH positions). Its 128-bit IV
+is the session's 64-bit IV (the LFSR seed) followed by the LFSR (2.1's polynomial) shifted 64 times; the next session's
+IV is that shifted LFSR. Output feedback, key = the channel's; the first output block is discarded (TS 1-D 5.3.2.1 e-v,
+which 5.3.3.1 keeps for AES). The stream's bits then go 49 to a VCH position, position n = 4 x frame + VCH, 1568 bits
+(12.25 blocks) a session. The 49 voice bits of a VCH are XORed <strong>before their <abbr class="gl" tabindex="0" title="Forward error correction: extra bits that let the receiver repair errors without a resend." data-more="../dev/glossary.html#t-fec">FEC</abbr></strong>: the receiver corrects the frame
+(Golay) first, decrypts, and encodes the FEC again, so a channel bit error stays one bit. A frame that carries FACCH1
+(9600 bit/s) leaves its four positions unused.</p>
+<h3 id="33-receive">3.3 Receive</h3>
+<p>Played, decrypted, when the call is AES with the channel's key id and the session is known: from the header frame's
+IV, or, for a receiver that joins mid-call, from the first whole VCALL_IV in a SACCH (it ends a session, so the next
+frame starts the session it names: up to two sessions, 1.3 s, are lost). Each later VCALL_IV resynchronizes; a lost
+one is replaced by stepping the LFSR. Another key id or no key: shown as encrypted, not played.</p>
+<h3 id="34-the-channel-block">3.4 The channel block</h3>
+<p>Bytes 3-4 of the NXDN conventional parameter block (<a href="nxdn-codeplug.html">nxdn-codeplug.md</a> 2): byte 3 bit 0 AES-256 on,
+byte 4 the key ID (0-63).</p>
+<h2 id="4-the-keyring">4. The keyring</h2>
+<p>Traffic key records (<a href="channel-modes.html">channel-modes.md</a> 5.4) with <strong>system 0xFF</strong> (none): the radio's own keyring.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Offset</th>
+<th>Size</th>
+<th>Field</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0</td>
+<td>1</td>
+<td>System: 0xFF</td>
+</tr>
+<tr>
+<td>1</td>
+<td>1</td>
+<td>Algorithm: 0x84 for P25, 3 for NXDN, 0x24 for <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> AES-128, 0x25 for DMR AES-256, 0x21 for DMR <abbr class="gl" tabindex="0" title="A fixed voice scrambling from Motorola and Anytone radios. Not encryption." data-more="../user/22-glossary.html#t-basic-privacy">Enhanced Privacy</abbr></td>
+</tr>
+<tr>
+<td>2</td>
+<td>2</td>
+<td>Key ID, little endian</td>
+</tr>
+<tr>
+<td>4</td>
+<td>1</td>
+<td>Flags (0)</td>
+</tr>
+<tr>
+<td>5</td>
+<td>16, 32 or 5</td>
+<td>AES-128, AES-256 or ARC4-40 key</td>
+</tr>
+</tbody>
+</table></div>
+<p>In the <abbr class="gl" tabindex="0" title="The radio&#x27;s programming: channels, zones, contacts, talkgroup lists, DMR ID." data-more="../dev/cps-and-codeplug.html">Codeplug</abbr> Editor, open <strong>Radio → Traffic keys</strong> to enter the algorithm, key ID and key. Enter 32 hexadecimal
+characters for AES-128, 64 for AES-256 or 10 for DMR Enhanced Privacy. The input masks the key. The radio reads the
+matching algorithm, ID and key length when the channel is tuned.</p>
+<h2 id="5-what-the-radio-shows">5. What the radio shows</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Where</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Home and voice PTT</td>
+<td>The padlock marks voice encryption with a key loaded. Home uses the current channel's <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">transmit</abbr> configuration.</td>
+</tr>
+<tr>
+<td>Call line</td>
+<td>A padlock and <code>AES ID 1234 &gt; TG 1</code> for an encrypted call that plays. Otherwise the call says &quot;Encrypted: not played&quot;.</td>
+</tr>
+<tr>
+<td>PTT</td>
+<td>Refused (&quot;refused&quot;) for a channel with AES on and no key in the keyring</td>
+</tr>
+<tr>
+<td>Memory</td>
+<td>32 octets of key and a few of state while an air mode runs, in the memory it already uses (P25: the lent <abbr class="gl" tabindex="0" title="DVSI&#x27;s voice codec used by DMR. Not part of RadioFoundry. Taken from each radio&#x27;s stock firmware." data-more="../dev/codec.html">vocoder</abbr> block); NXDN: 32 octets in its engine</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="6-not-checked-on-air-not-verified-against-others">6. Not checked on air, not verified against others</h2>
+<ul>
+<li><strong>Interoperability.</strong> NXDN matches the standard's test vector bit for bit; P25 matches OP25's reading of
+TIA-102.AAAD-A (not the TIA document's own vectors, which are not public). Neither has met another maker's radio on
+air. What a radio may still do differently: the content of the FACCH1 frames at 9600 bit/s (the standard leaves it
+open), NXDN key IDs above 63, a P25 radio that sends the LSD encrypted.</li>
+<li><strong>NXDN position by counting.</strong> The receiver counts frames from the session start. A frame lost without the framer
+placing it shifts the count until the next VCALL_IV.</li>
+<li><strong>Randomness.</strong> Indicators are unique, not secret and not random; their purpose is to never repeat.</li>
+<li><strong>A key on a radio</strong> is as safe as the radio: the <abbr class="gl" tabindex="0" title="The radio&#x27;s programming: channels, zones, contacts, talkgroup lists, DMR ID." data-more="../dev/cps-and-codeplug.html">codeplug</abbr> holds it in flash.</li>
+<li>The voice quality of an encrypted call, the effect on range and sensitivity, and a live system are untested.</li>
+</ul>
+<h2 id="7-tests">7. Tests</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Test</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>aesTest</code></td>
+<td>AES-128 and AES-256 against FIPS 197 C.1/C.3, and OFB-AES256 against SP 800-38A F.4.5</td>
+</tr>
+<tr>
+<td><code>voiceCipherTest</code></td>
+<td>P25: the <abbr class="gl" tabindex="0" title="Message indicator: the value that changes with each call and keys its encryption. It travels in the PI header." data-more="../dev/glossary.html#t-mi">MI</abbr> LFSR and the 18 frame masks of a superframe against OP25's. NXDN: the 32 VCH of <abbr class="gl" tabindex="0" title="One of the two time slots of a DMR channel, TS1 and TS2." data-more="../user/22-glossary.html#t-timeslot">TS</abbr> 1-D 7.2.1.3 from the TS 1-A tone pattern, the IV LFSR, a corrected channel error, the VCALL_IV layout</td>
+</tr>
+<tr>
+<td><code>p25EngineTestAes</code></td>
+<td>An encrypted call over many superframes in order; a wrong key; another key id; no key; PTT refused without a key; a late entry</td>
+</tr>
+<tr>
+<td><code>dmrAesTest</code></td>
+<td><abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr>: the AES-128 <abbr class="gl" tabindex="0" title="A DMR header that announces encryption with a changing key. RadioFoundry never plays such calls." data-more="../user/22-glossary.html#t-pi-header">PI</abbr> parameters from a stock DM-32UV report and its OpenSSL OFB keystream, three superframes of a public AES-256 recording, a superframe lost and told by the slot counter, <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> to <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr>, late entry (the next MI in the <abbr class="gl" tabindex="0" title="DVSI&#x27;s voice codec used by DMR. Not part of RadioFoundry. Taken from each radio&#x27;s stock firmware." data-more="../dev/codec.html">AMBE</abbr> bits, Golay-corrected)</td>
+</tr>
+<tr>
+<td><code>dmrCallTestAes</code></td>
+<td>DMR through the call stack: the PI header after the voice <abbr class="gl" tabindex="0" title="Link control: the call&#x27;s addressing (source, destination, group or private) that DMR repeats through a voice call." data-more="../dev/glossary.html#t-lc">LC</abbr> headers, encrypted bursts the key decrypts, a receiver with the key ID plays them, another key ID or no key never does, the key ID without its key refuses PTT, late entry (burst F's single block and the superframe's MI fragments start a receiver that never heard the PI header; another key ID or no single block stays silent)</td>
+</tr>
+<tr>
+<td><code>nxdnEngineTestAes</code></td>
+<td>The same at 4800 and 9600 bit/s; the late entry decrypts from the next session, every frame right</td>
+</tr>
+<tr>
+<td><code>radioCoreTestP25</code>, <code>radioCoreTestNxdn</code></td>
+<td>A stored channel with AES and a keyring: plays, another key id is silent, PTT sends encrypted (a far radio with the key hears it, one without does not), a key missing from the keyring refuses PTT</td>
+</tr>
+<tr>
+<td><code>p25CodeplugTest</code>, <code>nxdnCodeplugTest</code>, <code>site/tests/modes.test.mjs</code></td>
+<td>The channel block bytes (shared vectors) and the keyring records</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="8-dmr-privacy">8. DMR privacy</h2>
+<p>In the conventional <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> channel editor, choose <strong>Privacy</strong> and then <strong>Key ID</strong>. <strong>Radio's</strong> inherits the radio-wide
+privacy setting. <strong>Off</strong> sends clear and <strong>Moto Basic</strong> accepts key numbers 1–255. <strong>Moto Enhanced</strong>, <strong>AES-128</strong> and
+<strong>AES-256</strong> use IDs 1–255 from their respective <abbr class="gl" tabindex="0" title="Customer programming software: the program that writes the codeplug. RadioFoundry uses qdmr." data-more="../user/04-programming.html">CPS</abbr> keyrings. Digits can be typed directly for <abbr class="gl" tabindex="0" title="A fixed voice scrambling from Motorola and Anytone radios. Not encryption." data-more="../user/22-glossary.html#t-basic-privacy">Basic Privacy</abbr>. Selecting a private
+method with a missing key blocks PTT. <abbr class="gl" tabindex="0" title="Playing every talkgroup on the timeslot (promiscuous mode; &quot;hear all&quot; in older RadioFoundry builds)." data-more="../user/22-glossary.html#t-digital-monitor">Digital Monitor</abbr> widens <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">receive</abbr> filtering without changing the <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">transmit</abbr> profile.</p>
+<p>Named memories use the existing three-byte extension at <code>0x34</code>. The little-endian markers <code>0x5AA5</code>, <code>0x5AA6</code>,
+<code>0x5AA7</code> and <code>0x5AA8</code> identify AES-256, Basic, Enhanced and Off. AES-128 adds <code>0x5AA9</code> for receive-only channels
+and <code>0x5AAA</code> for channels that can transmit with a matching key. The one-byte key number or ID follows the marker.
+Both AES-128 forms set the base record's receive-only flag so an older build keeps the channel safe. The absent
+marker preserves the radio-wide setting for existing channels. Normal CPS exports leave the selected method and
+keyring references intact and omit the Basic key number and raw traffic keys.</p>
+<h3 id="basic-privacy-and-ras">Basic Privacy and RAS</h3>
+<p>Motorola Basic Privacy uses the existing <abbr class="gl" tabindex="0" title="DVSI&#x27;s voice codec used by DMR. Not part of RadioFoundry. Taken from each radio&#x27;s stock firmware." data-more="../dev/codec.html">AMBE+2</abbr> transform. Key 179 uses table seed <code>0xDCB9</code>. Digital Monitor
+can acquire six sequential voice bursts when RAS invalidates the <abbr class="gl" tabindex="0" title="Link control: the call&#x27;s addressing (source, destination, group or private) that DMR repeats through a voice call." data-more="../dev/glossary.html#t-lc">LC</abbr>. A valid <abbr class="gl" tabindex="0" title="Embedded signaling: the 32 bits in the middle of a voice burst that carry link control." data-more="../dev/glossary.html#t-emb">EMB</abbr> privacy bit stays effective
+through the rest of that call, including burst A, which carries voice sync in place of EMB. The configured Motorola
+Basic key also applies to an unidentified call on the configured <abbr class="gl" tabindex="0" title="A number from 0 to 15 a DMR channel uses. Radios only hear calls with their color code." data-more="../user/22-glossary.html#t-color-code">color code</abbr> and slot when the repeater omits the EMB
+privacy bit. Without signalling an unidentified clear call on the same color code and slot cannot be distinguished
+from Basic Privacy. A burst from another slot or color code never contributes to an active call's privacy state.</p>
+<h3 id="aes-and-enhanced-privacy">AES and Enhanced Privacy</h3>
+<p>AES-128, AES-256 and Enhanced Privacy use the Motorola <abbr class="gl" tabindex="0" title="A DMR header that announces encryption with a changing key. RadioFoundry never plays such calls." data-more="../user/22-glossary.html#t-pi-header">PI header</abbr> and late-entry framing below. Enhanced Privacy uses algorithm <code>0x21</code> or compatible
+<code>0x01</code> on receive. ARC4 uses five key bytes followed by the four big-endian <abbr class="gl" tabindex="0" title="Message indicator: the value that changes with each call and keys its encryption. It travels in the PI header." data-more="../dev/glossary.html#t-mi">MI</abbr> bytes, discards 256 output bytes,
+and consumes seven bytes per frame. The next MI advances 32 times with feedback <code>bit31 XOR bit3 XOR bit1</code>. The three
+algorithms share the burst-position and late-entry checks and use separate keyring entries.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PI header</td>
+<td>Data type 0, once after the voice LC headers: AES-128 algorithm 0x24 (also 0x04 on receive) or AES-256 0x25 (also 0x05 on receive), <abbr class="gl" tabindex="0" title="Feature set ID: the byte that says whether a message is standard or manufacturer specific." data-more="../dev/glossary.html#t-fid">FID</abbr> 0x10, key ID, 32-bit MI, destination, CRC-CCITT masked 0x6969</td>
+</tr>
+<tr>
+<td>Voice LC</td>
+<td>FID 0x10, the privacy service option, as for basic privacy</td>
+</tr>
+<tr>
+<td>IV</td>
+<td>The MI, then 96 more bits of its LFSR x^32 + x^22 + x^2 + x + 1</td>
+</tr>
+<tr>
+<td>Keystream</td>
+<td>AES-128 or AES-256 OFB, the first block discarded; 126 octets a superframe, 7 for each of its 18 frames, the first 49 bits XORed onto the frame's voice bits before their <abbr class="gl" tabindex="0" title="Forward error correction: extra bits that let the receiver repair errors without a resend." data-more="../dev/glossary.html#t-fec">FEC</abbr> (RX corrects the frame first)</td>
+</tr>
+<tr>
+<td>Next superframe</td>
+<td>The MI shifted 32 times through the same LFSR</td>
+</tr>
+<tr>
+<td>TX MI</td>
+<td>From <code>air_nonce()</code> (1), never 0</td>
+</tr>
+<tr>
+<td>Single block (burst F)</td>
+<td>The key ID in bits 10-3 and the algorithm's low 3 in bits 2-0, with single-burst <abbr class="gl" tabindex="0" title="Block product turbo code: the error correction on DMR headers and control blocks." data-more="../dev/glossary.html#t-bptc">BPTC</abbr> (B.2.2.2). A matching algorithm and key ID takes priority over an ambiguous reverse-channel decode during receive.</td>
+</tr>
+<tr>
+<td>Late-entry MI</td>
+<td>Each superframe's AMBE frames carry the NEXT superframe's MI in their least significant bits (four per frame): three Golay(24,12) words hold the 32-bit MI and a 4-bit <abbr class="gl" tabindex="0" title="Cyclic redundancy check: a checksum that detects damaged data." data-more="../dev/glossary.html#t-crc">CRC</abbr> (x^4 + x + 1, inverted). Bursts A-C carry the words' first halves, D-F the second halves</td>
+</tr>
+<tr>
+<td>RX</td>
+<td>A PI header with our key ID starts the keystream; another key ID or algorithm stops it, and the call is not played. Superframes lost are counted by the modem's slot counter (up to 64); a call back after a fade keeps its keystream. A frame that is silence on air, or whose C0 word fails, plays as silence. Late entry: a call joined after its PI header starts from burst F's single block (the configured algorithm and key ID) and the superframe's MI fragments, from the next superframe on; the superframe the fragments came in stays silent. A single block with another key ID or algorithm, or none, leaves the call unplayed</td>
+</tr>
+<tr>
+<td>No key</td>
+<td>The key ID set and no keyring key for it: calls with that key ID are not played and PTT is refused</td>
+</tr>
+</tbody>
+</table></div>
+<p>AES-256 was checked against a public recording over 10 superframes. For AES-128, a stock radio report supplied
+ALG 0x24, key ID 98 and the PI and late-entry parameters. The host tests compare the derived keystream with OpenSSL
+and simulate both receive paths. Over-the-air interoperability of this build remains unverified. <a href="https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/47#issuecomment-7050380617">Stock capture report</a></p>
+</div>
+		<nav class="prev-next"></nav>
+		<p class="muted small"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/blob/main/docs/spec/air-encryption.md">Vedi il sorgente di questa pagina</a></p>
+	</article>
+	<aside class="doc-toc" aria-label="In questa pagina">
+		<p class="eyebrow">In questa pagina</p>
+		<ul><li class="l2"><a href="#1-keys-indicators-and-the-settings">1. Keys, indicators and the settings</a></li><li class="l2"><a href="#2-p25-codeplug_kind_p25">2. P25 (CODEPLUG_KIND_P25)</a></li><li class="l3"><a href="#21-on-air">2.1 On air</a></li><li class="l3"><a href="#22-the-keystream">2.2 The keystream</a></li><li class="l3"><a href="#23-receive">2.3 Receive</a></li><li class="l3"><a href="#24-the-channel-block">2.4 The channel block</a></li><li class="l3"><a href="#25-legacy-des-ofb-config_p25_des">2.5 Legacy DES-OFB (CONFIG_P25_DES)</a></li><li class="l2"><a href="#3-nxdn-codeplug_kind_nxdn">3. NXDN (CODEPLUG_KIND_NXDN)</a></li><li class="l3"><a href="#31-on-air">3.1 On air</a></li><li class="l3"><a href="#32-the-keystream">3.2 The keystream</a></li><li class="l3"><a href="#33-receive">3.3 Receive</a></li><li class="l3"><a href="#34-the-channel-block">3.4 The channel block</a></li><li class="l2"><a href="#4-the-keyring">4. The keyring</a></li><li class="l2"><a href="#5-what-the-radio-shows">5. What the radio shows</a></li><li class="l2"><a href="#6-not-checked-on-air-not-verified-against-others">6. Not checked on air, not verified against others</a></li><li class="l2"><a href="#7-tests">7. Tests</a></li><li class="l2"><a href="#8-dmr-privacy">8. DMR privacy</a></li><li class="l3"><a href="#basic-privacy-and-ras">Basic Privacy and RAS</a></li><li class="l3"><a href="#aes-and-enhanced-privacy">AES and Enhanced Privacy</a></li></ul>
+	</aside>
+</div>
+
+</main>
+<footer class="site-footer">
+	<div class="wrap footer-help">
+		<a class="help-card" href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">
+			<span class="icon icon-facebook help-card-icon" aria-hidden="true"></span>
+			<span><strong>Unisciti alla comunità RadioFoundry</strong><span class="small muted">Domande, aiuto con la tua radio e novità, su Facebook.</span></span>
+		</a>
+		<a class="help-card" href="https://github.com/BH8GCJ/DM32-nxdn-p25/issues/new/choose" target="_blank" rel="noopener">
+			<span class="icon icon-github help-card-icon" aria-hidden="true"></span>
+			<span><strong>Hai trovato un bug? Vuoi che la tua radio sia supportata?</strong><span class="small muted">Apri una segnalazione su GitHub.</span></span>
+		</a>
+	</div>
+	
+	<div class="wrap footer-row">
+		<p>RadioFoundry ha licenza MIT · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">Codice sorgente</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">Comunità</a> · <a href="../../../it/docs/index.html">Documenti</a></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-11-29T18:55Z">2026-11-29 18:55 UTC</time></p>
+	</div>
+</footer>
+<script type="module" src="../../../static/js/site.js?v=403bb52e77"></script>
+
+</body>
+</html>
