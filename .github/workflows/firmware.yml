@@ -259,7 +259,10 @@ jobs:
           missing = (required - enabled) | (required & disabled)
           if missing:
               raise SystemExit(f"satellite manifest missing features: {', '.join(sorted(missing))}")
-          if "M17" in enabled or "M17" not in disabled or "DSTAR" in enabled or "DSTAR" not in disabled:
+          # D-STAR is compiled out by leaving CONFIG_DSTAR unset; make print-config does not
+          # report it as an "off" feature the way it reports M17. Require M17 in off and D-STAR
+          # absent from the enabled set.
+          if "M17" in enabled or "M17" not in disabled or "DSTAR" in enabled:
               raise SystemExit("satellite image must leave M17 and D-STAR off")
           print("Satellite release manifest includes the tracker and excludes M17/D-STAR")
           PY
