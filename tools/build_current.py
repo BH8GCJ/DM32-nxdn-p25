@@ -283,10 +283,10 @@ def prepare(tree, dstar=False):
 	run('python3', ROOT / 'tools/adapt_portrait_ui.py', tree)
 	# Host tests link ui_svc_radio.c without radio_task.c; weak fallback for the new caller-text query.
 	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-rx-host-stub.patch', cwd=tree)
-	# Host tests link ui_screens.c without radio_am.c; the firmware definition is strong.
-	run('git', 'apply', '--binary', PATCH_DIR / 'host-am-stub.patch', cwd=tree)
 	# Portrait DMR/YSF calls render on Home; keep the host flow expectations aligned.
 	run('git', 'apply', '--binary', PATCH_DIR / 'portrait-ui-test-skips.patch', cwd=tree)
+	# The gfx tests link ui_screens.c without ui_app.c; provide the two UI service stubs and radio_am.c.
+	run('git', 'apply', '--binary', PATCH_DIR / 'gfx-test-radio-am.patch', cwd=tree)
 	# Chinese polish touches strings added by rssi-graph and monitor-scan, so it goes after them.
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
 	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.
