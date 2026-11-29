@@ -283,8 +283,6 @@ def prepare(tree, dstar=False):
 	run('python3', ROOT / 'tools/adapt_portrait_ui.py', tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'issue-fixes-nov29.patch', cwd=tree)
 	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'satellite-tracking.patch', cwd=tree)
-	# Host tests link ui_svc_radio.c without radio_task.c; weak fallback for the new caller-text query.
-	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-rx-host-stub.patch', cwd=tree)
 	# Portrait DMR/YSF calls render on Home; keep the host flow expectations aligned.
 	run('git', 'apply', '--binary', PATCH_DIR / 'portrait-ui-test-skips.patch', cwd=tree)
 	# The gfx tests link ui_screens.c without ui_app.c; provide the two UI service stubs and radio_am.c.
