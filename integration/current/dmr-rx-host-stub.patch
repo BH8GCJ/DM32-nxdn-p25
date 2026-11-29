@@ -1,0 +1,16 @@
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -42,6 +42,13 @@
+ 
+ 
+ #if CONFIG_DMR
++// Host tests link this file without radio_task.c; the firmware's strong definition wins.
++__attribute__((weak)) bool radio_dmr_caller_text(uint32_t src, char *out, size_t len)
++{
++	(void)src; (void)out; (void)len;
++	return false;
++}
++
+ bool ui_svc_dmr_caller_text(uint32_t src, char *out, size_t len)
+ {
+ 	return radio_dmr_caller_text(src, out, len);

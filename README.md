@@ -31,10 +31,12 @@ this branch's changes in [`integration/current/base.patch`](integration/current/
 ## CHIRP programming
 
 The community shares a beta driver for [PocketCHIRP](https://pocketchirp.com)
-and [desktop CHIRP](https://chirpmyradio.com). Download
-[`pc_dm32uv_multimode.py`](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/116#issuecomment-7207860534)
-and select the **PC-DM-32UV Multimode** model. The driver version was prepared
-with firmware `8ec4a85d`. Keep a copy of the codeplug before writing to the radio.
+and [desktop CHIRP](https://chirpmyradio.com).
+
+- **Latest driver (29 November 2026):** [`pc_dm32uv_multimode.py`](https://github.com/user-attachments/files/35578823/pc_dm32uv_multimode.py), posted by @mjwgeek in [issue #152](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/152). The PocketCHIRP update is pending from its author.
+- **Previous version:** [driver with the name fix](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/116#issuecomment-7207860534), prepared with firmware `8ec4a85d`.
+
+In desktop CHIRP, enable Developer Mode (Help → Developer Mode) and load the Python file with File → Load Module. Look for the **PC-DM-32UV Multimode** model. The updated driver is an external contribution and has not yet been validated in this repository with the current firmware. Keep a codeplug backup and test reading first, before writing to the radio.
 
 ## RSSI graph
 

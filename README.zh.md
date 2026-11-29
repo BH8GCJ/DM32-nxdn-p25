@@ -31,10 +31,12 @@ VFO 可接收 88 MHz 以上、108 MHz 以下的**商用 FM**。要收听 **105.7
 ## 使用 CHIRP 编程
 
 社区提供了一个测试版驱动，适用于 [PocketCHIRP](https://pocketchirp.com)
-和 [桌面版 CHIRP](https://chirpmyradio.com)。下载
-[`pc_dm32uv_multimode.py`](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/116#issuecomment-7207860534)，
-然后选择 **PC-DM-32UV Multimode** 型号。该驱动版本基于固件 `8ec4a85d` 准备。
-写入电台前请先备份 codeplug。
+和 [桌面版 CHIRP](https://chirpmyradio.com)。
+
+- **最新驱动（2026 年 11 月 29 日）：** [`pc_dm32uv_multimode.py`](https://github.com/user-attachments/files/35578823/pc_dm32uv_multimode.py)，由 @mjwgeek 在 [issue #152](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/152) 发布。PocketCHIRP 更新仍待作者发布。
+- **上一版：** [带名称修复的驱动](https://github.com/donttellmeimcute/DM32-nxdn-p25/issues/116#issuecomment-7207860534)，基于固件 `8ec4a85d` 准备。
+
+在桌面版 CHIRP 中，打开“帮助 → 开发者模式”，再用“文件 → 载入模块”加载该 Python 文件，然后选择 **PC-DM-32UV Multimode** 型号。该驱动是外部贡献，尚未在本仓库中用当前固件验证。写入电台前请先备份 codeplug，并先测试读取。
 
 ## RSSI 曲线
 
