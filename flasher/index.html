@@ -13,11 +13,11 @@
 <meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/flasher/">
 <meta property="og:locale" content="zh_CN">
 <meta name="generator" content="site/build_dm32.py (RadioFoundry site generator) e89121e9">
-<link rel="icon" href="static/img/favicon-lyra.png?v=9d76eb6877" type="image/png" sizes="180x180">
-<link rel="apple-touch-icon" href="static/img/favicon-lyra.png?v=9d76eb6877">
-<link rel="stylesheet" href="static/css/tokens.css?v=9d76eb6877">
-<link rel="stylesheet" href="static/css/site.css?v=9d76eb6877">
-<link rel="stylesheet" href="static/css/station.css?v=9d76eb6877">
+<link rel="icon" href="static/img/favicon-lyra.png?v=4023a74624" type="image/png" sizes="180x180">
+<link rel="apple-touch-icon" href="static/img/favicon-lyra.png?v=4023a74624">
+<link rel="stylesheet" href="static/css/tokens.css?v=4023a74624">
+<link rel="stylesheet" href="static/css/site.css?v=4023a74624">
+<link rel="stylesheet" href="static/css/station.css?v=4023a74624">
 <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body class="page-home" data-root="" data-home="" data-gl-more="更多">
@@ -25,7 +25,7 @@
 <header class="site-header">
 	<div class="wrap header-row">
 		<a class="brand" href="index.html">
-			<img class="brand-avatar" src="static/img/lyra.png?v=9d76eb6877" alt="" width="36" height="36">
+			<img class="brand-avatar" src="static/img/lyra.png?v=4023a74624" alt="" width="36" height="36">
 			<span>DM32 <b>Web CPS &amp; Flasher</b></span>
 		</a>
 		<div class="header-tools">
@@ -34,7 +34,7 @@
 			<button class="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav">菜单</button>
 		</div>
 		<nav id="site-nav" class="site-nav" aria-label="主导航">
-			<a href="index.html" aria-current="page">首页</a><a href="flash/index.html">安装</a><a href="codeplug/index.html">电台频率</a>
+			<a href="index.html" aria-current="page">首页</a><a href="flash/index.html">安装</a><a href="codeplug/index.html">写频</a>
 		</nav>
 	</div>
 </header>
@@ -44,10 +44,10 @@
 		<div class="hero-copy">
 			<p class="eyebrow">Baofeng DM-32UV</p>
 			<h1>DM32 写频与刷写器</h1>
-			<p class="lead">在浏览器里刷写 DM-32UV 固件、备份和恢复电台、编辑信道与中文信道名。</p>
+			<p class="lead">在浏览器中刷写 DM-32UV 固件、备份和恢复电台数据，编辑信道与中文信道名。</p>
 			<div class="actions">
 				<a class="btn btn-primary" href="flash/index.html">开始刷写 <span aria-hidden="true">→</span></a>
-				<a class="btn btn-ghost" href="codeplug/index.html">配置文件编辑器</a>
+				<a class="btn btn-ghost" href="codeplug/index.html">写频编辑器</a>
 			</div>
 			<p class="hero-requirements">需要桌面版 Chrome 或 Edge（Web Serial）以及电台的写频线。</p>
 		</div>
@@ -82,12 +82,12 @@
 	<div class="home-tools">
 		<a class="tool-card" href="flash/index.html">
 			<h3>刷写器</h3>
-			<p>安装或更新固件、备份电台、恢复备份，或试用模拟器。</p>
+			<p>安装或更新固件、备份和恢复电台，或试用模拟器。</p>
 			<span class="tool-arrow" aria-hidden="true">→</span>
 		</a>
 		<a class="tool-card" href="codeplug/index.html">
-			<h3>配置文件编辑器</h3>
-			<p>读写信道、区域、联系人、AES-256 密钥和 DMR ID 数据库。导入或导出文件，离线编辑。</p>
+			<h3>写频编辑器</h3>
+			<p>读写信道、区域、联系人、AES-256 密钥和 DMR ID 数据库；可导入导出文件，也可离线编辑。</p>
 			<span class="tool-arrow" aria-hidden="true">→</span>
 		</a>
 	</div>
@@ -113,7 +113,7 @@
 			<li>按住 PTT 和 SK1，同时打开电台。</li>
 			<li>绿色 LED 表示电台进入更新模式。</li>
 		</ol>
-		<p class="small muted">刷写器会在每一步提示如何操作电台。通常按提示关机再开机即可；更新模式是工厂引导程序的备用方式。</p>
+		<p class="small muted">刷写器会在每一步提示如何操作。通常按提示关机再开机即可；更新模式是工厂引导程序的备用入口。</p>
 	</div>
 	<div class="setup-card">
 		<h2>AMBE 编解码器从哪里来</h2>
@@ -123,7 +123,7 @@
 	<details class="project-credits">
 		<summary>致谢</summary>
 		<ul>
-			<li><a href="https://github.com/radiofoundry/radiofoundry">RadioFoundry</a> — 原始网页刷写器和配置文件编辑器（MIT，The RadioFoundry Authors）。</li>
+			<li><a href="https://github.com/radiofoundry/radiofoundry">RadioFoundry</a> — 原始网页刷写器和写频编辑器（MIT，The RadioFoundry Authors）。</li>
 			<li><a href="https://github.com/tylerwatt12/Open25-DM32">Open25-DM32</a> — 固件基础（GPL-3.0）。</li>
 			<li><a href="https://github.com/BH8GCJ/DM32-nxdn-p25">DM32-nxdn-p25 (lyra XE1POC)</a> — P25/NXDN 派生版本，以及本站的改编。</li>
 		</ul>
@@ -135,10 +135,10 @@
 	
 	<div class="wrap footer-row">
 		<p>RadioFoundry 采用 MIT 许可证 · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">源代码</a></p>
-		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">更新日志</a> · e89121e9-dirty · <time datetime="2026-11-29T19:52Z">2026-11-29 19:52 UTC</time></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">更新日志</a> · e89121e9-dirty · <time datetime="2026-11-29T19:59Z">2026-11-29 19:59 UTC</time></p>
 	</div>
 </footer>
-<script type="module" src="static/js/site.js?v=9d76eb6877"></script>
+<script type="module" src="static/js/site.js?v=4023a74624"></script>
 
 </body>
 </html>
