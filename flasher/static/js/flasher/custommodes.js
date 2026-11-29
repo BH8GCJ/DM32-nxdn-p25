@@ -3,10 +3,10 @@
 const modules = [
 	["p25", "P25"], ["nxdn", "NXDN"], ["ysf", "YSF (System Fusion)"], ["m17", "M17"],
 	["dstar", "D-STAR"], ["aprs", "APRS"], ["mdc1200", "MDC-1200"], ["rssi-graph", "RSSI"],
-	["monitor-scan", "Monitor Scan", true], ["cw", "CW", true],
+	["monitor-scan", "Monitor Scan", true], ["cw", "CW", true], ["satellite", "Satellite", true],
 ];
 
-const feature = (id) => id.toUpperCase().replaceAll("-", "_");
+const feature = (id) => id === "satellite" ? "SATELLITE_TLE" : id.toUpperCase().replaceAll("-", "_");
 const featureSet = (value) => new Set(Array.isArray(value) ? value : String(value ?? "").split(","));
 
 // Old firmware doesn't know these options. Updates keep a tool on only when
@@ -25,13 +25,14 @@ export function availableModules(releases) {
 }
 
 export function moduleMissingDependency(id, omitted) {
-	return (id === "dstar" && omitted.has("p25")) ||
-		(id === "m17" && ["p25", "nxdn", "ysf"].every((mode) => omitted.has(mode))) ||
+	const satellite = !omitted.has("satellite");
+	return (id === "dstar" && (omitted.has("p25") || satellite)) ||
+		(id === "m17" && (satellite || ["p25", "nxdn", "ysf"].every((mode) => omitted.has(mode)))) ||
 		(id === "mdc1200" && omitted.has("aprs"));
 }
 
 export const moduleEnabled = (id, omitted) => !omitted.has(id) && !moduleMissingDependency(id, omitted);
-export const isStandardPreset = (id) => ["full", "multimode", "dmr-fm"].includes(id);
+export const isStandardPreset = (id) => ["full", "multimode", "dmr-fm", "experimental", "satellite"].includes(id);
 
 export function customFirmwareRelease(releases, omitted) {
 	return releases.find((release) => {

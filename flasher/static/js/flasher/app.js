@@ -1250,6 +1250,10 @@ function customFirmwareOptions(redraw) {
 			onchange: () => {
 				if (input.checked) S.omittedModules.delete(id);
 				else S.omittedModules.add(id);
+				if (id === "satellite" && input.checked) {
+					S.omittedModules.add("m17");
+					S.omittedModules.add("dstar");
+				}
 				S.firmware = null;
 				S.build = null;
 				S.c7want = null;
@@ -1265,7 +1269,7 @@ function customFirmwareOptions(redraw) {
 	const own = h("details", { class: "small", open: !precompiled },
 		h("summary", {}, t("flash.build.self_title")),
 		h("p", {}, t("flash.preset.custom_help"), " ",
-			h("a", { href: "https://github.com/donttellmeimcute/DM32-nxdn-p25#compilar" }, t("flash.preset.instructions"))),
+			h("a", { href: "https://github.com/BH8GCJ/DM32-nxdn-p25#compilar" }, t("flash.preset.instructions"))),
 		h("pre", {}, h("code", {}, cmd)), ownFirmwareFields(redraw));
 	return h("div", {},
 		h("fieldset", {}, h("legend", {}, t("flash.preset.modules")), controls),
