@@ -12,7 +12,7 @@ static bool probe(void *v,uint32_t gen,uint16_t enabled) { struct mock_radio *m=
 static void session_tests(void) {
     struct mc_session s={0}; struct mock_radio m={0};
     const struct mc_radio_ops ops={acquire,restore,release,tune,probe,band,0};
-    struct mc_cfg c={146000000,146025000,12500,25,75,300,-75,1u<<MC_DMR,MC_BOTH};
+    struct mc_cfg c={.lo=146000000,.hi=146025000,.step=12500,.settle=25,.dwell=75,.verify=300,.threshold=-75,.enabled=1u<<MC_DMR,.filter=MC_BOTH};
     m.reject=true;
     assert(mc_session_start(&s,&c,0,&ops,&m)==MC_STOP && !m.lock && !m.tunes);
     m.reject=false;
@@ -40,7 +40,16 @@ static void session_tests(void) {
 }
 int main(void) {
     session_tests();
-    struct mc_scan s={0}; struct mc_cfg c={146000000,146025000,12500,25,75,300,-75,(1u<<MC_FM)|(1u<<MC_DMR),MC_BOTH};
+    struct mc_scan ls={0};
+    struct mc_cfg lc={.lo=146000000,.hi=146025000,.step=10,.settle=25,.dwell=75,.verify=300,.threshold=-75,.filter=MC_BOTH,
+        .list_count=4,.list={146025000,146000000,146012500,146006250}};
+    assert(mc_start(&ls,&lc,0,band,NULL)==MC_TUNE && ls.hz==146025000);
+    assert(mc_advance(&ls,100,band,NULL)==MC_TUNE && ls.hz==146000000);
+    assert(mc_advance(&ls,200,band,NULL)==MC_TUNE && ls.hz==146006250);
+    assert(mc_advance(&ls,300,band,NULL)==MC_TUNE && ls.hz==146025000);
+    lc.list_count=MC_LIST_MAX+1u;
+    assert(mc_start(&ls,&lc,400,band,NULL)==MC_STOP);
+    struct mc_scan s={0}; struct mc_cfg c={.lo=146000000,.hi=146025000,.step=12500,.settle=25,.dwell=75,.verify=300,.threshold=-75,.enabled=(1u<<MC_FM)|(1u<<MC_DMR),.filter=MC_BOTH};
     assert(mc_start(&s,&c,0,band,NULL)==MC_TUNE && s.hz==146000000);
     struct mc_sample a={s.tune_id,-55,MC_DMR,true};
     assert(mc_poll(&s,24,a,band,NULL)==MC_IDLE);

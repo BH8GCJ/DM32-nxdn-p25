@@ -14,7 +14,8 @@
 #include "ambe_wire.h"
 #include "dv_engine.h"
 
-#define QUEUE 8u
+#define QUEUE 16u // retain mic frames during simplex acquisition and the protected header
+#define SIMPLEX_ACQUIRE_MS 120u
 #define PCM_PERIOD_US (AUDIO_BLOCK_MS * 1000u)
 #define MAX_CODEC_DEBT_US (2u * PCM_PERIOD_US)
 #define STACK_BYTES 8192u
@@ -40,7 +41,6 @@ typedef struct {
 	bool streaming, sending, codec_slow;
 	uint8_t source[8];
 	dstar_header_t header;
-	bool route_ok;
 } dstar_radio_t;
 
 static const hal_audio_t *audio;
@@ -250,7 +250,7 @@ bool radio_dstar_running(void)
 	return radio != NULL;
 }
 
-void radio_dstar_begin(const channel_t *channel, uint16_t number)
+void radio_dstar_begin(void)
 {
 	static const dstar_engine_hooks_t hooks = { .rx = { start, voice, end }, .tx_voice = tx_voice };
 	radio_dstar_end();
@@ -272,7 +272,6 @@ void radio_dstar_begin(const channel_t *channel, uint16_t number)
 	radio = &own;
 #endif
 	memset(radio, 0, sizeof(*radio));
-	radio->route_ok = dstar_channel_route(number, channel, &radio->header);
 	if (!dstar_engine_open(&radio->engine, board.air, &hooks, radio))
 		radio_dstar_end();
 }
@@ -287,6 +286,11 @@ void radio_dstar_end(void)
 #ifdef HAL_VOCODER_WINDOW
 	board.vocoder->reclaim_window();
 #endif
+}
+
+bool radio_dstar_set_tx_route(const channel_t *channel, uint16_t number)
+{
+	return radio && dstar_channel_route(number, channel, &radio->header);
 }
 
 bool radio_dstar_poll(radio_dstar_view_t *view)
@@ -305,6 +309,15 @@ bool radio_dstar_poll(radio_dstar_view_t *view)
 			v.source[i] = LOAD(r->source[i]);
 		for (unsigned i = 8; i != 0 && v.source[i - 1] == ' '; i--)
 			v.source[i - 1] = '\0';
+	}
+	if (r && LOAD(r->keyed)) {
+		const uint8_t *ur = r->header.ur;
+		unsigned first = 0, end = sizeof r->header.ur;
+		while (first < end && ur[first] == ' ')
+			first++;
+		while (end > first && ur[end - 1] == ' ')
+			end--;
+		memcpy(v.destination, ur + first, end - first);
 	}
 	bool changed = memcmp(view, &v, sizeof(v)) != 0;
 	*view = v;
@@ -327,7 +340,7 @@ static bool tx_prepare(void)
 {
 	dstar_radio_t *r = radio;
 	char name[CODEPLUG_NAME_LEN + 1];
-	if (!r || !r->route_ok)
+	if (!r)
 		return false;
 	codeplug_radio_name(name);
 	if (!callsign(r->header.my, name))
@@ -335,6 +348,8 @@ static bool tx_prepare(void)
 	pause(r);
 	STORE(r->rx.tail, LOAD(r->rx.head));
 	STORE(r->tx_gen, (uint8_t)(LOAD(r->tx_gen) + 1u));
+	if (!(r->header.flags[0] & DSTAR_FLAG_REPEATER))
+		air_session_tx_preamble(&r->engine.session, DSTAR_IDLE_DIBITS, SIMPLEX_ACQUIRE_MS);
 	return dstar_engine_prime(&r->engine, &r->header);
 }
 

@@ -119,6 +119,30 @@ def check_frames(mode, capture, output):
     return counts, matched
 
 
+def check_dstar_slow_headers(frames, opening):
+    """Reassemble late-entry headers using only the independent receiver's DV output."""
+    stream = [payload[9:12] for _, payload in frames]
+    sync = bytes.fromhex("552d16")
+    mask = bytes.fromhex("704f93")
+    checked = 0
+    for i, field in enumerate(stream):
+        if field != sync or i + 20 >= len(stream):
+            continue
+        fields = stream[i + 1:i + 21]
+        data = bytes(b ^ mask[j] for field in fields for j, b in enumerate(field))
+        header = bytearray()
+        for pos in range(0, 54, 6):
+            length = 1 if pos == 48 else 5
+            if data[pos] != 0x50 + length:
+                raise SystemExit("D-STAR: invalid slow-data header fragment")
+            header.extend(data[pos + 1:pos + length + 1])
+        if header != opening or data[54:] != b"\x66" * 6:
+            raise SystemExit("D-STAR: repeated header/PFCS differs from the decoded opening")
+        checked += 1
+    if checked < 2:
+        raise SystemExit("D-STAR: expected two complete late-entry headers")
+
+
 def validate(mode, directory):
     capture = directory / f"{mode}.bin"
     receiver = directory / ("mmdvm-m17" if mode == "m17" else "mmdvm-iq")
@@ -128,6 +152,17 @@ def validate(mode, directory):
     if mode == "dstar":
         if counts["dstar-header"] != 1 or counts["dstar-end"] != 1 or counts["dstar-voice"] < 10:
             raise SystemExit("D-STAR: missing header, voice or end-of-transmission")
+        opening = next(bytes.fromhex(line.split()[1]) for line in output.splitlines() if line.startswith("dstar-header "))
+        check_dstar_slow_headers(frames, opening[:41])
+        # A simplex receiver starts demodulating after the transmitter is already keyed.
+        # Start a fresh decoder without the first 100 ms of queued symbols.
+        late = directory / "dstar-delayed.bin"
+        late.write_bytes(capture.read_bytes()[4800 * 100 // 1000:])
+        result = subprocess.check_output([receiver, mode, late], text=True, timeout=30)
+        delayed_headers = [bytes.fromhex(line.split()[1]) for line in result.splitlines()
+                           if line.startswith("dstar-header ")]
+        if delayed_headers != [opening]:
+            raise SystemExit("D-STAR: delayed simplex acquisition lost the opening RF header")
     elif mode == "m17":
         if counts["m17-link"] != 1 or counts["m17-end"] != 1 or counts["m17-voice"] < 10:
             raise SystemExit("M17: missing link setup, voice or end-of-transmission")

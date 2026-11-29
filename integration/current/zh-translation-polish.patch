@@ -91,13 +91,16 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_menus.c
  msgctxt "MSCAN_CONTINUE"
-@@ -3782,12 +3782,12 @@
+@@ -3782,7 +3782,7 @@
  #: core/ui/ui_menus.c
  msgctxt "MORSE_TOOL_REFUSED"
- msgid "Need idle narrow FM for RX"
--msgstr "FM 12.5 kHz 空闲"
-+msgstr "需空闲的 FM 12.5 kHz 才能接收"
+ msgid "Need idle FM; check TX permissions"
+-msgstr "FM 空闲并允许发射"
++msgstr "需空闲 FM 且允许发射"
  
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_RF_STATUS"
+@@ -3817,7 +3817,7 @@
  #: core/ui/ui_menus.c
  msgctxt "MORSE_TOOL_KEY_HINT"
  msgid "Hold Monitor for local tone"
@@ -106,7 +109,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_menus.c
  msgctxt "MORSE_TOOL_LOCAL"
-@@ -3807,7 +3807,7 @@
+@@ -3837,7 +3837,7 @@
  #: core/ui/ui_menus.c
  msgctxt "MORSE_TOOL_TEXT"
  msgid "Decoded text"
@@ -115,7 +118,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_menus.c
  msgctxt "MORSE_TOOL_SPEED"
-@@ -3817,12 +3817,12 @@
+@@ -3847,12 +3847,12 @@
  #: core/ui/ui_menus.c
  msgctxt "MORSE_TOOL_PITCH"
  msgid "Sidetone"
@@ -130,7 +133,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_menus.c
  msgctxt "MORSE_TOOL_CQ"
-@@ -4340,12 +4340,12 @@
+@@ -4375,12 +4375,12 @@
  #: core/ui/ui_menus.c
  msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
  msgid "Key type"
@@ -145,7 +148,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_menus.c
  msgctxt "SET_LABEL_AUTO_LOCK"
-@@ -4390,7 +4390,7 @@
+@@ -4425,7 +4425,7 @@
  #: core/ui/ui_menus.c
  msgctxt "SET_LABEL_SEND_IN_DMR_CALLS"
  msgid "Send in DMR calls"
@@ -154,7 +157,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_menus.c
  msgctxt "SET_LABEL_HOTSPOT_ALLOWED"
-@@ -4410,7 +4410,7 @@
+@@ -4445,7 +4445,7 @@
  #: core/ui/ui_menus.c
  msgctxt "SET_LABEL_TFTP_CODEPLUG_WRITE"
  msgid "TFTP codeplug write"
@@ -163,7 +166,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_menus.c
  msgctxt "SET_LABEL_MESSAGE_FORMAT"
-@@ -4810,22 +4810,22 @@
+@@ -4845,22 +4845,22 @@
  #: core/ui/ui_menus.c
  msgctxt "CPLUG_TOAST_NEW_STARTED"
  msgid "New codeplug started"
@@ -190,7 +193,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_pin.c
  msgctxt "PIN_ENTER_STARTUP"
-@@ -4935,7 +4935,7 @@
+@@ -4970,7 +4970,7 @@
  #: core/ui/ui_rssi.c
  msgctxt "RSSI_GRAPH_HINT"
  msgid "Up/Down Time  OK Scale"
@@ -199,7 +202,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_screens.c
  msgctxt "TOP_STATE_IDLE"
-@@ -5050,7 +5050,7 @@
+@@ -5085,7 +5085,7 @@
  #: core/ui/ui_screens.c
  msgctxt "HW_FIX_SETTINGS_PATH"
  msgid "Settings>Advanced>Hardware"
@@ -208,7 +211,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_screens.c
  msgctxt "DENY_WHY_RX_ONLY"
-@@ -5115,7 +5115,7 @@
+@@ -5150,7 +5150,7 @@
  #: core/ui/ui_screens.c
  msgctxt "DENY_WHY_NO_DMR_ID"
  msgid "No DMR ID in codeplug"
@@ -217,7 +220,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_screens.c
  msgctxt "DENY_WHY_REPEATER_CHANNEL"
-@@ -5695,12 +5695,12 @@
+@@ -5730,12 +5730,12 @@
  #: core/ui/ui_screens.c
  msgctxt "QUICK_LABEL_CODE"
  msgid "Code"
@@ -232,7 +235,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_screens.c
  msgctxt "QUICK_LABEL_TRUNK"
-@@ -5775,7 +5775,7 @@
+@@ -5810,7 +5810,7 @@
  #: core/ui/ui_svc_storage.c
  msgctxt "STORE_ERR_CODEPLUG_WRITE"
  msgid "Couldn't write the codeplug: not saved"
@@ -241,7 +244,7 @@ diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
  
  #: core/ui/ui_svc_storage.c
  msgctxt "STORE_ERR_CHANNEL_READ"
-@@ -5820,7 +5820,7 @@
+@@ -5855,7 +5855,7 @@
  #: core/ui/ui_svc_storage.c
  msgctxt "STORE_ERR_TARGET_NOT_WRITTEN"
  msgid "Codeplug not written: for now only"

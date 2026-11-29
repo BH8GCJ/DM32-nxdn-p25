@@ -9,7 +9,18 @@ enum mc_mode { MC_UNKNOWN, MC_FM, MC_DMR, MC_P25, MC_NXDN48, MC_NXDN96, MC_YSF, 
 enum mc_filter { MC_ANALOG=1, MC_DIGITAL=2, MC_BOTH=3, MC_MORSE=4 };
 enum mc_action { MC_IDLE, MC_TUNE, MC_PROBE, MC_FOUND, MC_STOP };
 enum mc_state { MC_OFF, MC_SETTLE, MC_LISTEN, MC_VERIFY, MC_HELD, MC_PAUSED };
-struct mc_cfg { uint32_t lo, hi, step; uint16_t settle, dwell, verify; int16_t threshold; uint16_t enabled; uint8_t filter; };
+#define MC_LIST_MAX 16u
+struct mc_cfg {
+    uint32_t lo, hi, step;
+    uint16_t settle, dwell, verify;
+    int16_t threshold;
+    uint16_t enabled;
+    uint8_t filter;
+    uint8_t list_count;
+    uint16_t probe_mask;
+    bool auto_resume;
+    uint32_t list[MC_LIST_MAX];
+};
 typedef uint32_t (*mc_next_allowed)(uint32_t hz, const struct mc_cfg *cfg, void *ctx);
 struct mc_scan { struct mc_cfg cfg; mc_next_allowed next; uint32_t hz, since, tune_id; int16_t peak; uint8_t state, mode; };
 struct mc_sample { uint32_t tune_id; int16_t rssi; uint8_t evidence; bool valid; };
@@ -24,6 +35,17 @@ static inline enum mc_action mc_tune(struct mc_scan *s, uint32_t hz, uint32_t no
 }
 /* Skip unavailable raster positions in bounded batches; stop rather than hang on a hole. */
 static inline enum mc_action mc_advance(struct mc_scan *s, uint32_t now, mc_allowed allowed, void *ctx) {
+    if (s->cfg.list_count) {
+        unsigned count=s->cfg.list_count, start=0;
+        if (count>MC_LIST_MAX) return mc_stop(s);
+        for (unsigned i=0;i<count;i++) if (s->cfg.list[i]==s->hz) { start=(i+1u)%count; break; }
+        for (unsigned i=0;i<count;i++) {
+            uint32_t f=s->cfg.list[(start+i)%count];
+            if (f>=s->cfg.lo && f<=s->cfg.hi && allowed(f,ctx))
+                return mc_tune(s,f,now);
+        }
+        return mc_stop(s);
+    }
     if (s->next) {
         uint32_t f=s->next(s->hz,&s->cfg,ctx);
         return f>=s->cfg.lo && f<=s->cfg.hi && (f-s->cfg.lo)%s->cfg.step==0 && allowed(f,ctx) ?
@@ -38,7 +60,7 @@ static inline enum mc_action mc_advance(struct mc_scan *s, uint32_t now, mc_allo
     return mc_stop(s);
 }
 static inline enum mc_action mc_start(struct mc_scan *s, const struct mc_cfg *c, uint32_t now, mc_allowed allowed, void *ctx) {
-    if (!allowed || !c->lo || c->hi<c->lo || c->step<10 || c->settle<25 || c->dwell<75 || !c->verify || c->threshold < -150 || c->threshold > -30 || !c->filter || (c->filter & ~7u)) return mc_stop(s);
+    if (!allowed || c->list_count>MC_LIST_MAX || !c->lo || c->hi<c->lo || c->step<10 || c->settle<25 || c->dwell<75 || !c->verify || c->threshold < -150 || c->threshold > -30 || !c->filter || (c->filter & ~7u)) return mc_stop(s);
     s->cfg=*c; s->hz=0; return mc_advance(s,now,allowed,ctx);
 }
 static inline void mc_pause(struct mc_scan *s) { if (s->state!=MC_OFF) s->state=MC_PAUSED; }

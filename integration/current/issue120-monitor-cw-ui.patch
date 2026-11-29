@@ -34,7 +34,7 @@ index 108dc51f2b38c6f2da48cf4f1fc1a5fa74ae4577..502b85c9302a34bd176ab29ab227e1c4
  #: core/ui/ui_menus.c
  msgctxt "WORD_DUAL_WATCH"
  msgid "Dual watch"
-@@ -3660,6 +3670,196 @@ msgctxt "TONE_SCAN_WHY_FM"
+@@ -3660,6 +3670,226 @@ msgctxt "TONE_SCAN_WHY_FM"
  msgid "Select an FM channel and stop scanning"
  msgstr "Selecciona un canal FM y detén el escaneo"
  
@@ -155,8 +155,38 @@ index 108dc51f2b38c6f2da48cf4f1fc1a5fa74ae4577..502b85c9302a34bd176ab29ab227e1c4
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_REFUSED"
-+msgid "Need idle narrow FM for RX"
-+msgstr "Usa FM estrecha sin actividad"
++msgid "Need idle FM; check TX permissions"
++msgstr "FM inactiva; verifica permisos"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_RF_STATUS"
++msgid "Sending FM Morse"
++msgstr "Transmitiendo Morse FM"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "Enviar CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "Enviar indicativo"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "Enviar 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "Enviar mensaje"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "No se pudo enviar Morse"
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_KEY_HINT"
@@ -231,7 +261,7 @@ index 108dc51f2b38c6f2da48cf4f1fc1a5fa74ae4577..502b85c9302a34bd176ab29ab227e1c4
  #: core/ui/ui_menus.c
  msgctxt "TONE_SCAN_ROW_CTCSS"
  msgid "Search CTCSS"
-@@ -5558,6 +5758,11 @@ msgctxt "QUICK_TITLE"
+@@ -5558,6 +5788,11 @@ msgctxt "QUICK_TITLE"
  msgid "Quick"
  msgstr "Rápido"
  
@@ -264,7 +294,7 @@ index a1e850dbffa0b0009722f9ca6d21dcd25e915bd2..9ff97acec055a33d1b130346339cffeb
  #: core/ui/ui_menus.c
  msgctxt "WORD_DUAL_WATCH"
  msgid "Dual watch"
-@@ -3652,6 +3662,196 @@ msgctxt "TONE_SCAN_WHY_FM"
+@@ -3652,6 +3662,226 @@ msgctxt "TONE_SCAN_WHY_FM"
  msgid "Select an FM channel and stop scanning"
  msgstr "Choisissez un canal FM et arrêtez le balayage"
  
@@ -385,8 +415,38 @@ index a1e850dbffa0b0009722f9ca6d21dcd25e915bd2..9ff97acec055a33d1b130346339cffeb
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_REFUSED"
-+msgid "Need idle narrow FM for RX"
-+msgstr "FM étroite au repos requise"
++msgid "Need idle FM; check TX permissions"
++msgstr "FM au repos, vérifier les droits TX"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_RF_STATUS"
++msgid "Sending FM Morse"
++msgstr "Morse FM en émission"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "Émettre CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "Émettre indicatif"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "Émettre 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "Émettre message"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "Envoi Morse impossible"
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_KEY_HINT"
@@ -461,7 +521,7 @@ index a1e850dbffa0b0009722f9ca6d21dcd25e915bd2..9ff97acec055a33d1b130346339cffeb
  #: core/ui/ui_menus.c
  msgctxt "TONE_SCAN_ROW_CTCSS"
  msgid "Search CTCSS"
-@@ -5550,6 +5750,11 @@ msgctxt "QUICK_TITLE"
+@@ -5550,6 +5780,11 @@ msgctxt "QUICK_TITLE"
  msgid "Quick"
  msgstr "Rapide"
  
@@ -494,7 +554,7 @@ index dd3ff7090784e84a6fda5b790501efbdc1aa0aaf..965896fd6dd855eb8d8a3f9b77526ba7
  #: core/ui/ui_menus.c
  msgctxt "WORD_DUAL_WATCH"
  msgid "Dual watch"
-@@ -3652,6 +3662,196 @@ msgctxt "TONE_SCAN_WHY_FM"
+@@ -3652,6 +3662,226 @@ msgctxt "TONE_SCAN_WHY_FM"
  msgid "Select an FM channel and stop scanning"
  msgstr "Seleziona un canale FM e interrompi la scansione"
  
@@ -615,8 +675,38 @@ index dd3ff7090784e84a6fda5b790501efbdc1aa0aaf..965896fd6dd855eb8d8a3f9b77526ba7
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_REFUSED"
-+msgid "Need idle narrow FM for RX"
-+msgstr "Serve FM stretta a riposo"
++msgid "Need idle FM; check TX permissions"
++msgstr "FM a riposo, verifica TX"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_RF_STATUS"
++msgid "Sending FM Morse"
++msgstr "Trasmissione Morse FM"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "Invia CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "Invia nominativo"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "Invia 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "Invia messaggio"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "Invio Morse non riuscito"
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_KEY_HINT"
@@ -691,7 +781,7 @@ index dd3ff7090784e84a6fda5b790501efbdc1aa0aaf..965896fd6dd855eb8d8a3f9b77526ba7
  #: core/ui/ui_menus.c
  msgctxt "TONE_SCAN_ROW_CTCSS"
  msgid "Search CTCSS"
-@@ -5550,6 +5750,11 @@ msgctxt "QUICK_TITLE"
+@@ -5550,6 +5780,11 @@ msgctxt "QUICK_TITLE"
  msgid "Quick"
  msgstr "Rapido"
  
@@ -724,7 +814,7 @@ index d53559b82080e014f9c21ae90e92931b916e327a..1f453f3406566a69dc385a5031d299ad
  #: core/ui/ui_menus.c
  msgctxt "WORD_DUAL_WATCH"
  msgid "Dual watch"
-@@ -3654,6 +3664,196 @@ msgctxt "TONE_SCAN_WHY_FM"
+@@ -3654,6 +3664,226 @@ msgctxt "TONE_SCAN_WHY_FM"
  msgid "Select an FM channel and stop scanning"
  msgstr "选择 FM 信道，停止扫描"
  
@@ -845,8 +935,38 @@ index d53559b82080e014f9c21ae90e92931b916e327a..1f453f3406566a69dc385a5031d299ad
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_REFUSED"
-+msgid "Need idle narrow FM for RX"
-+msgstr "FM 12.5 kHz 空闲"
++msgid "Need idle FM; check TX permissions"
++msgstr "FM 空闲并允许发射"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_RF_STATUS"
++msgid "Sending FM Morse"
++msgstr "正在发射 FM Morse"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "发送 CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "发送呼号"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "发送 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "发送消息"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "无法发送 Morse"
 +
 +#: core/ui/ui_menus.c
 +msgctxt "MORSE_TOOL_KEY_HINT"
@@ -921,7 +1041,7 @@ index d53559b82080e014f9c21ae90e92931b916e327a..1f453f3406566a69dc385a5031d299ad
  #: core/ui/ui_menus.c
  msgctxt "TONE_SCAN_ROW_CTCSS"
  msgid "Search CTCSS"
-@@ -5552,6 +5752,11 @@ msgctxt "QUICK_TITLE"
+@@ -5552,6 +5782,11 @@ msgctxt "QUICK_TITLE"
  msgid "Quick"
  msgstr "快捷"
  
@@ -1048,7 +1168,7 @@ index d4520f2d6a09623840dc38c82880ddaf5137b408..2a464c42f2c8c1d3b43f1e742188b515
  #endif
  	case T_POSITION: ui_push(CONFIG_GPS_SKY ? SCR_GPS : SCR_INFO, INFO_POSITION); break;
  #if CONFIG_RSSI_GRAPH
-@@ -7280,6 +7310,645 @@ static const ui_scr_def_t tools_screen = {
+@@ -7280,6 +7310,668 @@ static const ui_scr_def_t tools_screen = {
  	.count = tools_count, .item = tools_item, .select = tools_select,
  };
  
@@ -1502,6 +1622,10 @@ index d4520f2d6a09623840dc38c82880ddaf5137b408..2a464c42f2c8c1d3b43f1e742188b515
 +#if CONFIG_CHANNEL_EDIT
 +       MORSE_CUSTOM,
 +#endif
++       MORSE_SEND_CQ, MORSE_SEND_CALL, MORSE_SEND_73,
++#if CONFIG_CHANNEL_EDIT
++       MORSE_SEND_MSG,
++#endif
 +       MORSE_COUNT };
 +static uint8_t morse_speed = 15;
 +static uint16_t morse_pitch = 650;
@@ -1522,7 +1646,9 @@ index d4520f2d6a09623840dc38c82880ddaf5137b408..2a464c42f2c8c1d3b43f1e742188b515
 +static const char *morse_body(void)
 +{
 +	if (ui_view()->cw.refused)
-+		return TR(MORSE_TOOL_REFUSED, "Need idle narrow FM for RX");
++		return TR(MORSE_TOOL_REFUSED, "Need idle FM; check TX permissions");
++	if (ui_view()->cw.rf_tx)
++		return TR(MORSE_TOOL_RF_STATUS, "Sending FM Morse");
 +	if (ui_view()->cw.key_armed)
 +		return TR(MORSE_TOOL_KEY_HINT, "Hold Monitor for local tone");
 +	if (ui_view()->cw.preview)
@@ -1543,6 +1669,12 @@ index d4520f2d6a09623840dc38c82880ddaf5137b408..2a464c42f2c8c1d3b43f1e742188b515
 +		TRN(MORSE_TOOL_73, "Play 73"),
 +#if CONFIG_CHANNEL_EDIT
 +		TRN(MORSE_TOOL_CUSTOM, "Play message"),
++#endif
++		TRN(MORSE_TOOL_SEND_CQ, "Send CQ (FM)"),
++		TRN(MORSE_TOOL_SEND_CALL, "Send callsign (FM)"),
++		TRN(MORSE_TOOL_SEND_73, "Send 73 (FM)"),
++#if CONFIG_CHANNEL_EDIT
++		TRN(MORSE_TOOL_SEND_MSG, "Send message (FM)"),
 +#endif
 +	};
 +	str_copy(it->label, sizeof it->label, tr(labels[i]));
@@ -1584,6 +1716,13 @@ index d4520f2d6a09623840dc38c82880ddaf5137b408..2a464c42f2c8c1d3b43f1e742188b515
 +	    !radio_req_cw_text(morse_message, (uint8_t)strlen(morse_message), morse_speed, morse_pitch))
 +		ui_toast(TR(MORSE_TOOL_PLAY_FAILED, "Couldn't play Morse message"));
 +}
++
++static void morse_send_text(void)
++{
++	if (*morse_message != '\0' &&
++	    !radio_req_cw_send_text(morse_message, (uint8_t)strlen(morse_message), morse_speed, morse_pitch))
++		ui_toast(TR(MORSE_TOOL_SEND_FAILED, "Couldn't send Morse message"));
++}
 +#endif
 +
 +static void morse_select(uint16_t i, bool hold)
@@ -1602,8 +1741,12 @@ index d4520f2d6a09623840dc38c82880ddaf5137b408..2a464c42f2c8c1d3b43f1e742188b515
 +	case MORSE_CQ: radio_req_cw(CW_PREVIEW_CQ, morse_speed, morse_pitch); break;
 +	case MORSE_CALL: radio_req_cw(CW_PREVIEW_CALL, morse_speed, morse_pitch); break;
 +	case MORSE_73: radio_req_cw(CW_PREVIEW_73, morse_speed, morse_pitch); break;
++	case MORSE_SEND_CQ: radio_req_cw(CW_SEND_CQ, morse_speed, morse_pitch); break;
++	case MORSE_SEND_CALL: radio_req_cw(CW_SEND_CALL, morse_speed, morse_pitch); break;
++	case MORSE_SEND_73: radio_req_cw(CW_SEND_73, morse_speed, morse_pitch); break;
 +#if CONFIG_CHANNEL_EDIT
 +	case MORSE_CUSTOM: ui_menu_text_open(morse_message, CODEPLUG_NAME_LEN, morse_play_text); break;
++	case MORSE_SEND_MSG: ui_menu_text_open(morse_message, CODEPLUG_NAME_LEN, morse_send_text); break;
 +#endif
 +	default: break;
 +	}
@@ -1694,7 +1837,7 @@ index d4520f2d6a09623840dc38c82880ddaf5137b408..2a464c42f2c8c1d3b43f1e742188b515
  #if CONFIG_TONE_SCAN
  static uint16_t tone_scan_count(void) { return 3; }
  
-@@ -8922,6 +9591,15 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+@@ -8922,6 +9614,15 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
  #if CONFIG_RSSI_GRAPH
  	[SCR_RSSI_GRAPH] = &ui_rssi_graph_screen,
  #endif
@@ -1835,7 +1978,7 @@ index 5c5561837179d8b9049dc84be2a4dd2c27db0099..2a9b269d9c5e6d31837d86d3b26df911
  	for (uint16_t i = 1; id != 0 && i <= CODEPLUG_CONTACTS_MAX; i++) {
  		if (codeplug_contact(i, out) && out->id == id && (out->type != CONTACT_PRIVATE) == group)
  			return i;
-@@ -1665,8 +1675,90 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
+@@ -1665,8 +1675,107 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v)
  	sim_vfo(true);
  	return VFO_COPY_OK;
  }
@@ -1883,17 +2026,26 @@ index 5c5561837179d8b9049dc84be2a4dd2c27db0099..2a9b269d9c5e6d31837d86d3b26df911
 +	view.cw.pitch_hz = pitch;
 +	switch (command) {
 +	case CW_RX_START:
-+		view.cw.refused = view.ch.mode != RADIO_MODE_FM || view.ch.bw != RADIO_BW_12K5;
++		view.cw.refused = view.ch.mode != RADIO_MODE_FM || (view.ch.bw != RADIO_BW_12K5 && view.ch.bw != RADIO_BW_25K);
 +		view.cw.active = !view.cw.refused;
 +		break;
 +	case CW_CANCEL:
-+		view.cw.key_armed = view.cw.preview = false;
++		view.cw.key_armed = view.cw.preview = view.cw.rf_tx = false;
 +		/* fall through */
 +	case CW_RX_STOP: view.cw.refused = view.cw.active = false; break;
 +	case CW_PREVIEW_CQ:
 +	case CW_PREVIEW_CALL:
 +	case CW_PREVIEW_73:
 +	case CW_PREVIEW_TEXT: view.cw.preview = true; break;
++	case CW_SEND_CQ:
++	case CW_SEND_CALL:
++	case CW_SEND_73:
++	case CW_SEND_TEXT:
++		view.cw.refused = view.ch.mode != RADIO_MODE_FM || view.ch.rx_only || !view.ch.tx_hz ||
++			(view.ch.bw != RADIO_BW_12K5 && view.ch.bw != RADIO_BW_25K) ||
++			view.cw.active || view.cw.preview || view.cw.key_armed;
++		view.cw.rf_tx = !view.cw.refused;
++		break;
 +	case CW_KEY_ARM: view.cw.key_armed = !view.cw.key_armed; break;
 +	case CW_KEY_DOWN: view.cw.preview = view.cw.key_armed; break;
 +	case CW_KEY_UP: view.cw.preview = false; break;
@@ -1907,6 +2059,14 @@ index 5c5561837179d8b9049dc84be2a4dd2c27db0099..2a9b269d9c5e6d31837d86d3b26df911
 +	if (!text || !len)
 +		return false;
 +	radio_req_cw(CW_PREVIEW_TEXT, wpm, pitch);
++	return true;
++}
++
++bool radio_req_cw_send_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch)
++{
++	if (!text || !len)
++		return false;
++	radio_req_cw(CW_SEND_TEXT, wpm, pitch);
 +	return true;
 +}
 +#endif
@@ -1926,7 +2086,7 @@ index 5c5561837179d8b9049dc84be2a4dd2c27db0099..2a9b269d9c5e6d31837d86d3b26df911
  	to_selected();
  	// As the radio core (#19): on DMR, P25 and NXDN a short press toggles digital monitor on its release; FM holds it open
  	if ((view.ch.mode == RADIO_MODE_DMR || view.ch.mode == RADIO_MODE_P25 || view.ch.mode == RADIO_MODE_NXDN) &&
-@@ -1758,6 +1850,10 @@ void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until =
+@@ -1758,6 +1867,10 @@ void radio_req_reply_cancel(void) { view.dmr.reply_active = false; reply_until =
  
  static void ptt(bool down)
  {
@@ -1937,7 +2097,7 @@ index 5c5561837179d8b9049dc84be2a4dd2c27db0099..2a9b269d9c5e6d31837d86d3b26df911
  	if (down) {
  		to_selected();	// the radio core transmits on the selected channel
  		if (view.bcast || view.ch.rx_only) {
-@@ -3256,6 +3352,33 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -3256,6 +3369,33 @@ static bool run_token(char *t, char *err, size_t len)
  		advance(ms + TICK_MS);
  		return true;
  	}
