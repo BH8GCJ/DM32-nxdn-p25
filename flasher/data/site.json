@@ -1,11 +1,11 @@
 {
  "format": "rfoundry-site/1",
- "git": "e89121e9",
- "version": "e89121e-dirty",
+ "git": "d8fbded6",
+ "version": "d8fbded6-dirty",
  "built": "2026-11-29",
  "release": "",
  "beta": "",
- "branch": "",
+ "branch": "main",
  "repo": "https://github.com/BH8GCJ/DM32-nxdn-p25",
  "community": "https://github.com/BH8GCJ/DM32-nxdn-p25/issues",
  "languages": [
@@ -22,7 +22,7 @@
  },
  "tool": {
   "zip": "downloads/rfoundry-tool.zip",
-  "sha256": "c0bb42e4d51f4b4173eaf39e95c0f2e11e2742e1de087a1d7df3459360b19046",
-  "size": 531392
+  "sha256": "28b9f7f2ac903e8596afec8c41f4b46e7a0d8dc7b5389739846217a3794271d9",
+  "size": 563598
  }
 }
