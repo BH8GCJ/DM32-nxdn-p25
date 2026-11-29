@@ -1,0 +1,11 @@
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -15,5 +15,8 @@
+ WEAK const ui_recent_t *ui_recent_get(uint8_t i) { (void)i; return NULL; }
+ 
++// Host tests link ui_screens.c without radio_am.c; the firmware definition is strong.
++WEAK bool radio_am_vfo_allowed(uint32_t hz) { (void)hz; return false; }
++
+ // What each package provides, ORed; a package defines its own ui_svc_feat_* when it connects its calls
+ WEAK uint32_t ui_svc_feat_voice(void) { return 0; }
+ WEAK void ui_svc_boot_text(char line1[17], char line2[17]) { line1[0] = line2[0] = '\0'; }

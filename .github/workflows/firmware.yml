@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Every commit to main builds two DM-32UV images without the AMBE codec and publishes them as a new release:
 # v<YYYY.MM.DD>-<short commit>. The stable image is the default full build; the experimental image adds Monitor Scan
-# and CW. Each has its rfoundry-release/1 manifest and the release carries one SHA256SUMS. The web flasher
-# (dm32-web-cps-flasher, its Sync firmware workflow) picks up the latest stable image and installs it from then on.
+# and CW. Each has its rfoundry-release/1 manifest and the release carries one SHA256SUMS. The hosted web
+# flasher carries the same builds and can install them from the browser.
 # A manual run (Actions > Firmware > Run workflow) does the same, with an optional version name of your own.
 #
 # Never fetches the stock firmware or any AMBE material: the toolchain bootstrap fetches only the compiler sources
@@ -237,8 +237,8 @@ jobs:
             echo "- rfoundry-dm32-$VERSION.bin: the stable full build (all digital voice modes, no experimental tools)."
             echo "- rfoundry-dm32-experimental-$VERSION.bin: the same build plus Monitor Scan and CW."
             echo
-            echo "The web flasher installs the stable image automatically within a few minutes:"
-            echo "https://donttellmeimcute.github.io/dm32-web-cps-flasher/ (it reads the codec from your own radio)."
+            echo "Hosted web flasher:"
+            echo "https://bh8gcj.github.io/DM32-nxdn-p25/flasher/ (it reads the codec from your own radio; choose the stable image from this release)."
             echo
             echo "Both images include 220-230 MHz bench TX through manual PTT in narrow FM."
             echo "To measure the RF output, connect a 50 ohm dummy load."
@@ -252,17 +252,4 @@ jobs:
           else
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
               --title "${TITLE:-NXDN-P25-DM32 $VERSION}" --notes-file notes.md
-          fi
-
-      # Optional: with a token that may run workflows in dm32-web-cps-flasher (secret FLASHER_TOKEN), the flasher
-      # updates right away; without it, its Sync firmware workflow finds the release on its next scheduled check
-      - name: Tell the web flasher
-        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ secrets.FLASHER_TOKEN }}
-        run: |
-          if [ -n "$GH_TOKEN" ]; then
-            gh workflow run sync-firmware.yml --repo donttellmeimcute/dm32-web-cps-flasher
-          else
-            echo "No FLASHER_TOKEN: the flasher picks the release up on its next scheduled check"
           fi

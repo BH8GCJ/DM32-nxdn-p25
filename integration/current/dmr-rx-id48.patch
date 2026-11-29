@@ -28,8 +28,8 @@ diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
  	uint8_t name_count;
 -	radio_name_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
 +	radio_lookup_t lookups[RADIO_LOOKUPS];	// cache of codeplug_contact_find / dmr_iddb_lookup answers ("" = none)
- 	uint8_t lookup_next;
 +	char dmr_rx_text[DMR_IDDB_TEXT_MAX + 1]; // current caller only, not part of radio_view_t
+ 	uint8_t lookup_next;
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
@@ -255,12 +255,12 @@ diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
 diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
 --- a/core/radio/radio_task.c
 +++ b/core/radio/radio_task.c
-@@ -59,2 +59,5 @@
- static radio_view_t shared_view;	// the published copy, under view_lock
+@@ -58,2 +58,5 @@
+ static uint32_t settings_sent, settings_taken, settings_published;
 +#if CONFIG_DMR
 +static char shared_dmr_text[DMR_IDDB_TEXT_MAX + 1];
 +#endif
- #if CONFIG_P25
+ static radio_view_t shared_view;	// the published copy, under view_lock
 @@ -136,2 +139,5 @@
  	shared_view = sm.view;
 +#if CONFIG_DMR
@@ -292,7 +292,7 @@ diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
 +#endif
 +
  #if CONFIG_DMR_TRUNK
- void radio_with_t3_view
+ void radio_with_t3_view(void (*fn)(const radio_t3_view_t *x, void *ctx), void *ctx)
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
@@ -318,15 +318,16 @@ diff --git a/core/ui/ui_svc_radio.c b/core/ui/ui_svc_radio.c
 diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
 --- a/core/ui/ui_svc_stub.c
 +++ b/core/ui/ui_svc_stub.c
-@@ -7,3 +7,9 @@
+@@ -7,6 +7,12 @@
  #include "ui_svc.h"
--
--#define WEAK __attribute__((weak))
 +#include "ui_nav.h"
-+
-+#define WEAK __attribute__((weak))
-+
+ 
+ #define WEAK __attribute__((weak))
+ 
 +WEAK bool ui_svc_dmr_caller_text(uint32_t src, char *out, size_t len)
 +{ (void)src; (void)out; (void)len; return false; }
 +WEAK uint8_t ui_recent_count(void) { return 0; }
 +WEAK const ui_recent_t *ui_recent_get(uint8_t i) { (void)i; return NULL; }
++
+ // What each package provides, ORed; a package defines its own ui_svc_feat_* when it connects its calls
+ WEAK uint32_t ui_svc_feat_voice(void) { return 0; }

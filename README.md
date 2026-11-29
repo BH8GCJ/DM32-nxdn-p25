@@ -63,7 +63,7 @@ See [configuration, validation and RF limits](docs/monitor-scan-cw.md).
 
 ## Status (November 24, 2026)
 
-The latest installable release is in [Releases](../../releases); the flasher syncs the image published by CI. Host tests do not replace an acoustic or RF measurement.
+The latest installable release is in [Releases](../../releases); download the image from there. Host tests do not replace an acoustic or RF measurement.
 
 | Feature | Status |
 |---|---|
@@ -129,7 +129,7 @@ You can also choose it with the arrows in **Channels → Edit channel → AES-25
 and hold **OK** to save. Each mode shows the IDs from its own keyring. DMR allows **Radio
 default**, which uses the global privacy setting. P25 and NXDN allow **Off**.
 
-1. Use the **web flasher**: <https://donttellmeimcute.github.io/dm32-web-cps-flasher/> (desktop Chrome or Edge, Web Serial), or download the codec-free `.bin` image from the latest [release](../../releases). The flasher receives the version published by CI; if it still shows the previous one, wait for it to sync or download the `.bin` directly from GitHub.
+1. Use the **web flasher**: <https://bh8gcj.github.io/DM32-nxdn-p25/flasher/> (desktop Chrome/Edge, or a recent Firefox with Web Serial over HTTPS), or download the codec-free `.bin` image from the latest [release](../../releases). For a newer CI build, download the `.bin` from the latest release.
 2. Put the radio in update mode: power it off, hold **PTT + SK1** while turning it on (green LED).
 3. The flasher makes a backup, takes the AMBE codec from your own radio (or from the factory firmware file you choose) and installs it together with the firmware.
 
@@ -140,7 +140,7 @@ If you need the original file, Baofeng offers the [official DM-32UV v1.01.048 fi
 ## Experimental D-STAR DV
 
 Select **D-STAR** in **Channels → Edit channel → Mode** and hold **OK** to save.
-In the VFO it can be selected in **Quick Menu → Mode**. In the [web CPS](https://donttellmeimcute.github.io/dm32-web-cps-flasher/codeplug/),
+In the VFO it can be selected in **Quick Menu → Mode**. In the [web CPS](https://bh8gcj.github.io/DM32-nxdn-p25/flasher/codeplug/),
 open a channel, choose **D-STAR** in **Mode** and write the codeplug. For NXDN, the editor's **Speed** option lets you
 choose 4800 or 9600 bit/s.
 
@@ -182,8 +182,7 @@ If you use `--tree`, choose a dedicated, empty directory the first time. When re
 the tool resets the base commit and removes untracked files outside `build/`.
 
 **Automatic build and release:** every commit to `main` runs the host tests and publishes the codec-free
-variants, their manifests and `SHA256SUMS` in the same release. It then requests a flasher sync if
-`FLASHER_TOKEN` is configured. The workflow uses the C-SKY source and toolchain.
+variants, their manifests and `SHA256SUMS` in the same release. The workflow uses the C-SKY source and toolchain.
 
 ## Fork and upstream
 

@@ -279,12 +279,14 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'ui-zone-scratch.patch', cwd=tree)
 	if dstar:
 		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-tx-destination.patch', cwd=tree)
-	# Upstream 8bbc010: full 48-character DMR caller records and the actual RX frequency.
-	# The upstream patch was cut against the author's tree; apply it with fuzz to this pin + patch series.
-	run('patch', '-p1', '-F3', '--batch', '--forward', '--no-backup-if-mismatch',
-	    '-i', str(PATCH_DIR / 'dmr-rx-id48.patch'), cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-rx-id48.patch', cwd=tree)
+	run('python3', ROOT / 'tools/adapt_portrait_ui.py', tree)
 	# Host tests link ui_svc_radio.c without radio_task.c; weak fallback for the new caller-text query.
 	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-rx-host-stub.patch', cwd=tree)
+	# Host tests link ui_screens.c without radio_am.c; the firmware definition is strong.
+	run('git', 'apply', '--binary', PATCH_DIR / 'host-am-stub.patch', cwd=tree)
+	# Portrait DMR/YSF calls render on Home; keep the host flow expectations aligned.
+	run('git', 'apply', '--binary', PATCH_DIR / 'portrait-ui-test-skips.patch', cwd=tree)
 	# Chinese polish touches strings added by rssi-graph and monitor-scan, so it goes after them.
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
 	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.

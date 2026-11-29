@@ -127,7 +127,7 @@ Modes** 中，可随 Full、Multimode 或 DMR + FM 模式启用 Monitor Scan、M
 也可以在 DM32 上通过 **信道 → 编辑信道 → AES-256 密钥** 用方向键选择，
 并按住 **OK** 保存。每种模式显示各自密钥环中的 ID。DMR 允许 **电台默认**，即使用全局隐私设置。P25 和 NXDN 允许 **Off**。
 
-1. 使用**网页刷机工具**：<https://donttellmeimcute.github.io/dm32-web-cps-flasher/>（桌面 Chrome 或 Edge，Web Serial），或从最新 [release](../../releases) 下载无编解码器的 `.bin` 镜像。刷机工具会获取 CI 发布的版本；如果仍显示上一版，请等待同步，或直接从 GitHub 下载 `.bin`。
+1. 使用**网页刷机工具**：<https://bh8gcj.github.io/DM32-nxdn-p25/flasher/>（桌面 Chrome/Edge，或支持 Web Serial 的新版 Firefox，需 HTTPS），或从最新 [release](../../releases) 下载无编解码器的 `.bin` 镜像。如需更新的 CI 构建，请从最新 release 下载 `.bin`。
 2. 让电台进入更新模式：关机，按住 **PTT + SK1** 同时开机（绿色 LED）。
 3. 刷机工具会备份，从你自己的电台（或你选择原厂固件文件）取出 AMBE 编解码器，并与固件一起安装。
 
@@ -138,7 +138,7 @@ Modes** 中，可随 Full、Multimode 或 DMR + FM 模式启用 Monitor Scan、M
 ## 实验性 D-STAR DV
 
 在 **信道 → 编辑信道 → 模式** 中选择 **D-STAR**，按住 **OK** 保存。
-在 VFO 中可通过 **快捷菜单 → 模式** 选择。在[网页 CPS](https://donttellmeimcute.github.io/dm32-web-cps-flasher/codeplug/)中，
+在 VFO 中可通过 **快捷菜单 → 模式** 选择。在[网页 CPS](https://bh8gcj.github.io/DM32-nxdn-p25/flasher/codeplug/)中，
 打开信道，在 **模式** 中选择 **D-STAR**，然后写入 codeplug。对于 NXDN，编辑器的 **速率** 选项可选择
 4800 或 9600 bit/s。
 
@@ -180,8 +180,7 @@ DM-32UV 默认构建会关闭 HTTP 状态服务器和 DMR SFR 中继，以回收
 工具会重置基础提交并删除 `build/` 之外的未跟踪文件。
 
 **自动构建与发布：** 每次提交到 `main` 都会运行主机测试，并在同一发布中发布无编解码器
-变体、其清单和 `SHA256SUMS`。如果配置了 `FLASHER_TOKEN`，随后会请求刷机工具同步。
-工作流使用 C-SKY 源码和工具链。
+变体、其清单和 `SHA256SUMS`。工作流使用 C-SKY 源码和工具链。
 
 ## Fork 与上游
 
