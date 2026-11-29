@@ -8,7 +8,7 @@
 import { EE, FL } from "./image.js?v=c16ffd9bbf";
 import {
 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
-} from "./fields.js?v=20261130utf8";
+} from "./fields.js?v=c16ffd9bbf";
 import { decodeArea, getKey, getValue, getRecord, KEYS, RECORD_KEYS } from "./kv.js";
 import { BOOT_IMAGE_KEY, bootImageValid, decodeBootColor } from "./bootimage.js?v=e2482525d8";
 

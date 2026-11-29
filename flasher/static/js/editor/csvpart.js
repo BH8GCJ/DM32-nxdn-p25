@@ -3,10 +3,10 @@
 // CSV in the Codeplug Editor: Save offers the open table as a CSV file and every table as a .zip of CSV files; Open
 // File takes either back. An import is one undoable change, and its problems are listed by row and column.
 
-import { register } from "./extensions.js?v=9d76eb6877";
-import { exportTable, exportAll, importTable, importAll, TABLES, CsvError } from "../codeplug/csv.js?v=9d76eb6877";
-import { zip } from "../flasher/zip.js?v=9d76eb6877";
-import { datedName } from "./files.js?v=9d76eb6877";
+import { register } from "./extensions.js?v=c16ffd9bbf";
+import { exportTable, exportAll, importTable, importAll, TABLES, CsvError } from "../codeplug/csv.js?v=5231f776c9";
+import { zip } from "../flasher/zip.js?v=c16ffd9bbf";
+import { datedName } from "./files.js?v=8ca57d7dc1";
 
 const TABLE_TABS = Object.keys(TABLES);
 

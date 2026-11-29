@@ -16,13 +16,13 @@
 // fields, raw}], secret (the module's fields, {raw} for a type without, null for none), flagsRaw, raw}.
 // m.modeSettings: {kind id: the module's fields}.
 
-import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS, getKey, keyValid, keyValue } from "./kv.js?v=9d76eb6877";
-import { BOOT_IMAGE_KEY, bootImageValid } from "./bootimage.js?v=9d76eb6877";
-import { getName, putName } from "./fields.js?v=9d76eb6877";
-import { redactDmrBasicKeys, aniByte } from "./records.js?v=9d76eb6877";
-import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js?v=9d76eb6877";
-import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js?v=9d76eb6877";
-import { SCRAMBLER_ALG, SCRAMBLER_SEED_MAX } from "./mode_nxdn.js?v=9d76eb6877";
+import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS, getKey, keyValid, keyValue, RECORD_KEYS, getRecord, sameRecord, recordValid, recordValue } from "./kv.js";
+import { BOOT_IMAGE_KEY, bootImageValid } from "./bootimage.js?v=e2482525d8";
+import { getName, putName } from "./fields.js?v=c16ffd9bbf";
+import { redactDmrBasicKeys } from "./records.js?v=4a6f63fa1c";
+import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js?v=d0af9dc2fd";
+import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js?v=c16ffd9bbf";
+import { SCRAMBLER_ALG, SCRAMBLER_SEED_MAX } from "./mode_nxdn.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00 };
 export const MODE_LIMITS = { systems: 255, entries: 256, tags: 1024, name: 16 };
@@ -144,11 +144,6 @@ export function decodeModes(m, b) {
 			baseOwn: (t.flags & TAG.baseOwn) !== 0, fallback: null, params: mod ? mod.decode(t.params) : null, tagRaw: raw,
 		});
 		for (const [k, bit] of Object.entries(mod?.flags ?? {})) c[k] = (t.flags & bit) !== 0;
-		if (c.aniType) {
-			// not a signaling ID: this kind's unit ID, which reads as one
-			c.dmrId = ((aniByte(c) << 16) | c.aniId) >>> 0;
-			Object.assign(c, { aniType: 0, aniSend: 0, aniDecode: false, aniId: 0 });
-		}
 	}
 	// fallbacks name channels: resolved once every channel has its kind
 	for (const c of m.channels) {
@@ -387,6 +382,13 @@ export function modeEntries(m, entries, baseNames = () => new Map()) {
 			if (getKey(out, row) === value) continue;
 			if (value === null) del(row.key);
 			else if (keyValid(row, value)) set(row.key, keyValue(row, value));
+		}
+		for (const row of RECORD_KEYS) {
+			if (!(row.name in m.general)) continue;
+			const value = m.general[row.name];
+			if (sameRecord(getRecord(out, row), value)) continue;
+			if (value === null) del(row.key);
+			else if (recordValid(row, value)) set(row.key, recordValue(value, getValue(out, row.key)));
 		}
 		const image = m.general.bootImage;
 		if (bootImageValid(image)) set(BOOT_IMAGE_KEY, image);

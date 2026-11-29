@@ -103,7 +103,7 @@ function draftSoon() {
 // report: a failure worth a bug report gets the way to make one
 // report: the record of the error shown (diag.error's return): under the message, that it was sent automatically, or
 // how to report it
-function say(text, kind = "info", { report = null } = {}) {
+function say(text, kind = "info", { report = null, offerSupport = false } = {}) {
 	if (kind === "bad") diag.note(`shown: ${text}`);
 	const n = h("div", { class: `notice ${kind}` }, h("p", {}, text));
 	const line = report ? reportedLine(report) : null;

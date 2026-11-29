@@ -6,7 +6,7 @@
 // their references cleared. A file may hold only some columns: the others keep their values. Problems come back as
 // {row, column, code, params}, and the page words them.
 
-import { parseFreq, parseTone, mhz } from "./fields.js?v=20261130utf8";
+import { parseFreq, parseTone, mhz } from "./fields.js?v=c16ffd9bbf";
 import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf, FM_SQUELCH_OPEN } from "./records.js?v=4a6f63fa1c";
 import { newChannel, newContact, remove, assignNumbers, applyLowFm } from "./model.js?v=1fd60e66a2";
 import { setKind } from "./channelmodes.js?v=dfce712279";

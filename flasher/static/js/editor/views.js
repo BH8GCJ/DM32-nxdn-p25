@@ -5,13 +5,13 @@
 // nothing when the value was taken.
 
 import { h, button } from "../flasher/dom.js?v=c16ffd9bbf";
-import { parseFreq, parseTone, mhz } from "../codeplug/fields.js?v=20261130utf8";
+import { parseFreq, parseTone, mhz } from "../codeplug/fields.js?v=c16ffd9bbf";
 import { LIMITS, POWER_NAMES, DMR_PRIV, FM_SQUELCH_OPEN } from "../codeplug/records.js?v=4a6f63fa1c";
 import { refNumber, listenBand, applyLowFm } from "../codeplug/model.js?v=1fd60e66a2";
 import { keyValid } from "../codeplug/kv.js?v=0b03c0496e";
 import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js?v=d0af9dc2fd";
 import { KEY_ALGS, validKeyHex, setKind } from "../codeplug/channelmodes.js?v=dfce712279";
-import { specField } from "./modefields.js?v=20261130utf8";
+import { specField } from "./modefields.js?v=c16ffd9bbf";
 
 // --- Parsers shared by the columns and the forms ---
 

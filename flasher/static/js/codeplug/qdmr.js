@@ -5,9 +5,9 @@
 // form qdmr 0.15 writes for this codeplug. Both return notes: what the other side can't hold, so the page can say what
 // was left out. The mapping was learned from qdmr's manual and from files qdmr writes and reads, never its source.
 
-import { parse, stringify, flow, Tag } from "./yaml.js?v=9d76eb6877";
-import { LIMITS, SQUELCH_OPEN } from "./records.js?v=9d76eb6877";
-import { parseTone } from "./fields.js?v=9d76eb6877";
+import { parse, stringify, flow, Tag } from "./yaml.js?v=c16ffd9bbf";
+import { LIMITS } from "./records.js?v=4a6f63fa1c";
+import { parseTone } from "./fields.js?v=c16ffd9bbf";
 
 export class QdmrError extends Error {
 	constructor(code, params = {}) {
@@ -414,7 +414,6 @@ export function exportQdmr(m) {
 		if (c.useLocation) note("location_rounded");
 		if (c.sfr || c.sfrA || c.sfrB) note("sfr");
 		if (c.toneBurst && c.mode !== "dmr") note("tone_burst");
-		if (c.mode === "fm" && c.squelch === SQUELCH_OPEN) note("squelch_open");
 		const powerName = Object.keys(POWER).find((k) => POWER[k] === c.power);
 		if (c.power && !powerName) note("power_level");
 		const common = {
@@ -436,8 +435,7 @@ export function exportQdmr(m) {
 		}
 		return {
 			fm: {
-				...common, squelch: c.squelch && c.squelch !== SQUELCH_OPEN ?
-					Math.min(Math.max(Math.round(c.squelch / 2), 1), 10) : new Tag("!default", ""),
+				...common, squelch: c.squelch ? Math.min(Math.max(Math.round(c.squelch / 2), 1), 10) : new Tag("!default", ""),
 				admit: "Always", rxTone: subTone(c.rxTone), txTone: subTone(c.txTone), bandwidth: c.bw === 25 ? "Wide" : "Narrow",
 				aprs: aprsRef, power,
 			},

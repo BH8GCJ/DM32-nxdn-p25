@@ -5,12 +5,10 @@
 // layer (channelmodes.js). Bytes to fields and back, and the fields the pages show, as data. Talk targets are the
 // contact list's: a group contact is a group, a private one a unit.
 
-import { u8, u16, u32, put16, put32, grow } from "./modebytes.js?v=9d76eb6877";
+import { u8, u16, put16, grow } from "./modebytes.js?v=c16ffd9bbf";
 
 export const RAN_MAX = 63, TX_RAN_SET = 0x80, TX_RAN_DEFAULT = 1, RATE_4800 = 0x04;
 export const UNIT_MAX = 65519, ID_ALL = 0xFFFF;
-// Type-C trunking (docs/spec/nxdn-trunking.md 3): byte 5 flags, bytes 6-9 the plan's base (Hz), 10-11 its spacing (125 Hz)
-export const TRUNK = 0x01, TRUNK_ALL = 0x02, SPACING_UNIT = 125, TRUNK_LEN = 12;
 export const SCRAMBLER_ALG = 1, SCRAMBLER_KIND = 8, SCRAMBLER_MARK = 2, SCRAMBLER_SEED_MAX = 32767;
 
 // The TX RAN a block that leaves it unset sends: the RX RAN, RAN 1 when that is every RAN (0)
@@ -38,27 +36,17 @@ export function decodeConv(b) {
 		// AES-256 (docs/spec/air-encryption.md): byte 3 bit 0 and the key id (6 bits) in byte 4; shorter blocks are clear
 		aes: (u8(b, 3) & 1) !== 0,
 		keyId: (u8(b, 3) & 1) !== 0 ? u8(b, 4) & 0x3F : 0,
-		trunk: (u8(b, 5) & TRUNK) !== 0,
-		trunkAll: (u8(b, 5) & TRUNK) !== 0 && (u8(b, 5) & TRUNK_ALL) !== 0,
-		planBaseHz: u16(b, 10) ? u32(b, 6) : 0,
-		planSpacingHz: u16(b, 10) * SPACING_UNIT,
 	};
 }
 
 export function encodeConv(p, prev = null) {
-	// A conventional block stays 5 octets (what older firmware and the radio write); a trunked one carries 12
-	const v = grow(prev, p.trunk ? TRUNK_LEN : 5);
+	const v = grow(prev, 5);
 	const rx = p.rxRan >= 0 && p.rxRan <= RAN_MAX ? p.rxRan : 0;
 	v[0] = (v[0] & ~7) | (p.squelch === 1 ? 1 : 0) | (p.rate9600 ? 0 : RATE_4800);
 	v[1] = rx;
 	v[2] = p.txRan === txDefault(rx) ? 0 : TX_RAN_SET | (p.txRan & RAN_MAX);
 	v[3] = (v[3] & ~1) | (p.aes ? 1 : 0);
 	v[4] = p.aes ? p.keyId & 0x3F : 0;
-	if (v.length >= TRUNK_LEN) {
-		v[5] = (v[5] & ~3) | (p.trunk ? TRUNK : 0) | (p.trunk && p.trunkAll ? TRUNK_ALL : 0);
-		put32(v, 6, p.planBaseHz || 0);
-		put16(v, 10, Math.round((p.planSpacingHz || 0) / SPACING_UNIT) & 0xFFFF);
-	}
 	return v;
 }
 
@@ -82,7 +70,7 @@ export const nxdnKind = {
 	defaultTx: true,
 	recordFields: ["contact", "dmrId"],
 	flags: {},
-	newParams: () => ({ rate9600: true, squelch: 0, rxRan: 0, txRan: TX_RAN_DEFAULT, aes: false, keyId: 0, trunk: false, trunkAll: false, planBaseHz: 0, planSpacingHz: 0 }),
+	newParams: () => ({ rate9600: true, squelch: 0, rxRan: 0, txRan: TX_RAN_DEFAULT, aes: false, keyId: 0 }),
 	decode: decodeConv,
 	encode: encodeConv,
 	fields: () => [
@@ -93,14 +81,9 @@ export const nxdnKind = {
 		ranField("txRan", "editor.nxdn.tx_ran", { blank: (p) => txDefault(p.rxRan) }),
 		{ key: "aes", label: "editor.nxdn.aes", type: "bool", help: "editor.nxdn.aes_help" },
 		{ key: "keyId", label: "editor.nxdn.key_id", type: "int", min: 0, max: 63 },
-		{ key: "trunk", label: "editor.nxdn.trunk", type: "bool", help: "editor.nxdn.trunk_help" },
-		{ key: "trunkAll", label: "editor.nxdn.trunk_all", type: "bool" },
-		{ key: "planBaseHz", label: "editor.nxdn.plan_base", type: "freq", zero: true, help: "editor.nxdn.plan_help" },
-		{ key: "planSpacingHz", label: "editor.nxdn.plan_spacing", type: "int", min: 0, max: 8191875 },
 	],
 	validate(c, p, problem) {
 		targetRange(c, problem);
-		if (p.trunk && p.planBaseHz && !p.planSpacingHz) problem.warn("planSpacingHz", "nxdn_plan_spacing");
 		if (c.dmrId > UNIT_MAX) problem.warn("dmrId", "nxdn_unit_range", { max: UNIT_MAX });
 	},
 	settings: {
@@ -125,7 +108,8 @@ export const nxdnScramblerKind = {
 	requiredKeyAlg: SCRAMBLER_ALG,
 	newParams: () => ({ rate9600: true, squelch: 0, rxRan: 0, txRan: TX_RAN_DEFAULT, keyId: null }),
 	decode(b) {
-		const { rate9600, squelch, rxRan, txRan, trunk } = decodeConv(b);
+		const { rate9600, squelch, rxRan, txRan } = decodeConv(b);
+		const trunk = (u8(b, 5) & 1) !== 0;
 		const keyId = b?.length >= 5 && b[3] === SCRAMBLER_MARK && b[4] <= 63 && !trunk ? b[4] : null;
 		return { rate9600, squelch, rxRan, txRan, keyId };
 	},
@@ -134,6 +118,7 @@ export const nxdnScramblerKind = {
 		const keyOk = Number.isInteger(p.keyId) && p.keyId >= 0 && p.keyId <= 63;
 		v[3] = keyOk ? SCRAMBLER_MARK : 0;
 		v[4] = keyOk ? p.keyId : 0;
+		if (v.length > 5) v[5] &= ~3;
 		return v;
 	},
 	fields: () => nxdnKind.fields().filter((f) => ["rate9600", "squelch", "rxRan", "txRan", "keyId"].includes(f.key)),
