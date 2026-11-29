@@ -28,6 +28,12 @@ VFO 可接收 88 MHz 以上、108 MHz 以下的**商用 FM**。要收听 **105.7
 | YSF | System Fusion V/D-1、DN 和 VW |
 | D-STAR | VFO 和存储信道中的 DV 单工。保存已在软件中验证；RF 测试待完成 |
 
+## 卫星跟踪
+
+选择 **卫星跟踪** 固件（发布页的 `rfoundry-dm32-satellite-…`，或在自定义构建中勾选“卫星跟踪”）。它在 FM 上增加过境预测和多普勒调谐。该版本通过省去 M17 和 D-STAR 来腾出 RAM。用
+[RadioFoundry 客户端](https://github.com/RadioFoundry/RadioFoundry/blob/e51c5e81cdfc8af8c03f47c6c974d6fe14153e40/docs/user/18-satellite.md)
+安装 TLE，然后打开 **菜单 → 工具 → 卫星**。计算使用 GPS 位置和 UTC 时间，或固定位置和有效的时间基准。
+
 ## 使用 CHIRP 编程
 
 社区提供了一个测试版驱动，适用于 [PocketCHIRP](https://pocketchirp.com)

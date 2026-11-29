@@ -33,7 +33,8 @@ def mode_variants():
 def experimental_variants():
     # Keep experimental artifacts off the default release matrix. Build both
     # single-module choices and the combined choice for each standard preset.
-    modules = tuple(EXPERIMENTAL_MODULES)
+    modules = tuple(module for module in EXPERIMENTAL_MODULES if module != "satellite")
+    yield "modes-p25-nxdn-ysf-satellite", frozenset((*MODES[:3], "satellite"))
     for modes in ((), MODES[:3], MODES):
         for count in range(1, len(modules) + 1):
             for extra in itertools.combinations(modules, count):

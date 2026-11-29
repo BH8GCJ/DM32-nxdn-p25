@@ -38,6 +38,14 @@ and [desktop CHIRP](https://chirpmyradio.com).
 
 In desktop CHIRP, enable Developer Mode (Help → Developer Mode) and load the Python file with File → Load Module. Look for the **PC-DM-32UV Multimode** model. The updated driver is an external contribution and has not yet been validated in this repository with the current firmware. Keep a codeplug backup and test reading first, before writing to the radio.
 
+## Satellite tracking
+
+Choose the **Satellite tracking** firmware (`rfoundry-dm32-satellite-…` in Releases, or tick **Satellite** in a custom build). It adds pass prediction and
+Doppler tuning on FM. This variant frees RAM by omitting M17 and D-STAR. Install TLEs with the
+[RadioFoundry client](https://github.com/RadioFoundry/RadioFoundry/blob/e51c5e81cdfc8af8c03f47c6c974d6fe14153e40/docs/user/18-satellite.md)
+and open **Tools → Satellite**. The calculation uses the GPS position and UTC time, or a fixed position and a valid
+time reference.
+
 ## RSSI graph
 
 Open **Menu → Tools → RSSI Graph** to see the dBm strength of the tuned frequency,

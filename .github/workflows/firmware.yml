@@ -75,11 +75,16 @@ jobs:
             nxdnTest nxdnEngineTest nxdnEngineTestAes radioCoreTestNxdnScrambler ambeVoiceReplayTest radioFeaturesReplayTest
             aesTest ysfTest ysfEngineTest radioCoreTestYsf
             radioCoreTestP25Nxdn radioCoreTestAirInterop fd6818Test m17Test m17VoiceTest radioCoreTestM17 radioCoreTestDstar
+            ambeVoiceRxTrimTest p25CodeplugTest satelliteStoreTest satelliteChannelsTest satelliteOrbitTest satelliteServiceTest
             mmdvmTest codeplugEditTest codeplugEditTestDstar codeplugTagTest settingsTest uiFlowTest uiFlowTestReplay uiFlowTestDstar"
           make -C "$T" -j4 $tests
           for t in $tests; do
             (cd "$T" && ./"$t")
           done
+
+      - name: Check the TLE client
+        working-directory: build/current/tests/host
+        run: python3 satelliteTleTest.py
 
       - name: Check Monitor Scan and Morse with the optional modules enabled
         run: |
@@ -154,7 +159,7 @@ jobs:
               raise SystemExit(f"full release manifest missing features: {', '.join(sorted(missing))}")
           if "AIR_RAW" in enabled or "AIR_RAW" not in disabled:
               raise SystemExit("release manifest unexpectedly enables AIR_RAW")
-          experimental = {"MONITOR_SCAN", "CW"}
+          experimental = {"MONITOR_SCAN", "CW", "SATELLITE_TLE"}
           if experimental & enabled or not experimental <= disabled:
               raise SystemExit("full release must leave Monitor Scan and CW off by default")
           if "BCAST_FM" not in enabled or "BCAST_FM" in disabled:
@@ -209,6 +214,55 @@ jobs:
               raise SystemExit(f"experimental manifest missing features: {', '.join(sorted(missing))}")
           print("Experimental release manifest includes Monitor Scan and CW")
           PY
+          # Satellite image: a separate build that trades M17 and D-STAR for the RAM the tracker needs.
+          python3 tools/build_current.py --tree build/satellite --with satellite --jobs 4
+          mkdir -p dist-sat
+          (cd build/satellite && MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- CONFIG_M17=n CONFIG_DSTAR=n CONFIG_MDC1200=y CONFIG_LANG_ZH=y CONFIG_LANG_ES=n CONFIG_APRS_AFSK=y CONFIG_NET_KISS=y CONFIG_SATELLITE_TLE=y" \
+            python3 tools/release.py --board dm32 --version "$VERSION" --git "$GITHUB_SHA" \
+            --bin build/dm32/rfoundry_dm32.bin --out "$GITHUB_WORKSPACE/dist-sat")
+          python3 - "$VERSION" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import shutil
+          import sys
+
+          version = sys.argv[1]
+          out = pathlib.Path("dist-sat")
+          old = "rfoundry-dm32-%s" % version
+          new = "rfoundry-dm32-satellite-%s" % version
+          for ext in ("bin", "json"):
+              shutil.move(out / (old + "." + ext), out / (new + "." + ext))
+          manifest_path = out / (new + ".json")
+          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+          manifest["variant"] = "satellite"
+          manifest["image"]["file"] = new + ".bin"
+          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+          lines = []
+          for name in (new + ".bin", new + ".json"):
+              digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
+              lines.append("%s  %s\n" % (digest, name))
+          (out / "SHA256SUMS").write_text("".join(lines), encoding="ascii")
+          PY
+          cat dist-sat/SHA256SUMS >> dist/SHA256SUMS
+          cp dist-sat/*.bin dist-sat/*.json dist/
+          rm -rf dist-sat
+          python3 - "$GITHUB_WORKSPACE/dist/rfoundry-dm32-satellite-$VERSION.json" <<'PY'
+          import json
+          import sys
+
+          with open(sys.argv[1], encoding="utf-8") as f:
+              manifest = json.load(f)
+          enabled = set(manifest["features"].split(","))
+          disabled = set(manifest["off"].split(","))
+          required = {"DMR", "P25", "NXDN", "YSF", "SATELLITE_TLE", "MDC1200"}
+          missing = (required - enabled) | (required & disabled)
+          if missing:
+              raise SystemExit(f"satellite manifest missing features: {', '.join(sorted(missing))}")
+          if "M17" in enabled or "M17" not in disabled or "DSTAR" in enabled or "DSTAR" not in disabled:
+              raise SystemExit("satellite image must leave M17 and D-STAR off")
+          print("Satellite release manifest includes the tracker and excludes M17/D-STAR")
+          PY
           ls -l dist
           (cd dist && sha256sum -c SHA256SUMS)
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
@@ -236,11 +290,12 @@ jobs:
             echo
             echo "- rfoundry-dm32-$VERSION.bin: the stable full build (all digital voice modes, no experimental tools)."
             echo "- rfoundry-dm32-experimental-$VERSION.bin: the same build plus Monitor Scan and CW."
+            echo "- rfoundry-dm32-satellite-$VERSION.bin: satellite tracking; M17 and D-STAR are off in this image."
             echo
             echo "Hosted web flasher:"
             echo "https://bh8gcj.github.io/DM32-nxdn-p25/flasher/ (it reads the codec from your own radio; choose the stable image from this release)."
             echo
-            echo "Both images include 220-230 MHz bench TX through manual PTT in narrow FM."
+            echo "All images include 220-230 MHz bench TX through manual PTT in narrow FM."
             echo "To measure the RF output, connect a 50 ohm dummy load."
             echo
             echo '```'

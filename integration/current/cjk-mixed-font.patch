@@ -74,7 +74,7 @@
 -	const font_t *f = L->medium;
  	const radio_dmr_view_t *d = &v->dmr;
 +	// A Chinese talker/talkgroup name stays on the 16 px font, so its ASCII ("TG 91") is not three times the height
-+	const font_t *f = d->target_name != NULL && wide_text(d->target_name) ? L->small : L->medium;
++	const font_t *f = wide_text(d->target_name) ? L->small : L->medium;
  	char buf[88], fit[48];
  	sbuf_t b;
  	color_t c = ui_col.fg;

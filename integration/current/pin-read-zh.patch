@@ -1,10 +1,10 @@
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -5869,3 +5869,38 @@
- msgctxt "SET_LABEL_DMR_ROGER"
- msgid "DMR Motorola roger"
- msgstr "DMR Motorola 结束提示音"
+@@ -6019,3 +6019,38 @@
+ msgctxt "SATELLITE_TOAST_STOPPED"
+ msgid "Tracking stopped"
+ msgstr "跟踪已停止"
 +
 +#: core/ui/ui_menus.c
 +msgctxt "PIN_READ_SET"
