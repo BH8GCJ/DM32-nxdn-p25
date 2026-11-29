@@ -155,7 +155,7 @@ static void draw_ysf_recent(const ui_state_t *s, int y)
 	}
 }
 
-static void draw_ysf_portrait(const radio_view_t *v, const ui_state_t *s)
+static void __attribute__((unused)) draw_ysf_portrait(const radio_view_t *v, const ui_state_t *s)
 {
 	const ui_layout_t *L = &ui_layout;
 	int w = gfx_width();
@@ -248,15 +248,6 @@ static bool draw_dmr_portrait_tx(const radio_view_t *v, const ui_state_t *s)
 ''')
     a = 'static void draw_tx(const radio_view_t *v, const ui_state_t *s)\n{'
     s = replace(s, a, a + '\n#if CONFIG_DMR\n\tif (draw_dmr_portrait_tx(v, s))\n\t\treturn;\n#endif')
-    a = '\tif (v->state == RS_TX && !v->tx_auto && !v->aprs_tx && !sending_data(v) && !v->hotspot) {'
-    s = insert_before(s, a, '''#if CONFIG_YSF
-	if (portrait_calls() && v->ch.mode == RADIO_MODE_YSF && !v->hotspot && !v->tx_auto && !v->aprs_tx &&
-	    !s->entry && !s->large_text && v->state != RS_TX_DENIED) {
-		draw_ysf_portrait(v, s);
-		return;
-	}
-#endif
-''')
     path.write_text(s)
 
     path = tree / "core/ui/ui_screens.h"
