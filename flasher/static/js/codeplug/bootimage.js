@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 lyra XE1POC
 // RadioFoundry startup image assets in the codeplug.
-import { crc32 } from "../flasher/bytes.js?v=a0eda2ab47";
-import { decodeArea, deleteValue, getValue, putArea, setValue } from "./kv.js?v=a0eda2ab47";
+import { crc32 } from "../flasher/bytes.js?v=9d76eb6877";
+import { decodeArea, deleteValue, getValue, putArea, setValue } from "./kv.js?v=9d76eb6877";
 export const BOOT_IMAGE_KEY = 0x2000;
 export const BOOT_IMAGE_EDGE = 64;
 export const BOOT_IMAGE_BYTES = BOOT_IMAGE_EDGE ** 2 / 4;

@@ -6,8 +6,8 @@
 // slot as version 2 from its own code and tables, so their update needs no stock file. Temporary: everything else in
 // the flasher is version 2 only. To remove it, delete this file, its test and its one use in c7000ui.js.
 
-import { crc32, sha256, u32le } from "./bytes.js?v=a0eda2ab47";
-import { codecMap, slotBytes } from "./c7000.js?v=a0eda2ab47";
+import { crc32, sha256, u32le } from "./bytes.js?v=9d76eb6877";
+import { codecMap, slotBytes } from "./c7000.js?v=9d76eb6877";
 
 const V1 = 1, ENTRIES = 7;
 

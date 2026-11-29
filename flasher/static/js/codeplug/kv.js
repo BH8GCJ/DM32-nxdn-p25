@@ -4,8 +4,8 @@
 // for settings the open-firmware layout has no field for. Entries are {key, value: Uint8Array}, in the area's order.
 // A writer keeps the keys it doesn't know byte for byte and never writes over an area of a version it doesn't know.
 
-import { EE } from "./image.js?v=a0eda2ab47";
-import { crc32 } from "../flasher/bytes.js?v=a0eda2ab47";
+import { EE } from "./image.js?v=9d76eb6877";
+import { crc32 } from "../flasher/bytes.js?v=9d76eb6877";
 
 export const KV_ADDR = EE + 0x0E000;
 export const KV_SIZE = 0x1000;

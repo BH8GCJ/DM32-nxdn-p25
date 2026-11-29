@@ -6,11 +6,11 @@
 // channels, plan rows) in a table per class, and its secret behind a button. What a type holds comes from its mode
 // module (codeplug/mode_*.js); no mode is named here.
 
-import { formDialog, fallbackOptions } from "./views.js?v=a0eda2ab47";
-import { specField, parseSpec, formatSpec, label } from "./modefields.js?v=a0eda2ab47";
-import { SYSTEM_TYPES, typeRow, typeName, offeredTypes, offeredKinds } from "../codeplug/modes.js?v=a0eda2ab47";
-import { newSystem, syncModes, SHARE, MODE_LIMITS, KEY_ALGS, KEY_MAX, keyAlg, keyBytes, validKeyHex, newKey, scramblerSeed, scramblerKeyHex } from "../codeplug/channelmodes.js?v=a0eda2ab47";
-import { remove, assignNumbers } from "../codeplug/model.js?v=a0eda2ab47";
+import { formDialog, fallbackOptions } from "./views.js?v=9d76eb6877";
+import { specField, parseSpec, formatSpec, label } from "./modefields.js?v=9d76eb6877";
+import { SYSTEM_TYPES, typeRow, typeName, offeredTypes, offeredKinds } from "../codeplug/modes.js?v=9d76eb6877";
+import { newSystem, syncModes, SHARE, MODE_LIMITS, KEY_ALGS, KEY_MAX, keyAlg, keyBytes, validKeyHex, newKey, scramblerSeed, scramblerKeyHex } from "../codeplug/channelmodes.js?v=9d76eb6877";
+import { remove, assignNumbers } from "../codeplug/model.js?v=9d76eb6877";
 
 const SHARE_LEVELS = [SHARE.off, SHARE.identity, SHARE.whole];
 

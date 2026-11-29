@@ -14,18 +14,6 @@
    "name": "简体中文",
    "dir": "ltr",
    "locale": "zh-CN"
-  },
-  {
-   "code": "en",
-   "name": "English",
-   "dir": "ltr",
-   "locale": "en-US"
-  },
-  {
-   "code": "es",
-   "name": "Español",
-   "dir": "ltr",
-   "locale": "es-ES"
   }
  ],
  "default_language": "zh",
