@@ -77,7 +77,7 @@ jobs:
             aesTest ysfTest ysfEngineTest radioCoreTestYsf
             radioCoreTestP25Nxdn radioCoreTestAirInterop fd6818Test m17Test m17VoiceTest radioCoreTestM17 radioCoreTestDstar
             ambeVoiceRxTrimTest p25CodeplugTest satelliteStoreTest satelliteChannelsTest satelliteOrbitTest satelliteServiceTest
-            mmdvmTest codeplugEditTest codeplugEditTestDstar codeplugTagTest settingsTest uiFlowTest uiFlowTestReplay uiFlowTestDstar"
+            mmdvmTest codeplugEditTest codeplugEditTestDstar codeplugTagTest settingsTest pinyinTest uiFlowTest uiFlowTestReplay uiFlowTestDstar"
           make -C "$T" -j4 $tests
           for t in $tests; do
             (cd "$T" && ./"$t")
@@ -391,6 +391,9 @@ jobs:
             echo
             echo "Hosted web flasher:"
             echo "https://bh8gcj.github.io/DM32-nxdn-p25/flasher/ (it reads the codec from your own radio; choose the stable image from this release)."
+            echo
+            echo "Highlights: Chinese pinyin input with 2,500 common characters; APRS custom frequency;"
+            echo "one shared call screen for every digital mode; no IP services on the serial host link."
             echo
             echo "All images include 220-230 MHz bench TX through manual PTT in narrow FM."
             echo "To measure the RF output, connect a 50 ohm dummy load."

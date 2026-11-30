@@ -1,0 +1,110 @@
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -48,7 +48,7 @@
+ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg) { (void)s; (void)m; (void)deg; return false; }
+ 
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD,
+-	AP_CUSTOM, AP_COUNT };
++	AP_CUSTOM, AP_CUSTOM_HZ, AP_COUNT };
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+ // "Send via" only when there is a choice (both backends built)
+@@ -65,6 +65,7 @@
+ #if CONFIG_APRS_AFSK
+ 	AP_HEARD, AP_SSID,	// set once: last, so the rows above keep their digits
+ 	AP_CUSTOM,		// ditto: switching to a typed frequency is also a one-off action
++	AP_CUSTOM_HZ,		// the frequency itself, below the switch and only while it is on
+ #endif
+ };
+ #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
+@@ -182,7 +183,8 @@
+ 		TRN(APRS_LABEL_INTERVAL, "Interval"),
+ 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+-		TRN(APRS_LABEL_CUSTOM_FREQUENCY, "Custom frequency") };
++		TRN(APRS_LABEL_CUSTOM_FREQUENCY, "Use custom APRS frequency"),
++		TRN(APRS_LABEL_CUSTOM_HZ, "Custom frequency value") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+@@ -218,23 +220,24 @@
+ 	case AP_FREQ:
+ 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
+ 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
++		} else {
++			sb_str(&b, tr(region_names[c.region < APRS_REGION_COUNT ? c.region : 0]));
++		}
++		break;
++	case AP_CUSTOM_HZ:
++		if (c.region != APRS_REGION_CUSTOM || (board.afsk == NULL && !CONFIG_APRS_RX)) {
++			it->flags |= UI_ITEM_DIM | UI_ITEM_INFO;	// gray and not selectable until the switch is on
+ 		} else if (aprs_entry) {
+-			if (aprs_ent_len) {
+-				// Show the digits as they are typed, and the frequency once they make one, so the entry is not blind
+-				sb_str(&b, aprs_digits);
+-				sb_chr(&b, '_');
+-				uint32_t hz = ui_freq_parse(aprs_digits, aprs_ent_len);
+-				if (hz) {
+-					sb_chr(&b, ' ');
+-					sb_freq(&b, hz);
+-				}
+-			} else {
+-				sb_str(&b, TR(APRS_VALUE_TYPE_FREQUENCY, "type MHz, then OK"));
++			// The same digits-and-decimal-point display as the channel RX/TX rows
++			uint8_t mhz = aprs_ent_len == UI_ENTRY_MAX ? UI_ENTRY_GHZ_MHZ : UI_ENTRY_MHZ;
++			for (uint8_t k = 0; k < aprs_ent_len; k++) {
++				if (k == mhz)
++					sb_chr(&b, '.');
++				sb_chr(&b, aprs_digits[k]);
+ 			}
+-		} else if (c.region == APRS_REGION_CUSTOM) {
++			sb_chr(&b, '_');
++		} else if (c.freq_hz) {
+ 			sb_freq(&b, c.freq_hz);
+-		} else {
+-			sb_str(&b, tr(region_names[c.region < APRS_REGION_COUNT ? c.region : 0]));
+ 		}
+ 		break;
+ 	case AP_POWER:
+@@ -307,12 +310,17 @@
+ 		} else {
+ 			aprs_prev_region = c.region;
+ 			c.region = APRS_REGION_CUSTOM;
+-			aprs_entry = true;		// straight to typing it
+-			aprs_ent_len = 0;
+-			aprs_digits[0] = 0;
+-			ui_toast(TR(APRS_TOAST_TYPE_FREQUENCY, "Type the APRS frequency, then OK"));
++			aprs_entry = false;
+ 		}
+ 		break;
++	case AP_CUSTOM_HZ:
++		if (c.region != APRS_REGION_CUSTOM || (board.afsk == NULL && !CONFIG_APRS_RX))
++			return;
++		aprs_entry = true;
++		aprs_ent_len = 0;
++		aprs_digits[0] = 0;
++		ui_toast(TR(APRS_TOAST_TYPE_FREQUENCY, "Type the APRS frequency, then OK"));
++		break;
+ 	case AP_FREQ:
+ 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
+ 			return;
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -6305,9 +6305,13 @@
+ msgstr "该邀请已失效"
+ 
+ #: core/ui/ui_aprs.c
++msgctxt "APRS_LABEL_CUSTOM_HZ"
++msgid "Custom frequency value"
++msgstr "自定义频率值"
++
+ msgctxt "APRS_LABEL_CUSTOM_FREQUENCY"
+-msgid "Custom frequency"
+-msgstr "自定义频率"
++msgid "Use custom APRS frequency"
++msgstr "使用自定义 APRS 频率"
+ 
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_TOAST_TYPE_FREQUENCY"

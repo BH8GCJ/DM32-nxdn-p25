@@ -1,0 +1,15 @@
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1094,9 +1094,9 @@
+ 	{ "A regions with a custom frequency", "aprs:custom ok 6 8 3 3 3 3 3", "3", "aprs_region=6", 1, false },
+ 	{ "A Brazil after a configured custom frequency", "aprs:custom ok 6 8 3 3 3 3 3 3", "3",
+ 	  "aprs_region=7 shows=Brazil shows=145.57", 1, false },
+-	{ "A custom frequency typed on the radio", "", "ok 6 8 up ok 1 4 5 5 7 5 ok",
++	{ "A custom frequency typed on the radio", "", "ok 6 8 up ok down ok 1 4 5 5 7 5 ok",
+ 	  "aprs_region=6 shows=145.575", 20, false },
+-	{ "A custom frequency outside a ham band is refused", "", "ok 6 8 up ok 1 0 0 0 0 0 ok",
++	{ "A custom frequency outside a ham band is refused", "", "ok 6 8 up ok down ok 1 0 0 0 0 0 ok",
+ 	  "aprs_region=6", 20, false },
+ 	{ "A power as the channel", "ok 6 8", "down down down", "shows=As_channel aprs_power=0", 3, false },
+ 	{ "A power of its own", "", "ok 6 8 4", "aprs_power=1", 4, false },

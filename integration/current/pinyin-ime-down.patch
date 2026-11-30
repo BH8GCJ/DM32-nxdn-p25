@@ -1,0 +1,21 @@
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2591,10 +2591,15 @@
+ 		ui_dirty();
+ 		return true;
+ 	}
+-	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
++	int dir = ev->action == ACT_NAV_DOWN ? 1 : ev->action == ACT_NAV_UP ? -1 :
+ 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+ 	if (dir != 0 && ev->gesture != GESTURE_UP && py_ncand > 0) {
+-		py_sel = (uint8_t)((py_sel + py_ncand + (uint8_t)dir) % py_ncand);
++		int next = (int)py_sel + dir;
++		if (next < 0)
++			next += py_ncand;
++		else if (next >= py_ncand)
++			next -= py_ncand;
++		py_sel = (uint8_t)next;
+ 		ui_dirty();
+ 		return true;
+ 	}

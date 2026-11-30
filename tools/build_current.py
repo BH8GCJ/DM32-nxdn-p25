@@ -310,6 +310,10 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-custom.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-ui.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-state.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-multitap.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-down.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-custom-frequency-row.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-custom-frequency-row-tests.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 

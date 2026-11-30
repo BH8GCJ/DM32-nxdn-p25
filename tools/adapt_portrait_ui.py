@@ -205,7 +205,7 @@ static void __attribute__((unused)) draw_ysf_portrait(const radio_view_t *v, con
 }
 #endif
 
-#if CONFIG_DMR
+#if 0
 static bool draw_dmr_portrait_tx(const radio_view_t *v, const ui_state_t *s)
 {
 	const radio_dmr_view_t *d = &v->dmr;
@@ -247,7 +247,7 @@ static bool draw_dmr_portrait_tx(const radio_view_t *v, const ui_state_t *s)
 
 ''')
     a = 'static void draw_tx(const radio_view_t *v, const ui_state_t *s)\n{'
-    s = replace(s, a, a + '\n#if CONFIG_DMR\n\tif (draw_dmr_portrait_tx(v, s))\n\t\treturn;\n#endif')
+    # DMR keeps the shared call screen: the portrait TX page is disabled.
     path.write_text(s)
 
     path = tree / "core/ui/ui_screens.h"
