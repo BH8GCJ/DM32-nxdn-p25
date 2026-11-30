@@ -1,0 +1,11 @@
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -6137,7 +6137,7 @@
+ #: core/ui/ui_screens.c
+ msgctxt "QUICK_LABEL_DEST"
+ msgid "{Destination|Dest}"
+-msgstr "目标"
++msgstr "{目标|目标}"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "QUICK_LABEL_TRUNK"

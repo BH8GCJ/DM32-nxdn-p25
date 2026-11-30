@@ -298,6 +298,8 @@ def prepare(tree, dstar=False):
 	# Upstream #160 (c1c6f9b) rebased onto this patch stack: validated DMR Tier III control traffic,
 	# P25/NXDN talk-group names, radio regressions, i18n sync and the Chinese follow-up.
 	run('git', 'apply', '--binary', PATCH_DIR / 'upstream-c1c6f9b-adapted.patch', cwd=tree)
+	# Keep the English {Destination|Dest} alternate groups in the Chinese quick label.
+	run('git', 'apply', '--binary', PATCH_DIR / 'zh-dest-alt.patch', cwd=tree)
 	# UTF-8 name fields make seven foreign-image evidence fields valid; keep the exact count in the test.
 	run('git', 'apply', '--binary', PATCH_DIR / 'utf8-codeplug-test.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
