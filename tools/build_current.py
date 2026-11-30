@@ -383,9 +383,14 @@ def main():
 	# No Pink/Kawaii theme: only the native RadioFoundry and Centered Home styles are built.
 	options['UI_KAWAII'] = 'n'
 	# KISS TNC on the programming cable (Tools > APRS > KISS on USB): the APRS AFSK backend.
-	# NET_KISS (KISS over TCP) follows it and NET_TCP, so both are on in the normal build.
 	if 'aprs' not in disabled:
 		options['APRS_AFSK'] = 'y'
+	# No IP services: the browser CPS and flasher, the serial KISS TNC and the APRS iGate helper (tools/aprs_gate.py)
+	# all run on the programming cable's host link, and its 115200 baud gives about 10 KB/s at best. Passing this on
+	# the command line also leaves CONFIG_NET_PPP off (platform/hrc7000/config.mk), so PPP, TCP, KISS over TCP, mDNS,
+	# TFTP and the DMR IP gateway stay out of the image. APRS itself is untouched: APRS_AFSK, APRS_RX, APRS_DMR and
+	# APRS_IGATE stay on.
+	options['DMR_IP_GATEWAY'] = 'n'
 	options.update({name: 'y' if key in args.with_modules else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
