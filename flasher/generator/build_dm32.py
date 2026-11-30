@@ -30,7 +30,10 @@ class DM32Site(B.Site):
 		self.boards = [b for b in self.boards if b["id"] == RADIO]
 		self.boards[0]["flash"]["stock_download"] = "https://baofeng.s3.amazonaws.com/Baofeng_DM-32UV_Firmware_v1.01.048.zip"
 		self.planned = []
-		self.served_release = next((r for r in reversed(self.release_list()) if r["board"] == RADIO), None)
+		releases = self.release_list()
+		self.served_release = next((r for r in releases if r["board"] == RADIO and r.get("variant") == "full"), None)
+		if self.served_release is None:
+			self.served_release = next((r for r in reversed(releases) if r["board"] == RADIO), None)
 		if self.served_release is None:
 			raise B.repo.SourceError("no DM-32 release manifest in %s" % self.firmware)
 
