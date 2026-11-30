@@ -308,6 +308,8 @@ def prepare(tree, dstar=False):
 	# from tools/pinyin_data.py and tools/pinyin_rank.txt), and an APRS frequency the operator types instead of a
 	# region preset.
 	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-custom.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-ui.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-state.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 

@@ -1,0 +1,341 @@
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index 26e0464..ca48bc7 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -6328,3 +6328,8 @@ msgstr "输入拼音"
+ msgctxt "TEXT_TITLE_PINYIN"
+ msgid "Pinyin"
+ msgstr "拼音"
++
++#: core/ui/ui_menus.c
++msgctxt "TEXT_PINYIN_NONE"
++msgid "no match"
++msgstr "无匹配"
+diff --git a/core/ui/pinyin.c b/core/ui/pinyin.c
+index 4cf3340..604d1b2 100644
+--- a/core/ui/pinyin.c
++++ b/core/ui/pinyin.c
+@@ -36,4 +36,41 @@ uint8_t pinyin_candidates(const char *prefix, uint8_t len, uint16_t *out, uint8_
+ 	}
+ 	return n;
+ }
++
++// T9: a keypad digit stands for its letters, so 94664 matches xiong and zhong. The table is short enough to scan.
++static uint8_t t9_digit(char c)
++{
++	if (c >= 'a' && c <= 'c') return 2;
++	if (c >= 'd' && c <= 'f') return 3;
++	if (c >= 'g' && c <= 'i') return 4;
++	if (c >= 'j' && c <= 'l') return 5;
++	if (c >= 'm' && c <= 'o') return 6;
++	if (c >= 'p' && c <= 's') return 7;
++	if (c >= 't' && c <= 'v') return 8;
++	if (c >= 'w' && c <= 'z') return 9;
++	return 0;
++}
++
++uint8_t pinyin_candidates_t9(const char *digits, uint8_t len, uint16_t *out, uint8_t max)
++{
++	uint8_t n = 0;
++	if (len == 0 || max == 0) {
++		return 0;
++	}
++	for (uint16_t i = 0; i < pinyin_syllable_count && n < max; i++) {
++		const pinyin_syll_t *s = &pinyin_syllables[i];
++		const char *name = pinyin_names + s->name_at;
++		uint8_t j = 0;
++		while (j < len && name[j] && t9_digit(name[j]) == (uint8_t)(digits[j] - '0')) {
++			j++;
++		}
++		if (j != len) {
++			continue;
++		}
++		for (uint16_t k = 0; k < s->count && n < max; k++) {
++			out[n++] = pinyin_chars[s->first + k];
++		}
++	}
++	return n;
++}
+ #endif	// CONFIG_LANG_ZH
+diff --git a/core/ui/pinyin_data.h b/core/ui/pinyin_data.h
+index 98efa67..d4c559d 100644
+--- a/core/ui/pinyin_data.h
++++ b/core/ui/pinyin_data.h
+@@ -22,4 +22,7 @@ extern const uint16_t pinyin_chars[];
+ // 0 when nothing matches
+ uint8_t pinyin_candidates(const char *prefix, uint8_t len, uint16_t *out, uint8_t max);
+ 
++// T9: digits typed, not letters (2 = abc, 9 = wxyz)
++uint8_t pinyin_candidates_t9(const char *digits, uint8_t len, uint16_t *out, uint8_t max);
++
+ #endif
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index addeeef..e1dbf74 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -219,10 +219,18 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
+ 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
+ 		} else if (aprs_entry) {
+-			if (aprs_ent_len)
+-				sb_freq(&b, ui_freq_entry_hz(aprs_digits, aprs_ent_len));
+-			else
++			if (aprs_ent_len) {
++				// Show the digits as they are typed, and the frequency once they make one, so the entry is not blind
++				sb_str(&b, aprs_digits);
++				sb_chr(&b, '_');
++				uint32_t hz = ui_freq_parse(aprs_digits, aprs_ent_len);
++				if (hz) {
++					sb_chr(&b, ' ');
++					sb_freq(&b, hz);
++				}
++			} else {
+ 				sb_str(&b, TR(APRS_VALUE_TYPE_FREQUENCY, "type MHz, then OK"));
++			}
+ 		} else if (c.region == APRS_REGION_CUSTOM) {
+ 			sb_freq(&b, c.freq_hz);
+ 		} else {
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index a8abbef..87a9a61 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2269,7 +2269,6 @@ static void py_clear(void)
+ 	py_buf[0] = 0;
+ 	py_ncand = 0;
+ 	py_sel = 0;
+-	py_key = -1;
+ }
+ 
+ static void py_refresh(void)
+@@ -2364,36 +2363,11 @@ static void text_enter(void)
+ 
+ static uint16_t text_count(void)
+ {
+-#if CONFIG_LANG_ZH
+-	if (text_mode == TEXT_PINYIN) {
+-		return (uint16_t)(1u + py_ncand);
+-	}
+-#endif
+-	return 1;
++	return 1;	// one row: the text itself. The pinyin rows are drawn by text_draw, not listed
+ }
+ 
+ static void text_item(uint16_t i, ui_item_t *it)
+ {
+-#if CONFIG_LANG_ZH
+-	if (text_mode == TEXT_PINYIN) {
+-		sbuf_t p;
+-		sb_init(&p, it->label, sizeof it->label);
+-		if (i == 0) {
+-			if (py_len) {
+-				sb_str(&p, py_buf);
+-			} else {
+-				sb_str(&p, TR(TEXT_PINYIN_TYPE, "type pinyin"));
+-			}
+-			sb_chr(&p, '_');
+-			return;
+-		}
+-		uint16_t cp = py_cand[i - 1u];
+-		sb_chr(&p, (char)(0xE0u | (cp >> 12)));
+-		sb_chr(&p, (char)(0x80u | ((cp >> 6) & 0x3Fu)));
+-		sb_chr(&p, (char)(0x80u | (cp & 0x3Fu)));
+-		return;
+-	}
+-#endif
+ 	(void)i;
+ 	sbuf_t b;
+ 	sb_init(&b, it->label, sizeof it->label);
+@@ -2434,7 +2408,6 @@ static void text_append(char c)
+ 	text_buf[text_len] = 0;
+ }
+ 
+-#if CONFIG_SATELLITE_TLE
+ static void text_draw(void)
+ {
+ 	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
+@@ -2473,11 +2446,24 @@ static void text_draw(void)
+ 	int y = ui_draw_top(ui_view(), &ui_st, tr(prefixes[text_prefix]), title) + 2;
+ 	// The count sits bottom right of the entry area, on a line of its own so the text never runs under it
+ 	int bottom = L->hint_y - L->small->h;
+-	sb_init(&b, linebuf, sizeof linebuf);
+-	sb_u32(&b, text_len, 1);
+-	sb_chr(&b, '/');
+-	sb_u32(&b, text_max, 1);
+-	gfx_text(L->small, gfx_width() - gfx_text_width(L->small, linebuf) - 1, bottom, linebuf, ui_col.dim);
++#if CONFIG_LANG_ZH
++	int py_y = 0, cand_y = 0;
++	bool composing = text_mode == TEXT_PINYIN;
++	if (composing) {
++		cand_y = L->hint_y - L->small->h;
++		py_y = cand_y - L->small->h;
++		bottom = py_y - 2;
++	}
++#else
++	bool composing = false;
++#endif
++	if (!composing) {
++		sb_init(&b, linebuf, sizeof linebuf);
++		sb_u32(&b, text_len, 1);
++		sb_chr(&b, '/');
++		sb_u32(&b, text_max, 1);
++		gfx_text(L->small, gfx_width() - gfx_text_width(L->small, linebuf) - 1, bottom, linebuf, ui_col.dim);
++	}
+ 	uint8_t roomy = (bottom - y) / L->small->h;	// number of lines of text we can show
+ 	uint16_t max_chars = roomy * text_linewidth;
+ 	uint16_t start_char;
+@@ -2505,14 +2491,45 @@ static void text_draw(void)
+ 		y += L->small->h;
+ 	} while (start_char < text_len + 1);
+ 
++#if CONFIG_LANG_ZH
++	// The compose rows sit above the hint: the digits typed, then the candidates, the chosen one boxed.
++	if (composing) {
++		char pbuf[PY_MAX + 2u];
++		uint8_t n = 0;
++		for (uint8_t i = 0; i < py_len; i++)
++			pbuf[n++] = py_buf[i];
++		pbuf[n++] = '_';
++		pbuf[n] = 0;
++		gfx_text(small, 0, py_y, pbuf, ui_col.fg);
++
++		int x = 0;
++		uint8_t first = py_sel >= 12u ? (uint8_t)(py_sel - 11u) : 0;
++		for (uint8_t i = first; i < py_ncand; i++) {
++			char u[4];
++			uint16_t cp = py_cand[i];
++			u[0] = (char)(0xE0u | (cp >> 12));
++			u[1] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
++			u[2] = (char)(0x80u | (cp & 0x3Fu));
++			u[3] = 0;
++			int w = gfx_text_width(small, u);
++			if (x + w > gfx_width())
++				break;
++			if (i == py_sel)
++				gfx_rect(x - 1, cand_y - 1, w + 2, small->h, ui_col.focus);
++			gfx_text(small, x, cand_y, u, ui_col.fg);
++			x += w + 2;
++		}
++		if (py_ncand == 0)
++			gfx_text(small, 0, cand_y, TR(TEXT_PINYIN_NONE, "no match"), ui_col.dim);
++	}
++#endif
++
+ 	// TRN only marks the text for the catalog: tr() translates it where it is shown (list_draw did this before)
+ 	if (text_prefix != TEXT_MESSAGE)
+ 		ui_draw_hint(tr(TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
+ 	else
+ 		ui_draw_hint(tr(TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
+ }
+-
+-#endif
+ #if CONFIG_LANG_ZH
+ static char py_char(const char *set, uint8_t idx)
+ {
+@@ -2548,22 +2565,13 @@ static void text_append_cp(uint16_t cp)
+ // letter (then a character of the name)
+ static bool text_pinyin_key(const input_event_t *ev, bool press, uint32_t now)
+ {
+-	static const char *const keys[10] = { "", "", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9" };
++	(void)now;
+ 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
+ 		int8_t k = (int8_t)(ev->action - ACT_DIGIT_0);
+ 		if (k < 2) {
+ 			return true;	// no pinyin on the punctuation keys
+ 		}
+-		const char *set = keys[k];
+-		if (k == py_key && py_len > 0 && now - py_ms < TEXT_MULTI_MS) {
+-			py_idx = (uint8_t)((py_idx + 1u) % text_cycle_len(set));
+-			py_buf[py_len - 1] = py_char(set, py_idx);
+-		} else {
+-			py_idx = 0;
+-			py_append(py_char(set, 0));
+-		}
+-		py_key = k;
+-		py_ms = now;
++		py_append((char)('0' + k));	// the digit itself: T9, not multi-tap letters
+ 		py_refresh();
+ 		ui_dirty();
+ 		return true;
+@@ -2572,14 +2580,12 @@ static bool text_pinyin_key(const input_event_t *ev, bool press, uint32_t now)
+ 		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+ 	if (dir != 0 && ev->gesture != GESTURE_UP && py_ncand > 0) {
+ 		py_sel = (uint8_t)((py_sel + py_ncand + (uint8_t)dir) % py_ncand);
+-		ui_frame()->focus = (uint16_t)(1u + py_sel);
+ 		ui_dirty();
+ 		return true;
+ 	}
+ 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+ 		text_mode = (uint8_t)((text_mode + 1u) % TEXT_MODES);
+ 		py_clear();
+-		ui_frame()->focus = 0;
+ 		text_key = -1;
+ 		ui_dirty();
+ 		return true;
+@@ -2588,7 +2594,6 @@ static bool text_pinyin_key(const input_event_t *ev, bool press, uint32_t now)
+ 		if (py_ncand > 0) {
+ 			text_append_cp(py_cand[py_sel]);
+ 			py_clear();
+-			ui_frame()->focus = 0;
+ 			ui_dirty();
+ 		}
+ 		return true;
+@@ -2597,7 +2602,6 @@ static bool text_pinyin_key(const input_event_t *ev, bool press, uint32_t now)
+ 			(ev->action == ACT_QUICK && press)) {
+ 		if (py_len > 0) {
+ 			py_buf[--py_len] = 0;
+-			py_key = -1;
+ 			py_refresh();
+ 			ui_dirty();
+ 			return true;
+@@ -2721,7 +2725,7 @@ static const ui_scr_def_t text_screen = {
+ 	.name = "text", .flags = SF_LIST, .prefix = TRN(LABEL_NAME, "Name"), .title = text_title,
+ 	.hint = TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep"
+ 		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
+-	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter,
++	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+ };
+ #endif
+ #if CONFIG_SATELLITE_TLE
+@@ -2735,7 +2739,7 @@ static const ui_scr_def_t aprs_to_screen = {
+ 	.name = "aprs-to", .flags = SF_LIST, .prefix = TRN(TEXT_TITLE_CALLSIGN, "Callsign"), .title = text_title,
+ 	.hint = TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep"
+ 		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
+-	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter,
++	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+ };
+ #endif
+ 
+@@ -2744,7 +2748,7 @@ static const ui_scr_def_t message_text_screen = {
+ 	.name = "message-text", .flags = SF_LIST, .prefix = TRN(WORD_MESSAGE, "Message"), .title = text_title,
+ 	.hint = TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send"
+ 		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
+-	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter,
++	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
+ };
+ #endif
+ 
+diff --git a/tests/host/pinyinTest.c b/tests/host/pinyinTest.c
+index 1d64c45..b6e8e76 100644
+--- a/tests/host/pinyinTest.c
++++ b/tests/host/pinyinTest.c
+@@ -50,6 +50,20 @@ int main(void)
+ 	CHECK(pinyin_candidates("zzz", 3, out, 32) == 0);
+ 	CHECK(pinyin_candidates("zhongguo", 8, out, 32) == 0);
+ 
++	// T9: 94664 is zhong/xiong; 重 and 中 must both be reachable from the digits alone
++	n = pinyin_candidates_t9("94664", 5, out, 32);
++	CHECK(n > 0);
++	bool zhong = false, chong2 = false;
++	for (uint8_t i = 0; i < n; i++) {
++		if (out[i] == 0x4E2D) zhong = true;
++		if (out[i] == 0x91CD) chong2 = true;
++	}
++	CHECK(zhong && chong2);
++	n = pinyin_candidates_t9("33", 2, out, 32);
++	CHECK(n > 0);
++	n = pinyin_candidates_t9("111", 3, out, 32);
++	CHECK(n == 0);
++
+ 	if (fails) {
+ 		printf("pinyinTest: %d failure(s)\n", fails);
+ 		return 1;

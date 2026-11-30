@@ -1,0 +1,40 @@
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -371,19 +371,29 @@
+ 	}
+ 	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_BACK) {
+ 		aprs_entry = false;
++		// Leaving before a frequency was taken must not leave APRS on an unset Custom region
++		aprs_cfg_t c;
++		ui_svc_aprs_cfg(&c);
++		if (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0) {
++			c.region = aprs_prev_region < APRS_REGION_COUNT && aprs_prev_region != APRS_REGION_CUSTOM ?
++				aprs_prev_region : APRS_REGION_NA;
++			ui_svc_aprs_set_cfg(&c);
++		}
++		ui_dirty();
+ 		return true;
+ 	}
+ 	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
+-		aprs_entry = false;
+ 		uint32_t hz = aprs_ent_len ? ui_freq_entry_hz(aprs_digits, aprs_ent_len) : 0;
+-		if (hz == 0) {
+-			return true;
+-		}
+-		if (!aprs_amateur_hz(hz)) {
+-			ui_toast(TR(APRS_WHY_NOT_HAM_BAND, "Pick a frequency in a ham band this radio sends on."));
++		aprs_cfg_t c;
++		ui_svc_aprs_cfg(&c);
++		if (hz == 0 || !aprs_amateur_hz(hz)) {
++			if (hz != 0)
++				ui_toast(TR(APRS_WHY_NOT_HAM_BAND, "Pick a frequency in a ham band this radio sends on."));
++			aprs_entry = false;	// Back out; the region stays Custom until a valid frequency or Back restores it
++			ui_dirty();
+ 			return true;
+ 		}
+-		aprs_cfg_t c;
++		aprs_entry = false;
+ 		ui_svc_aprs_cfg(&c);
+ 		c.region = APRS_REGION_CUSTOM;
+ 		c.freq_hz = hz;

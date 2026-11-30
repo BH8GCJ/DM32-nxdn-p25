@@ -51287,7 +51287,7 @@ index f8e9c1f..a8abbef 100644
 +
 +static void py_refresh(void)
 +{
-+	py_ncand = pinyin_candidates(py_buf, py_len, py_cand, PY_CAND);
++	py_ncand = pinyin_candidates_t9(py_buf, py_len, py_cand, PY_CAND);
 +	if (py_sel >= py_ncand) {
 +		py_sel = 0;
 +	}
