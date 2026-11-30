@@ -70,7 +70,7 @@ jobs:
         run: |
           set -eu
           T=build/current/tests/host
-          tests="sigToneTest ambeVoiceTest radioFeaturesTest radioCoreTestNxdn radioListenBandsTest aprsTest aprsRadioTest aprsRadioMdcTest rda5807mTest voiceCipherTest dmrAesTest dmrPrivacyTest dmrCallTest dmrCallTestAes hrc7000DmrTest hrc7000AirTest p25Test p25EngineTest p25EngineTestAes p25VoiceTest
+          tests="sigToneTest ambeVoiceTest radioFeaturesTest roamTest radioCoreTestNxdn radioListenBandsTest aprsTest aprsRadioTest aprsRadioMdcTest rda5807mTest voiceCipherTest dmrAesTest dmrPrivacyTest dmrCallTest dmrCallTestAes hrc7000DmrTest hrc7000AirTest p25Test p25TrunkTest p25EngineTest p25EngineTestAes p25VoiceTest
             dmrFecTest dmrRxChainTest dmrDataTest dmrDataServiceTest dmrDataServiceTestNoTms
             radioCoreTest t3CodeplugTest t3PduTest t3MsTest t3AccessTest t3ViewTest
             nxdnTest nxdnEngineTest nxdnEngineTestAes radioCoreTestNxdnScrambler ambeVoiceReplayTest radioFeaturesReplayTest
@@ -82,6 +82,14 @@ jobs:
           for t in $tests; do
             (cd "$T" && ./"$t")
           done
+
+      - name: Check graphics, translations and split-duplex scheduling
+        working-directory: build/current
+        run: |
+          set -eu
+          make -C tests/host -j4 check-run gfxTest gfxTestZh splitDuplexTest
+          (cd tests/host && ./gfxTest && ./gfxTestZh && ./splitDuplexTest)
+          python3 tools/i18n.py --check --allow-pending
 
       - name: Check the TLE client
         working-directory: build/current/tests/host
@@ -104,6 +112,14 @@ jobs:
 
       - name: Decode digital TX with MMDVM
         run: python3 tools/test_mmdvm_interop.py
+
+      - name: Check the D-STAR stream receiver
+        run: |
+          set -eu
+          cc -std=c11 -Wall -Wextra -Werror -Isrc/dstar -Ibuild/current/core \
+            src/dstar/dv_frame.c src/dstar/dv_stream.c src/dstar/ambe_wire.c \
+            build/current/core/dmr/ambe/ambeFec.c tests/test_dstar_stream.c -o "$RUNNER_TEMP/dstar-stream"
+          "$RUNNER_TEMP/dstar-stream"
 
       - name: Check D-STAR GMSK receive acquisition
         run: |

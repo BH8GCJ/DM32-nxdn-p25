@@ -9,6 +9,7 @@
 #include "radio/mic_gain_pcm.h"
 #include "dsp/fxp.h"
 #include "radio/digital_rx_trim.h"
+#include "radio/beep.h"
 #include "radio_dstar.h"
 #include "dstar_codeplug.h"
 #include "ambe_wire.h"
@@ -38,7 +39,7 @@ typedef struct {
 	uint8_t call, ended, tx_gen, codec_gen;
 	uint8_t lead;
 	bool speaker, tx_slow, keyed;
-	bool streaming, sending, codec_slow;
+	bool streaming, sending, rx_recovering;
 	uint8_t source[8];
 	dstar_header_t header;
 } dstar_radio_t;
@@ -146,14 +147,17 @@ static void codec_block(void *arg)
 		r->sending = sending;
 		r->codec_gen = gen;
 		r->codec_debt_us = 0;
-		r->codec_slow = false;
+		r->rx_recovering = false;
 		dstar_ambe_reset(&r->codec);
 		r->lead = (audio->speaker_lead_ms + AUDIO_BLOCK_MS - 1u) / AUDIO_BLOCK_MS;
 	}
 	uint8_t raw[DSTAR_AMBE_BITS], frame[DSTAR_VOICE_BYTES];
-	if (r->codec_slow) {
-		if (!sending)
-			get(&r->rx, gen, frame);
+	if (sending && LOAD(r->tx_slow))
+		return;
+	if (!sending && r->rx_recovering && r->codec_debt_us) {
+		// Drop expired RX blocks while catching up, then retry during this call.
+		get(&r->rx, gen, frame);
+		r->codec_debt_us = r->codec_debt_us > PCM_PERIOD_US ? r->codec_debt_us - PCM_PERIOD_US : 0;
 		return;
 	}
 	uint32_t now = board.air->now_us();
@@ -166,7 +170,8 @@ static void codec_block(void *arg)
 	} else {
 		if (LOAD(r->rx.head) == LOAD(r->rx.tail) && LOAD(r->ended) == gen)
 			return;
-		speaker(r, true);
+		if (!r->rx_recovering)
+			speaker(r, true);
 		if (r->lead != 0) {
 			r->lead--;
 			return;
@@ -181,14 +186,20 @@ static void codec_block(void *arg)
 	if (elapsed <= PCM_PERIOD_US) {
 		uint32_t spare = PCM_PERIOD_US - elapsed;
 		r->codec_debt_us = spare < r->codec_debt_us ? r->codec_debt_us - spare : 0;
+		if (r->rx_recovering) {
+			r->rx_recovering = false;
+			speaker(r, true);
+		}
 	} else if (elapsed - PCM_PERIOD_US < MAX_CODEC_DEBT_US - r->codec_debt_us) {
 		r->codec_debt_us += elapsed - PCM_PERIOD_US;
 	} else {
-		r->codec_slow = true;
-		if (sending)
+		if (sending) {
 			STORE(r->tx_slow, true);
-		else
+		} else {
+			r->codec_debt_us = MAX_CODEC_DEBT_US;
+			r->rx_recovering = true;
 			speaker(r, false);
+		}
 	}
 }
 
@@ -203,6 +214,9 @@ static void pcm(const int16_t *mic, int16_t *spk, void *ctx)
 	codec_block(&b);
 #endif
 	digital_rx_trim_apply(spk);
+#if CONFIG_BEEP
+	beep_mix(spk);
+#endif
 }
 
 static void pause(dstar_radio_t *r)
@@ -248,6 +262,11 @@ bool radio_dstar_fits(void)
 bool radio_dstar_running(void)
 {
 	return radio != NULL;
+}
+
+bool radio_dstar_streaming(void)
+{
+	return radio && radio->streaming;
 }
 
 void radio_dstar_begin(void)

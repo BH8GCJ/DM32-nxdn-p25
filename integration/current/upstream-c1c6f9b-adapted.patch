@@ -1,0 +1,5969 @@
+diff --git a/boards/dm32/board.c b/boards/dm32/board.c
+index 342948c..6978931 100644
+--- a/boards/dm32/board.c
++++ b/boards/dm32/board.c
+@@ -250,8 +250,10 @@ static const hal_flash_map_t flash_map = {
+ 	.settings_addr = 0x711000u,
+ 	.settings_size = 0x008000u,	// 8 sectors
+ 	.journal_addr = 0x719000u,	// 2 sectors
+-	.satellite_addr = CONFIG_SATELLITE_TLE ? 0x71B000u : 0u,
+-	.satellite_size = CONFIG_SATELLITE_TLE ? 0x003000u : 0u,	// 3 sectors; 8 KB remains for the stub write test
++#if CONFIG_SATELLITE_TLE
++	.satellite_addr = 0x71B000u,
++	.satellite_size = 0x003000u,	// 3 sectors; 8 KB remains for the stub write test
++#endif
+ 	.openfw_eeprom = 0x700000u,
+ 	.openfw_flash = 0x720000u,
+ 	.openfw_end = 0xF00000u,
+diff --git a/boards/dm32/board.toml b/boards/dm32/board.toml
+index 053b8ca..61c37d6 100644
+--- a/boards/dm32/board.toml
++++ b/boards/dm32/board.toml
+@@ -85,9 +85,9 @@ progmem = 0x100000
+ tested = true
+ # the factory calibration: the 4 KB page of the stock codeplug area whose last byte is 2 (hardware-dm32.md 11.1)
+ calibration = { area = 0xC9000, page_id = 2 }
+-# stubtool --write-test erases and programs these 16 KB: the gap between the sector journal and the open-firmware
+-# flash image in board.c's flash map, which nothing stores in
+-write_test = 0x71C000
++# Two free sectors between the optional satellite area and the open-firmware flash image.
++write_test = 0x71E000
++write_test_size = 0x2000
+ 
+ # The codec slot and windows come from boards/dm32/memory.ld (__codec_*); profile is the id rfoundry gives a merged codec
+ [codec]
+diff --git a/core/air/air_framer.c b/core/air/air_framer.c
+index 6809501..e50fa98 100644
+--- a/core/air/air_framer.c
++++ b/core/air/air_framer.c
+@@ -461,7 +461,7 @@ void air_framer_init(air_framer_t *fr, const air_mode_t *mode, void *ctx, uint8_
+ 
+ void air_framer_rx_reset(air_framer_t *fr)
+ {
+-	search_start(fr);
++	drop(fr);
+ 	fr->run = 0;
+ 	fr->reg = 0;
+ 	fr->relock = false;
+diff --git a/core/air/air_framer.h b/core/air/air_framer.h
+index fa9e08d..e9527e8 100644
+--- a/core/air/air_framer.h
++++ b/core/air/air_framer.h
+@@ -99,7 +99,7 @@ typedef struct {
+ // buf_syms: the mode's longest unit, or less when it takes long units in pieces; never under 2 x AIR_SYNC_SYMS_MAX
+ void air_framer_init(air_framer_t *fr, const air_mode_t *mode, void *ctx, uint8_t *hard, int8_t *soft,
+ 		     uint16_t buf_syms);
+-// Back to searching with nothing remembered (a retune, the start of a session). Never calls rx_lost
++// Back to searching with nothing remembered (a retune, the start of a session). Ends any confirmed receive lock through rx_lost
+ void air_framer_rx_reset(air_framer_t *fr);
+ // A received chunk (the provider's AIR_EV_RX). Calls the mode's hooks from inside
+ void air_framer_rx(air_framer_t *fr, const air_chunk_t *c);
+diff --git a/core/hotspot/hotspotSplit.c b/core/hotspot/hotspotSplit.c
+index d64e422..8d2476c 100644
+--- a/core/hotspot/hotspotSplit.c
++++ b/core/hotspot/hotspotSplit.c
+@@ -1458,11 +1458,12 @@ static uint8_t tx_sched(const uint8_t *p, uint8_t len, uint8_t *data, uint8_t *r
+ 			e->burst = r != NET_SKIP;
+ 			e->cach_valid = has_cach;
+ 			e->cach = host_cach;
+-			e->b = b;
+-			e->lc_valid = lc != NULL;
+-			if (lc != NULL) {
++			// An idle slot with CACH has no burst or link-control data to copy.
++			if (e->burst)
++				e->b = b;
++			e->lc_valid = e->burst && lc != NULL;
++			if (e->lc_valid)
+ 				memcpy(e->lc, lc, LC_LEN);
+-			}
+ 			outcome = same ? SPLIT_SCHED_REPLACED : SPLIT_SCHED_QUEUED;
+ 		}
+ 		if (outcome == SPLIT_SCHED_REPLACED) {
+diff --git a/core/nxdn/nxdn_codeplug.c b/core/nxdn/nxdn_codeplug.c
+index 823ae9a..48ed886 100644
+--- a/core/nxdn/nxdn_codeplug.c
++++ b/core/nxdn/nxdn_codeplug.c
+@@ -77,8 +77,11 @@ uint16_t nxdn_radio_unit_id(void)
+ 	return nxdn_unit_id_decode(b, codeplug_mode_settings(CODEPLUG_KIND_NXDN, b, sizeof b), codeplug_dmr_id());
+ }
+ 
+-// The talk target from the record's contact (2): a group, a unit, all call; none or an ID out of range = group 1
+-static void talk_target(const channel_t *ch, uint16_t *target, bool *unit)
++// The talk target from the record's contact (2): a group, a unit, all call; an ID out of range = group 1. No contact
++// is no talk group: a conventional channel then calls all (65535), which every radio on the RAN admits and none
++// shows as a group of its own; group 1 would select talk group 1 on the far radio. A trunked channel keeps
++// group 1 (trunked): its group is what the follower affiliates to and asks the site for
++static void talk_target(const channel_t *ch, bool trunked, uint16_t *target, bool *unit)
+ {
+ 	contact_t c;
+ #if CONFIG_DMR
+@@ -89,8 +92,11 @@ static void talk_target(const channel_t *ch, uint16_t *target, bool *unit)
+ 
+ 	*target = NXDN_CP_GROUP_DEFAULT;
+ 	*unit = false;
+-	if (idx == 0u || !codeplug_contact(idx, &c))
++	if (idx == 0u || !codeplug_contact(idx, &c)) {
++		if (!trunked)
++			*target = NXDN_CP_ID_ALL;
+ 		return;
++	}
+ 	if (c.type == CONTACT_ALL_CALL) {
+ 		*target = NXDN_CP_ID_ALL;
+ 	} else if (c.type == CONTACT_PRIVATE) {
+@@ -124,7 +130,7 @@ bool nxdn_conv_load(uint16_t number, const channel_t *ch, nxdn_conv_cfg_t *out)
+ 		out->conv.trunk = out->conv.trunk_all = false;
+ 	}
+ 	out->unit_id = unit_ok(ch->dmr_id) ? (uint16_t)ch->dmr_id : nxdn_radio_unit_id();
+-	talk_target(ch, &out->target, &out->target_unit);
++	talk_target(ch, out->conv.trunk, &out->target, &out->target_unit);
+ 	return true;
+ }
+ 
+diff --git a/core/nxdn/nxdn_codeplug.h b/core/nxdn/nxdn_codeplug.h
+index 734ed04..bafc8d3 100644
+--- a/core/nxdn/nxdn_codeplug.h
++++ b/core/nxdn/nxdn_codeplug.h
+@@ -14,7 +14,7 @@
+ #define NXDN_CP_RAN_MAX		63u
+ #define NXDN_CP_TX_RAN_SET	0x80u	// a stored TX RAN holds a value (clear: the default)
+ #define NXDN_CP_TX_RAN_DEFAULT	1u	// the TX RAN where the RX RAN is "every RAN"
+-#define NXDN_CP_GROUP_DEFAULT	1u	// the group of a channel with no contact
++#define NXDN_CP_GROUP_DEFAULT	1u	// the group of a trunked channel with no contact, or of a contact ID out of range
+ #define NXDN_CP_ID_ALL		0xFFFFu	// the all-call contact's group (every group, every unit)
+ #define NXDN_CP_UNIT_MAX	65519u	// the IDs above are special (TS 1-B)
+ 
+diff --git a/core/p25/p25_follow.c b/core/p25/p25_follow.c
+index e955881..42b5229 100644
+--- a/core/p25/p25_follow.c
++++ b/core/p25/p25_follow.c
+@@ -20,7 +20,8 @@ _Static_assert(sizeof(p25_follow_t) <= 480, "the trunking follower grew past its
+ 
+ enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
+ // Why a voice channel is left
+-enum { LEAVE_TERM, LEAVE_ENC, LEAVE_OTHER };
++enum { LEAVE_OTHER, LEAVE_TERM, LEAVE_ENC_GRANT, LEAVE_ENC_VOICE, LEAVE_NO_VOICE };
++#define VOICE_RETRY_MS 5000u
+ 
+ static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
+ {
+@@ -265,20 +266,31 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
+ 		// we don't hold (its answer to our request is acc_grant's), or another unit with our identity
+ 		return false;
+ 	}
+-	// The call just left on its terminator: its updates go on a little while, and so do the grants of our own call
+-	// (we talked, the site repeats them). An encrypted call skipped: its grants repeated and its updates (which carry
+-	// no service options) are skipped for as long as they come
+-	if ((update || f->left_enc || (src && src == c->unit_id)) && ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_REJOIN_MS)) {
+-		if (f->left_enc)
+-			f->t_left = now;
+-		return false;
++	// A clear full grant supersedes encryption advertised by an earlier grant. It cannot override
++	// encryption we actually decoded on the voice channel, since sites can advertise it incorrectly.
++	if (ch == f->left_ch && tg == f->left_tg && !elapsed(now, f->t_left, P25_FOLLOW_REJOIN_MS)) {
++		bool encrypted = f->left_reason == LEAVE_ENC_GRANT || f->left_reason == LEAVE_ENC_VOICE;
++		if (f->left_reason == LEAVE_ENC_GRANT && has_svc && !(svc & P25_SVC_PROTECTED)) {
++			f->left_reason = LEAVE_OTHER;
++		} else if (encrypted || (f->left_reason == LEAVE_TERM && (update || (src && src == c->unit_id)))) {
++			if (encrypted)
++				f->t_left = now;
++			return false;
++		}
++	}
++	// Keep a short, fixed cooldown per failed voice channel so alternating grants cannot
++	// immediately pull the receiver back off the control channel.
++	for (unsigned n = 0; n < sizeof f->failed_voice / sizeof f->failed_voice[0]; n++) {
++		if (f->failed_voice[n].valid && f->failed_voice[n].ch == ch &&
++		    !elapsed(now, f->failed_voice[n].at, VOICE_RETRY_MS))
++			return false;
+ 	}
+ 	if (has_svc && (svc & P25_SVC_PROTECTED) && (c->flags & P25_FOLLOW_SKIP_ENC)) {
+ 		count(&f->view.enc_skip);
+ 		refuse(f, P25_REFUSE_ENC, tg);
+ 		f->left_ch = ch;
+ 		f->left_tg = tg;
+-		f->left_enc = true;
++		f->left_reason = LEAVE_ENC_GRANT;
+ 		f->t_left = now;
+ 		return false;
+ 	}
+@@ -300,6 +312,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
+ 	f->view.dst = unit ? dst : 0;
+ 	f->view.src = src;
+ 	f->left_ch = ch;
++	f->voice_heard = false;
+ 	f->t_call = f->t_good = now;
+ 	count(&f->view.follows);
+ 	tune(f, hz, unit ? P25_FOLLOW_TUNE_UNIT : P25_FOLLOW_TUNE_GROUP, unit ? dst : tg);
+@@ -310,15 +323,22 @@ static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16
+ // not joined again on its updates
+ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
+ {
+-	bool keep = why == LEAVE_TERM || why == LEAVE_ENC;
+-
+-	if (!f->view.unit_call && f->cfg->hold_ms && why != LEAVE_ENC) {
++	bool keep = why == LEAVE_TERM || why == LEAVE_ENC_VOICE;
++
++	if (why == LEAVE_NO_VOICE) {
++		unsigned slot = f->next_failed_voice;
++		f->failed_voice[slot].at = now;
++		f->failed_voice[slot].ch = f->left_ch;
++		f->failed_voice[slot].valid = true;
++		f->next_failed_voice = (slot + 1) % (sizeof f->failed_voice / sizeof f->failed_voice[0]);
++	}
++	if (!f->view.unit_call && f->cfg->hold_ms && (why == LEAVE_TERM || (why == LEAVE_OTHER && f->voice_heard))) {
+ 		f->hold_tg = f->view.tg;
+ 		f->t_hold = now;
+ 	}
+ 	f->left_tg = keep ? f->view.tg : 0;
+ 	f->left_ch = keep ? f->left_ch : 0;
+-	f->left_enc = why == LEAVE_ENC;
++	f->left_reason = why;
+ 	f->t_left = now;
+ 	f->view.cc = f->good;
+ 	f->view.cc_hz = cc_hz(f, f->good);
+@@ -862,8 +882,10 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
+ 	case P25_DUID_HDU:
+ 	case P25_DUID_LDU1:
+ 	case P25_DUID_LDU2:
+-		if (f->view.state == P25_FOLLOW_VOICE)
++		if (f->view.state == P25_FOLLOW_VOICE) {
++			f->voice_heard = true;
+ 			f->t_good = now;
++		}
+ 		break;
+ 	case P25_DUID_TDU:
+ 	case P25_DUID_TDULC:
+@@ -891,7 +913,7 @@ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
+ 		if (f->cfg->flags & P25_FOLLOW_SKIP_ENC) {
+ 			count(&f->view.enc_skip);
+ 			refuse(f, P25_REFUSE_ENC, f->view.tg);
+-			leave(f, LEAVE_ENC, now);
++			leave(f, LEAVE_ENC_VOICE, now);
+ 		}
+ 	} else if (c->have_lc && !f->view.src) {
+ 		f->view.src = c->lc.src;
+@@ -940,7 +962,7 @@ void p25_follow_tick(p25_follow_t *f, uint32_t now)
+ 			}
+ 		} else if (elapsed(now, f->t_good, c->voice_lost_ms ? c->voice_lost_ms : P25_FOLLOW_VOICE_LOST_MS)) {
+ 			count(&f->view.voice_lost);
+-			leave(f, LEAVE_OTHER, now);
++			leave(f, f->voice_heard ? LEAVE_OTHER : LEAVE_NO_VOICE, now);
+ 		} else if (elapsed(now, f->t_call, c->call_max_ms ? c->call_max_ms : P25_FOLLOW_CALL_MAX_MS)) {
+ 			leave(f, LEAVE_OTHER, now);
+ 		}
+diff --git a/core/p25/p25_follow.h b/core/p25/p25_follow.h
+index 0cc6930..7ddd615 100644
+--- a/core/p25/p25_follow.h
++++ b/core/p25/p25_follow.h
+@@ -203,7 +203,7 @@ typedef struct {
+ 	uint32_t t_nocc;	// no control channel since
+ 	uint32_t t_call;	// on the voice channel since
+ 	uint32_t t_hold;	// the talk group hold began
+-	uint32_t t_left;	// left a call on its terminator
++	uint32_t t_left;	// left or skipped a call
+ 	uint32_t backoff;	// ms
+ 	uint16_t hold_tg, left_tg, left_ch;
+ 	uint16_t learn[P25_FOLLOW_LEARN];
+@@ -211,7 +211,14 @@ typedef struct {
+ 	uint8_t good;		// the last control channel that answered, 0xFF none
+ 	uint8_t tried;		// candidates tried in this pass
+ 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
+-	bool left_enc;		// left_ch / left_tg is an encrypted call skipped
++	uint8_t left_reason;	// why left_ch / left_tg was left or skipped
++	bool voice_heard;	// at least one voice unit on the current grant
++	struct {
++		uint32_t at;
++		uint16_t ch;
++		bool valid;
++	} failed_voice[2];
++	uint8_t next_failed_voice;
+ 	bool tuning;		// a tune was asked: units are of the old channel until p25_follow_retuned
+ 	bool have_id;		// the candidate's system identity matched
+ 	volatile uint8_t seq;	// odd while view is written
+diff --git a/core/p25/p25_tsbk.c b/core/p25/p25_tsbk.c
+index 7683457..6637f02 100644
+--- a/core/p25/p25_tsbk.c
++++ b/core/p25/p25_tsbk.c
+@@ -392,10 +392,9 @@ void p25_isp_make(const p25_isp_t *m, uint8_t blk[P25_TSBK_BYTES])
+ 		arg_put(blk, 40, 24, m->src);
+ 		break;
+ 	case P25_ISP_GRP_AFF_REQ:
+-		arg_put(blk, 0, 1, m->emergency);
+-		arg_put(blk, 4, 12, m->sysid);
+-		arg_put(blk, 16, 16, m->tg);
+-		arg_put(blk, 32, 24, m->src);
++		arg_put(blk, 12, 12, m->sysid);
++		arg_put(blk, 24, 16, m->tg);
++		arg_put(blk, 40, 24, m->src);
+ 		break;
+ 	case P25_ISP_U_REG_REQ:
+ 		arg_put(blk, 8, 20, m->wacn);
+@@ -422,10 +421,9 @@ bool p25_isp_parse(const uint8_t blk[P25_TSBK_BYTES], p25_isp_t *m)
+ 		m->src = arg(blk, 40, 24);
+ 		break;
+ 	case P25_ISP_GRP_AFF_REQ:
+-		m->emergency = arg(blk, 0, 1) != 0;
+-		m->sysid = (uint16_t)arg(blk, 4, 12);
+-		m->tg = (uint16_t)arg(blk, 16, 16);
+-		m->src = arg(blk, 32, 24);
++		m->sysid = (uint16_t)arg(blk, 12, 12);
++		m->tg = (uint16_t)arg(blk, 24, 16);
++		m->src = arg(blk, 40, 24);
+ 		break;
+ 	case P25_ISP_U_REG_REQ:
+ 		m->wacn = arg(blk, 8, 20);
+diff --git a/core/p25/p25_tsbk.h b/core/p25/p25_tsbk.h
+index 3dc4d29..4a2e286 100644
+--- a/core/p25/p25_tsbk.h
++++ b/core/p25/p25_tsbk.h
+@@ -169,7 +169,6 @@ typedef struct {
+ 	uint8_t opcode, mfid;
+ 	bool known;		// a layout decoded here (the three above, MFID 0)
+ 	uint8_t svc;		// voice request: service options
+-	bool emergency;		// affiliation request
+ 	uint32_t wacn;		// registration request
+ 	uint16_t sysid;		// registration and affiliation requests
+ 	uint16_t tg;		// voice and affiliation requests
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+index 0e2be20..49f9462 100644
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -443,6 +443,7 @@ typedef struct {
+ #if CONFIG_MONITOR_SCAN
+ #include "radio/monitor_cw.h"
+ 
++enum { MONITOR_DMR_NO_CONTROL, MONITOR_DMR_CONTROL, MONITOR_DMR_TSCC };
+ enum { RADIO_MONITOR_STOP, RADIO_MONITOR_PAUSE, RADIO_MONITOR_RESUME, RADIO_MONITOR_SKIP };
+ typedef struct {
+ 	uint32_t hz, tg;		// tg = UINT32_MAX when unavailable; private IDs are omitted
+@@ -451,6 +452,7 @@ typedef struct {
+ 	uint8_t state, mode;	// MC_* scan state and evidence
+ 	uint8_t cc, ts;		// CC = UINT8_MAX, TS = 0 when unavailable
+ 	bool restore_fault;
++	uint8_t dmr_control;	// CRC-verified control block or Tier III control-channel signalling
+ 	bool narrow;		// verified narrow profile on a YSF hit
+ 	char source[11];
+ } radio_monitor_view_t;
+@@ -564,6 +566,7 @@ typedef struct {
+ #endif
+ #if CONFIG_P25 || CONFIG_NXDN
+ 	char air_src_name[CODEPLUG_NAME_LEN + 1];
++	char air_dst_name[CODEPLUG_NAME_LEN + 1];	// the called group's or unit's contact name ("": none stored)
+ #endif
+ #if CONFIG_P25
+ 	radio_p25_view_t p25;	// P25 conventional (docs/spec/p25.md 7): the call heard, the engine's transmit state
+diff --git a/core/radio/radio_nxdn.c b/core/radio/radio_nxdn.c
+index dd500d4..32e2ab9 100644
+--- a/core/radio/radio_nxdn.c
++++ b/core/radio/radio_nxdn.c
+@@ -256,7 +256,7 @@ static void params_quick(nxdn_engine_cfg_t *c)
+ 		c->rx_ran = quick.rx_ran;
+ 		c->tx_ran = quick.tx_ran;
+ 	}
+-	if (quick_mask & RADIO_NXDN_QUICK_TG) {
++	if (!trunked && (quick_mask & RADIO_NXDN_QUICK_TG)) {
+ 		c->tx_call_type = NXDN_CALL_GROUP;
+ 		c->tx_dst = quick.tx_dst;
+ 	}
+@@ -598,6 +598,10 @@ void radio_nxdn_apply(const channel_t *ch, uint16_t number)
+ 	bool want = trunk_cfg(ch, number, &tcfg);
+ 
+ 	if (want != trunked || (want && tcfg.cc_hz != trunk.cfg.cc_hz)) {
++		if (!want && !trunk_tune(ch->rx_hz, NULL)) {
++			radio_nxdn_end();
++			return;
++		}
+ 		radio_nxdn_begin(ch, number);	// trunked now or no longer, or another site: start over
+ 		return;
+ 	}
+diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
+index 59a0f8c..e796b4f 100644
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -888,8 +888,10 @@ bool radio_p25_poll(radio_p25_view_t *v)
+ 		n.treg = tview.v.reg;
+ 		n.treq = tview.v.req;
+ 		n.twhy = twhy;
+-		// On the voice channel before the call's fields are in: the grant's
+-		if (n.trunk == RADIO_P25_TRUNK_VOICE && !ev.rx_active) {
++		// On the voice channel before the call's fields are in: the grant's. That includes a call entered late
++		// (the header missed, as is usual after a grant): its voice is in before its first link control, and
++		// the screen showed talk group 0 until then
++		if (n.trunk == RADIO_P25_TRUNK_VOICE && !(ev.rx_active && ev.rx.have_lc)) {
+ 			n.dst = tview.v.unit_call ? tview.v.dst : tview.v.tg;
+ 			if (tview.v.unit_call)
+ 				n.flags |= RADIO_P25_UNIT;
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 63abd53..83fbf48 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -37,6 +37,9 @@
+ #include "radio/tx_limit.h"	// the test TX limit (radio-features.md 3.1)
+ #if CONFIG_MONITOR_SCAN
+ #include "hal_time.h"
++#if CONFIG_DMR
++#include "dmr/trunk/t3_pdu.h"
++#endif
+ #endif
+ #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+ #include "air/air_session.h"	// air_tx_state_t
+@@ -300,6 +303,9 @@ static inline bool voice_streaming(void)
+ #endif
+ #if CONFIG_M17
+ 	on = on || m17VoiceStreaming();
++#endif
++#if CONFIG_DSTAR
++	on = on || radio_dstar_streaming();
+ #endif
+ 	return on;
+ }
+@@ -2099,8 +2105,10 @@ static void dmr_configure(radio_sm_t *sm)
+ 	cfg.rmo = ch->tx_hz != 0 && ch->rx_hz != ch->tx_hz && !ch->dmo;
+ #if CONFIG_MONITOR_SCAN
+ 	// A monitor channel is RX only. Probe base-station and direct sync separately.
+-	if (ch->vfo_digital & CODEPLUG_MONITOR_PROBE)
++	if (ch->vfo_digital & CODEPLUG_MONITOR_PROBE) {
+ 		cfg.rmo = (ch->vfo_digital & 3u) == VFO_VARIANT_FIRST;
++		cfg.recheck_headers = sm->monitor_session.owns_rx; // pass flagged headers to the RX-only probe
++	}
+ #endif
+ #if CONFIG_SFR
+ 	// A user of a single frequency repeater: the inbound slot and its sync, the copies heard (sfr.md 4)
+@@ -5210,6 +5218,7 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
+ 	}
+ #endif
+ 	scan_t *sc = &sm->scan;
++	bool same_hold = false;
+ 	if (sc->kind == SCAN_DUAL) {
+ 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
+ 			scan_stop(sm, false, now_ms);
+@@ -5236,11 +5245,9 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
+ 		vfo_set_hz(sm, hz);
+ 		tune(sm, now_ms);
+ 	} else {
+-		int pos;
+-		if (sc->peeking && !scan_pos_skipped(sc, sc->sweep_pos) && scan_usable(sc->sweep_pos, sm))
+-			pos = sc->sweep_pos;
+-		else
+-			pos = scan_next_pos(sc, sm->zone.count, scan_usable, sm);
++		bool resume_peek = sc->peeking && !scan_pos_skipped(sc, sc->sweep_pos) && scan_usable(sc->sweep_pos, sm);
++		same_hold = resume_peek && sc->phase != SCAN_PH_RESUME;
++		int pos = resume_peek ? sc->sweep_pos : scan_next_pos(sc, sm->zone.count, scan_usable, sm);
+ 		sc->peeking = false;
+ 		channel_t ch;
+ 		if (pos < 0 || !channel_read(sm->zone.channels[pos], &ch)) {
+@@ -5251,6 +5258,7 @@ static bool scan_step(radio_sm_t *sm, uint32_t now_ms)
+ 		tune(sm, now_ms);
+ 	}
+ 	scan_tuned(sc, now_ms);
++	sc->returning_from_peek = same_hold;
+ 	scan_publish(sm);
+ 	return true;
+ }
+@@ -5745,20 +5753,25 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
+ 	sc->cfg.carrier_hold_ms = dmr || air ? RADIO_SCAN_DMR_CARRIER_MS : 0;
+ 	if (sc->kind != SCAN_DUAL)
+ 		sc->cfg.delay_ms = sm->set.scan_delay_ms;
+-	if (sc->watch) {
+-		// The priority call lasts through carrier drop and the normal reply delay.
+-		sc->cfg.resume = SCAN_RESUME_CARRIER;
+-		if (sc->phase == SCAN_PH_HOLD && active && sm->view.zone_pos != sc->priority_pos &&
+-		    now_ms - sc->tuned_ms >= 2000u && !scan_pos_skipped(sc, sc->priority_pos) &&
+-		    scan_usable(sc->priority_pos, sm)) {
+-			sc->since_priority = SCAN_PRIORITY_EVERY;
+-			if (scan_step(sm, now_ms))
+-				sc->peeking = true;
+-			return;
+-		}
++	if (sc->watch && sc->phase == SCAN_PH_HOLD && active && sm->view.zone_pos != sc->priority_pos &&
++	    now_ms - sc->tuned_ms >= 2000u && !scan_pos_skipped(sc, sc->priority_pos) &&
++	    scan_usable(sc->priority_pos, sm) &&
++	    (sc->cfg.resume != SCAN_RESUME_TIME || !sc->cfg.hold_ms || now_ms - sc->phase_ms < sc->cfg.hold_ms)) {
++		sc->since_priority = SCAN_PRIORITY_EVERY;
++		sc->peek_hold_ms = sc->phase_ms;
++		if (scan_step(sm, now_ms))
++			sc->peeking = true;
++		return;
+ 	}
+ 	uint8_t was = sc->phase;
+-	switch (scan_poll(sc, now_ms, active, carrier, sync)) {
++	bool returning = sc->returning_from_peek;
++	uint8_t resume = sc->cfg.resume;
++	// A priority call holds after carrier drop unless the user chose to stop on a signal.
++	if (sc->watch && sm->view.zone_pos == sc->priority_pos && resume != SCAN_RESUME_STOP)
++		sc->cfg.resume = SCAN_RESUME_CARRIER;
++	scan_act_t action = scan_poll(sc, now_ms, active, carrier, sync);
++	sc->cfg.resume = resume;
++	switch (action) {
+ 	case SCAN_ACT_NEXT:
+ 		scan_step(sm, now_ms);
+ 		return;
+@@ -5768,7 +5781,7 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
+ 	default:
+ 		break;
+ 	}
+-	if (sc->phase == SCAN_PH_HOLD && was != SCAN_PH_HOLD && was != SCAN_PH_RESUME && sm->set.scan_beep) {
++	if (!returning && sc->phase == SCAN_PH_HOLD && was != SCAN_PH_HOLD && was != SCAN_PH_RESUME && sm->set.scan_beep) {
+ 		beep(sm, BEEP_SCAN_HOLD);
+ 	}
+ 	scan_publish(sm);
+@@ -7228,15 +7241,21 @@ static bool air_poll(radio_sm_t *sm)
+ #if CONFIG_NXDN
+ 	if (nxdn_now(sm)) {
+ 		bool updated = radio_nxdn_poll(&sm->view.nxdn);
+-		if (updated)
++		if (updated) {
+ 			find_name(sm, sm->view.nxdn.src, false, sm->view.air_src_name);
++			find_name(sm, sm->view.nxdn.dst, (sm->view.nxdn.flags & RADIO_NXDN_UNIT) == 0,
++				  sm->view.air_dst_name);
++		}
+ 		return updated;
+ 	}
+ #endif
+ #if CONFIG_P25
+ 	bool updated = radio_p25_poll(&sm->view.p25);
+-	if (updated)
++	if (updated) {
+ 		find_name(sm, sm->view.p25.src, false, sm->view.air_src_name);
++		// The called group's contact, as DMR names its target; on a trunked channel the grant's group at first
++		find_name(sm, sm->view.p25.dst, (sm->view.p25.flags & RADIO_P25_UNIT) == 0, sm->view.air_dst_name);
++	}
+ 	return updated;
+ #else
+ 	return false;
+@@ -9589,7 +9608,7 @@ typedef struct {
+ 
+ static const monitor_probe_t monitor_probes[] = {
+ #if CONFIG_DMR
+-	{ MC_DMR, RADIO_MODE_DMR, VFO_VARIANT_FIRST, 660 },
++	{ MC_DMR, RADIO_MODE_DMR, VFO_VARIANT_FIRST, 1200 },
+ 	{ MC_DMR, RADIO_MODE_DMR, VFO_VARIANT_SECOND, 660 },
+ #endif
+ #if CONFIG_P25
+@@ -9700,6 +9719,7 @@ static void monitor_metadata_clear(radio_monitor_view_t *v)
+ 	v->ts = 0;
+ 	v->tg = UINT32_MAX;
+ 	v->narrow = false;
++	v->dmr_control = MONITOR_DMR_NO_CONTROL;
+ 	v->source[0] = '\0';
+ }
+ 
+@@ -9790,6 +9810,9 @@ static bool monitor_acquire(void *ctx)
+ static bool monitor_restore(void *ctx)
+ {
+ 	radio_sm_t *sm = ctx;
++#if CONFIG_DMR
++	dmr_call_set_rx_tap(NULL, NULL);
++#endif
+ 	dmr_end(sm);
+ 	sm->view.ch = sm->monitor_saved_ch;
+ 	sm->view.channel_number = sm->monitor_saved_number;
+@@ -9810,6 +9833,36 @@ static void monitor_release(void *ctx)
+ 	activity(sm, sm->monitor_clock);
+ }
+ 
++#if CONFIG_DMR
++// RX-only monitor tap. Ordinary voice still goes through the call receiver.
++static bool monitor_control_burst(const dmr_burst_t *b, uint32_t now_ms, void *ctx)
++{
++	(void)now_ms;
++	if (b->kind != DMR_BURST_CSBK && b->kind != DMR_BURST_MBC_HEADER)
++		return false;
++	if (b->len != T3_CSBK_BYTES)
++		return true;
++	uint16_t mask = b->kind == DMR_BURST_CSBK ? T3_CRC_MASK_CSBK : T3_CRC_MASK_MBC_HDR;
++	uint16_t received = (uint16_t)((b->payload[10] << 8) | b->payload[11]);
++	if ((dmr_crc_ccitt(b->payload, 10) ^ mask) != received)
++		return true;
++	radio_sm_t *sm = ctx;
++	radio_monitor_view_t *out = &sm->view.monitor_scan;
++	uint8_t op = b->payload[0] & 0x3fu;
++	if (b->sync == DMR_SYNC_BS && b->payload[1] == 0 && !(b->payload[0] & 0x40u) &&
++	    (op == T3_OP_C_ALOHA || op == T3_OP_C_BCAST))
++		out->dmr_control = MONITOR_DMR_TSCC;
++	else if (!out->dmr_control)
++		out->dmr_control = MONITOR_DMR_CONTROL;
++	if (b->crc_ok && b->cc < 16u)
++		out->cc = b->cc;
++	if ((b->ts == 1 || b->ts == 2) && b->sync != DMR_SYNC_MS && b->sync != DMR_SYNC_NONE)
++		out->ts = (uint8_t)b->ts;
++	sm->monitor_hold_clear_ms = 0;
++	return true;
++}
++#endif
++
+ static bool monitor_tune_profile(radio_sm_t *sm, uint32_t hz, const monitor_probe_t *profile)
+ {
+ 	dmr_end(sm); // each probe starts with a new receiver, never the preceding decoder's view
+@@ -9820,6 +9873,13 @@ static bool monitor_tune_profile(radio_sm_t *sm, uint32_t hz, const monitor_prob
+ 	sm->view.monitor = profile && profile->mode == MC_DMR;
+ #if CONFIG_DMR
+ 	sm->hear_all_latch = profile && profile->channel_mode != RADIO_MODE_FM;
++	bool dmr = profile && profile->mode == MC_DMR;
++	sm->view.monitor_scan.dmr_control = MONITOR_DMR_NO_CONTROL;
++	dmr_call_set_rx_tap(dmr ? monitor_control_burst : NULL, dmr ? sm : NULL);
++	if (dmr) {
++		uint32_t slc, bad;
++		sm->monitor_slc_count = dmr_call_short_lc(&slc, &bad);
++	}
+ #endif
+ 	sm->monitor_fm_polls = 0;
+ 	if (!tune(sm, sm->monitor_clock))
+@@ -9944,9 +10004,18 @@ static uint8_t monitor_evidence(radio_sm_t *sm, const radio_status_t *st, uint32
+ 	switch (monitor_probes[sm->monitor_probe].mode) {
+ #if CONFIG_DMR
+ 	case MC_DMR: {
++		uint32_t slc, bad;
++		uint32_t count = dmr_call_short_lc(&slc, &bad);
++		if (count != sm->monitor_slc_count) {
++			sm->monitor_slc_count = count;
++			if ((slc >> 24) == T3_SLCO_C_SYS_PARMS) {
++				out->dmr_control = MONITOR_DMR_TSCC;
++				sm->monitor_hold_clear_ms = 0;
++			}
++		}
+ 		const dmr_call_view_t *v = dmr_call_view();
+ 		if ((v->phase != DMR_CALL_PHASE_RX_VOICE && v->phase != DMR_CALL_PHASE_RX_BUSY) || !v->caller.src)
+-			break;
++			return out->dmr_control ? MC_DMR : MC_UNKNOWN;
+ 		if (dmr_call_rx_cc_known())
+ 			out->cc = v->rx_cc;
+ 		out->ts = v->rx_ts;
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index e321153..6985e74 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -310,6 +310,7 @@ typedef struct {
+ 	uint8_t monitor_probe, monitor_fm_polls;
+ 	bool monitor_saved_vfo, monitor_saved_open;
+ #if CONFIG_DMR
++	uint32_t monitor_slc_count;	// valid CACH short LCs seen before this DMR probe
+ 	bool monitor_saved_hear_all, monitor_saved_manual, monitor_saved_one_shot;
+ #endif
+ #if CONFIG_CW
+diff --git a/core/radio/scan.c b/core/radio/scan.c
+index 6face45..b247324 100644
+--- a/core/radio/scan.c
++++ b/core/radio/scan.c
+@@ -60,6 +60,7 @@ void scan_tuned(scan_t *s, uint32_t now_ms)
+ 	s->synced = false;
+ 	s->quiet_samples = 0;
+ 	s->steps++;
++	s->returning_from_peek = false;
+ 	phase(s, SCAN_PH_LISTEN, now_ms);
+ }
+ 
+@@ -112,8 +113,13 @@ void scan_talked(scan_t *s, uint32_t now_ms)
+ 
+ static scan_act_t hold(scan_t *s, uint32_t now_ms)
+ {
+-	s->holds++;
+-	phase(s, SCAN_PH_HOLD, now_ms);
++	if (s->returning_from_peek) {
++		phase(s, SCAN_PH_HOLD, s->peek_hold_ms);
++		s->returning_from_peek = false;
++	} else {
++		s->holds++;
++		phase(s, SCAN_PH_HOLD, now_ms);
++	}
+ 	return s->cfg.resume == SCAN_RESUME_STOP ? SCAN_ACT_STOP : SCAN_ACT_NONE;
+ }
+ 
+diff --git a/core/radio/scan.h b/core/radio/scan.h
+index 67435a7..17fb65f 100644
+--- a/core/radio/scan.h
++++ b/core/radio/scan.h
+@@ -56,6 +56,8 @@ typedef struct {
+ 	uint16_t priority_pos;
+ 	bool watch;		// the zone has a designated priority channel
+ 	bool peeking;		// sweep_pos holds the interrupted channel
++	bool returning_from_peek;
++	uint32_t peek_hold_ms;	// when the interrupted hold began
+ 	uint16_t sweep_pos;	// the zone sweep's last position (priority revisits don't move it)
+ 	uint8_t since_priority;	// stops since the start channel
+ 	// Nuisance delete: zone positions, or VFO frequencies, left out until the scan stops
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 3b7fef1..8f96a08 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -27,7 +27,7 @@ msgctxt "STUB_HINT_POWER_CYCLE"
+ msgid "Power-cycle to exit"
+ msgstr "Reinicia para salir"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "No"
+@@ -457,6 +457,11 @@ msgctxt "QUICK_TOAST_TONE_KEYS"
+ msgid "Up/Dn tone  # TX/RX"
+ msgstr "Arr/Ab tono  # TX/RX"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RX_ONLY"
++msgid "This channel is RX only"
++msgstr "Este canal es solo RX"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_NO_AES_KEY"
+ msgid "Load AES-256 keys with the CPS"
+@@ -467,19 +472,16 @@ msgctxt "QUICK_TOAST_VFO_AUTO_MODE"
+ msgid "VFO: automatic mode"
+ msgstr "VFO: modo automático"
+ 
+-msgctxt "DENY_FIX_VFO_CHANGE_MODE"
+-msgid "Change mode in Quick settings"
+-msgstr "Cambia el modo en el menú rápido"
+-
+-msgctxt "QUICK_WHY_AM_ONLY_AIR_BAND"
+-msgid "AM only in the air band"
+-msgstr "Solo AM en banda aérea"
+-
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_WHY_FM_ONLY_BROADCAST"
+ msgid "FM only in the broadcast band"
+ msgstr "Solo FM en banda comercial"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "WHY_AIR_BAND_RX_ONLY"
++msgid "Air band: receive only"
++msgstr "Banda aérea: solo RX"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_TRUNK_ALL"
+ msgid "Trunk: every group"
+@@ -720,7 +722,7 @@ msgctxt "BATT_BANNER_BATTERY"
+ msgid "Battery "
+ msgstr "Batería "
+ 
+-#: core/ui/ui_app.c
++#: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "BATT_PART_CHARGE_SOON"
+ msgid "%: charge soon"
+ msgstr "%: cargar pronto"
+@@ -780,7 +782,7 @@ msgctxt "APRS_VALUE_BOTH"
+ msgid "Both"
+ msgstr "Ambos"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "VALUE_AUTO"
+ msgid "Auto"
+ msgstr "Auto"
+@@ -790,7 +792,7 @@ msgctxt "POS_VALUE_COMPUTER"
+ msgid "Computer"
+ msgstr "PC"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "POS_VALUE_FIXED"
+ msgid "Fixed"
+ msgstr "Fija"
+@@ -900,7 +902,7 @@ msgctxt "APRS_LABEL_BEACONS"
+ msgid "Automatic beacons"
+ msgstr "Balizas automáticas"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_FREQUENCY"
+ msgid "Frequency"
+ msgstr "Frecuencia"
+@@ -991,15 +993,125 @@ msgid "0-9 pick  Back"
+ msgstr "0-9 elegir  Atrás"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "Oídas"
++msgctxt "APRS_DIAG_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_TITLE"
++msgid "AFSK scope"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TITLE"
++msgid "Weather sonde"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DEST"
++msgid "Destination"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_SOURCE"
++msgid "Source"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DIGI"
++msgid "Digipeater"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_LAST_FRAME"
++msgid "Last AX.25 frame"
++msgstr ""
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Atrás"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WATERFALL"
++msgid "Waterfall"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_WAIT"
++msgid "Waiting for APRS audio"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_HINT"
++msgid "OK view  Back"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_RX_ONLY"
++msgid "Select RX-only FM 400.15-406 MHz"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_VALID_FRAMES"
++msgid "CRC-valid frames"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LAT"
++msgid "Latitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LON"
++msgid "Longitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ALT"
++msgid "Altitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ASCENT"
++msgid "Ascent"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_SATS"
++msgid "Satellites"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TIME"
++msgid "UTC"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TEMP"
++msgid "Temperature"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_HUM"
++msgid "Humidity"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_PRESSURE"
++msgid "Pressure"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_BATTERY"
++msgid "Battery"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "Oídas"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+@@ -1240,7 +1352,7 @@ msgctxt "DUAL_TITLE"
+ msgid "Dual Watch"
+ msgstr "Doble escucha"
+ 
+-#: core/ui/ui_dual.c core/ui/ui_menus.c
++#: core/ui/ui_dual.c
+ msgctxt "HINT_1_5_PICK_BACK"
+ msgid "1-5 pick  Back"
+ msgstr "1-5 elegir  Atrás"
+@@ -2520,11 +2632,6 @@ msgctxt "CHAN_TOAST_SAVE_FIRST"
+ msgid "Save first: hold OK"
+ msgstr "Guarda: mant OK"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_screens.c
+-msgctxt "WHY_AIR_BAND_RX_ONLY"
+-msgid "Air band: receive only"
+-msgstr "Banda aérea: solo RX"
+-
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WHY_BROADCAST_RX_ONLY"
+ msgid "Broadcast: receive only"
+@@ -2690,11 +2797,21 @@ msgctxt "ZONE_ROW_EDIT_CHANNEL"
+ msgid "Edit channel"
+ msgstr "Editar canal"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_PRIORITY"
++msgid "Set priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_ROW_REMOVE_CHANNEL"
+ msgid "Remove from zone"
+ msgstr "Quitar de la zona"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_CLEAR_PRIORITY"
++msgid "Clear priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ALREADY_FIRST"
+ msgid "Already first"
+@@ -2721,9 +2838,9 @@ msgid "Removed from "
+ msgstr "Quitado de "
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_6_PICK_BACK"
+-msgid "1-6 pick  Back"
+-msgstr "1-6 elegir  Atrás"
++msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
++msgid "OK choose  Back cancel"
++msgstr "OK elegir  Atrás cancelar"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ADDED_TO"
+@@ -2835,11 +2952,6 @@ msgctxt "ZONE_TITLE_DELETE"
+ msgid "Delete Zone"
+ msgstr "Borrar zona"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+-msgid "OK choose  Back cancel"
+-msgstr "OK elegir  Atrás cancelar"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_P25_TG_RANGE"
+ msgid "P25 talkgroups: 1-65535"
+@@ -2870,6 +2982,11 @@ msgctxt "TITLE_HOTSPOT"
+ msgid "Hotspot"
+ msgstr "Hotspot"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_BATTERY"
++msgid "Battery"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ABOUT"
+ msgid "About"
+@@ -2910,6 +3027,11 @@ msgctxt "SFR_VALUE_REPEATER_ERDM"
+ msgid "Repeater (ERDM style)"
+ msgstr "Repetidor (estilo ERDM)"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_SUPPLY"
++msgid "Supply"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "POS_BODY_NO_GPS_OR_OFF"
+ msgid "No GPS, or it is off (Settings > Location)"
+@@ -3515,11 +3637,6 @@ msgctxt "CRASH_BODY_REPORT_SENT"
+ msgid "Report sent"
+ msgstr "Informe enviado"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_VALUE_THEME_NIGHT"
+-msgid "Night (red)"
+-msgstr "Noche (rojo)"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CRASH_BODY_IN_A_ROW"
+ msgid " crashes in a row"
+@@ -3620,6 +3737,61 @@ msgctxt "CRASH_TOAST_NOT_SENT"
+ msgid "Crash report not sent"
+ msgstr "Informe de fallo no enviado"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MSCAN_START_FAILED"
++msgid "Sweep couldn't start"
++msgstr "No inició el escaneo"
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_FIX"
++msgid "Waiting for GPS fix"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_MATCH"
++msgid "No located channels in range"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RESULT_HINT"
++msgid "Nearest first; OK to select"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCOPE"
++msgid "Search scope"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ALL"
++msgid "All zones"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ZONE"
++msgid "Current zone"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RADIUS"
++msgid "Radius"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCAN"
++msgid "Scan nearby (RX only)"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_TITLE"
++msgid "Nearby repeaters"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_HINT_OPEN_BACK"
+ msgid " open  Back"
+@@ -3805,11 +3977,6 @@ msgctxt "MSCAN_SAVE_POSTED"
+ msgid "Saving RX-only channel"
+ msgstr "Guardando canal solo RX"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MSCAN_START_FAILED"
+-msgid "Sweep couldn't start"
+-msgstr "No inició el escaneo"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MSCAN_ENTER_FREQ"
+ msgid "Type MHz digits, then OK"
+@@ -3820,6 +3987,21 @@ msgctxt "MSCAN_WRONG_RANGE"
+ msgid "Frequency outside sweep band"
+ msgstr "Frecuencia fuera de banda"
+ 
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_NO_TX_FREQ"
++msgid "No TX frequency set"
++msgstr "Sin frecuencia TX fijada"
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_CHANNEL_BUSY"
++msgid "Channel busy"
++msgstr "Canal ocupado"
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RADIO_REFUSED"
++msgid "Radio refused to send"
++msgstr "La radio no quiso transmitir"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_REFUSED"
+ msgid "Need idle FM; check TX permissions"
+@@ -3830,31 +4012,6 @@ msgctxt "MORSE_TOOL_RF_STATUS"
+ msgid "Sending FM Morse"
+ msgstr "Transmitiendo Morse FM"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CQ"
+-msgid "Send CQ (FM)"
+-msgstr "Enviar CQ"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CALL"
+-msgid "Send callsign (FM)"
+-msgstr "Enviar indicativo"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_73"
+-msgid "Send 73 (FM)"
+-msgstr "Enviar 73"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_MSG"
+-msgid "Send message (FM)"
+-msgstr "Enviar mensaje"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_FAILED"
+-msgid "Couldn't send Morse message"
+-msgstr "No se pudo enviar Morse"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_KEY_HINT"
+ msgid "Hold Monitor for local tone"
+@@ -3915,11 +4072,36 @@ msgctxt "MORSE_TOOL_CUSTOM"
+ msgid "Play message"
+ msgstr "Reproducir mensaje"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "Enviar CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "Enviar indicativo"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "Enviar 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "Enviar mensaje"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_PLAY_FAILED"
+ msgid "Couldn't play Morse message"
+ msgstr "No se pudo reproducir Morse"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "No se pudo enviar Morse"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SIGNAL_TOOLS_TITLE"
+ msgid "Signal tools"
+@@ -4005,6 +4187,11 @@ msgctxt "SET_VALUE_THEME_HIGH_CONTRAST"
+ msgid "High contrast"
+ msgstr "Alto contraste"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_THEME_NIGHT"
++msgid "Night (red)"
++msgstr "Noche (rojo)"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_DEFAULT"
+ msgid "Default"
+@@ -4160,6 +4347,11 @@ msgctxt "SET_LABEL_EMPTY_CHANNEL_DWELL"
+ msgid "Empty-channel dwell"
+ msgstr ""
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
++msgid "Resume after call"
++msgstr "Reanudar tras llamada"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_VALUE_PERMIT_CHIRP"
+ msgid "Chirp"
+@@ -4170,6 +4362,11 @@ msgctxt "SET_VALUE_PERMIT_TRIPLE"
+ msgid "Triple beep"
+ msgstr "Triple pitido"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
++msgid "Classic"
++msgstr "Clásico"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "TITLE_VOLUME"
+ msgid "Volume"
+@@ -4245,18 +4442,20 @@ msgctxt "SET_LABEL_ROGER_BEEP"
+ msgid "FM roger beep"
+ msgstr "Pitido final FM"
+ 
+-msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
+-msgid "Classic"
+-msgstr "Clásico"
+-
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_FM_ROGER_MDC_ID"
+ msgid "MDC roger ID"
+ msgstr "ID MDC del Roger"
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "SET_LABEL_DIGITAL_RX_LEVEL"
+-msgid "Digital RX level"
+-msgstr "Nivel RX digital"
++msgctxt "SET_LABEL_DMR_ROGER"
++msgid "DMR Motorola roger"
++msgstr "Roger Motorola DMR"
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_DIGITAL_RX_LEVEL"
++msgid "Digital RX level"
++msgstr "Nivel RX digital"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "SET_VALUE_SCAN_AMBER"
+@@ -4313,11 +4512,6 @@ msgctxt "SET_LABEL_STATUS_LEDS"
+ msgid "Status LEDs"
+ msgstr "LED de estado"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
+-msgid "Scan channel number"
+-msgstr "Número en escaneo"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_HOME_ZONE"
+ msgid "Zone name on Home"
+@@ -4333,6 +4527,11 @@ msgctxt "SET_LABEL_HOME_COMPACT_DUAL"
+ msgid "Hide second watch pane"
+ msgstr "Ocultar segundo canal"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
++msgid "Scan channel number"
++msgstr "Número en escaneo"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_LANGUAGE"
+ msgid "Language"
+@@ -4573,6 +4772,16 @@ msgctxt "PIN_MENU_REMOVE"
+ msgid "Remove startup PIN"
+ msgstr "Quitar PIN de inicio"
+ 
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_SET"
++msgid "Set or change CPS read PIN"
++msgstr "Configurar PIN de lectura CPS"
++
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_REMOVE"
++msgid "Remove CPS read PIN"
++msgstr "Quitar PIN de lectura CPS"
++
+ #: core/ui/ui_menus.c
+ msgctxt "PIN_MENU_CPS_SETUP"
+ msgid "Set or remove programming lock"
+@@ -4923,6 +5132,16 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug anterior"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_FOUR_HINT"
++msgid "4 digits then OK"
++msgstr "4 dígitos y OK"
++
++#: core/ui/ui_pin.c
++msgctxt "PIN_DIGIT_HINT"
++msgid "6 digits then OK"
++msgstr "6 dígitos y OK"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_STARTUP"
+ msgid "Enter startup PIN"
+@@ -4938,16 +5157,16 @@ msgctxt "PIN_WRONG"
+ msgid "Incorrect PIN"
+ msgstr "PIN incorrecto"
+ 
+-#: core/ui/ui_pin.c
+-msgctxt "PIN_DIGIT_HINT"
+-msgid "6 digits then OK"
+-msgstr "6 dígitos y OK"
+-
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_UNAVAILABLE"
+ msgid "PIN setup unavailable"
+ msgstr "PIN no disponible"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_OFF"
++msgid "CPS read PIN is off"
++msgstr "PIN de lectura CPS desactivado"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_NOT_SET"
+ msgid "Startup PIN is off"
+@@ -4958,6 +5177,11 @@ msgctxt "PIN_CPS_PROTECTION_OFF"
+ msgid "Programming lock is off"
+ msgstr "Bloqueo CPS desactivado"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_NEW_READ"
++msgid "New CPS read PIN"
++msgstr "Nuevo PIN de lectura CPS"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_NEW"
+ msgid "Enter new startup PIN"
+@@ -4968,6 +5192,11 @@ msgctxt "PIN_ENTER_AGAIN"
+ msgid "Repeat new PIN"
+ msgstr "Repite el PIN nuevo"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_CURRENT"
++msgid "Current CPS read PIN"
++msgstr "PIN actual de lectura CPS"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_CPS_RELOCK"
+ msgid "PIN to relock programming"
+@@ -5008,6 +5237,11 @@ msgctxt "PIN_MISMATCH"
+ msgid "PINs do not match"
+ msgstr "Los PIN no coinciden"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_ON"
++msgid "CPS read PIN is on"
++msgstr "PIN de lectura CPS activado"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_SET"
+ msgid "Startup PIN is on"
+@@ -5033,30 +5267,150 @@ msgctxt "RSSI_GRAPH_HINT"
+ msgid "Up/Down Time  OK Scale"
+ msgstr "Arr/Ab Tiempo  OK Escala"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_IDLE"
+-msgid "IDLE"
+-msgstr "LIBRE"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_STALE"
++msgid "TLE is 14+ days old; refresh from site"
++msgstr "TLE de más de 14 días; actualízalo desde el sitio"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_NO_TX"
+-msgid "NO TX"
+-msgstr "NO TX"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_FAILED_2"
++msgid "TLE update failed"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_DUAL"
+-msgid "DUAL"
+-msgstr "DUAL"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_QUEUED"
++msgid "TLE update queued"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_SCAN"
+-msgid "SCAN"
+-msgstr "ESC"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_UNAVAILABLE_4"
++msgid "Satellite unavailable"
++msgstr "Satélite no disponible"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_ROAM"
+-msgid "ROAM"
+-msgstr "ROAM"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_RISE"
++msgid "↑ in"
++msgstr "↑ en"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_SET"
++msgid "↓ in"
++msgstr "↓ en"
++
++#: core/ui/ui_satellite.c
++msgctxt "OTHER_SATELLITE_2"
++msgid "Other satellite"
++msgstr "Otro satélite"
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_2"
++msgid "Visible"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "BELOW_HORIZON_2"
++msgid "Below horizon"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "WAITING_FOR_POSITION_TIME_2"
++msgid "Waiting for position/time"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NOW"
++msgid "Now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "PREDICTING_PASSES_2"
++msgid "Predicting passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
++msgid "No TLEs: load from site"
++msgstr "Sin TLE: cargar desde el sitio"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_AGE"
++msgid "TLE age"
++msgstr "Edad del TLE"
++
++#: core/ui/ui_satellite.c
++msgctxt "GPS_TIME_UNAVAILABLE"
++msgid "GPS/time unavailable"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NO_PASSES_IN_NEXT_24H"
++msgid "No passes in next 24h"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASSES"
++msgid "Next passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_PICK_BACK"
++msgid "Up Down pick  Back"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CATALOG"
++msgid "Catalog"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "TRACKING_4"
++msgid "Tracking"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASS"
++msgid "Next pass"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_NOW"
++msgid "Visible now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CALCULATING"
++msgid "Calculating"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
++msgid "Beyond forecast"
++msgstr "Fuera del pronóstico"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
++msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
++msgstr "Arriba Abajo satélite  OK seguir  Mantener OK armar  # TLE  Atrás"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
++msgid "Up Down satellite  OK track  # TLE  Back"
++msgstr "Arriba Abajo satélite  OK seguir  # TLE  Atrás"
++
++#: core/ui/ui_satellite.c
++msgctxt "SO_50_ARM_REQUESTED"
++msgid "SO-50 arm requested"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOP_FAILED"
++msgid "Tracking not stopped"
++msgstr "Seguimiento no detenido"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOPPED"
++msgid "Tracking stopped"
++msgstr "Seguimiento detenido"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "HOME_LABEL_STEP"
+@@ -5148,11 +5502,6 @@ msgctxt "HW_FIX_SETTINGS_PATH"
+ msgid "Settings>Advanced>Hardware"
+ msgstr "Ajustes>Avanzado>Hardware"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RX_ONLY"
+-msgid "This channel is RX only"
+-msgstr "Este canal es solo RX"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_BANDS"
+ msgid "Bands "
+@@ -5168,11 +5517,6 @@ msgctxt "DENY_WHY_SYSTEM_STOPPED"
+ msgid "System stopped TX"
+ msgstr "El sistema detuvo la TX"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_NO_TX_FREQ"
+-msgid "No TX frequency set"
+-msgstr "Sin frecuencia TX fijada"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5188,11 +5532,6 @@ msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
+ msgid "DMR modem not running"
+ msgstr "Módem DMR detenido"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHANNEL_BUSY"
+-msgid "Channel busy"
+-msgstr "Canal ocupado"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_NO_REPEATER"
+ msgid "No repeater answered"
+@@ -5213,26 +5552,21 @@ msgctxt "DENY_WHY_NO_DMR_ID"
+ msgid "No DMR ID in codeplug"
+ msgstr "Sin ID DMR en codeplug"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_AIR_NO_TX"
++msgid "This mode: receive only"
++msgstr "Este modo: solo recibe"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_REPEATER_CHANNEL"
+ msgid "Repeater channel: PTT off"
+ msgstr "Canal repetidor: sin PTT"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RADIO_REFUSED"
+-msgid "Radio refused to send"
+-msgstr "La radio no quiso transmitir"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "Banco de aire: sin PTT"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_AIR_NO_TX"
+-msgid "This mode: receive only"
+-msgstr "Este modo: solo recibe"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_CPU"
+ msgid "CPU too slow for voice"
+@@ -5313,6 +5647,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "Fija tu ID DMR en qdmr"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_VFO_CHANGE_MODE"
++msgid "Change mode in Quick settings"
++msgstr "Cambia el modo en el menú rápido"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
+ msgid "Tune out of the band"
+@@ -5543,6 +5882,11 @@ msgctxt "CALL_HINT_RELEASE_PTT"
+ msgid "Release PTT to stop"
+ msgstr "Suelta PTT para parar"
+ 
++#: core/ui/ui_screens.c
++msgctxt "CALL_BODY_PRIVATE_ID"
++msgid "Private "
++msgstr "Privada "
++
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_STATE_WAKING_RPT"
+ msgid "WAKING RPT"
+@@ -5568,11 +5912,6 @@ msgctxt "CALL_HINT_FINISHING"
+ msgid "Finishing the call"
+ msgstr "Terminando la llamada"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "CALL_BODY_PRIVATE_ID"
+-msgid "Private "
+-msgstr "Privada "
+-
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_BODY_TO_GROUP"
+ msgid " Group"
+@@ -5803,6 +6142,11 @@ msgctxt "QUICK_LABEL_TRUNK"
+ msgid "Trunk"
+ msgstr "Tronc"
+ 
++#: core/ui/ui_screens.c
++msgctxt "QUICK_NXDN_RATE"
++msgid "NXDN rate"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "QUICK_LABEL_TONE_TX"
+ msgid "Tone TX"
+@@ -5957,99 +6301,3 @@ msgstr "Zona no legible por esta radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "La oferta ya no existe"
+-
+-msgctxt "PIN_NEW_READ"
+-msgid "New CPS read PIN"
+-msgstr "Nuevo PIN de lectura CPS"
+-
+-msgctxt "PIN_READ_CURRENT"
+-msgid "Current CPS read PIN"
+-msgstr "PIN actual de lectura CPS"
+-
+-msgctxt "PIN_FOUR_HINT"
+-msgid "4 digits then OK"
+-msgstr "4 dígitos y OK"
+-
+-msgctxt "PIN_READ_SET"
+-msgid "Set or change CPS read PIN"
+-msgstr "Configurar PIN de lectura CPS"
+-
+-msgctxt "PIN_READ_REMOVE"
+-msgid "Remove CPS read PIN"
+-msgstr "Quitar PIN de lectura CPS"
+-
+-msgctxt "PIN_READ_ON"
+-msgid "CPS read PIN is on"
+-msgstr "PIN de lectura CPS activado"
+-
+-msgctxt "PIN_READ_OFF"
+-msgid "CPS read PIN is off"
+-msgstr "PIN de lectura CPS desactivado"
+-
+-msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
+-msgid "Resume after call"
+-msgstr "Reanudar tras llamada"
+-
+-msgctxt "SET_LABEL_DMR_ROGER"
+-msgid "DMR Motorola roger"
+-msgstr "Roger Motorola DMR"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_STALE"
+-msgid "TLE is 14+ days old; refresh from site"
+-msgstr "TLE de más de 14 días; actualízalo desde el sitio"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_UNAVAILABLE_4"
+-msgid "Satellite unavailable"
+-msgstr "Satélite no disponible"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_RISE"
+-msgid "↑ in"
+-msgstr "↑ en"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_SET"
+-msgid "↓ in"
+-msgstr "↓ en"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "OTHER_SATELLITE_2"
+-msgid "Other satellite"
+-msgstr "Otro satélite"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
+-msgid "No TLEs: load from site"
+-msgstr "Sin TLE: cargar desde el sitio"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_AGE"
+-msgid "TLE age"
+-msgstr "Edad del TLE"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
+-msgid "Beyond forecast"
+-msgstr "Fuera del pronóstico"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
+-msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
+-msgstr "Arriba Abajo satélite  OK seguir  Mantener OK armar  # TLE  Atrás"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
+-msgid "Up Down satellite  OK track  # TLE  Back"
+-msgstr "Arriba Abajo satélite  OK seguir  # TLE  Atrás"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOP_FAILED"
+-msgid "Tracking not stopped"
+-msgstr "Seguimiento no detenido"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOPPED"
+-msgid "Tracking stopped"
+-msgstr "Seguimiento detenido"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 2cf4b86..b8f5981 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -27,7 +27,7 @@ msgctxt "STUB_HINT_POWER_CYCLE"
+ msgid "Power-cycle to exit"
+ msgstr "Redémarrer pr sortir"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "Désactivé"
+@@ -457,21 +457,31 @@ msgctxt "QUICK_TOAST_TONE_KEYS"
+ msgid "Up/Dn tone  # TX/RX"
+ msgstr "Haut/Bas ton  # TX/RX"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RX_ONLY"
++msgid "This channel is RX only"
++msgstr "Canal en RX seule"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_NO_AES_KEY"
+ msgid "Load AES-256 keys with the CPS"
+ msgstr ""
+ 
+ #: core/ui/ui_app.c
+-msgctxt "QUICK_WHY_AM_ONLY_AIR_BAND"
+-msgid "AM only in the air band"
+-msgstr "AM seule (Aviation)"
++msgctxt "QUICK_TOAST_VFO_AUTO_MODE"
++msgid "VFO: automatic mode"
++msgstr ""
+ 
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_WHY_FM_ONLY_BROADCAST"
+ msgid "FM only in the broadcast band"
+ msgstr "FM seule (Radio FM)"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "WHY_AIR_BAND_RX_ONLY"
++msgid "Air band: receive only"
++msgstr "Bande Air: RX seule"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_TRUNK_ALL"
+ msgid "Trunk: every group"
+@@ -712,7 +722,7 @@ msgctxt "BATT_BANNER_BATTERY"
+ msgid "Battery "
+ msgstr "Batterie "
+ 
+-#: core/ui/ui_app.c
++#: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "BATT_PART_CHARGE_SOON"
+ msgid "%: charge soon"
+ msgstr "% : recharger vite"
+@@ -772,7 +782,7 @@ msgctxt "APRS_VALUE_BOTH"
+ msgid "Both"
+ msgstr "Les deux"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "VALUE_AUTO"
+ msgid "Auto"
+ msgstr "Auto"
+@@ -782,7 +792,7 @@ msgctxt "POS_VALUE_COMPUTER"
+ msgid "Computer"
+ msgstr "Ordinateur"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "POS_VALUE_FIXED"
+ msgid "Fixed"
+ msgstr "Fixe"
+@@ -892,7 +902,7 @@ msgctxt "APRS_LABEL_BEACONS"
+ msgid "Automatic beacons"
+ msgstr "Balises automatiques"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_FREQUENCY"
+ msgid "Frequency"
+ msgstr "Fréquence"
+@@ -983,15 +993,125 @@ msgid "0-9 pick  Back"
+ msgstr "0-9 choix  Retour"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "Entendu"
++msgctxt "APRS_DIAG_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_TITLE"
++msgid "AFSK scope"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TITLE"
++msgid "Weather sonde"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DEST"
++msgid "Destination"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_SOURCE"
++msgid "Source"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DIGI"
++msgid "Digipeater"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_LAST_FRAME"
++msgid "Last AX.25 frame"
++msgstr ""
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Retour"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WATERFALL"
++msgid "Waterfall"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_WAIT"
++msgid "Waiting for APRS audio"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_HINT"
++msgid "OK view  Back"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_RX_ONLY"
++msgid "Select RX-only FM 400.15-406 MHz"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_VALID_FRAMES"
++msgid "CRC-valid frames"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LAT"
++msgid "Latitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LON"
++msgid "Longitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ALT"
++msgid "Altitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ASCENT"
++msgid "Ascent"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_SATS"
++msgid "Satellites"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TIME"
++msgid "UTC"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TEMP"
++msgid "Temperature"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_HUM"
++msgid "Humidity"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_PRESSURE"
++msgid "Pressure"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_BATTERY"
++msgid "Battery"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "Entendu"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+@@ -1232,7 +1352,7 @@ msgctxt "DUAL_TITLE"
+ msgid "Dual Watch"
+ msgstr "Double écoute"
+ 
+-#: core/ui/ui_dual.c core/ui/ui_menus.c
++#: core/ui/ui_dual.c
+ msgctxt "HINT_1_5_PICK_BACK"
+ msgid "1-5 pick  Back"
+ msgstr "1-5 choix  Retour"
+@@ -2512,11 +2632,6 @@ msgctxt "CHAN_TOAST_SAVE_FIRST"
+ msgid "Save first: hold OK"
+ msgstr "Sauver d'ab: maint OK"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_screens.c
+-msgctxt "WHY_AIR_BAND_RX_ONLY"
+-msgid "Air band: receive only"
+-msgstr "Bande Air: RX seule"
+-
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WHY_BROADCAST_RX_ONLY"
+ msgid "Broadcast: receive only"
+@@ -2682,11 +2797,21 @@ msgctxt "ZONE_ROW_EDIT_CHANNEL"
+ msgid "Edit channel"
+ msgstr "Modifier canal"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_PRIORITY"
++msgid "Set priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_ROW_REMOVE_CHANNEL"
+ msgid "Remove from zone"
+ msgstr "Retirer de la zone"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_CLEAR_PRIORITY"
++msgid "Clear priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ALREADY_FIRST"
+ msgid "Already first"
+@@ -2713,9 +2838,9 @@ msgid "Removed from "
+ msgstr "Retiré de "
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_6_PICK_BACK"
+-msgid "1-6 pick  Back"
+-msgstr "1-6 choix  Retour"
++msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
++msgid "OK choose  Back cancel"
++msgstr "OK choix  Ret annule"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ADDED_TO"
+@@ -2827,11 +2952,6 @@ msgctxt "ZONE_TITLE_DELETE"
+ msgid "Delete Zone"
+ msgstr "Supprimer zone"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+-msgid "OK choose  Back cancel"
+-msgstr "OK choix  Ret annule"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_P25_TG_RANGE"
+ msgid "P25 talkgroups: 1-65535"
+@@ -2862,6 +2982,11 @@ msgctxt "TITLE_HOTSPOT"
+ msgid "Hotspot"
+ msgstr "Point d'accès"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_BATTERY"
++msgid "Battery"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ABOUT"
+ msgid "About"
+@@ -2902,6 +3027,11 @@ msgctxt "SFR_VALUE_REPEATER_ERDM"
+ msgid "Repeater (ERDM style)"
+ msgstr "Répéteur (ERDM)"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_SUPPLY"
++msgid "Supply"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "POS_BODY_NO_GPS_OR_OFF"
+ msgid "No GPS, or it is off (Settings > Location)"
+@@ -3512,11 +3642,6 @@ msgctxt "CRASH_BODY_IN_A_ROW"
+ msgid " crashes in a row"
+ msgstr " plantages de suite"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_VALUE_THEME_NIGHT"
+-msgid "Night (red)"
+-msgstr "Nuit (rouge)"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CRASH_BODY_RAN_FOR"
+ msgid "Ran for "
+@@ -3612,6 +3737,61 @@ msgctxt "CRASH_TOAST_NOT_SENT"
+ msgid "Crash report not sent"
+ msgstr "Rapport non envoyé"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MSCAN_START_FAILED"
++msgid "Sweep couldn't start"
++msgstr "Balayage impossible"
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_FIX"
++msgid "Waiting for GPS fix"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_MATCH"
++msgid "No located channels in range"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RESULT_HINT"
++msgid "Nearest first; OK to select"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCOPE"
++msgid "Search scope"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ALL"
++msgid "All zones"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ZONE"
++msgid "Current zone"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RADIUS"
++msgid "Radius"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCAN"
++msgid "Scan nearby (RX only)"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_TITLE"
++msgid "Nearby repeaters"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_HINT_OPEN_BACK"
+ msgid " open  Back"
+@@ -3797,11 +3977,6 @@ msgctxt "MSCAN_SAVE_POSTED"
+ msgid "Saving RX-only channel"
+ msgstr "Enregistrement du canal RX"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MSCAN_START_FAILED"
+-msgid "Sweep couldn't start"
+-msgstr "Balayage impossible"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MSCAN_ENTER_FREQ"
+ msgid "Type MHz digits, then OK"
+@@ -3812,6 +3987,21 @@ msgctxt "MSCAN_WRONG_RANGE"
+ msgid "Frequency outside sweep band"
+ msgstr "Fréquence hors bande"
+ 
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_NO_TX_FREQ"
++msgid "No TX frequency set"
++msgstr "Freq TX non déf."
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_CHANNEL_BUSY"
++msgid "Channel busy"
++msgstr "Canal occupé"
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RADIO_REFUSED"
++msgid "Radio refused to send"
++msgstr "Émission refusée"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_REFUSED"
+ msgid "Need idle FM; check TX permissions"
+@@ -3822,31 +4012,6 @@ msgctxt "MORSE_TOOL_RF_STATUS"
+ msgid "Sending FM Morse"
+ msgstr "Morse FM en émission"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CQ"
+-msgid "Send CQ (FM)"
+-msgstr "Émettre CQ"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CALL"
+-msgid "Send callsign (FM)"
+-msgstr "Émettre indicatif"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_73"
+-msgid "Send 73 (FM)"
+-msgstr "Émettre 73"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_MSG"
+-msgid "Send message (FM)"
+-msgstr "Émettre message"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_FAILED"
+-msgid "Couldn't send Morse message"
+-msgstr "Envoi Morse impossible"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_KEY_HINT"
+ msgid "Hold Monitor for local tone"
+@@ -3907,11 +4072,36 @@ msgctxt "MORSE_TOOL_CUSTOM"
+ msgid "Play message"
+ msgstr "Jouer un message"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "Émettre CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "Émettre indicatif"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "Émettre 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "Émettre message"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_PLAY_FAILED"
+ msgid "Couldn't play Morse message"
+ msgstr "Lecture du Morse impossible"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "Envoi Morse impossible"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SIGNAL_TOOLS_TITLE"
+ msgid "Signal tools"
+@@ -3997,6 +4187,11 @@ msgctxt "SET_VALUE_THEME_HIGH_CONTRAST"
+ msgid "High contrast"
+ msgstr "Contraste élevé"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_THEME_NIGHT"
++msgid "Night (red)"
++msgstr "Nuit (rouge)"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_DEFAULT"
+ msgid "Default"
+@@ -4152,6 +4347,11 @@ msgctxt "SET_LABEL_EMPTY_CHANNEL_DWELL"
+ msgid "Empty-channel dwell"
+ msgstr ""
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
++msgid "Resume after call"
++msgstr "Reprendre après l'appel"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_VALUE_PERMIT_CHIRP"
+ msgid "Chirp"
+@@ -4162,6 +4362,11 @@ msgctxt "SET_VALUE_PERMIT_TRIPLE"
+ msgid "Triple beep"
+ msgstr "Triple bip"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
++msgid "Classic"
++msgstr "Classique"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "TITLE_VOLUME"
+ msgid "Volume"
+@@ -4237,14 +4442,16 @@ msgctxt "SET_LABEL_ROGER_BEEP"
+ msgid "FM roger beep"
+ msgstr "Bip de fin FM"
+ 
+-msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
+-msgid "Classic"
+-msgstr "Classique"
+-
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_FM_ROGER_MDC_ID"
+ msgid "MDC roger ID"
+ msgstr "ID MDC du roger"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_DMR_ROGER"
++msgid "DMR Motorola roger"
++msgstr "Roger Motorola DMR"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_DIGITAL_RX_LEVEL"
+ msgid "Digital RX level"
+@@ -4305,11 +4512,6 @@ msgctxt "SET_LABEL_STATUS_LEDS"
+ msgid "Status LEDs"
+ msgstr "Voyants"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
+-msgid "Scan channel number"
+-msgstr "N° canal en scan"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_HOME_ZONE"
+ msgid "Zone name on Home"
+@@ -4325,6 +4527,11 @@ msgctxt "SET_LABEL_HOME_COMPACT_DUAL"
+ msgid "Hide second watch pane"
+ msgstr "Masquer le second canal"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
++msgid "Scan channel number"
++msgstr "N° canal en scan"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_LANGUAGE"
+ msgid "Language"
+@@ -4565,6 +4772,16 @@ msgctxt "PIN_MENU_REMOVE"
+ msgid "Remove startup PIN"
+ msgstr "Retirer le PIN de démarrage"
+ 
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_SET"
++msgid "Set or change CPS read PIN"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_REMOVE"
++msgid "Remove CPS read PIN"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "PIN_MENU_CPS_SETUP"
+ msgid "Set or remove programming lock"
+@@ -4915,6 +5132,16 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Ancien codeplug"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_FOUR_HINT"
++msgid "4 digits then OK"
++msgstr ""
++
++#: core/ui/ui_pin.c
++msgctxt "PIN_DIGIT_HINT"
++msgid "6 digits then OK"
++msgstr "6 chiffres puis OK"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_STARTUP"
+ msgid "Enter startup PIN"
+@@ -4930,16 +5157,16 @@ msgctxt "PIN_WRONG"
+ msgid "Incorrect PIN"
+ msgstr "PIN incorrect"
+ 
+-#: core/ui/ui_pin.c
+-msgctxt "PIN_DIGIT_HINT"
+-msgid "6 digits then OK"
+-msgstr "6 chiffres puis OK"
+-
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_UNAVAILABLE"
+ msgid "PIN setup unavailable"
+ msgstr "PIN indisponible"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_OFF"
++msgid "CPS read PIN is off"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_NOT_SET"
+ msgid "Startup PIN is off"
+@@ -4950,6 +5177,11 @@ msgctxt "PIN_CPS_PROTECTION_OFF"
+ msgid "Programming lock is off"
+ msgstr "Verrou CPS désactivé"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_NEW_READ"
++msgid "New CPS read PIN"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_NEW"
+ msgid "Enter new startup PIN"
+@@ -4960,6 +5192,11 @@ msgctxt "PIN_ENTER_AGAIN"
+ msgid "Repeat new PIN"
+ msgstr "Répéter le nouveau PIN"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_CURRENT"
++msgid "Current CPS read PIN"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_CPS_RELOCK"
+ msgid "PIN to relock programming"
+@@ -5000,6 +5237,11 @@ msgctxt "PIN_MISMATCH"
+ msgid "PINs do not match"
+ msgstr "Les PIN diffèrent"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_ON"
++msgid "CPS read PIN is on"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_SET"
+ msgid "Startup PIN is on"
+@@ -5025,30 +5267,150 @@ msgctxt "RSSI_GRAPH_HINT"
+ msgid "Up/Down Time  OK Scale"
+ msgstr "Haut/Bas Temps  OK Échelle"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_IDLE"
+-msgid "IDLE"
+-msgstr "IDLE"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_STALE"
++msgid "TLE is 14+ days old; refresh from site"
++msgstr "TLE de plus de 14 jours ; actualisez depuis le site"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_NO_TX"
+-msgid "NO TX"
+-msgstr "NO TX"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_FAILED_2"
++msgid "TLE update failed"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_DUAL"
+-msgid "DUAL"
+-msgstr "DUAL"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_QUEUED"
++msgid "TLE update queued"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_SCAN"
+-msgid "SCAN"
+-msgstr "SCAN"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_UNAVAILABLE_4"
++msgid "Satellite unavailable"
++msgstr "Satellite indisponible"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_ROAM"
+-msgid "ROAM"
+-msgstr "RMNG"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_RISE"
++msgid "↑ in"
++msgstr "↑ dans"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_SET"
++msgid "↓ in"
++msgstr "↓ dans"
++
++#: core/ui/ui_satellite.c
++msgctxt "OTHER_SATELLITE_2"
++msgid "Other satellite"
++msgstr "Autre satellite"
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_2"
++msgid "Visible"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "BELOW_HORIZON_2"
++msgid "Below horizon"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "WAITING_FOR_POSITION_TIME_2"
++msgid "Waiting for position/time"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NOW"
++msgid "Now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "PREDICTING_PASSES_2"
++msgid "Predicting passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
++msgid "No TLEs: load from site"
++msgstr "Pas de TLE : charger depuis le site"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_AGE"
++msgid "TLE age"
++msgstr "Âge du TLE"
++
++#: core/ui/ui_satellite.c
++msgctxt "GPS_TIME_UNAVAILABLE"
++msgid "GPS/time unavailable"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NO_PASSES_IN_NEXT_24H"
++msgid "No passes in next 24h"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASSES"
++msgid "Next passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_PICK_BACK"
++msgid "Up Down pick  Back"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CATALOG"
++msgid "Catalog"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "TRACKING_4"
++msgid "Tracking"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASS"
++msgid "Next pass"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_NOW"
++msgid "Visible now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CALCULATING"
++msgid "Calculating"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
++msgid "Beyond forecast"
++msgstr "Hors prévision"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
++msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
++msgstr "Haut Bas satellite  OK suiv.  Maintenir OK armer  # TLE  Retour"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
++msgid "Up Down satellite  OK track  # TLE  Back"
++msgstr "Haut Bas satellite  OK suiv.  # TLE  Retour"
++
++#: core/ui/ui_satellite.c
++msgctxt "SO_50_ARM_REQUESTED"
++msgid "SO-50 arm requested"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOP_FAILED"
++msgid "Tracking not stopped"
++msgstr "Suivi non arrêté"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOPPED"
++msgid "Tracking stopped"
++msgstr "Suivi arrêté"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "HOME_LABEL_STEP"
+@@ -5140,11 +5502,6 @@ msgctxt "HW_FIX_SETTINGS_PATH"
+ msgid "Settings>Advanced>Hardware"
+ msgstr "Paramètres>Avancé>Matériel"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RX_ONLY"
+-msgid "This channel is RX only"
+-msgstr "Canal en RX seule"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_BANDS"
+ msgid "Bands "
+@@ -5160,11 +5517,6 @@ msgctxt "DENY_WHY_SYSTEM_STOPPED"
+ msgid "System stopped TX"
+ msgstr "TX arrêtée par le système"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_NO_TX_FREQ"
+-msgid "No TX frequency set"
+-msgstr "Freq TX non déf."
+-
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5180,11 +5532,6 @@ msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
+ msgid "DMR modem not running"
+ msgstr "Modem DMR inactif"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHANNEL_BUSY"
+-msgid "Channel busy"
+-msgstr "Canal occupé"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_NO_REPEATER"
+ msgid "No repeater answered"
+@@ -5205,26 +5552,21 @@ msgctxt "DENY_WHY_NO_DMR_ID"
+ msgid "No DMR ID in codeplug"
+ msgstr "Pas ID DMR codeplug"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_AIR_NO_TX"
++msgid "This mode: receive only"
++msgstr "Ce mode: réception seule"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_REPEATER_CHANNEL"
+ msgid "Repeater channel: PTT off"
+ msgstr "Canal répét.: PTT off"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RADIO_REFUSED"
+-msgid "Radio refused to send"
+-msgstr "Émission refusée"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "Banc air: PTT coupé"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_AIR_NO_TX"
+-msgid "This mode: receive only"
+-msgstr "Ce mode: réception seule"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_CPU"
+ msgid "CPU too slow for voice"
+@@ -5305,6 +5647,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "Régler ID DMR qdmr"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_VFO_CHANGE_MODE"
++msgid "Change mode in Quick settings"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
+ msgid "Tune out of the band"
+@@ -5535,6 +5882,11 @@ msgctxt "CALL_HINT_RELEASE_PTT"
+ msgid "Release PTT to stop"
+ msgstr "Relâcher PTT p/ stop"
+ 
++#: core/ui/ui_screens.c
++msgctxt "CALL_BODY_PRIVATE_ID"
++msgid "Private "
++msgstr "Privé "
++
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_STATE_WAKING_RPT"
+ msgid "WAKING RPT"
+@@ -5560,11 +5912,6 @@ msgctxt "CALL_HINT_FINISHING"
+ msgid "Finishing the call"
+ msgstr "Fin de l'appel"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "CALL_BODY_PRIVATE_ID"
+-msgid "Private "
+-msgstr "Privé "
+-
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_BODY_TO_GROUP"
+ msgid " Group"
+@@ -5795,6 +6142,11 @@ msgctxt "QUICK_LABEL_TRUNK"
+ msgid "Trunk"
+ msgstr "Trunk"
+ 
++#: core/ui/ui_screens.c
++msgctxt "QUICK_NXDN_RATE"
++msgid "NXDN rate"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "QUICK_LABEL_TONE_TX"
+ msgid "Tone TX"
+@@ -5949,71 +6301,3 @@ msgstr "Zone non lue radio"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offre a expiré"
+-
+-msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
+-msgid "Resume after call"
+-msgstr "Reprendre après l'appel"
+-
+-msgctxt "SET_LABEL_DMR_ROGER"
+-msgid "DMR Motorola roger"
+-msgstr "Roger Motorola DMR"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_STALE"
+-msgid "TLE is 14+ days old; refresh from site"
+-msgstr "TLE de plus de 14 jours ; actualisez depuis le site"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_UNAVAILABLE_4"
+-msgid "Satellite unavailable"
+-msgstr "Satellite indisponible"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_RISE"
+-msgid "↑ in"
+-msgstr "↑ dans"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_SET"
+-msgid "↓ in"
+-msgstr "↓ dans"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "OTHER_SATELLITE_2"
+-msgid "Other satellite"
+-msgstr "Autre satellite"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
+-msgid "No TLEs: load from site"
+-msgstr "Pas de TLE : charger depuis le site"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_AGE"
+-msgid "TLE age"
+-msgstr "Âge du TLE"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
+-msgid "Beyond forecast"
+-msgstr "Hors prévision"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
+-msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
+-msgstr "Haut Bas satellite  OK suiv.  Maintenir OK armer  # TLE  Retour"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
+-msgid "Up Down satellite  OK track  # TLE  Back"
+-msgstr "Haut Bas satellite  OK suiv.  # TLE  Retour"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOP_FAILED"
+-msgid "Tracking not stopped"
+-msgstr "Suivi non arrêté"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOPPED"
+-msgid "Tracking stopped"
+-msgstr "Suivi arrêté"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index e24f4a9..09f093c 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -27,7 +27,7 @@ msgctxt "STUB_HINT_POWER_CYCLE"
+ msgid "Power-cycle to exit"
+ msgstr "Riavvia per uscire"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "No"
+@@ -457,21 +457,31 @@ msgctxt "QUICK_TOAST_TONE_KEYS"
+ msgid "Up/Dn tone  # TX/RX"
+ msgstr "Su/Giù tono  # TX/RX"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RX_ONLY"
++msgid "This channel is RX only"
++msgstr "Questo canale è solo RX"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_NO_AES_KEY"
+ msgid "Load AES-256 keys with the CPS"
+ msgstr ""
+ 
+ #: core/ui/ui_app.c
+-msgctxt "QUICK_WHY_AM_ONLY_AIR_BAND"
+-msgid "AM only in the air band"
+-msgstr "Solo AM in banda aerea"
++msgctxt "QUICK_TOAST_VFO_AUTO_MODE"
++msgid "VFO: automatic mode"
++msgstr ""
+ 
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_WHY_FM_ONLY_BROADCAST"
+ msgid "FM only in the broadcast band"
+ msgstr "Solo FM in banda broadcast"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "WHY_AIR_BAND_RX_ONLY"
++msgid "Air band: receive only"
++msgstr "Banda aerea: solo ricezione"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_TRUNK_ALL"
+ msgid "Trunk: every group"
+@@ -712,7 +722,7 @@ msgctxt "BATT_BANNER_BATTERY"
+ msgid "Battery "
+ msgstr "Batteria "
+ 
+-#: core/ui/ui_app.c
++#: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "BATT_PART_CHARGE_SOON"
+ msgid "%: charge soon"
+ msgstr "%: ricarica presto"
+@@ -772,7 +782,7 @@ msgctxt "APRS_VALUE_BOTH"
+ msgid "Both"
+ msgstr "Entrambi"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "VALUE_AUTO"
+ msgid "Auto"
+ msgstr "Auto"
+@@ -782,7 +792,7 @@ msgctxt "POS_VALUE_COMPUTER"
+ msgid "Computer"
+ msgstr "Computer"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "POS_VALUE_FIXED"
+ msgid "Fixed"
+ msgstr "Fisso"
+@@ -892,7 +902,7 @@ msgctxt "APRS_LABEL_BEACONS"
+ msgid "Automatic beacons"
+ msgstr "Beacon automatici"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_FREQUENCY"
+ msgid "Frequency"
+ msgstr "Frequenza"
+@@ -983,15 +993,125 @@ msgid "0-9 pick  Back"
+ msgstr "0-9 scegli  Indietro"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "Sentite"
++msgctxt "APRS_DIAG_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_TITLE"
++msgid "AFSK scope"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TITLE"
++msgid "Weather sonde"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DEST"
++msgid "Destination"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_SOURCE"
++msgid "Source"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DIGI"
++msgid "Digipeater"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_LAST_FRAME"
++msgid "Last AX.25 frame"
++msgstr ""
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "Indietro"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WATERFALL"
++msgid "Waterfall"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_WAIT"
++msgid "Waiting for APRS audio"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_HINT"
++msgid "OK view  Back"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_RX_ONLY"
++msgid "Select RX-only FM 400.15-406 MHz"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_VALID_FRAMES"
++msgid "CRC-valid frames"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LAT"
++msgid "Latitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LON"
++msgid "Longitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ALT"
++msgid "Altitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ASCENT"
++msgid "Ascent"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_SATS"
++msgid "Satellites"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TIME"
++msgid "UTC"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TEMP"
++msgid "Temperature"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_HUM"
++msgid "Humidity"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_PRESSURE"
++msgid "Pressure"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_BATTERY"
++msgid "Battery"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "Sentite"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+@@ -1232,7 +1352,7 @@ msgctxt "DUAL_TITLE"
+ msgid "Dual Watch"
+ msgstr "Doppio ascolto"
+ 
+-#: core/ui/ui_dual.c core/ui/ui_menus.c
++#: core/ui/ui_dual.c
+ msgctxt "HINT_1_5_PICK_BACK"
+ msgid "1-5 pick  Back"
+ msgstr "1-5 scegli  Indietro"
+@@ -2512,11 +2632,6 @@ msgctxt "CHAN_TOAST_SAVE_FIRST"
+ msgid "Save first: hold OK"
+ msgstr "Salva prima: tieni OK"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_screens.c
+-msgctxt "WHY_AIR_BAND_RX_ONLY"
+-msgid "Air band: receive only"
+-msgstr "Banda aerea: solo ricezione"
+-
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WHY_BROADCAST_RX_ONLY"
+ msgid "Broadcast: receive only"
+@@ -2682,11 +2797,21 @@ msgctxt "ZONE_ROW_EDIT_CHANNEL"
+ msgid "Edit channel"
+ msgstr "Modifica canale"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_PRIORITY"
++msgid "Set priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_ROW_REMOVE_CHANNEL"
+ msgid "Remove from zone"
+ msgstr "Rimuovi dalla zona"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_CLEAR_PRIORITY"
++msgid "Clear priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ALREADY_FIRST"
+ msgid "Already first"
+@@ -2713,9 +2838,9 @@ msgid "Removed from "
+ msgstr "Rimosso da "
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_6_PICK_BACK"
+-msgid "1-6 pick  Back"
+-msgstr "1-6 scegli  Indietro"
++msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
++msgid "OK choose  Back cancel"
++msgstr "OK scegli  Indietro annulla"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ADDED_TO"
+@@ -2827,11 +2952,6 @@ msgctxt "ZONE_TITLE_DELETE"
+ msgid "Delete Zone"
+ msgstr "Elimina zona"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+-msgid "OK choose  Back cancel"
+-msgstr "OK scegli  Indietro annulla"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_P25_TG_RANGE"
+ msgid "P25 talkgroups: 1-65535"
+@@ -2862,6 +2982,11 @@ msgctxt "TITLE_HOTSPOT"
+ msgid "Hotspot"
+ msgstr "Hotspot"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_BATTERY"
++msgid "Battery"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ABOUT"
+ msgid "About"
+@@ -2902,6 +3027,11 @@ msgctxt "SFR_VALUE_REPEATER_ERDM"
+ msgid "Repeater (ERDM style)"
+ msgstr "Ripetitore (stile ERDM)"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_SUPPLY"
++msgid "Supply"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "POS_BODY_NO_GPS_OR_OFF"
+ msgid "No GPS, or it is off (Settings > Location)"
+@@ -3512,11 +3642,6 @@ msgctxt "CRASH_BODY_IN_A_ROW"
+ msgid " crashes in a row"
+ msgstr " crash di fila"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_VALUE_THEME_NIGHT"
+-msgid "Night (red)"
+-msgstr "Notte (rosso)"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CRASH_BODY_RAN_FOR"
+ msgid "Ran for "
+@@ -3612,6 +3737,61 @@ msgctxt "CRASH_TOAST_NOT_SENT"
+ msgid "Crash report not sent"
+ msgstr "Rapporto crash non inviato"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MSCAN_START_FAILED"
++msgid "Sweep couldn't start"
++msgstr "Avvio scansione non riuscito"
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_FIX"
++msgid "Waiting for GPS fix"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_MATCH"
++msgid "No located channels in range"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RESULT_HINT"
++msgid "Nearest first; OK to select"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCOPE"
++msgid "Search scope"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ALL"
++msgid "All zones"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ZONE"
++msgid "Current zone"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RADIUS"
++msgid "Radius"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCAN"
++msgid "Scan nearby (RX only)"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_TITLE"
++msgid "Nearby repeaters"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_HINT_OPEN_BACK"
+ msgid " open  Back"
+@@ -3797,11 +3977,6 @@ msgctxt "MSCAN_SAVE_POSTED"
+ msgid "Saving RX-only channel"
+ msgstr "Salvataggio canale solo RX"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MSCAN_START_FAILED"
+-msgid "Sweep couldn't start"
+-msgstr "Avvio scansione non riuscito"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MSCAN_ENTER_FREQ"
+ msgid "Type MHz digits, then OK"
+@@ -3812,6 +3987,21 @@ msgctxt "MSCAN_WRONG_RANGE"
+ msgid "Frequency outside sweep band"
+ msgstr "Frequenza fuori banda"
+ 
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_NO_TX_FREQ"
++msgid "No TX frequency set"
++msgstr "Nessuna freq. TX impostata"
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_CHANNEL_BUSY"
++msgid "Channel busy"
++msgstr "Canale occupato"
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RADIO_REFUSED"
++msgid "Radio refused to send"
++msgstr "La radio ha rifiutato di trasmettere"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_REFUSED"
+ msgid "Need idle FM; check TX permissions"
+@@ -3822,31 +4012,6 @@ msgctxt "MORSE_TOOL_RF_STATUS"
+ msgid "Sending FM Morse"
+ msgstr "Trasmissione Morse FM"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CQ"
+-msgid "Send CQ (FM)"
+-msgstr "Invia CQ"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CALL"
+-msgid "Send callsign (FM)"
+-msgstr "Invia nominativo"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_73"
+-msgid "Send 73 (FM)"
+-msgstr "Invia 73"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_MSG"
+-msgid "Send message (FM)"
+-msgstr "Invia messaggio"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_FAILED"
+-msgid "Couldn't send Morse message"
+-msgstr "Invio Morse non riuscito"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_KEY_HINT"
+ msgid "Hold Monitor for local tone"
+@@ -3907,11 +4072,36 @@ msgctxt "MORSE_TOOL_CUSTOM"
+ msgid "Play message"
+ msgstr "Riproduci messaggio"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "Invia CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "Invia nominativo"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "Invia 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "Invia messaggio"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_PLAY_FAILED"
+ msgid "Couldn't play Morse message"
+ msgstr "Riproduzione Morse non riuscita"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "Invio Morse non riuscito"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SIGNAL_TOOLS_TITLE"
+ msgid "Signal tools"
+@@ -3997,6 +4187,11 @@ msgctxt "SET_VALUE_THEME_HIGH_CONTRAST"
+ msgid "High contrast"
+ msgstr "Alto contrasto"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_THEME_NIGHT"
++msgid "Night (red)"
++msgstr "Notte (rosso)"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_DEFAULT"
+ msgid "Default"
+@@ -4152,6 +4347,11 @@ msgctxt "SET_LABEL_EMPTY_CHANNEL_DWELL"
+ msgid "Empty-channel dwell"
+ msgstr ""
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
++msgid "Resume after call"
++msgstr "Riprendi dopo la chiamata"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_VALUE_PERMIT_CHIRP"
+ msgid "Chirp"
+@@ -4162,6 +4362,11 @@ msgctxt "SET_VALUE_PERMIT_TRIPLE"
+ msgid "Triple beep"
+ msgstr "Triplo bip"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
++msgid "Classic"
++msgstr "Classico"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "TITLE_VOLUME"
+ msgid "Volume"
+@@ -4237,14 +4442,16 @@ msgctxt "SET_LABEL_ROGER_BEEP"
+ msgid "FM roger beep"
+ msgstr "Bip finale FM"
+ 
+-msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
+-msgid "Classic"
+-msgstr "Classico"
+-
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_FM_ROGER_MDC_ID"
+ msgid "MDC roger ID"
+ msgstr "ID MDC del roger"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_DMR_ROGER"
++msgid "DMR Motorola roger"
++msgstr "Roger Motorola DMR"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_DIGITAL_RX_LEVEL"
+ msgid "Digital RX level"
+@@ -4305,11 +4512,6 @@ msgctxt "SET_LABEL_STATUS_LEDS"
+ msgid "Status LEDs"
+ msgstr "LED di stato"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
+-msgid "Scan channel number"
+-msgstr "N. canale in scan"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_HOME_ZONE"
+ msgid "Zone name on Home"
+@@ -4325,6 +4527,11 @@ msgctxt "SET_LABEL_HOME_COMPACT_DUAL"
+ msgid "Hide second watch pane"
+ msgstr "Nascondi il secondo canale"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
++msgid "Scan channel number"
++msgstr "N. canale in scan"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_LANGUAGE"
+ msgid "Language"
+@@ -4565,6 +4772,16 @@ msgctxt "PIN_MENU_REMOVE"
+ msgid "Remove startup PIN"
+ msgstr "Rimuovi il PIN di avvio"
+ 
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_SET"
++msgid "Set or change CPS read PIN"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_REMOVE"
++msgid "Remove CPS read PIN"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "PIN_MENU_CPS_SETUP"
+ msgid "Set or remove programming lock"
+@@ -4915,6 +5132,16 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "Codeplug precedente"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_FOUR_HINT"
++msgid "4 digits then OK"
++msgstr ""
++
++#: core/ui/ui_pin.c
++msgctxt "PIN_DIGIT_HINT"
++msgid "6 digits then OK"
++msgstr "6 cifre poi OK"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_STARTUP"
+ msgid "Enter startup PIN"
+@@ -4930,16 +5157,16 @@ msgctxt "PIN_WRONG"
+ msgid "Incorrect PIN"
+ msgstr "PIN errato"
+ 
+-#: core/ui/ui_pin.c
+-msgctxt "PIN_DIGIT_HINT"
+-msgid "6 digits then OK"
+-msgstr "6 cifre poi OK"
+-
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_UNAVAILABLE"
+ msgid "PIN setup unavailable"
+ msgstr "PIN non disponibile"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_OFF"
++msgid "CPS read PIN is off"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_NOT_SET"
+ msgid "Startup PIN is off"
+@@ -4950,6 +5177,11 @@ msgctxt "PIN_CPS_PROTECTION_OFF"
+ msgid "Programming lock is off"
+ msgstr "Blocco CPS disattivato"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_NEW_READ"
++msgid "New CPS read PIN"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_NEW"
+ msgid "Enter new startup PIN"
+@@ -4960,6 +5192,11 @@ msgctxt "PIN_ENTER_AGAIN"
+ msgid "Repeat new PIN"
+ msgstr "Ripeti il nuovo PIN"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_CURRENT"
++msgid "Current CPS read PIN"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_CPS_RELOCK"
+ msgid "PIN to relock programming"
+@@ -5000,6 +5237,11 @@ msgctxt "PIN_MISMATCH"
+ msgid "PINs do not match"
+ msgstr "I PIN non coincidono"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_ON"
++msgid "CPS read PIN is on"
++msgstr ""
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_SET"
+ msgid "Startup PIN is on"
+@@ -5025,30 +5267,150 @@ msgctxt "RSSI_GRAPH_HINT"
+ msgid "Up/Down Time  OK Scale"
+ msgstr "Su/Giù Tempo  OK Scala"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_IDLE"
+-msgid "IDLE"
+-msgstr "IDLE"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_STALE"
++msgid "TLE is 14+ days old; refresh from site"
++msgstr "TLE di oltre 14 giorni; aggiorna dal sito"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_NO_TX"
+-msgid "NO TX"
+-msgstr "NO TX"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_FAILED_2"
++msgid "TLE update failed"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_DUAL"
+-msgid "DUAL"
+-msgstr "DUAL"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_QUEUED"
++msgid "TLE update queued"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_SCAN"
+-msgid "SCAN"
+-msgstr "SCAN"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_UNAVAILABLE_4"
++msgid "Satellite unavailable"
++msgstr "Satellite non disponibile"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_ROAM"
+-msgid "ROAM"
+-msgstr "ROAM"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_RISE"
++msgid "↑ in"
++msgstr "↑ tra"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_SET"
++msgid "↓ in"
++msgstr "↓ tra"
++
++#: core/ui/ui_satellite.c
++msgctxt "OTHER_SATELLITE_2"
++msgid "Other satellite"
++msgstr "Altro satellite"
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_2"
++msgid "Visible"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "BELOW_HORIZON_2"
++msgid "Below horizon"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "WAITING_FOR_POSITION_TIME_2"
++msgid "Waiting for position/time"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NOW"
++msgid "Now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "PREDICTING_PASSES_2"
++msgid "Predicting passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
++msgid "No TLEs: load from site"
++msgstr "Nessun TLE: carica dal sito"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_AGE"
++msgid "TLE age"
++msgstr "Età TLE"
++
++#: core/ui/ui_satellite.c
++msgctxt "GPS_TIME_UNAVAILABLE"
++msgid "GPS/time unavailable"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NO_PASSES_IN_NEXT_24H"
++msgid "No passes in next 24h"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASSES"
++msgid "Next passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_PICK_BACK"
++msgid "Up Down pick  Back"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CATALOG"
++msgid "Catalog"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "TRACKING_4"
++msgid "Tracking"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASS"
++msgid "Next pass"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_NOW"
++msgid "Visible now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CALCULATING"
++msgid "Calculating"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
++msgid "Beyond forecast"
++msgstr "Oltre previsione"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
++msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
++msgstr "Su Giu satellite  OK traccia  Tieni OK arma  # TLE  Indietro"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
++msgid "Up Down satellite  OK track  # TLE  Back"
++msgstr "Su Giu satellite  OK traccia  # TLE  Indietro"
++
++#: core/ui/ui_satellite.c
++msgctxt "SO_50_ARM_REQUESTED"
++msgid "SO-50 arm requested"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOP_FAILED"
++msgid "Tracking not stopped"
++msgstr "Tracciamento non fermato"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOPPED"
++msgid "Tracking stopped"
++msgstr "Tracciamento fermato"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "HOME_LABEL_STEP"
+@@ -5140,11 +5502,6 @@ msgctxt "HW_FIX_SETTINGS_PATH"
+ msgid "Settings>Advanced>Hardware"
+ msgstr "Impostazioni>Avanzate>Hardware"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RX_ONLY"
+-msgid "This channel is RX only"
+-msgstr "Questo canale è solo RX"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_BANDS"
+ msgid "Bands "
+@@ -5160,11 +5517,6 @@ msgctxt "DENY_WHY_SYSTEM_STOPPED"
+ msgid "System stopped TX"
+ msgstr "TX interrotta dal sistema"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_NO_TX_FREQ"
+-msgid "No TX frequency set"
+-msgstr "Nessuna freq. TX impostata"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5180,11 +5532,6 @@ msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
+ msgid "DMR modem not running"
+ msgstr "Modem DMR non attivo"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHANNEL_BUSY"
+-msgid "Channel busy"
+-msgstr "Canale occupato"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_NO_REPEATER"
+ msgid "No repeater answered"
+@@ -5205,26 +5552,21 @@ msgctxt "DENY_WHY_NO_DMR_ID"
+ msgid "No DMR ID in codeplug"
+ msgstr "Nessun ID DMR nel codeplug"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_AIR_NO_TX"
++msgid "This mode: receive only"
++msgstr "Questo modo: solo RX"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_REPEATER_CHANNEL"
+ msgid "Repeater channel: PTT off"
+ msgstr "Canale ripetitore: PTT off"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RADIO_REFUSED"
+-msgid "Radio refused to send"
+-msgstr "La radio ha rifiutato di trasmettere"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "Banco aria: PTT off"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_AIR_NO_TX"
+-msgid "This mode: receive only"
+-msgstr "Questo modo: solo RX"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_CPU"
+ msgid "CPU too slow for voice"
+@@ -5305,6 +5647,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "Imposta il tuo ID DMR in qdmr"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_VFO_CHANGE_MODE"
++msgid "Change mode in Quick settings"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
+ msgid "Tune out of the band"
+@@ -5535,6 +5882,11 @@ msgctxt "CALL_HINT_RELEASE_PTT"
+ msgid "Release PTT to stop"
+ msgstr "Rilascia PTT per fermare"
+ 
++#: core/ui/ui_screens.c
++msgctxt "CALL_BODY_PRIVATE_ID"
++msgid "Private "
++msgstr "Privata "
++
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_STATE_WAKING_RPT"
+ msgid "WAKING RPT"
+@@ -5560,11 +5912,6 @@ msgctxt "CALL_HINT_FINISHING"
+ msgid "Finishing the call"
+ msgstr "Fine della chiamata"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "CALL_BODY_PRIVATE_ID"
+-msgid "Private "
+-msgstr "Privata "
+-
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_BODY_TO_GROUP"
+ msgid " Group"
+@@ -5795,6 +6142,11 @@ msgctxt "QUICK_LABEL_TRUNK"
+ msgid "Trunk"
+ msgstr "Trunk"
+ 
++#: core/ui/ui_screens.c
++msgctxt "QUICK_NXDN_RATE"
++msgid "NXDN rate"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "QUICK_LABEL_TONE_TX"
+ msgid "Tone TX"
+@@ -5949,71 +6301,3 @@ msgstr "Zona non leggibile qui"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "L'offerta non c'è più"
+-
+-msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
+-msgid "Resume after call"
+-msgstr "Riprendi dopo la chiamata"
+-
+-msgctxt "SET_LABEL_DMR_ROGER"
+-msgid "DMR Motorola roger"
+-msgstr "Roger Motorola DMR"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_STALE"
+-msgid "TLE is 14+ days old; refresh from site"
+-msgstr "TLE di oltre 14 giorni; aggiorna dal sito"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_UNAVAILABLE_4"
+-msgid "Satellite unavailable"
+-msgstr "Satellite non disponibile"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_RISE"
+-msgid "↑ in"
+-msgstr "↑ tra"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_SET"
+-msgid "↓ in"
+-msgstr "↓ tra"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "OTHER_SATELLITE_2"
+-msgid "Other satellite"
+-msgstr "Altro satellite"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
+-msgid "No TLEs: load from site"
+-msgstr "Nessun TLE: carica dal sito"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_AGE"
+-msgid "TLE age"
+-msgstr "Età TLE"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
+-msgid "Beyond forecast"
+-msgstr "Oltre previsione"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
+-msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
+-msgstr "Su Giu satellite  OK traccia  Tieni OK arma  # TLE  Indietro"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
+-msgid "Up Down satellite  OK track  # TLE  Back"
+-msgstr "Su Giu satellite  OK traccia  # TLE  Indietro"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOP_FAILED"
+-msgid "Tracking not stopped"
+-msgstr "Tracciamento non fermato"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOPPED"
+-msgid "Tracking stopped"
+-msgstr "Tracciamento fermato"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index a9be940..3dde74b 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -29,7 +29,7 @@ msgctxt "STUB_HINT_POWER_CYCLE"
+ msgid "Power-cycle to exit"
+ msgstr "断电重启退出"
+ 
+-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
++#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+ msgctxt "VALUE_OFF"
+ msgid "Off"
+ msgstr "关"
+@@ -459,21 +459,31 @@ msgctxt "QUICK_TOAST_TONE_KEYS"
+ msgid "Up/Dn tone  # TX/RX"
+ msgstr "上下键选亚音  # 收发"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RX_ONLY"
++msgid "This channel is RX only"
++msgstr "本信道仅接收"
++
+ #: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_NO_AES_KEY"
+ msgid "Load AES-256 keys with the CPS"
+ msgstr "请用 CPS 载入 AES-256 密钥"
+ 
+ #: core/ui/ui_app.c
+-msgctxt "QUICK_WHY_AM_ONLY_AIR_BAND"
+-msgid "AM only in the air band"
+-msgstr "航空波段仅 AM"
++msgctxt "QUICK_TOAST_VFO_AUTO_MODE"
++msgid "VFO: automatic mode"
++msgstr ""
+ 
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_WHY_FM_ONLY_BROADCAST"
+ msgid "FM only in the broadcast band"
+ msgstr "广播波段仅 FM"
+ 
++#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "WHY_AIR_BAND_RX_ONLY"
++msgid "Air band: receive only"
++msgstr "航空波段：仅接收"
++
+ #: core/ui/ui_app.c
+ msgctxt "QUICK_TOAST_TRUNK_ALL"
+ msgid "Trunk: every group"
+@@ -667,7 +677,7 @@ msgstr "请先启用通话录音"
+ #: core/ui/ui_app.c
+ msgctxt "DMR_REPLAY_EMPTY"
+ msgid "No recording"
+-msgstr "没有录音"
++msgstr "无录音"
+ 
+ #: core/ui/ui_app.c
+ msgctxt "DMR_REPLAY_BUSY"
+@@ -714,7 +724,7 @@ msgctxt "BATT_BANNER_BATTERY"
+ msgid "Battery "
+ msgstr "电池 "
+ 
+-#: core/ui/ui_app.c
++#: core/ui/ui_app.c core/ui/ui_menus.c
+ msgctxt "BATT_PART_CHARGE_SOON"
+ msgid "%: charge soon"
+ msgstr "%：请尽快充电"
+@@ -774,7 +784,7 @@ msgctxt "APRS_VALUE_BOTH"
+ msgid "Both"
+ msgstr "两者"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "VALUE_AUTO"
+ msgid "Auto"
+ msgstr "自动"
+@@ -784,7 +794,7 @@ msgctxt "POS_VALUE_COMPUTER"
+ msgid "Computer"
+ msgstr "电脑"
+ 
+-#: core/ui/ui_aprs.c core/ui/ui_menus.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_rssi.c
+ msgctxt "POS_VALUE_FIXED"
+ msgid "Fixed"
+ msgstr "固定"
+@@ -894,7 +904,7 @@ msgctxt "APRS_LABEL_BEACONS"
+ msgid "Automatic beacons"
+ msgstr "自动信标"
+ 
+-#: core/ui/ui_aprs.c
++#: core/ui/ui_aprs.c core/ui/ui_menus.c
+ msgctxt "APRS_LABEL_FREQUENCY"
+ msgid "Frequency"
+ msgstr "频率"
+@@ -985,15 +995,125 @@ msgid "0-9 pick  Back"
+ msgstr "0-9 选  返回"
+ 
+ #: core/ui/ui_aprs.c
+-msgctxt "APRS_TITLE_HEARD"
+-msgid "Heard"
+-msgstr "收到"
++msgctxt "APRS_DIAG_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_TITLE"
++msgid "AFSK scope"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TITLE"
++msgid "Weather sonde"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DEST"
++msgid "Destination"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_SOURCE"
++msgid "Source"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_DIGI"
++msgid "Digipeater"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_DIAG_LAST_FRAME"
++msgid "Last AX.25 frame"
++msgstr ""
+ 
+ #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "HINT_BACK"
+ msgid "Back"
+ msgstr "返回"
+ 
++#: core/ui/ui_aprs.c
++msgctxt "APRS_WATERFALL"
++msgid "Waterfall"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_WAIT"
++msgid "Waiting for APRS audio"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_SCOPE_HINT"
++msgid "OK view  Back"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_RX_ONLY"
++msgid "Select RX-only FM 400.15-406 MHz"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_VALID_FRAMES"
++msgid "CRC-valid frames"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LAT"
++msgid "Latitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_LON"
++msgid "Longitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ALT"
++msgid "Altitude"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_ASCENT"
++msgid "Ascent"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_SATS"
++msgid "Satellites"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TIME"
++msgid "UTC"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_TEMP"
++msgid "Temperature"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_HUM"
++msgid "Humidity"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_PRESSURE"
++msgid "Pressure"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "SONDE_BATTERY"
++msgid "Battery"
++msgstr ""
++
++#: core/ui/ui_aprs.c
++msgctxt "APRS_TITLE_HEARD"
++msgid "Heard"
++msgstr "收到"
++
+ #: core/ui/ui_aprs.c
+ msgctxt "APRS_EMPTY_NOTHING_HEARD"
+ msgid "Nothing heard yet"
+@@ -1234,7 +1354,7 @@ msgctxt "DUAL_TITLE"
+ msgid "Dual Watch"
+ msgstr "双守候"
+ 
+-#: core/ui/ui_dual.c core/ui/ui_menus.c
++#: core/ui/ui_dual.c
+ msgctxt "HINT_1_5_PICK_BACK"
+ msgid "1-5 pick  Back"
+ msgstr "1-5 选  返回"
+@@ -2514,11 +2634,6 @@ msgctxt "CHAN_TOAST_SAVE_FIRST"
+ msgid "Save first: hold OK"
+ msgstr "先保存：长按 OK"
+ 
+-#: core/ui/ui_menus.c core/ui/ui_screens.c
+-msgctxt "WHY_AIR_BAND_RX_ONLY"
+-msgid "Air band: receive only"
+-msgstr "航空波段：仅接收"
+-
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "WHY_BROADCAST_RX_ONLY"
+ msgid "Broadcast: receive only"
+@@ -2684,11 +2799,21 @@ msgctxt "ZONE_ROW_EDIT_CHANNEL"
+ msgid "Edit channel"
+ msgstr "编辑信道"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_PRIORITY"
++msgid "Set priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_ROW_REMOVE_CHANNEL"
+ msgid "Remove from zone"
+ msgstr "从区域移除"
+ 
++#: core/ui/ui_menus.c
++msgctxt "ZONE_ROW_CLEAR_PRIORITY"
++msgid "Clear priority"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ALREADY_FIRST"
+ msgid "Already first"
+@@ -2715,9 +2840,9 @@ msgid "Removed from "
+ msgstr "已移出 "
+ 
+ #: core/ui/ui_menus.c
+-msgctxt "HINT_1_6_PICK_BACK"
+-msgid "1-6 pick  Back"
+-msgstr "1-6 选  返回"
++msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
++msgid "OK choose  Back cancel"
++msgstr "OK 选  返回取消"
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "ZONE_TOAST_ADDED_TO"
+@@ -2829,11 +2954,6 @@ msgctxt "ZONE_TITLE_DELETE"
+ msgid "Delete Zone"
+ msgstr "删除区域"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
+-msgid "OK choose  Back cancel"
+-msgstr "OK 选  返回取消"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CHAN_TOAST_P25_TG_RANGE"
+ msgid "P25 talkgroups: 1-65535"
+@@ -2864,6 +2984,11 @@ msgctxt "TITLE_HOTSPOT"
+ msgid "Hotspot"
+ msgstr "热点"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_BATTERY"
++msgid "Battery"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TITLE_ABOUT"
+ msgid "About"
+@@ -2904,6 +3029,11 @@ msgctxt "SFR_VALUE_REPEATER_ERDM"
+ msgid "Repeater (ERDM style)"
+ msgstr "中继台（ERDM 式）"
+ 
++#: core/ui/ui_menus.c
++msgctxt "TITLE_SUPPLY"
++msgid "Supply"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "POS_BODY_NO_GPS_OR_OFF"
+ msgid "No GPS, or it is off (Settings > Location)"
+@@ -3514,11 +3644,6 @@ msgctxt "CRASH_BODY_IN_A_ROW"
+ msgid " crashes in a row"
+ msgstr " 次连续崩溃"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_VALUE_THEME_NIGHT"
+-msgid "Night (red)"
+-msgstr "晚间（红色）"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "CRASH_BODY_RAN_FOR"
+ msgid "Ran for "
+@@ -3614,6 +3739,61 @@ msgctxt "CRASH_TOAST_NOT_SENT"
+ msgid "Crash report not sent"
+ msgstr "崩溃报告未发送"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MSCAN_START_FAILED"
++msgid "Sweep couldn't start"
++msgstr "无法开始扫描"
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_FIX"
++msgid "Waiting for GPS fix"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_NO_MATCH"
++msgid "No located channels in range"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RESULT_HINT"
++msgid "Nearest first; OK to select"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCOPE"
++msgid "Search scope"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ALL"
++msgid "All zones"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_ZONE"
++msgid "Current zone"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_RADIUS"
++msgid "Radius"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_REFRESH"
++msgid "Refresh"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_SCAN"
++msgid "Scan nearby (RX only)"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "NEARBY_TITLE"
++msgid "Nearby repeaters"
++msgstr ""
++
+ #: core/ui/ui_menus.c
+ msgctxt "TOOLS_HINT_OPEN_BACK"
+ msgid " open  Back"
+@@ -3799,11 +3979,6 @@ msgctxt "MSCAN_SAVE_POSTED"
+ msgid "Saving RX-only channel"
+ msgstr "正在保存接收信道"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MSCAN_START_FAILED"
+-msgid "Sweep couldn't start"
+-msgstr "无法开始扫描"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MSCAN_ENTER_FREQ"
+ msgid "Type MHz digits, then OK"
+@@ -3814,6 +3989,21 @@ msgctxt "MSCAN_WRONG_RANGE"
+ msgid "Frequency outside sweep band"
+ msgstr "频率超出范围"
+ 
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_NO_TX_FREQ"
++msgid "No TX frequency set"
++msgstr "未设发射频率"
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_CHANNEL_BUSY"
++msgid "Channel busy"
++msgstr "信道忙"
++
++#: core/ui/ui_menus.c core/ui/ui_screens.c
++msgctxt "DENY_WHY_RADIO_REFUSED"
++msgid "Radio refused to send"
++msgstr "电台拒绝发射"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_REFUSED"
+ msgid "Need idle FM; check TX permissions"
+@@ -3824,31 +4014,6 @@ msgctxt "MORSE_TOOL_RF_STATUS"
+ msgid "Sending FM Morse"
+ msgstr "正在发射 FM Morse"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CQ"
+-msgid "Send CQ (FM)"
+-msgstr "发送 CQ"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_CALL"
+-msgid "Send callsign (FM)"
+-msgstr "发送呼号"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_73"
+-msgid "Send 73 (FM)"
+-msgstr "发送 73"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_MSG"
+-msgid "Send message (FM)"
+-msgstr "发送消息"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "MORSE_TOOL_SEND_FAILED"
+-msgid "Couldn't send Morse message"
+-msgstr "无法发送 Morse"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_KEY_HINT"
+ msgid "Hold Monitor for local tone"
+@@ -3909,11 +4074,36 @@ msgctxt "MORSE_TOOL_CUSTOM"
+ msgid "Play message"
+ msgstr "播放消息"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CQ"
++msgid "Send CQ (FM)"
++msgstr "发送 CQ"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_CALL"
++msgid "Send callsign (FM)"
++msgstr "发送呼号"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_73"
++msgid "Send 73 (FM)"
++msgstr "发送 73"
++
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_MSG"
++msgid "Send message (FM)"
++msgstr "发送消息"
++
+ #: core/ui/ui_menus.c
+ msgctxt "MORSE_TOOL_PLAY_FAILED"
+ msgid "Couldn't play Morse message"
+ msgstr "无法播放 Morse"
+ 
++#: core/ui/ui_menus.c
++msgctxt "MORSE_TOOL_SEND_FAILED"
++msgid "Couldn't send Morse message"
++msgstr "无法发送 Morse"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SIGNAL_TOOLS_TITLE"
+ msgid "Signal tools"
+@@ -3999,6 +4189,11 @@ msgctxt "SET_VALUE_THEME_HIGH_CONTRAST"
+ msgid "High contrast"
+ msgstr "高对比度"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_THEME_NIGHT"
++msgid "Night (red)"
++msgstr "晚间（红色）"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "VALUE_DEFAULT"
+ msgid "Default"
+@@ -4154,6 +4349,11 @@ msgctxt "SET_LABEL_EMPTY_CHANNEL_DWELL"
+ msgid "Empty-channel dwell"
+ msgstr "空信道停留"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
++msgid "Resume after call"
++msgstr "通话结束后恢复扫描"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_VALUE_PERMIT_CHIRP"
+ msgid "Chirp"
+@@ -4164,6 +4364,11 @@ msgctxt "SET_VALUE_PERMIT_TRIPLE"
+ msgid "Triple beep"
+ msgstr "3 声提示"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
++msgid "Classic"
++msgstr "双音"
++
+ #: core/ui/ui_menus.c core/ui/ui_screens.c
+ msgctxt "TITLE_VOLUME"
+ msgid "Volume"
+@@ -4239,14 +4444,16 @@ msgctxt "SET_LABEL_ROGER_BEEP"
+ msgid "FM roger beep"
+ msgstr "FM 结束提示音"
+ 
+-msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
+-msgid "Classic"
+-msgstr "双音"
+-
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_FM_ROGER_MDC_ID"
+ msgid "MDC roger ID"
+ msgstr "MDC 结束提示 ID"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_DMR_ROGER"
++msgid "DMR Motorola roger"
++msgstr "DMR Motorola 结束提示音"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_DIGITAL_RX_LEVEL"
+ msgid "Digital RX level"
+@@ -4307,11 +4514,6 @@ msgctxt "SET_LABEL_STATUS_LEDS"
+ msgid "Status LEDs"
+ msgstr "状态 LED"
+ 
+-#: core/ui/ui_menus.c
+-msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
+-msgid "Scan channel number"
+-msgstr "扫描时显示频道号"
+-
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_HOME_ZONE"
+ msgid "Zone name on Home"
+@@ -4327,6 +4529,11 @@ msgctxt "SET_LABEL_HOME_COMPACT_DUAL"
+ msgid "Hide second watch pane"
+ msgstr "只显示当前信道"
+ 
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
++msgid "Scan channel number"
++msgstr "扫描时显示频道号"
++
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_LANGUAGE"
+ msgid "Language"
+@@ -4567,6 +4774,16 @@ msgctxt "PIN_MENU_REMOVE"
+ msgid "Remove startup PIN"
+ msgstr "关闭开机 PIN"
+ 
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_SET"
++msgid "Set or change CPS read PIN"
++msgstr "设置或更改 CPS 读取 PIN"
++
++#: core/ui/ui_menus.c
++msgctxt "PIN_READ_REMOVE"
++msgid "Remove CPS read PIN"
++msgstr "移除 CPS 读取 PIN"
++
+ #: core/ui/ui_menus.c
+ msgctxt "PIN_MENU_CPS_SETUP"
+ msgid "Set or remove programming lock"
+@@ -4917,6 +5134,16 @@ msgctxt "CPLUG_TITLE_OLD"
+ msgid "Old codeplug"
+ msgstr "旧配置"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_FOUR_HINT"
++msgid "4 digits then OK"
++msgstr "4 位数字后按 OK"
++
++#: core/ui/ui_pin.c
++msgctxt "PIN_DIGIT_HINT"
++msgid "6 digits then OK"
++msgstr "输入 6 位后按 OK"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_STARTUP"
+ msgid "Enter startup PIN"
+@@ -4932,16 +5159,16 @@ msgctxt "PIN_WRONG"
+ msgid "Incorrect PIN"
+ msgstr "PIN 错误"
+ 
+-#: core/ui/ui_pin.c
+-msgctxt "PIN_DIGIT_HINT"
+-msgid "6 digits then OK"
+-msgstr "输入 6 位后按 OK"
+-
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_UNAVAILABLE"
+ msgid "PIN setup unavailable"
+ msgstr "不能设置 PIN"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_OFF"
++msgid "CPS read PIN is off"
++msgstr "CPS 读取 PIN 已关闭"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_NOT_SET"
+ msgid "Startup PIN is off"
+@@ -4952,6 +5179,11 @@ msgctxt "PIN_CPS_PROTECTION_OFF"
+ msgid "Programming lock is off"
+ msgstr "CPS 锁已关"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_NEW_READ"
++msgid "New CPS read PIN"
++msgstr "输入新 CPS 读取 PIN"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_ENTER_NEW"
+ msgid "Enter new startup PIN"
+@@ -4962,6 +5194,11 @@ msgctxt "PIN_ENTER_AGAIN"
+ msgid "Repeat new PIN"
+ msgstr "再次输入 PIN"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_CURRENT"
++msgid "Current CPS read PIN"
++msgstr "当前 CPS 读取 PIN"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_CPS_RELOCK"
+ msgid "PIN to relock programming"
+@@ -5002,6 +5239,11 @@ msgctxt "PIN_MISMATCH"
+ msgid "PINs do not match"
+ msgstr "PIN 不一致"
+ 
++#: core/ui/ui_pin.c
++msgctxt "PIN_READ_ON"
++msgid "CPS read PIN is on"
++msgstr "CPS 读取 PIN 已开启"
++
+ #: core/ui/ui_pin.c
+ msgctxt "PIN_SET"
+ msgid "Startup PIN is on"
+@@ -5027,30 +5269,150 @@ msgctxt "RSSI_GRAPH_HINT"
+ msgid "Up/Down Time  OK Scale"
+ msgstr "上下 时间  OK 缩放"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_IDLE"
+-msgid "IDLE"
+-msgstr "空闲"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_STALE"
++msgid "TLE is 14+ days old; refresh from site"
++msgstr "TLE已超过14天；请从网站更新"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_STATE_NO_TX"
+-msgid "NO TX"
+-msgstr "禁发"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_FAILED_2"
++msgid "TLE update failed"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_DUAL"
+-msgid "DUAL"
+-msgstr "双守"
++#: core/ui/ui_satellite.c
++msgctxt "TLE_UPDATE_QUEUED"
++msgid "TLE update queued"
++msgstr ""
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_SCAN"
+-msgid "SCAN"
+-msgstr "扫描"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_UNAVAILABLE_4"
++msgid "Satellite unavailable"
++msgstr "卫星不可用"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "TOP_CHIP_ROAM"
+-msgid "ROAM"
+-msgstr "漫游"
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_RISE"
++msgid "↑ in"
++msgstr "↑ 后"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_LABEL_SET"
++msgid "↓ in"
++msgstr "↓ 后"
++
++#: core/ui/ui_satellite.c
++msgctxt "OTHER_SATELLITE_2"
++msgid "Other satellite"
++msgstr "其他卫星"
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_2"
++msgid "Visible"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "BELOW_HORIZON_2"
++msgid "Below horizon"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "WAITING_FOR_POSITION_TIME_2"
++msgid "Waiting for position/time"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NOW"
++msgid "Now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "PREDICTING_PASSES_2"
++msgid "Predicting passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
++msgid "No TLEs: load from site"
++msgstr "无TLE：请从网站加载"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TLE_AGE"
++msgid "TLE age"
++msgstr "TLE天数"
++
++#: core/ui/ui_satellite.c
++msgctxt "GPS_TIME_UNAVAILABLE"
++msgid "GPS/time unavailable"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NO_PASSES_IN_NEXT_24H"
++msgid "No passes in next 24h"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASSES"
++msgid "Next passes"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_PICK_BACK"
++msgid "Up Down pick  Back"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CATALOG"
++msgid "Catalog"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "TRACKING_4"
++msgid "Tracking"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "NEXT_PASS"
++msgid "Next pass"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "VISIBLE_NOW"
++msgid "Visible now"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "CALCULATING"
++msgid "Calculating"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
++msgid "Beyond forecast"
++msgstr "超出预报"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
++msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
++msgstr "上下选择卫星  OK track  长按 OK 启动  # TLE  返回"
++
++#: core/ui/ui_satellite.c
++msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
++msgid "Up Down satellite  OK track  # TLE  Back"
++msgstr "返回 上下选择卫星  OK track  # TLE"
++
++#: core/ui/ui_satellite.c
++msgctxt "SO_50_ARM_REQUESTED"
++msgid "SO-50 arm requested"
++msgstr ""
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOP_FAILED"
++msgid "Tracking not stopped"
++msgstr "未停止"
++
++#: core/ui/ui_satellite.c
++msgctxt "SATELLITE_TOAST_STOPPED"
++msgid "Tracking stopped"
++msgstr "已停止"
+ 
+ #: core/ui/ui_screens.c
+ msgctxt "HOME_LABEL_STEP"
+@@ -5142,11 +5504,6 @@ msgctxt "HW_FIX_SETTINGS_PATH"
+ msgid "Settings>Advanced>Hardware"
+ msgstr "设置>高级>硬件"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RX_ONLY"
+-msgid "This channel is RX only"
+-msgstr "本信道仅接收"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_BANDS"
+ msgid "Bands "
+@@ -5162,11 +5519,6 @@ msgctxt "DENY_WHY_SYSTEM_STOPPED"
+ msgid "System stopped TX"
+ msgstr "系统已停止发射"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_NO_TX_FREQ"
+-msgid "No TX frequency set"
+-msgstr "未设发射频率"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "WHY_MODE_NOT_IN_BUILD"
+ msgid "Mode: not in this build"
+@@ -5182,11 +5534,6 @@ msgctxt "DENY_WHY_MODEM_NOT_RUNNING"
+ msgid "DMR modem not running"
+ msgstr "DMR 调制解调器未运行"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_CHANNEL_BUSY"
+-msgid "Channel busy"
+-msgstr "信道忙"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_NO_REPEATER"
+ msgid "No repeater answered"
+@@ -5207,26 +5554,21 @@ msgctxt "DENY_WHY_NO_DMR_ID"
+ msgid "No DMR ID in codeplug"
+ msgstr "配置中无 DMR ID"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_AIR_NO_TX"
++msgid "This mode: receive only"
++msgstr "此模式：仅接收"
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_REPEATER_CHANNEL"
+ msgid "Repeater channel: PTT off"
+ msgstr "中继信道：PTT 关闭"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_RADIO_REFUSED"
+-msgid "Radio refused to send"
+-msgstr "电台拒绝发射"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "空口测试台：PTT 关闭"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "DENY_WHY_AIR_NO_TX"
+-msgid "This mode: receive only"
+-msgstr "此模式：仅接收"
+-
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_CPU"
+ msgid "CPU too slow for voice"
+@@ -5307,6 +5649,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "在 qdmr 中设置 DMR ID"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_VFO_CHANGE_MODE"
++msgid "Change mode in Quick settings"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
+ msgid "Tune out of the band"
+@@ -5537,6 +5884,11 @@ msgctxt "CALL_HINT_RELEASE_PTT"
+ msgid "Release PTT to stop"
+ msgstr "松开 PTT 停止"
+ 
++#: core/ui/ui_screens.c
++msgctxt "CALL_BODY_PRIVATE_ID"
++msgid "Private "
++msgstr "个呼 "
++
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_STATE_WAKING_RPT"
+ msgid "WAKING RPT"
+@@ -5562,11 +5914,6 @@ msgctxt "CALL_HINT_FINISHING"
+ msgid "Finishing the call"
+ msgstr "正在结束通话"
+ 
+-#: core/ui/ui_screens.c
+-msgctxt "CALL_BODY_PRIVATE_ID"
+-msgid "Private "
+-msgstr "个呼 "
+-
+ #: core/ui/ui_screens.c
+ msgctxt "CALL_BODY_TO_GROUP"
+ msgid " Group"
+@@ -5797,6 +6144,11 @@ msgctxt "QUICK_LABEL_TRUNK"
+ msgid "Trunk"
+ msgstr "集群"
+ 
++#: core/ui/ui_screens.c
++msgctxt "QUICK_NXDN_RATE"
++msgid "NXDN rate"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "QUICK_LABEL_TONE_TX"
+ msgid "Tone TX"
+@@ -5951,106 +6303,3 @@ msgstr "本机无法识别该区域"
+ msgctxt "SHARE_ERR_OFFER_GONE"
+ msgid "The offer is gone"
+ msgstr "该邀请已失效"
+-
+-msgctxt "SET_LABEL_SCAN_RESUME_DELAY"
+-msgid "Resume after call"
+-msgstr "通话结束后恢复扫描"
+-
+-msgctxt "SET_LABEL_DMR_ROGER"
+-msgid "DMR Motorola roger"
+-msgstr "DMR Motorola 结束提示音"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_STALE"
+-msgid "TLE is 14+ days old; refresh from site"
+-msgstr "TLE已超过14天；请从网站更新"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_UNAVAILABLE_4"
+-msgid "Satellite unavailable"
+-msgstr "卫星不可用"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_RISE"
+-msgid "↑ in"
+-msgstr "↑ 后"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_LABEL_SET"
+-msgid "↓ in"
+-msgstr "↓ 后"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "OTHER_SATELLITE_2"
+-msgid "Other satellite"
+-msgstr "其他卫星"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_NO_TLE_LOAD_SITE"
+-msgid "No TLEs: load from site"
+-msgstr "无TLE：请从网站加载"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TLE_AGE"
+-msgid "TLE age"
+-msgstr "TLE天数"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_STATE_BEYOND_FORECAST"
+-msgid "Beyond forecast"
+-msgstr "超出预报"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK"
+-msgid "Up Down satellite  OK track  Hold OK arm  # TLE  Back"
+-msgstr "上下选择卫星  OK track  长按 OK 启动  # TLE  返回"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "UP_DOWN_SATELLITE_OK_TRACK_2"
+-msgid "Up Down satellite  OK track  # TLE  Back"
+-msgstr "返回 上下选择卫星  OK track  # TLE"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOP_FAILED"
+-msgid "Tracking not stopped"
+-msgstr "跟踪未停止"
+-
+-#: core/ui/ui_satellite.c
+-msgctxt "SATELLITE_TOAST_STOPPED"
+-msgid "Tracking stopped"
+-msgstr "跟踪已停止"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "PIN_READ_SET"
+-msgid "Set or change CPS read PIN"
+-msgstr "设置或更改 CPS 读取 PIN"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "PIN_READ_REMOVE"
+-msgid "Remove CPS read PIN"
+-msgstr "移除 CPS 读取 PIN"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "PIN_READ_ON"
+-msgid "CPS read PIN is on"
+-msgstr "CPS 读取 PIN 已开启"
+-
+-#: core/ui/ui_menus.c
+-msgctxt "PIN_READ_OFF"
+-msgid "CPS read PIN is off"
+-msgstr "CPS 读取 PIN 已关闭"
+-
+-#: core/ui/ui_pin.c
+-msgctxt "PIN_NEW_READ"
+-msgid "New CPS read PIN"
+-msgstr "输入新 CPS 读取 PIN"
+-
+-#: core/ui/ui_pin.c
+-msgctxt "PIN_READ_CURRENT"
+-msgid "Current CPS read PIN"
+-msgstr "当前 CPS 读取 PIN"
+-
+-#: core/ui/ui_pin.c
+-msgctxt "PIN_FOUR_HINT"
+-msgid "4 digits then OK"
+-msgstr "4 位数字后按 OK"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 188d6aa..f8e9c1f 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7765,11 +7765,14 @@ static bool monitor_active(void)
+ 	return m->state != MC_OFF || m->restore_fault;
+ }
+ 
+-static const char *monitor_mode(uint8_t mode)
++static const char *monitor_mode(const radio_monitor_view_t *m)
+ {
+-	switch (mode) {
++	switch (m->mode) {
+ 	case MC_FM: return "FM?";
+-	case MC_DMR: return "DMR";
++	case MC_DMR:
++		if (m->dmr_control == MONITOR_DMR_TSCC) return "DMR Tier III";
++		if (m->dmr_control == MONITOR_DMR_CONTROL) return "DMR Ctrl";
++		return "DMR";
+ 	case MC_P25: return "P25 P1";
+ 	case MC_NXDN48: return "NXDN48";
+ 	case MC_NXDN96: return "NXDN96";
+@@ -7899,7 +7902,7 @@ static void monitor_item(uint16_t i, ui_item_t *it)
+ 		break;
+ 	case MS_MODE:
+ 		label = TR(LABEL_MODE, "Mode");
+-		sb_str(&b, monitor_mode(m->mode));
++		sb_str(&b, monitor_mode(m));
+ 		break;
+ 	case MS_CC:
+ 		label = "CC";
+@@ -8148,7 +8151,7 @@ static const char *monitor_title(void)
+ 	sb_freq(&b, m->hz);
+ 	if (m->state == MC_HELD && m->mode != MC_UNKNOWN) {
+ 		sb_chr(&b, ' ');
+-		sb_str(&b, monitor_mode(m->mode));
++		sb_str(&b, monitor_mode(m));
+ 	}
+ 	return title;
+ }
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 2030a9d..f95789b 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1425,6 +1425,10 @@ static int call_line(const font_t *f, int y, const char *text, color_t c)
+ #if CONFIG_DMR
+ static void draw_talk_dmr(const radio_view_t *v, bool label_first);
+ static void draw_chips_dmr(const radio_view_t *v, const ui_state_t *s);
++#if CONFIG_P25_TRUNK
++static void sb_talk_alts(sbuf_t *b, uint32_t id, bool private_call, const char *name, const char *tail, size_t room,
++			 bool label_first);
++#endif
+ #endif
+ 
+ static void draw_place(const radio_view_t *v, const ui_state_t *s)
+@@ -1581,6 +1585,21 @@ static void draw_place(const radio_view_t *v, const ui_state_t *s)
+ 		gfx_text(L->medium, x, base - L->medium->ascent, GLYPH_DOT, ui_col.warn);
+ }
+ 
++#if CONFIG_NXDN
++// What PTT calls on NXDN: "TG 20", "ID 2001", or "All call" for group 65535 (nxdn-codeplug.md 2: no contact)
++static void sb_nxdn_talk(sbuf_t *b, const radio_view_t *v)
++{
++	bool unit = (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) != 0;
++
++	if (!unit && v->nxdn.talk == 0xFFFFu) {
++		sb_str(b, TR(VALUE_ALL_CALL, "All call"));
++		return;
++	}
++	sb_str(b, unit ? "ID " : "TG ");
++	sb_u32(b, v->nxdn.talk, 1);
++}
++#endif
++
+ static void draw_talk(const radio_view_t *v, bool label_first)
+ {
+ #if CONFIG_DMR
+@@ -1593,7 +1612,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
+ #endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *f = L->medium;
+-	char buf[40];
++	char buf[80];	// (a followed call's text alternates: its name and number)
+ 	sbuf_t b;
+ 	sb_init(&b, buf, sizeof buf);
+ 	color_t c = ui_col.fg;
+@@ -1632,9 +1651,23 @@ static void draw_talk(const radio_view_t *v, bool label_first)
+ 			sb_str(&b, "TG ");
+ 			sb_u32(&b, v->p25.talk, 1);
+ 		} else {
+-			sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
+-			sb_str(&b, (v->p25.flags & RADIO_P25_UNIT) != 0 ? " ID " : " TG ");
+-			sb_u32(&b, v->p25.dst, 1);
++			// The call followed. A group with a stored contact reads as DMR's talk line does ("TG 8501 Law 1", with
++			// the name first "Law 1 TG 8501", then "Law 1"); else "Following TG 8501", the number alone before a
++			// narrow panel cuts it
++			bool unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
++			if (v->air_dst_name[0] != '\0' && !ui_name_is_id(v->air_dst_name, v->p25.dst, unit)) {
++				int cells = (gfx_width() - gfx_text_width(f, GLYPH_ARROW)) / f->w;
++				sb_talk_alts(&b, v->p25.dst, unit, v->air_dst_name, "", cells > 0 ? (size_t)cells : 0, label_first);
++			} else {
++				sb_str(&b, TEXT_ALT_OPEN);
++				sb_str(&b, TR(HOME_STATE_P25T_FOLLOW, "Following"));
++				sb_str(&b, unit ? " ID " : " TG ");
++				sb_u32(&b, v->p25.dst, 1);
++				sb_str(&b, TEXT_ALT_NEXT);
++				sb_str(&b, unit ? "ID " : "TG ");
++				sb_u32(&b, v->p25.dst, 1);
++				sb_str(&b, TEXT_ALT_CLOSE);
++			}
+ 		}
+ #endif
+ 	} else if (v->ch.rx_only) {
+@@ -1652,10 +1685,9 @@ static void draw_talk(const radio_view_t *v, bool label_first)
+ #endif
+ #if CONFIG_NXDN
+ 	} else if (v->ch.mode == RADIO_MODE_NXDN) {
+-		// The same for NXDN: the group, or the unit's ID
+-		if ((v->nxdn.flags & RADIO_NXDN_TALK_UNIT) == 0)
+-			sb_str(&b, "TG ");
+-		sb_u32(&b, v->nxdn.talk, 1);
++		// The same for NXDN: the group, or the unit's ID. Group 65535 is every radio on the RAN: what a channel
++		// with no talk group calls
++		sb_nxdn_talk(&b, v);
+ #endif
+ #if CONFIG_YSF
+ 	} else if (v->ch.mode == RADIO_MODE_YSF) {
+@@ -1679,7 +1711,7 @@ static void draw_talk(const radio_view_t *v, bool label_first)
+ 		f = L->small;
+ 	// Too wide: shorter text, never a smaller font
+ 	int icon_w = gfx_text_width(f, GLYPH_ARROW);
+-	char fit[40];
++	char fit[48];
+ 	gfx_text_fit(f, buf, gfx_width() - icon_w, fit, sizeof fit);
+ #if CONFIG_UI_KAWAII
+ 	if (kawaii()) {
+@@ -2682,7 +2714,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
+ #if CONFIG_AIR
+ // A P25 or NXDN call coming in (air_call): whether one is heard now, and its fields
+ typedef struct {
+-	const char *name;
++	const char *name, *dst_name;
+ 	bool played, enc, unit, des;
+ 	uint32_t src, dst;
+ } air_call_t;
+@@ -2697,6 +2729,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
+ 		c->des = p->enc_alg == P25_ALGID_DES_OFB;
+ 		c->unit = (p->flags & RADIO_P25_UNIT) != 0;
+ 		c->name = v->air_src_name;
++		c->dst_name = v->air_dst_name;
+ 		c->src = p->src;
+ 		c->dst = p->dst;
+ 		return true;
+@@ -2710,6 +2743,7 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
+ 		c->des = false;
+ 		c->unit = (n->flags & RADIO_NXDN_UNIT) != 0;
+ 		c->name = v->air_src_name;
++		c->dst_name = v->air_dst_name;
+ 		c->src = n->src;
+ 		c->dst = n->dst;
+ 		return true;
+@@ -2720,12 +2754,38 @@ static bool air_call(const radio_view_t *v, air_call_t *c)
+ 	return false;
+ }
+ 
++// Where an air call goes: "TG 1", with a stored contact "TG 1 Ops" (the name alone where Settings > Display puts the
++// talkgroup's name first), "Private to 5678" or "Private to Joe"
++static void sb_air_dst(sbuf_t *b, const air_call_t *c, bool name_first)
++{
++	bool named = c->dst_name[0] != '\0' && !ui_name_is_id(c->dst_name, c->dst, c->unit);
++
++	if (c->unit) {
++		sb_str(b, TR(CALL_VALUE_PRIVATE_TO, "Private to "));
++		if (named)
++			sb_str(b, c->dst_name);
++		else
++			sb_u32(b, c->dst, 1);
++		return;
++	}
++	if (!named || !name_first) {
++		sb_str(b, "TG ");
++		sb_u32(b, c->dst, 1);
++	}
++	if (named) {
++		if (!name_first)
++			sb_chr(b, ' ');
++		sb_str(b, c->dst_name);
++	}
++}
++
+ // Why the call isn't played, else who calls and where ("ID 1234 > TG 1", "ID 1234 > Private to 5678"; the ID is
+ // missing until the call's link control is read)
+-static void air_call_line(const air_call_t *c, const font_t *f, int y)
++static void air_call_line(const air_call_t *c, const font_t *f, int y, bool name_first)
+ {
+-	char buf[64], fit[48];
++	char buf[80], fit[48];
+ 	sbuf_t b;
++	bool dst_named = c->dst_name[0] != '\0';
+ 
+ 	if (!c->played) {
+ 		gfx_text_fit(f, c->enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
+@@ -2748,13 +2808,9 @@ static void air_call_line(const air_call_t *c, const font_t *f, int y)
+ 			}
+ 			sb_str(&b, " " GLYPH_ARROW " ");
+ 		}
+-		if (c->unit) {
+-			sb_str(&b, TR(CALL_VALUE_PRIVATE_TO, "Private to "));
+-		} else {
+-			sb_str(&b, "TG ");
+-		}
+-		sb_u32(&b, c->dst, 1);
+-		if (with_id && c->name[0] && gfx_text_width(f, buf) > room) {
++		sb_air_dst(&b, c, name_first);
++		// A stored target name is what the user chose to read: it stays, and the caller goes before it does
++		if (with_id && c->name[0] && !dst_named && gfx_text_width(f, buf) > room) {
+ 			sb_init(&b, buf, sizeof buf);
+ 			sb_str(&b, c->name);
+ 			break;
+@@ -2820,7 +2876,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ 		air_call_t ac;
+ 		bool air_rx = air_call(v, &ac);
+ 		if (!two && air_rx) {
+-			air_call_line(&ac, sm, y);	// one line: who calls says more than the meter
++			air_call_line(&ac, sm, y, s->label_first);	// one line: who calls says more than the meter
+ 			break;
+ 		}
+ #endif
+@@ -2837,7 +2893,7 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ #endif
+ #if CONFIG_AIR
+ 		if (air_rx) {
+-			air_call_line(&ac, sm, y2);
++			air_call_line(&ac, sm, y2, s->label_first);
+ 			break;
+ 		}
+ #endif
+@@ -3002,6 +3058,42 @@ static const font_t *large_font(const char *text, int room, char *out, size_t ca
+ 	return wide ? L->small : L->medium;	// a wide line has no font taller than the 16 px CJK glyphs
+ }
+ 
++#if CONFIG_AIR
++// Large-text Home's second line during a P25 or NXDN call (#156): where the call goes, as the talk and activity lines
++// of the normal Home say it ("TG 8501 Law 1", "TG 8501" when that is too wide, the name alone when it goes first). A trunked
++// call followed shows before its own link control is read: the grant named its talk group.
++static bool large_air_dst(sbuf_t *b, const radio_view_t *v, bool name_first)
++{
++	air_call_t c;
++
++	if (!air_call(v, &c)) {
++#if CONFIG_P25_TRUNK
++		if (v->ch.mode != RADIO_MODE_P25 || v->ch.kind != CODEPLUG_KIND_P25_TRUNK ||
++		    v->p25.trunk != RADIO_P25_TRUNK_VOICE || v->p25.treq == P25_REQ_TALK)
++			return false;
++		c.unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
++		c.dst_name = v->air_dst_name;
++		c.dst = v->p25.dst;
++#else
++		return false;
++#endif
++	}
++	if (c.dst == 0)
++		return false;
++	bool named = c.dst_name[0] != '\0' && !ui_name_is_id(c.dst_name, c.dst, c.unit);
++	if (named && !name_first && !c.unit) {
++		sb_str(b, TEXT_ALT_OPEN);
++		sb_air_dst(b, &c, false);
++		sb_str(b, TEXT_ALT_NEXT "TG ");
++		sb_u32(b, c.dst, 1);
++		sb_str(b, TEXT_ALT_CLOSE);
++	} else {
++		sb_air_dst(b, &c, name_first);
++	}
++	return true;
++}
++#endif
++
+ // Large-text Home (accessibility): the status strip, the channel and the talk target, each as large as fits
+ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
+ {
+@@ -3049,6 +3141,11 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
+ 			sb_str(&b, TEXT_ALT_CLOSE);
+ 		}
+ 	} else
++#endif
++#if CONFIG_AIR
++	if (large_air_dst(&b, v, s->label_first)) {
++		// (the P25 or NXDN call heard takes the line, as a DMR call does)
++	} else
+ #endif
+ 	{
+ 		sb_str(&b, mode_word(v));
+@@ -3313,8 +3410,7 @@ static void draw_tx(const radio_view_t *v, const ui_state_t *s)
+ #endif
+ #if CONFIG_NXDN
+ 	case RADIO_MODE_NXDN:
+-		sb_str(&b, (v->nxdn.flags & RADIO_NXDN_TALK_UNIT) ? "ID " : "TG ");
+-		sb_u32(&b, v->nxdn.talk, 1);
++		sb_nxdn_talk(&b, v);
+ 		break;
+ #endif
+ #if CONFIG_YSF
+@@ -5104,7 +5200,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
+ #if CONFIG_NXDN
+ 		if (v->ch.mode == RADIO_MODE_NXDN) {
+ 			sb_u32(&b, editing ? s->air_edit : v->nxdn.talk, 1);
+-			return true;
++			return v->vfo || v->nxdn.trunk == RADIO_NXDN_TRUNK_OFF;
+ 		}
+ #endif
+ 		return false;
+diff --git a/core/ui/ui_svc_radio.c b/core/ui/ui_svc_radio.c
+index 92f43db..4779ae6 100644
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -240,6 +240,8 @@ bool ui_svc_air_target(uint32_t id)
+ #endif
+ #if CONFIG_NXDN
+ 	if (ui_svc_view.ch.mode == RADIO_MODE_NXDN) {
++		if (!ui_svc_view.vfo && ui_svc_view.nxdn.trunk != RADIO_NXDN_TRUNK_OFF)
++			return false;
+ 		radio_nxdn_settings_t s;
+ 		if (!radio_nxdn_in_force(&s)) {
+ 			if (ui_svc_view.ch.kind != CODEPLUG_KIND_NONE)
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 3357adf..4d43aaf 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -1133,7 +1133,7 @@ static bool p25_save_now(uint16_t number, const channel_t *ch, const p25_conv_t
+ 
+ #if CONFIG_NXDN
+ // A plain channel in NXDN (the VFO, a mode changed for now) made a stored NXDN channel from the radio's NXDN settings
+-// (nxdn-codeplug.md 2.2): the rate, the RANs, the squelch, the talk target's stored contact (none: group 1); the
++// (nxdn-codeplug.md 2.2): the rate, the RANs, the squelch, the talk target's stored contact (none: calls all); the
+ // block from conv instead when given (the channel editor's). Uses job_ch
+ static bool nxdn_save_now(uint16_t number, const channel_t *ch, const nxdn_conv_t *given, bool own)
+ {
+diff --git a/docs/dev/board-registry.md b/docs/dev/board-registry.md
+index 9c1cdcc..36d7969 100644
+--- a/docs/dev/board-registry.md
++++ b/docs/dev/board-registry.md
+@@ -194,7 +194,7 @@ original firmware's or the bootloader's DFU device before an install (`origbacku
+ 
+ | Platform stub | Required | Optional |
+ |---|---|---|
+-| `stubtool` (HR_C7000) | `hold_power` (the stub drives the power latch), `progmem` (program flash size), `calibration` | `stock_console` (the original firmware answers a console the web flasher reads), `read_rate`, `write_test` (the data flash offset of the 16 KB `--write-test` erases and programs; the check refuses one that overlaps the flash map, a protected region or the chip's end, or a NAND. Without it the tool writes no data flash), `rom_entry` (the boot ROM starts the application itself: the flag sector at program flash 0 names this entry) |
++| `stubtool` (HR_C7000) | `hold_power` (the stub drives the power latch), `progmem` (program flash size), `calibration` | `stock_console` (the original firmware answers a console the web flasher reads), `read_rate`, `write_test` (the data flash offset that `--write-test` erases and programs; the size defaults to 16 KB and can be set with `write_test_size`; the check refuses one that overlaps the flash map, a protected region or the chip's end, or a NAND. Without it the tool writes no data flash), `rom_entry` (the boot ROM starts the application itself: the flag sector at program flash 0 names this entry) |
+ | `f4stub` (STM32F4) | `spi = { bus, mode, hz }` (the SPI flash's bus 1-3, SPI mode 0-3, fastest clock) | `idle_cs` (up to two `pins.h` names of other chip selects on that bus, held high) |
+ 
+ A key of another platform's stub fails the check.
+diff --git a/docs/spec/nxdn-codeplug.md b/docs/spec/nxdn-codeplug.md
+index 017fcf9..16177d5 100644
+--- a/docs/spec/nxdn-codeplug.md
++++ b/docs/spec/nxdn-codeplug.md
+@@ -47,7 +47,7 @@ The base record carries:
+ | Record field | Use |
+ |---|---|
+ | Name, RX and TX frequency, power, TX time-out, scan skip | As any channel |
+-| Contact | The talk target: a group contact = group (1-65535; 65535 calls all), a private contact = a unit call (1-65519), the all-call contact = group 65535, none or an ID out of range = group 1 |
++| Contact | The talk target: a group contact = group (1-65535; 65535 calls all), a private contact = a unit call (1-65519), the all-call contact = group 65535, an ID out of range = group 1. None = no talk group: a conventional channel calls all (65535), a trunked one group 1 |
+ | Per-channel DMR ID | This radio's unit ID on the channel where 1 to 65519; else the radio-wide one (1) |
+ | RX group list | Kept, not read |
+ | Mode, receive only | DMR, receive only, always (the safe stand-in) |
+@@ -66,8 +66,8 @@ Of the calls on the RX RAN, selective plays:
+ | A unit call to this radio's unit ID | yes |
+ | Anything else | no: shown as another group, not played |
+ 
+-On a channel whose contact is a private one or the all-call contact, selective plays calls to all and unit calls to
+-this radio. RAN squelch plays every call of the RAN.
++On a channel whose contact is a private one or the all-call contact, or that has no contact, selective plays calls to
++all and unit calls to this radio. RAN squelch plays every call of the RAN.
+ 
+ ### 2.2 Writing from the radio
+ 
+@@ -75,7 +75,7 @@ An NXDN channel the radio saves (the VFO in NXDN stored as a channel, a mode cha
+ written as [channel-modes.md](channel-modes.md) 2.4 gives: the base record as the safe stand-in, then a new tag of
+ kind 4 with no system, transmit allowed from the channel and a full parameter block from the NXDN settings: the rate,
+ the RX and TX RAN, and the squelch selective where the settings name a group to hear, else RAN. Its contact is the
+-stored contact of the talk target, if any (else none: group 1). The settings' unit ID and emergency bit are not
++stored contact of the talk target, if any (else none: the channel calls all). The settings' unit ID and emergency bit are not
+ stored. Editing a channel that is NXDN already rewrites its record and lets the tag follow, the block kept byte for
+ byte; a copy at another number takes the source's tag. When the channel editor changed the RAN or the rate
+ ([ui.md](ui.md) 2.1), the record is written as the safe stand-in and the tag follows it, then the edited block (its
+diff --git a/docs/spec/nxdn-trunking.md b/docs/spec/nxdn-trunking.md
+index 891ac9b..7b86113 100644
+--- a/docs/spec/nxdn-trunking.md
++++ b/docs/spec/nxdn-trunking.md
+@@ -76,6 +76,7 @@ ID is the channel's or the radio's (nxdn-codeplug.md 1).
+ |---|---|
+ | Codeplug Editor, NXDN channel | Trunked, Follow every group, Channel plan base, Channel plan spacing |
+ | Radio, channel editor | Row **Trunk** under Rate: Off, Group, All groups (a press steps through them). Saved with the channel |
++| Radio, stored trunked channel | Quick shows the programmed talk group. Change it in the channel or contact editor |
+ | Radio, VFO quick menu (NXDN) | Tile 9 **Trunk** in place of Bright: Off, Grp, All. The VFO's RX frequency is the control channel, its TX frequency the inbound one, DFA only (no plan), the TG tile's group. The value ends in `?` while not registered and `*` on a voice channel. Saving the VFO as a channel keeps it |
+ 
+ ## 5. Limits
+diff --git a/docs/spec/p25-trunking.md b/docs/spec/p25-trunking.md
+index 810165d..72f1a26 100644
+--- a/docs/spec/p25-trunking.md
++++ b/docs/spec/p25-trunking.md
+@@ -105,9 +105,10 @@ MFID `0x00`, LB set.
+ | Opcode | Request | Fields sent (bit offsets in the arguments) |
+ |---|---|---|
+ | `0x2C` | unit registration request | reserved 8, WACN 20 @8, system 12 @28, unit ID 24 @40 |
+-| `0x28` | group affiliation request | emergency 1 @0, reserved 3, system 12 @4, group 16 @16, unit ID 24 @32, reserved 8 |
++| `0x28` | group affiliation request | reserved 12, system 12 @12, group 16 @24, unit ID 24 @40 |
+ | `0x00` | group voice service request | service options 8 @0, reserved 16, group 16 @24, unit ID 24 @40 |
+ 
++The group affiliation request follows Figure 12 of [Understanding Implicit P25 Control Channel Functions](https://www.viavisolutions.com/en-us/literature/understanding-advanced-p25-control-channel-functions-discontinued-application-notes-en.pdf).
+ The registration request carries the WACN and system ID the control channel names (or the configured ones). Service
+ options are 0 (no emergency, clear, half duplex, priority 0).
+ 
+@@ -177,7 +178,8 @@ to or from `unit_id`, unless `P25_FOLLOW_NO_UNIT`):
+ | A TDMA identifier other than single-slot full rate | not followed (view: refused TDMA): the voice path plays Phase 1 only |
+ | A group grant whose source is our own unit | not followed: not a call to listen to. As the answer to our voice request it is taken by the transmit side (5) |
+ | A call left on its terminator | its updates are not followed for 1.5 s; a new grant is |
+-| `hold_ms` after a followed group call | only that group is followed |
++| Voice channel with no decoded voice units | it cools down for 5 s without arming talk group hold |
++| `hold_ms` after a heard group call | only that group is followed |
+ | Otherwise | `tune(hz, GROUP or UNIT, group or target)`, state VOICE |
+ 
+ On the voice channel the follower watches the call layer's fields (`rx_call`): a group call to another group sends
+@@ -351,7 +353,7 @@ of a live control channel settles them.
+ | The TDMA identifier's channel types: slots per carrier (types 0-2 one, 3 two, 4 four, others two) | only type 1 counts as FDMA; every other type is refused as TDMA |
+ | The transmit offset's unit in the VHF/UHF and TDMA forms | taken as channel spacings; the `0x3D` form as 250 kHz. A programmed identifier's offset is used where given |
+ | The sense of the transmit offset's sign bit (1: above) | as stated |
+-| The inbound request layouts (2.1): field order and reserved bits of `0x2C`, `0x28`, `0x00` | as stated; a capture of another radio, or the site's answers, settles them |
++| The inbound request layouts (2.1): field order and reserved bits of `0x2C` and `0x00` | as stated; a capture of another radio, or the site's answers, settles them |
+ | The answer layouts (2): registration, affiliation, deny and queued responses | as stated; an answer that doesn't name our unit is ignored, so a wrong guess shows as no answer (`timeouts`) |
+ | A grant answering our request is `0x00` with our unit as the source | as stated; the explicit form or another source is not taken as ours |
+ | When a subscriber may send on the inbound channel: after an idle status symbol, how long after it, and the random wait | after a block heard since the tune, not while the last status symbol says busy; waits as in 5 |
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+index da3a221..b23ad4d 100644
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -70,8 +70,10 @@ tuned channel or frequency is the core view's as usual.
+ - **Priority** (zone scan): the start channel again after every 2 others.
+ - **Zone priority watch**: a saved member overrides the start-channel priority. Zone records keep their existing
+   format. The RFKV key at 0x1E00 plus the physical zone slot stores the two-byte little-endian member channel number.
+-  A held ordinary call is rechecked after a quiet priority visit. A matching priority call holds through carrier
+-  drop and the reply delay. Cancel returns to the starting channel.
++  A quiet priority visit preserves the ordinary call’s hold timer and does not replay its hold beep. Ordinary
++  channels follow the configured Resume mode. An active priority call holds through carrier drop and the reply
++  delay when Resume is Time or Carrier. Stop ends the scan on the first matching call. Cancel returns to the
++  starting channel.
+ 
+ 
+ Each stop: VFO, zone and dual-watch scans use a 25 ms settle to ignore readings from the previous frequency.
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index 3a6dd33..3867ea9 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -74,7 +74,9 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
+   short form; a frequency is never shortened. Large-text Home picks the largest font each line fits in, and takes the
+   short form before it would go below the medium font. The short form of a talkgroup is its number ("TG 91 World"
+   becomes "TG 91"); of a private contact, its name ("Joe Smith 9991234" becomes "Joe Smith"). A contact's ID alone
+-  says nothing at a glance, so it is what goes. An ID without a contact is shown as the ID.
++  says nothing at a glance, so it is what goes. An ID without a contact is shown as the ID. Large-text Home's second
++  line is the mode and power on a P25 or NXDN channel until a call is heard or a P25 trunked call is followed; then it
++  is the call's target in the same forms ("TG 8501 Law 1", "TG 8501").
+ - While a VFO frequency is being typed in dual watch, its selected pane shows the digits and blanks for the remaining
+   places in place of the old frequency, including on Large text Home. The other pane keeps its frequency. Back removes
+   a digit; OK or # tunes the selected pane.
+diff --git a/docs/user/06-home-screen.md b/docs/user/06-home-screen.md
+index 7fb8a49..55768e8 100644
+--- a/docs/user/06-home-screen.md
++++ b/docs/user/06-home-screen.md
+@@ -122,6 +122,10 @@ bigger than its frequency. The radio saves the setting and continues to show the
+ **Settings > Display > Large text** shows only the status line, the channel name and the talk target, each as large as
+ it fits. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
+ 
++On a P25 or NXDN channel the second line shows the mode and power until a call comes in. During a call, and while a
++P25 trunked channel follows one, it shows the call's talk group ("TG 8501"), with the contact's name when the talk
++group is in Contacts ("TG 8501 Law 1", or "Law 1" with **Talkgroup name first** on).
++
+ <img src="../ux/screens/160x120i5/home_large_text.png" width="200" alt="Home in large text">
+ 
+ 
+diff --git a/docs/user/12-scan.md b/docs/user/12-scan.md
+index f0391d9..b674028 100644
+--- a/docs/user/12-scan.md
++++ b/docs/user/12-scan.md
+@@ -41,6 +41,8 @@ If dual watch is running, starting a scan stops it. The radio stays on the selec
+ - **Tools > Zone scan speed > Resume after call** sets how long a zone or VFO scan stays after a call ends.
+   Choose 0 to 10 s. The default is 2 s. The delay starts again each time a reply ends on the same channel.
+   Dual watch has its own delay.
++- A priority channel interrupts an ordinary call when it has traffic. A quiet priority check preserves your
++  **Resume** setting and the hold time on the ordinary channel. With **Stop**, the first matching call ends the scan.
+ - Holding **Monitor** pauses the scan.
+ 
+ ## While scanning
+diff --git a/platform/hrc7000/platform.toml b/platform/hrc7000/platform.toml
+index 2d77cb5..271528d 100644
+--- a/platform/hrc7000/platform.toml
++++ b/platform/hrc7000/platform.toml
+@@ -11,7 +11,7 @@ cpu = "HR_C7000"
+ stubs = []
+ # Its boards may carry a [flash.stub] profile of the universal HR_C7000 stub (stub/stubtool.py): whether the stub holds
+ # the power latch and the program flash size; a stock debug console and the read rate if known
+-board_stub = { tool = "stubtool", keys = ["hold_power", "progmem", "calibration"], optional = ["stock_console", "read_rate", "rom_entry", "write_test"] }
++board_stub = { tool = "stubtool", keys = ["hold_power", "progmem", "calibration"], optional = ["stock_console", "read_rate", "rom_entry", "write_test", "write_test_size"] }
+ # Linker symbols every board's scripts must define: the codec slot in program flash, the codec's RAM window and the
+ # modem table window (platform/hrc7000/vocoder.c, tools/hrc7000_codec.py)
+ codec_symbols = ["__codec_slot", "__codec_slot_end", "__codec_run_lo", "__codec_run_hi", "__codec_tab_lo", "__codec_tab_hi"]
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index d6d4b59..2153506 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1998,6 +1998,30 @@ check-run:
+ 			{ echo "tests/host: no run group runs $$t (add it to one, or to HELPERS)"; exit 1; }; done
+ .PHONY: check-run
+ 
++# The added modes use the portable providers and do not need a radio.
++run: run-digital-extras
++run-digital-extras: p25EngineTestDes ambeVoiceReplayTest gfxSplashTest radioCoreTestAirInterop \
++                    radioCoreTestMonitor radioCoreTestCw radioCoreTestMonitorCw radioFeaturesReplayTest uiFlowTestReplay
++	./p25EngineTestDes
++	./ambeVoiceReplayTest
++	./gfxSplashTest
++	./radioCoreTestAirInterop
++	./radioCoreTestMonitor
++	./radioCoreTestCw
++	./radioCoreTestMonitorCw
++	./radioFeaturesReplayTest
++	./uiFlowTestReplay
++.PHONY: run-digital-extras
++
++ifneq ($(wildcard $(CORE)/dstar/radio_dstar.c),)
++run: run-dstar
++run-dstar: radioCoreTestDstar codeplugEditTestDstar uiFlowTestDstar
++	./radioCoreTestDstar
++	./codeplugEditTestDstar
++	./uiFlowTestDstar
++.PHONY: run-dstar
++endif
++
+ # The web control page's set (CONFIG_NET_WEBCTL) in its own table: its index.html replaces the plain one, so the two
+ # can't share a table. A radio with a drawing, and a hand mic's if one has it, gives it its keys.json, radio.svg and
+ # mic.svg
+diff --git a/tests/host/nxdnCodeplugTest.c b/tests/host/nxdnCodeplugTest.c
+index c6e14b3..f6f460d 100644
+--- a/tests/host/nxdnCodeplugTest.c
++++ b/tests/host/nxdnCodeplugTest.c
+@@ -172,7 +172,8 @@ static void test_conv_load(void)
+ 	CHECK(nxdn_conv_load(10, &c, &cfg));
+ 	CHECK(!cfg.conv.rate9600 && cfg.conv.rx_ran == 9 && cfg.conv.tx_ran == 5 &&
+ 	      cfg.conv.squelch == NXDN_SQUELCH_SELECTIVE);
+-	CHECK(cfg.unit_id == 1000 && cfg.target == NXDN_CP_GROUP_DEFAULT && !cfg.target_unit);
++	// No contact is no talk group: the channel calls all, not group 1 (which a far radio shows as talk group 1)
++	CHECK(cfg.unit_id == 1000 && cfg.target == NXDN_CP_ID_ALL && !cfg.target_unit);
+ 	// A DMR ID too long for NXDN: unit 1; the radio-wide unit ID, then the channel's own where it fits
+ 	CHECK(codeplug_set_dmr_id(3101276));
+ 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 1);
+@@ -184,6 +185,13 @@ static void test_conv_load(void)
+ 	c.dmr_id = 4321;
+ 	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.unit_id == 4321);
+ 
++	// A trunked channel without a contact keeps group 1: the group it affiliates to and asks the site for
++	nc.trunk = true;
++	CHECK(nxdn_conv_save(10, &c, &nc));
++	CHECK(nxdn_conv_load(10, &c, &cfg) && cfg.conv.trunk && cfg.target == NXDN_CP_GROUP_DEFAULT && !cfg.target_unit);
++	nc.trunk = false;
++	CHECK(nxdn_conv_save(10, &c, &nc));
++	CHECK(nxdn_conv_load(10, &c, &cfg) && !cfg.conv.trunk && cfg.target == NXDN_CP_ID_ALL);
+ 	// The talk target from the contact: a group, a unit, all call; a unit ID out of range calls group 1
+ 	add_contact(1, "Group 20", 20, CONTACT_GROUP);
+ 	add_contact(2, "Unit 2001", 2001, CONTACT_PRIVATE);
+diff --git a/tests/host/nxdnEngineTest.c b/tests/host/nxdnEngineTest.c
+index 499ee32..5c28500 100644
+--- a/tests/host/nxdnEngineTest.c
++++ b/tests/host/nxdnEngineTest.c
+@@ -407,6 +407,28 @@ static void send_encrypted(void)
+ 	steps(20);
+ }
+ 
++static void testRetunedEndsCall(void)
++{
++	nxdn_engine_cfg_t cfg = base_cfg(false);
++	nxdn_engine_view_t v;
++	begin(0, &cfg, &hooks);
++	cfg.unit_id = 2002;
++	begin(1, &cfg, &hooks);
++	CHECK(nxdn_engine_tx_prepare(&r[0].e), "retune test prepares a call");
++	prov[0].keyed = true;
++	CHECK(nxdn_engine_tx_go(&r[0].e), "retune test starts a call");
++	steps(20);
++	nxdn_engine_view(&r[1].e, &v);
++	CHECK(v.rx_active && v.rx_played && r[1].ends == 0, "the receiving radio is playing");
++	nxdn_engine_retuned(&r[1].e);
++	nxdn_engine_view(&r[1].e, &v);
++	CHECK(!v.rx_active && !v.rx_played && r[1].ends == 1, "retune ends the active call");
++	nxdn_engine_retuned(&r[1].e);
++	CHECK(r[1].ends == 1, "retune does not report the end twice");
++	nxdn_engine_end(&r[0].e);
++	nxdn_engine_end(&r[1].e);
++}
++
+ static void testSquelch(void)
+ {
+ 	nxdn_engine_cfg_t cfg = base_cfg(false);
+@@ -903,6 +925,7 @@ int main(void)
+ 	testScramble(false);
+ 	testScramble(true);
+ #endif
++	testRetunedEndsCall();
+ 	testSquelch();
+ 	testAllCall();
+ 	testSoftModem();
+diff --git a/tests/host/p25TrunkTest.c b/tests/host/p25TrunkTest.c
+index b88c396..5ca4130 100644
+--- a/tests/host/p25TrunkTest.c
++++ b/tests/host/p25TrunkTest.c
+@@ -439,9 +439,11 @@ static void testInbound(void)
+ 	      b[6] == 0x34 && b[7] == 0xAB && b[8] == 0xCD && b[9] == 0xEF && p25_tsbk_crc(b) == (uint16_t)(b[10] << 8 | b[11]),
+ 	      "voice request layout");
+ 	CHECK(p25_isp_parse(b, &g) && g.known && g.svc == 0x04 && g.tg == 0x1234 && g.src == 0xABCDEF, "voice request back");
+-	m = (p25_isp_t){ .opcode = P25_ISP_GRP_AFF_REQ, .emergency = true, .sysid = SYSID, .tg = 201, .src = OUR_UNIT };
++	m = (p25_isp_t){ .opcode = P25_ISP_GRP_AFF_REQ, .sysid = 0xBCD, .tg = 0x2345, .src = 0x6789AB };
+ 	p25_isp_make(&m, b);
+-	CHECK(p25_isp_parse(b, &g) && g.emergency && g.sysid == SYSID && g.tg == 201 && g.src == OUR_UNIT, "affiliation request");
++	static const uint8_t affiliation[] = { 0xA8, 0, 0, 0x0B, 0xCD, 0x23, 0x45, 0x67, 0x89, 0xAB };
++	CHECK(memcmp(b, affiliation, sizeof affiliation) == 0, "group affiliation request layout");
++	CHECK(p25_isp_parse(b, &g) && g.sysid == 0xBCD && g.tg == 0x2345 && g.src == 0x6789AB, "affiliation request");
+ 	m = (p25_isp_t){ .opcode = P25_ISP_U_REG_REQ, .wacn = WACN, .sysid = SYSID, .src = OUR_UNIT };
+ 	p25_isp_make(&m, b);
+ 	CHECK(p25_isp_parse(b, &g) && g.wacn == WACN && g.sysid == SYSID && g.src == OUR_UNIT && g.opcode == 0x2C,
+@@ -481,6 +483,58 @@ static void testInbound(void)
+ 	CHECK(p25_tsbk_parse(b, &q) && q.kind == P25_TSBK_QUEUED && q.opcode == 0x21 && q.u.rsp.reason == 0x59, "queued response");
+ }
+ 
++static void testGrantRecovery(void)
++{
++	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
++	static p25_follow_t f;
++	const p25_follow_cfg_t cfg = {
++		.wacn = WACN, .sysid = SYSID, .nac = NAC, .unit_id = OUR_UNIT,
++		.flags = P25_FOLLOW_SKIP_ENC | P25_FOLLOW_ALL_GROUPS,
++		.ncc = 1, .cc = cc, .hold_ms = 12000, .voice_lost_ms = 300,
++	};
++	uint8_t b[P25_TSBK_BYTES];
++	ntunes = nfallback = 0;
++	now_ms = 1000;
++	cc_alive = false;
++	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
++	retune(&f);
++	mk_net(b, WACN, SYSID);
++	p25_follow_tsbk(&f, b, NAC, now_ms);
++	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
++	p25_follow_tsbk(&f, b, NAC, now_ms);
++
++	mk_grant(b, P25_OP_GRP_V_GRANT, P25_SVC_PROTECTED, 0x100A, 100, 999);
++	p25_follow_tsbk(&f, b, NAC, now_ms);
++	CHECK(view(&f).enc_skip == 1 && view(&f).follows == 0, "encrypted grant skipped");
++	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 999);
++	p25_follow_tsbk(&f, b, NAC, ++now_ms);
++	CHECK(view(&f).follows == 1, "a clear full grant supersedes encrypted service options");
++	retune(&f);
++	run_ms(&f, 400);
++	retune(&f);
++
++	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100B, 200, 999);
++	p25_follow_tsbk(&f, b, NAC, ++now_ms);
++	CHECK(view(&f).follows == 2 && view(&f).tg == 200, "an unheard call does not lock out another group");
++	retune(&f);
++	run_ms(&f, 400);
++	retune(&f);
++
++	for (unsigned i = 0; i < 8; i++) {
++		mk_grant(b, P25_OP_GRP_V_GRANT, 0, i & 1 ? 0x100A : 0x100B, i & 1 ? 100 : 200, 999);
++		p25_follow_tsbk(&f, b, NAC, now_ms += 300);
++	}
++	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).follows == 2, "both failed channels cool down");
++	p25_follow_tsbk(&f, b, NAC, now_ms += 5000);
++	CHECK(view(&f).follows == 3, "the cooldown expires, even with repeated grants");
++	retune(&f);
++	const p25_call_t encrypted = { .nac = NAC, .have_alg = true, .algid = 0x84 };
++	p25_follow_call(&f, &encrypted, ++now_ms);
++	retune(&f);
++	p25_follow_tsbk(&f, b, NAC, ++now_ms);
++	CHECK(view(&f).follows == 3, "clear metadata cannot override encryption decoded on the voice channel");
++}
++
+ static void testFollowHand(void)
+ {
+ 	static const uint16_t groups[] = { 200 };
+@@ -1834,6 +1888,7 @@ int main(void)
+ 	testBlocks();
+ 	testChannels();
+ 	testFollowHand();
++	testGrantRecovery();
+ 	testFollowZeroAny();
+ 	testFollowOptions();
+ 	testAccess();
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 980441f..248bd7e 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -18,6 +18,9 @@
+ #include "dmr/call/dmr_call.h"
+ #include "dmr/call/dmr_lc.h"
+ #include "dmr/fec/dmrFec.h"
++#if CONFIG_MONITOR_SCAN
++#include "dmr/fec/dmrCach.h"
++#endif
+ #include "hotspot/dmrDataFrame.h"
+ #include "dmr/ambe/ambeVoice.h"
+ #include "sim/dmr_sim_modem.h"
+@@ -7046,6 +7049,7 @@ static void test_p25_rx(void)
+ 	CHECK(sm.view.state == RS_IDLE && !hw.led[LED_GREEN] && !aud.started);
+ 
+ 	// A group call on our NAC: received and played (rx_tgid 0: every call of the NAC)
++	added_contact = (contact_t){ "P25 Ops", 77, CONTACT_GROUP, 0 };	// the talk group's stored contact
+ 	far_begin(P25_NAC_DEFAULT, 1001, false, 77);
+ 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+ 	far_tx = true;
+@@ -7053,6 +7057,8 @@ static void test_p25_rx(void)
+ 	CHECK(sm.view.state == RS_RX && (v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)) == (RADIO_P25_RX | RADIO_P25_PLAYED));
+ 	CHECK(!(v->flags & (RADIO_P25_ENC | RADIO_P25_UNIT | RADIO_P25_LATE)));
+ 	CHECK(strcmp(sm.view.air_src_name, "WX1P25") == 0);
++	CHECK(strcmp(sm.view.air_dst_name, "P25 Ops") == 0);	// the called group by its contact's name (#156)
++	added_contact.id = 0;
+ 	CHECK(v->nac == P25_NAC_DEFAULT && v->src == 1001 && v->dst == 77);
+ 	CHECK(hw.led[LED_GREEN] && !hw.audio && radio_view_wakes(&sm.view));	// voice is PCM, not the FM speaker path
+ 	CHECK(aud.started);			// the voice stream plays it
+@@ -8409,7 +8415,15 @@ static void test_p25_trunk(void)
+ 	site.grant_ch = 0x100A;
+ 	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+ 	far_tx = true;
+-	run(800);
++	// The call is entered late (its header went out during the retune): the view keeps the grant's talk group
++	// until the call's own link control is in, never talk group 0 (#156)
++	bool tg_kept = true;
++	for (int i = 0; i < 80; i++) {
++		run(10);
++		if (v->trunk == RADIO_P25_TRUNK_VOICE && v->dst != 201)
++			tg_kept = false;
++	}
++	CHECK(tg_kept);
+ 	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && sm.view.state == RS_RX);
+ 	CHECK((v->flags & RADIO_P25_PLAYED) && v->dst == 201 && v->src == 1001 && hw.led[LED_GREEN]);
+ 	run(600);
+@@ -8890,6 +8904,7 @@ static void test_nxdn_rx(void)
+ 	dec_in_order = 0;
+ 	v_decode_hook = dec_hook;
+ 	nfar_next = 0;
++	added_contact = (contact_t){ "NX Ops", 20, CONTACT_GROUP, 0 };	// the group's stored contact
+ 	nfar_begin(true, 1, 2001, false, 20);
+ 	CHECK(nxdn_engine_tx_prepare(&nfar) && nxdn_engine_tx_go(&nfar));
+ 	nfar_tx = true;
+@@ -8897,6 +8912,8 @@ static void test_nxdn_rx(void)
+ 	CHECK(sm.view.state == RS_RX && hw.led[LED_GREEN]);
+ 	CHECK((v->flags & (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_RX | RADIO_NXDN_PLAYED));
+ 	CHECK(strcmp(sm.view.air_src_name, "WX2NX") == 0);
++	CHECK(strcmp(sm.view.air_dst_name, "NX Ops") == 0);
++	added_contact.id = 0;
+ 	CHECK(v->src == 2001 && v->dst == 20 && v->ran == 1 && !(v->flags & (RADIO_NXDN_UNIT | RADIO_NXDN_ENC)));
+ 	CHECK(dec_in_order >= 30);
+ 	nxdn_engine_tx_stop(&nfar);
+@@ -12710,6 +12727,72 @@ static void test_dstar_memory(void)
+ #endif
+ 
+ #if CONFIG_MONITOR_SCAN
++static void test_monitor_control(void)
++{
++	const struct mc_cfg cfg = { .lo = 415665000, .hi = 415677500, .step = 12500,
++		.threshold = -90, .filter = MC_DIGITAL, .probe_mask = 1u << MC_DMR, .auto_resume = true };
++	// Independent C_ALOHA vector from tests/host/data/t3_vectors.jsonl.
++	dmr_burst_t burst = { .kind = DMR_BURST_CSBK, .sync = DMR_SYNC_BS, .cc = 7, .ts = 2,
++		.in_step = true, .crc_ok = true, .len = 12,
++		.payload = { 0x99,0x00,0x6b,0x06,0x25,0xa9,0xb8,0x4e,0xff,0x5f,0xdb,0x8e } };
++	const uint32_t sysparms = 0x02012345;
++	setup_codeplug();
++	start();
++	hw.st.rssi_dbm = -54;
++	CHECK(radio_sm_monitor_start(&sm, &cfg, now));
++	run(100);
++	burst.payload[10] ^= 1;
++	sim_rx(&burst);
++	sim_short_lc(sysparms, dmrShortLcCrc8(sysparms) ^ 1u);
++	run(40);
++	CHECK(sm.view.monitor_scan.state == MC_VERIFY && sm.view.monitor_scan.mode == MC_UNKNOWN);
++	run(680); // beyond the previous BS probe window
++	CHECK(sim.cfg.repeater && sm.view.monitor_scan.state == MC_VERIFY);
++	burst.payload[10] ^= 1;
++	sim_rx(&burst);
++	run(40);
++	CHECK(sm.view.monitor_scan.state == MC_HELD && sm.view.monitor_scan.mode == MC_DMR);
++	CHECK(sm.view.monitor_scan.cc == 7 && sm.view.monitor_scan.ts == 2 && sm.view.monitor_scan.tg == UINT32_MAX);
++	CHECK(sm.view.monitor_scan.dmr_control == MONITOR_DMR_TSCC);
++	hw.st.rssi_dbm = -120; // valid control PDUs between weak RSSI samples keep list scanning parked
++	for (unsigned i = 0; i < 5; ++i) {
++		sim_rx(&burst);
++		run(500);
++	}
++	CHECK(sm.view.monitor_scan.state == MC_HELD && hw.rx_hz == cfg.lo);
++	run(1550);
++	CHECK(hw.rx_hz != cfg.lo || sm.view.monitor_scan.state != MC_HELD);
++	req(RREQ_MONITOR_SCAN, RADIO_MONITOR_STOP);
++
++	// A new C_SYS_Parms alone can identify a site. The prior tune's short LC must not count after Skip.
++	hw.st.rssi_dbm = -54;
++	CHECK(radio_sm_monitor_start(&sm, &cfg, now));
++	run(100);
++	sim_short_lc(sysparms, dmrShortLcCrc8(sysparms));
++	run(40);
++	CHECK(sm.view.monitor_scan.state == MC_HELD && sm.view.monitor_scan.mode == MC_DMR);
++	CHECK(sm.view.monitor_scan.dmr_control == MONITOR_DMR_TSCC && sm.view.monitor_scan.cc == UINT8_MAX &&
++	      sm.view.monitor_scan.ts == 0);
++	req(RREQ_MONITOR_SCAN, RADIO_MONITOR_SKIP);
++	run(120);
++	CHECK(sm.view.monitor_scan.state == MC_VERIFY && sm.view.monitor_scan.mode == MC_UNKNOWN && hw.rx_hz == cfg.hi);
++	// An MBC header with the wrong mask must not lock. Generic control on TS1 proves DMR only.
++	burst.kind = DMR_BURST_MBC_HEADER;
++	burst.ts = 1;
++	burst.payload[1] = 0x10;
++	dmr_crc16_append(burst.payload, DMR_CRC_MASK_CSBK);
++	sim_rx(&burst);
++	run(40);
++	CHECK(sm.view.monitor_scan.state == MC_VERIFY);
++	dmr_crc16_append(burst.payload, 0xAAAA);
++	sim_rx(&burst);
++	run(40);
++	CHECK(sm.view.monitor_scan.mode == MC_DMR && sm.view.monitor_scan.dmr_control == MONITOR_DMR_CONTROL &&
++	      sm.view.monitor_scan.ts == 1 && sm.view.monitor_scan.state == MC_HELD);
++	CHECK(hw.tx_calls == 0 && sim.tx_begins == 0 && scan_hw_rx_only);
++	req(RREQ_MONITOR_SCAN, RADIO_MONITOR_STOP);
++}
++
+ static void test_monitor_scan(void)
+ {
+ 	setup_codeplug();
+@@ -13058,6 +13141,7 @@ int main(int argc, char **argv)
+ 	test_startup();
+ #if CONFIG_MONITOR_SCAN
+ 	test_monitor_scan();
++	test_monitor_control();
+ #if CONFIG_P25 || CONFIG_NXDN || CONFIG_M17 || CONFIG_DSTAR
+ 	test_monitor_air();
+ #endif
+diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+index a71931d..a12fe8f 100644
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -1524,11 +1524,14 @@ static void test_zone_priority_watch(void)
+ 	CHECK(sm.view.zone_pos == 1);
+ 	run(500);
+ 	CHECK(sm.view.zone_pos == 4 && sm.scan.phase == SCAN_PH_HOLD);
++	uint32_t holds = sm.scan.holds;
++	uint32_t held_since = sm.scan.phase_ms;
+ 	for (int i = 0; i < 100 && !sm.scan.peeking; i++)
+ 		run(25);
+ 	CHECK(sm.scan.peeking && sm.view.zone_pos == 1);
+ 	run(150);
+ 	CHECK(sm.view.zone_pos == 4 && sm.scan.phase == SCAN_PH_HOLD);
++	CHECK(sm.scan.holds == holds && sm.scan.phase_ms == held_since);
+ 	signal_on(1, 146940000, 30, (subtone_t){ TONE_CTCSS, 1000 });
+ 	run(3000);
+ 	CHECK(sm.view.zone_pos == 1 && sm.scan.phase == SCAN_PH_HOLD);
+@@ -1539,6 +1542,38 @@ static void test_zone_priority_watch(void)
+ 	CHECK(sm.view.zone_pos == 0 && sm.scan.kind == SCAN_OFF);
+ }
+ 
++static void test_zone_priority_resume_modes(void)
++{
++	start();
++	sm.zone.priority = 2;
++	radio_settings_t prefs = sm.set;
++	prefs.scan_resume = SCAN_RESUME_TIME;
++	prefs.scan_hold_s = 3;
++	radio_sm_set_settings(&sm, &prefs, now);
++	signal_on(0, 145500000, 30, no_tone);
++	req(RREQ_SCAN, RSCAN_ZONE);
++	run(500);
++	CHECK(sm.view.zone_pos == 4 && sm.scan.phase == SCAN_PH_HOLD);
++	uint32_t started = sm.scan.phase_ms;
++	bool resumed = false;
++	while (now - started < 3200) {
++		run(25);
++		if (now - started >= 3000 && sm.view.zone_pos != 4) {
++			resumed = true;
++			break;
++		}
++	}
++	CHECK(resumed);
++
++	start();
++	sm.zone.priority = 2;
++	settings(set_resume_stop);
++	signal_on(0, 145500000, 30, no_tone);
++	req(RREQ_SCAN, RSCAN_ZONE);
++	run(500);
++	CHECK(sm.view.zone_pos == 4 && sm.scan.kind == SCAN_OFF);
++}
++
+ static void test_zone_scan_timing_options(void)
+ {
+ 	static const uint16_t options[] = { 25, 50, 75, 100, 150, 250, 500 };
+@@ -5111,6 +5146,7 @@ int main(void)
+ 	test_scan_ptt_and_modes();
+ 	test_zone_scan_dwell_setting();
+ 	test_zone_priority_watch();
++	test_zone_priority_resume_modes();
+ 	test_zone_scan_timing_options();
+ 	test_fast_dmr_scan();
+ #if CONFIG_TONE_SCAN
+diff --git a/tests/host/roamTest.c b/tests/host/roamTest.c
+index 27fdb0a..d9d388b 100644
+--- a/tests/host/roamTest.c
++++ b/tests/host/roamTest.c
+@@ -1146,8 +1146,9 @@ static void test_block_list(void)
+ 	req(RREQ_PTT, 0);
+ 	run(1000);
+ 	CHECK(RV->searches == 0);
+-	// Free: the latched weak trigger runs
+-	until_search(ROAM_QUIET_MS + 3000);
++	CHECK(RV->blocked == RROAM_BLOCK_REPLY);
++	// The weak trigger stays pending until the configured group reply window closes.
++	until_search((uint32_t)sm.win_group_s * 1000u + ROAM_QUIET_MS);
+ 	CHECK(RV->searches == 1);
+ 	until_watch(15000);
+ 	CHECK(on_ch() == 2);
+@@ -1171,9 +1172,9 @@ static void test_ptt_aborts_search(void)
+ 	run(ROAM_QUIET_MS + 2000);
+ 	CHECK(RV->searches == 1 && on_ch() == 1);	// roam now is not kept
+ 
+-	// A channel change during a search: the user's channel wins
++	// A channel change during a search: the user's channel wins.
+ 	req(RREQ_ROAM, RROAM_NOW);
+-	run(ROAM_SETTLE_MS + 200);
++	until_search((uint32_t)sm.win_group_s * 1000u + ROAM_QUIET_MS);
+ 	CHECK(sm.roam.state == ROAM_SEARCH);
+ 	req(RREQ_ZONE_POS, C);
+ 	run(200);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 2fc258a..b166e01 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -30,6 +30,8 @@
+ //   fmrx / fmrxend      an FM signal opens / closes the squelch
+ //   p25rx:<src>,<dst>[,u|e|o]   a P25 call (CONFIG_P25 builds): u a unit call, e encrypted, o another talk group
+ //                       (both not played); p25rxend ends it
++//   airdst:<name>       the contact name the radio found for the P25 or NXDN call's talk group or unit (_ = space;
++//                       no name: none stored)
+ //   ysfrx:<call> / ysfrxend   start / end a YSF reception with a decoded source call sign
+ //   ysfdt:<dt>         configure the TX data type of the simulated YSF view
+ //   chkind:<n>,p25|nxdn|ysf|dstar|m17 sets the kind of stored channel n (as enabled in the build)
+@@ -3781,6 +3783,17 @@ static bool run_token(char *t, char *err, size_t len)
+ 		return true;
+ 	}
+ #endif
++#if CONFIG_P25 || CONFIG_NXDN
++	if (strcmp(t, "airdst") == 0) {		// the called group's or unit's stored contact name
++		snprintf(view.air_dst_name, sizeof view.air_dst_name, "%s", arg != NULL ? arg : "");
++		for (char *p = view.air_dst_name; *p; p++)
++			if (*p == '_')
++				*p = ' ';
++		changed();
++		advance(100);
++		return true;
++	}
++#endif
+ #if CONFIG_P25
+ 	if (strcmp(t, "p25rx") == 0) {		// a P25 call: src,dst[,u|e|o] (unit call, encrypted, other talk group)
+ 		unsigned src = 0, dst = 0;
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 0b00afc..3883bc0 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -119,6 +119,17 @@ static const flow_t flows[] = {
+ 	{ "P25 home: talk group and NAC", "dlmode:p25", "", "screen=home shows=TG_1 shows=NAC_293", 0, false },
+ 	{ "P25 home: the caller", "dlmode:p25", "p25rx:3101234,7", "screen=home shows=ID_3101234 shows=TG_7", 0, false },
+ 	{ "P25 home: a unit call", "dlmode:p25", "p25rx:3101234,3105555,u", "shows=Private_to_3105555", 0, false },
++	// The called talk group's stored contact (#156): its name after the number, or in its place with the name first
++	{ "P25 home: the talk group's name", "dlmode:p25", "p25rx:3101234,7 airdst:Law_1", "screen=home shows=TG_7_Law_1",
++	  0, false },
++	{ "P25 home: the talk group's name first", "dlmode:p25 labelkey", "p25rx:3101234,7 airdst:Law_1",
++	  "screen=home shows=Law_1 hides=TG_7", 0, false },
++	{ "P25 home: the number first again", "dlmode:p25 labelkey", "p25rx:3101234,7 airdst:Law_1",
++	  "screen=home shows=TG_7_Law_1", 0, false },
++	{ "P25 home: a contact named as its number says nothing more", "dlmode:p25", "p25rx:3101234,7 airdst:7",
++	  "screen=home shows=TG_7 hides=TG_7_7", 0, false },
++	{ "P25 home: a unit call to a stored contact", "dlmode:p25", "p25rx:3101234,3105555,u airdst:Joe",
++	  "shows=Private_to_Joe hides=3105555", 0, false },
+ 	{ "P25 home: encrypted", "dlmode:p25", "p25rx:3101234,7,e", "shows=Encrypted:_not_played hides=ID_3101234", 0,
+ 	  false },
+ 	{ "P25 home: lock with decrypted voice", "dlmode:p25", "p25rx:3101234,7,a", "markbefore=AES hides=Encrypted:", 0, false },
+@@ -136,6 +147,15 @@ static const flow_t flows[] = {
+ 	  0, false },
+ 	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201", "screen=home shows=Following_TG_201", 0,
+ 	  false },
++	// The followed group's stored contact (#156): number and name, the name first with Talkgroup name first
++	{ "P25 trunked home: the followed group's name", "dlmode:p25", "p25t:3,8501 airdst:Law_1",
++	  "screen=home shows=TG_8501_Law_1 hides=Following", 0, false },
++	{ "P25 trunked home: the followed group's name first", "dlmode:p25 labelkey", "p25t:3,8501 airdst:Law_1",
++	  "screen=home shows=Law_1_TG_8501", 0, false },
++	{ "P25 trunked home: the number first again", "dlmode:p25 labelkey", "p25t:3,8501 airdst:Law_1",
++	  "screen=home shows=TG_8501_Law_1", 0, false },
++	{ "P25 trunked home: a contact named as its number", "dlmode:p25", "p25t:3,8501 airdst:8501",
++	  "screen=home shows=Following_TG_8501", 0, false },
+ #endif
+ #if CONFIG_CHANNEL_EDIT
+ 	// A channel saved from P25 (New from current): P25 and its NAC, no FM or DMR-only rows, talkaround automatic
+@@ -479,6 +499,24 @@ static const flow_t flows[] = {
+ #if CONFIG_YSF
+ 	{ "YSF caller on Large text Home", "ok 7 2 down down down down down ok long:back dlmode:ysf ysfrx:K1ABC", "",
+ 	  "screen=home shows=K1ABC", 0, false },
++#endif
++#if CONFIG_P25
++	// Large text Home names the P25 call's talk group where the mode and power stand (#156)
++	{ "P25 call on Large text Home", "ok 7 2 down down down down down ok long:back dlmode:p25", "p25rx:3101234,7",
++	  "screen=home shows=TG_7", 0, false },
++	{ "P25 call on Large text Home: the group's name", "ok 7 2 down down down down down ok long:back dlmode:p25",
++	  "p25rx:3101234,7 airdst:Law_1", "screen=home shows=Law_1", 0, false },
++	{ "P25 Large text Home: no call, no talk group", "ok 7 2 down down down down down ok long:back dlmode:p25", "",
++	  "screen=home hides=TG_", 0, false },
++#if CONFIG_P25_TRUNK
++	{ "P25 trunked Large text Home: the followed group", "ok 7 2 down down down down down ok long:back dlmode:p25",
++	  "p25t:3,8501", "screen=home shows=TG_8501", 0, false },
++	{ "P25 trunked Large text Home: the followed group's name",
++	  "ok 7 2 down down down down down ok long:back dlmode:p25", "p25t:3,8501 airdst:Law_1",
++	  "screen=home shows=Law_1", 0, false },
++	{ "P25 trunked Large text Home: control channel", "ok 7 2 down down down down down ok long:back dlmode:p25",
++	  "p25t:2,8501", "screen=home hides=8501", 0, false },
++#endif
+ #endif
+ 	{ "11 dual watch: Large text shows typed B VFO frequency", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey",
+ 	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
+diff --git a/tools/bench/p25/p25tool.c b/tools/bench/p25/p25tool.c
+index ee9bbbd..e62d25b 100644
+--- a/tools/bench/p25/p25tool.c
++++ b/tools/bench/p25/p25tool.c
+@@ -723,8 +723,8 @@ static void isp_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
+ 		fprintf(f, ",\"kind\":\"grp_v_req\",\"svc\":%u,\"tg\":%u,\"src\":%u", m.svc, m.tg, m.src);
+ 		break;
+ 	case P25_ISP_GRP_AFF_REQ:
+-		fprintf(f, ",\"kind\":\"grp_aff_req\",\"emergency\":%s,\"sysid\":%u,\"tg\":%u,\"src\":%u",
+-			m.emergency ? "true" : "false", m.sysid, m.tg, m.src);
++		fprintf(f, ",\"kind\":\"grp_aff_req\",\"emergency\":false,\"sysid\":%u,\"tg\":%u,\"src\":%u",
++			m.sysid, m.tg, m.src);
+ 		break;
+ 	default:
+ 		fprintf(f, ",\"kind\":\"u_reg_req\",\"wacn\":%u,\"sysid\":%u,\"src\":%u", m.wacn, m.sysid, m.src);
+diff --git a/tools/boards.py b/tools/boards.py
+index f93b94f..f354105 100644
+--- a/tools/boards.py
++++ b/tools/boards.py
+@@ -83,7 +83,8 @@ RFOUNDRY_JSON = "tools/rfoundry/rfoundry/registry.json"	# the flashing tools' vi
+ # keep a stub write test out of them. The open-firmware flash image follows the EEPROM image at a fixed offset
+ # (docs/spec/cps-fast.md)
+ FLASH_MAP_FIELDS = ("settings_addr", "settings_size", "journal_addr", "openfw_eeprom", "openfw_flash", "openfw_end",
+-                    "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size")
++                    "calibration_addr", "calibration_size", "native_addr", "native_size", "staging_addr", "staging_size",
++                    "satellite_addr", "satellite_size")
+ OPENFW_FLASH_OFFSET = 0x20000
+ APP_SLOT = "app+slot"		# [flash] sectors: one sector for the application, one for the codec slot (no geometry)
+ NAND_DRIVER = "drivers/flash/spi_nand"	# in BOARD_DIRS: the board's data memory is SPI NAND (the stub's nand flag)
+@@ -232,6 +233,7 @@ BOARD_SCHEMA = {
+                       # the data flash offset of STUB_WRITE_TEST bytes no area of the flash map, no protected region
+                       # and no other firmware's known data uses: stubtool --write-test erases and programs only there
+                       "write_test": _opt(int),
++                      "write_test_size": _opt(int),
+                       # where the factory calibration is, for a backup: in a data flash, the 4 KB page of the stock
+                       # codeplug area [0, area) whose last byte is page_id; on a radio whose data memory is a NAND,
+                       # the 4 KB sectors of the program flash (progmem) and the NAND (nand) that each hold a copy
+@@ -745,8 +747,8 @@ class Board:
+                        led={"red": self.pins.get("PIN_LED_RED", NO_PIN), "green": self.pins.get("PIN_LED_GREEN", NO_PIN)})
+             if "calibration" in s:
+                 out["calibration"] = s["calibration"]
+-            if "write_test" in s:		# start and end: the length is the registry's alone
+-                out["write_test"] = [s["write_test"], s["write_test"] + STUB_WRITE_TEST]
++            if "write_test" in s:
++                out["write_test"] = [s["write_test"], s["write_test"] + s.get("write_test_size", STUB_WRITE_TEST)]
+         return out
+ 
+     def map_areas(self):
+@@ -759,6 +761,7 @@ class Board:
+         fl = m.get("openfw_flash", m["openfw_eeprom"] + OPENFW_FLASH_OFFSET)
+         for name, lo, n in (("settings", m.get("settings_addr", 0), m.get("settings_size", 0)),
+                             ("journal", m.get("journal_addr", 0), 2 * DATA_SECTOR),
++                            ("satellite snapshots", m.get("satellite_addr", 0), m.get("satellite_size", 0)),
+                             ("open-firmware EEPROM image", m["openfw_eeprom"], 0x10000),
+                             ("open-firmware flash image", fl, m.get("openfw_end", 0) - fl),
+                             ("calibration", m.get("calibration_addr", 0), m.get("calibration_size", 0)),
+@@ -1030,12 +1033,12 @@ def hardware_problems(bid, unsupported, unconfirmed, built, hw):
+     return out
+ 
+ 
+-def write_test_problems(start, nand, spi_size, areas, protect, floor=0):
+-    """Why [flash.stub] write_test can't be the stub's data flash test region [start, start + STUB_WRITE_TEST): a NAND
++def write_test_problems(start, nand, spi_size, areas, protect, floor=0, size=STUB_WRITE_TEST):
++    """Why [flash.stub] write_test can't be the stub's data flash test region [start, start + size): a NAND
+     (never written by the stub tool), a negative offset, below the board's write floor (the radio's own data), off the
+     sector boundaries, past the chip (an address past it wraps to a low one), or over an area of the flash map or a
+     protected region. areas: Board.map_areas(); protect: the data entries; floor: write_floor()."""
+-    end = start + STUB_WRITE_TEST
++    end = start + size
+     if nand:
+         return ["the data memory is a NAND, which the stub tool never writes"]
+     out = []
+@@ -1043,6 +1046,8 @@ def write_test_problems(start, nand, spi_size, areas, protect, floor=0):
+         out.append("a negative offset")
+     elif start < floor:
+         out.append("below the write floor 0x%X (the radio's own data)" % floor)
++    if size <= 0 or size % DATA_SECTOR:
++        out.append("size must be a positive multiple of 0x%X" % DATA_SECTOR)
+     if start % DATA_SECTOR:
+         out.append("not on a 0x%X sector boundary" % DATA_SECTOR)
+     if end > spi_size:
+@@ -1312,9 +1317,12 @@ def check(root=ROOT):
+                 for k in set(stub) - {"id", "tested"} - set(bs["keys"]) - set(bs["optional"]):
+                     bad("flash.stub %s is not a key of the %s stub (platform.toml board_stub)" % (k, bs["tool"]))
+                 wt = stub.get("write_test")
++                if wt is None and "write_test_size" in stub:
++                    bad("flash.stub write_test_size requires write_test")
+                 if wt is not None:
+                     for why in write_test_problems(wt, b.nand, b.data["flash"]["backup"]["spi_size"], b.map_areas(),
+-                                                   [p for p in b.protect if p["mem"] == "data"], b.write_floor):
++                                                   [p for p in b.protect if p["mem"] == "data"], b.write_floor,
++                                                   stub.get("write_test_size", STUB_WRITE_TEST)):
+                         bad("flash.stub write_test 0x%X: %s" % (wt, why))
+                 cal = stub.get("calibration")
+                 if cal is not None and set(cal) not in ({"area", "page_id"}, {"data"}, {"progmem", "nand", "magic"}):
+@@ -1742,6 +1750,13 @@ def self_test():
+              (0x720000, 0xF00000, "flash image")]
+     prot = [{"start": 0x1000, "end": 0xC9000, "what": "cal"}]
+     ok(write_test_problems(0x71C000, False, 0x1000000, areas, prot) == [], "write_test: a free gap of the map")
++    sat_areas = areas + [(0x71B000, 0x71E000, "satellite snapshots")]
++    ok(any("overlaps satellite snapshots" in w for w in write_test_problems(0x71C000, False, 0x1000000, sat_areas, prot)),
++       "write_test: refuses the old test address when satellite data is reserved")
++    ok(write_test_problems(0x71E000, False, 0x1000000, sat_areas, prot, size=0x2000) == [],
++       "write_test: the two test sectors are past satellite data")
++    ok(write_test_problems(0x71E000, False, 0x1000000, sat_areas, prot, size=0x1800) ==
++       ["size must be a positive multiple of 0x1000"], "write_test: the length must be sector-aligned")
+     ok(len(write_test_problems(0xC00000, False, 0x1000000, areas, prot)) == 1, "write_test: inside the flash image")
+     ok(len(write_test_problems(0x71A000, False, 0x1000000, areas, prot)) == 1, "write_test: over the journal's end")
+     ok(len(write_test_problems(0x2000, False, 0x1000000, areas, prot)) == 1, "write_test: over a protected region")
+diff --git a/tools/rfoundry/rfoundry/registry.json b/tools/rfoundry/rfoundry/registry.json
+index 581d23a..919f9c9 100644
+--- a/tools/rfoundry/rfoundry/registry.json
++++ b/tools/rfoundry/rfoundry/registry.json
+@@ -564,7 +564,7 @@
+      "page_id": 2
+     },
+     "write_test": [
+-     7454720,
++     7462912,
+      7471104
+     ]
+    },
