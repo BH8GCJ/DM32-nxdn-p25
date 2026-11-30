@@ -12,6 +12,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import sys
 
@@ -38,9 +39,11 @@ class DM32Site(B.Site):
 			raise B.repo.SourceError("no DM-32 release manifest in %s" % self.firmware)
 
 	def nav(self, lang, home, current):
-		items = [("home", "index.html"), ("flash", "flash/index.html"), ("codeplug", "codeplug/index.html")]
+		items = [("home", "index.html"), ("flash", "flash/index.html"), ("codeplug", "codeplug/index.html"),
+			 ("tle", "tle/index.html")]
+		labels = {"tle": "TLE"}
 		return "".join('<a href="%s%s"%s>%s</a>' % (home, href, ' aria-current="page"' if key == current else "",
-							    B.html.escape(self.i18n.t(lang, "nav." + key))) for key, href in items)
+							    labels.get(key) or B.html.escape(self.i18n.t(lang, "nav." + key))) for key, href in items)
 
 	def home(self, lang):
 		content = self.tpl.render("home", {"release": self.served_release}, lang)
@@ -64,6 +67,18 @@ class DM32Site(B.Site):
 		counter = '<script type="module" src="%s/%s?v=%s"></script>\n' % (root, asset, version)
 		with open(p, "w", encoding="utf-8") as f:
 			f.write(text.replace("</body>", counter + "</body>", 1))
+
+	def tle_page(self, lang):
+		"""The TLE installer: parse a bulletin or a local file, pick up to ten FM satellites, push them over USB/serial."""
+		strings = json.dumps(self.i18n.subset(lang, ("tools.title", "tools.satellite.", "flash.err.no_serial")),
+				     ensure_ascii=False).replace("</", "<\\/")
+		scripts = ('<script type="application/json" id="i18n">%s</script>'
+			   '<script type="module" src="{{root}}static/js/tletool.js?v=%s"></script>' % (strings, self.asset_version))
+		content = self.tpl.render("satellite_tle", {}, lang)
+		# The upstream template links to the full Tools page, which this DM32-only site does not build.
+		content = re.sub(r'<p class="eyebrow">.*?</p>\s*', '', content, count=1, flags=re.S)
+		self.page(lang, "tle/index.html", self.t(lang, "tools.satellite.title"), content, "tle",
+			  scripts=scripts, nav="tle")
 
 	def not_found(self, lang):
 		super().not_found(lang)
@@ -101,6 +116,7 @@ class DM32Site(B.Site):
 			self.home(lang)
 			self.flash_page(lang)
 			self.codeplug_page(lang)
+			self.tle_page(lang)
 			self.not_found(lang)
 		with open(B.repo.path("site", "templates", "visit-stats.html"), encoding="utf-8") as f:
 			self.write("estadisticas/index.html", f.read())
