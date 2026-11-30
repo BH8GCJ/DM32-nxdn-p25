@@ -291,6 +291,10 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
 	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.
 	run('git', 'apply', '--binary', PATCH_DIR / 'pin-read-zh.patch', cwd=tree)
+	# UI labels for the firmware/mode summary: 综合, 盒子 and the full-width punctuation around them.
+	run('git', 'apply', '--binary', PATCH_DIR / 'cjk-firmware-glyphs.patch', cwd=tree)
+	# A build without the Kawaii style must not fall back to the stored Pink value either.
+	run('git', 'apply', '--binary', PATCH_DIR / 'pink-theme-removal.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
@@ -369,6 +373,8 @@ def main():
 	options['LANG_ES'] = 'n'
 	# Chinese is built in so Settings > Display > Language offers it.
 	options['LANG_ZH'] = 'y'
+	# No Pink/Kawaii theme: only the native RadioFoundry and Centered Home styles are built.
+	options['UI_KAWAII'] = 'n'
 	# KISS TNC on the programming cable (Tools > APRS > KISS on USB): the APRS AFSK backend.
 	# NET_KISS (KISS over TCP) follows it and NET_TCP, so both are on in the normal build.
 	if 'aprs' not in disabled:
