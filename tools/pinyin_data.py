@@ -15,23 +15,35 @@ def cps_of(path):
     body = src.split("cjk_font_cp[] = {", 1)[1].split("};", 1)[0]
     return sorted({int(x, 16) for x in re.findall(r"0x([0-9A-Fa-f]{4})", body)})
 
+def ranks_of(path):
+    """The characters in the order the IME should show them, most used first (tools/pinyin_rank.txt)."""
+    if not path:
+        return {}
+    order = [ch for ch in open(path, encoding="utf-8").read() if 0x4E00 <= ord(ch) <= 0x9FFF]
+    return {ord(ch): i for i, ch in enumerate(order)}
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cjk-tree", required=True, help="the tree with core/ui/cjk_font_data.c")
     ap.add_argument("--out-c", required=True)
+    ap.add_argument("--rank-file", help="characters in display order, most used first (tools/pinyin_rank.txt)")
     args = ap.parse_args()
     from pypinyin import pinyin, Style
     cps = [c for c in cps_of(args.cjk_tree + "/core/ui/cjk_font_data.c") if 0x4E00 <= c <= 0x9FFF]
+    rank = ranks_of(args.rank_file)
     groups = {}
     for cp in cps:
         ch = chr(cp)
         try:
-            syl = pinyin(ch, style=Style.NORMAL, heteronym=False, errors="ignore")[0][0].lower()
+            readings = pinyin(ch, style=Style.NORMAL, heteronym=True, errors="ignore")[0]
         except Exception:
             continue
-        if not syl or not syl.isascii() or not syl.isalpha():
-            continue
-        groups.setdefault(syl, []).append(cp)
+        # Every reading a character has, so typing either one finds it (重 chong/zhong).
+        for syl in {r.lower() for r in readings}:
+            if syl and syl.isascii() and syl.isalpha():
+                groups.setdefault(syl, []).append(cp)
+    for chars in groups.values():
+        chars.sort(key=lambda cp: (rank.get(cp, 1 << 20), cp))
     names = sorted(groups)
     flat = []
     syllables = []

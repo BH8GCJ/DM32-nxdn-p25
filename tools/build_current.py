@@ -304,8 +304,9 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-dest-alt.patch', cwd=tree)
 	# UTF-8 name fields make seven foreign-image evidence fields valid; keep the exact count in the test.
 	run('git', 'apply', '--binary', PATCH_DIR / 'utf8-codeplug-test.patch', cwd=tree)
-	# Chinese text entry: type a character by its pinyin reading (the table and the 1,000 extra characters come
-	# from tools/pinyin_data.py), and an APRS frequency the operator types instead of a region preset.
+	# Chinese text entry: type a character by its pinyin reading (the table and the 2500 common characters come
+	# from tools/pinyin_data.py and tools/pinyin_rank.txt), and an APRS frequency the operator types instead of a
+	# region preset.
 	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-custom.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
@@ -328,16 +329,11 @@ def apply_font_editor_extras(tree):
 	if not FONT_EDITOR_FONT.exists():
 		raise SystemExit('font editor: %s is missing (set FONT_EDITOR_FONT)' % FONT_EDITOR_FONT)
 	names = tree / 'tools/cjk_names_zh.txt'
-	table = tree / 'core/ui/cjk_font_data.c'
-	existing = ''
-	if table.exists():
-		match = re.search(r"const\s+uint16_t\s+cjk_font_cp\[\]\s*=\s*\{(.*?)\};",
-		                  table.read_text(encoding='utf-8', errors='replace'), re.S)
-		if match:
-			existing = ''.join(chr(int(value, 0)) for value in
-			                   re.findall(r'0x[0-9A-Fa-f]+', match.group(1)))
-	with open(names, 'a', encoding='utf-8') as f:
-		f.write('\n# Current glyph table\n' + existing + '\n# Font editor additions\n' + chars + '\n')
+	text = names.read_text(encoding='utf-8') if names.exists() else ''
+	# Replace the editor block rather than appending one per build, so the list never grows a copy of itself.
+	text = text.split('\n# Font editor additions')[0].rstrip('\n') + '\n'
+	with open(names, 'w', encoding='utf-8') as f:
+		f.write(text + '\n# Font editor additions\n' + chars + '\n')
 	run('python3', tree / 'tools/cjkfont.py',
 	    '--font', FONT_EDITOR_FONT, '--font-index', '2',
 	    '--font-name', 'Noto Sans CJK SC 2.004 (NotoSansCJK-Regular.ttc, index 2)',
@@ -349,7 +345,8 @@ def apply_font_editor_extras(tree):
 	# is a developer-only dependency: without it the committed table stays as it is and the build still works.
 	py = tree / 'core/ui/pinyin_data.c'
 	if py.exists() and subprocess.run([sys.executable, '-c', 'import pypinyin'], capture_output=True).returncode == 0:
-		run(sys.executable, ROOT / 'tools/pinyin_data.py', '--cjk-tree', tree, '--out-c', py, cwd=tree)
+		run(sys.executable, ROOT / 'tools/pinyin_data.py', '--cjk-tree', tree, '--out-c', py,
+		    '--rank-file', ROOT / 'tools/pinyin_rank.txt', cwd=tree)
 	else:
 		print('font editor: pinyin table left as it is (install pypinyin to rebuild it)')
 
