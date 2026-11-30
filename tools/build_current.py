@@ -11,7 +11,9 @@ The image is TREE/build/dm32/rfoundry_dm32.bin; package it with TREE/tools/relea
 """
 import argparse
 import os
+import re
 import shutil
+import sys
 from pathlib import Path
 import subprocess
 import tempfile
@@ -302,7 +304,54 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'zh-dest-alt.patch', cwd=tree)
 	# UTF-8 name fields make seven foreign-image evidence fields valid; keep the exact count in the test.
 	run('git', 'apply', '--binary', PATCH_DIR / 'utf8-codeplug-test.patch', cwd=tree)
+	# Chinese text entry: type a character by its pinyin reading (the table and the 1,000 extra characters come
+	# from tools/pinyin_data.py), and an APRS frequency the operator types instead of a region preset.
+	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-custom.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
+
+
+FONT_EDITOR_CHARS = ROOT / 'tools/font_editor_chars.txt'
+FONT_EDITOR_FONT = Path(os.environ.get('FONT_EDITOR_FONT', '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc'))
+
+
+def apply_font_editor_extras(tree):
+	"""Fold the local font editor's extra characters into the glyph table.
+
+	The editor writes tools/font_editor_chars.txt; a full build appends it to the channel-name
+	list and regenerates the bitmap, so a character added in the editor survives the next build.
+	"""
+	if not FONT_EDITOR_CHARS.exists():
+		return
+	chars = ''.join(ch for ch in FONT_EDITOR_CHARS.read_text(encoding='utf-8') if ord(ch) >= 0x80)
+	if not chars:
+		return
+	if not FONT_EDITOR_FONT.exists():
+		raise SystemExit('font editor: %s is missing (set FONT_EDITOR_FONT)' % FONT_EDITOR_FONT)
+	names = tree / 'tools/cjk_names_zh.txt'
+	table = tree / 'core/ui/cjk_font_data.c'
+	existing = ''
+	if table.exists():
+		match = re.search(r"const\s+uint16_t\s+cjk_font_cp\[\]\s*=\s*\{(.*?)\};",
+		                  table.read_text(encoding='utf-8', errors='replace'), re.S)
+		if match:
+			existing = ''.join(chr(int(value, 0)) for value in
+			                   re.findall(r'0x[0-9A-Fa-f]+', match.group(1)))
+	with open(names, 'a', encoding='utf-8') as f:
+		f.write('\n# Current glyph table\n' + existing + '\n# Font editor additions\n' + chars + '\n')
+	run('python3', tree / 'tools/cjkfont.py',
+	    '--font', FONT_EDITOR_FONT, '--font-index', '2',
+	    '--font-name', 'Noto Sans CJK SC 2.004 (NotoSansCJK-Regular.ttc, index 2)',
+	    '--copyright', "2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.",
+	    '--license', 'LICENSES/OFL-1.1.txt', '--spdx', 'OFL-1.1',
+	    '--po', tree / 'core/ui/lang/zh.po', '--chars-file', names,
+	    '--out-c', tree / 'core/ui/cjk_font_data.c', cwd=tree)
+	# The pinyin table reads the same character set, so the IME knows a character the editor just added. pypinyin
+	# is a developer-only dependency: without it the committed table stays as it is and the build still works.
+	py = tree / 'core/ui/pinyin_data.c'
+	if py.exists() and subprocess.run([sys.executable, '-c', 'import pypinyin'], capture_output=True).returncode == 0:
+		run(sys.executable, ROOT / 'tools/pinyin_data.py', '--cjk-tree', tree, '--out-c', py, cwd=tree)
+	else:
+		print('font editor: pinyin table left as it is (install pypinyin to rebuild it)')
 
 
 def check_monitor_cw():
@@ -342,6 +391,8 @@ def main():
 	                help='write the 220–230 MHz bench build with a separate name and output directory')
 	ap.add_argument('--monitor-cw-tests-only', action='store_true',
 	                help='run native Monitor Scan/CW regression tests without fetching or building firmware')
+	ap.add_argument('--no-prepare', action='store_true',
+	                help='reuse an already prepared tree (skip reset and patch application)')
 	args = ap.parse_args()
 	check_monitor_cw()
 	if args.monitor_cw_tests_only:
@@ -357,7 +408,12 @@ def main():
 	if args.no_mdc1200 or 'aprs' in disabled:
 		disabled.add('mdc1200')
 	dstar = 'dstar' not in disabled
-	prepare(tree, dstar)
+	if args.no_prepare:
+		if not (tree / 'core/ui/cjk_font_data.c').exists():
+			raise SystemExit('%s is not prepared; run once without --no-prepare' % tree)
+	else:
+		prepare(tree, dstar)
+		apply_font_editor_extras(tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
 	git_time = out('git', 'log', '-1', '--format=%ct', 'HEAD', cwd=ROOT)
