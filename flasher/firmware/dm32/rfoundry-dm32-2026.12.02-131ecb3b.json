@@ -2,18 +2,18 @@
   "format": "rfoundry-release/1",
   "board": "dm32",
   "board_name": "Baofeng DM-32UV",
-  "version": "2026.11.30-02b352f7",
-  "git": "02b352f7",
-  "git_full": "02b352f72fe948f2bad9db5c7a695e4ca98be1bd",
+  "version": "2026.12.02-131ecb3b",
+  "git": "131ecb3b",
+  "git_full": "131ecb3ba73207bf73f69fdf9be824563f4b8a6e",
   "image": {
-    "file": "rfoundry-dm32-2026.11.30-02b352f7.bin",
-    "size": 873660,
-    "sha256": "2fa7cb9f92eafd0151b4982b1855b29d4bc646ef254c121f4cc3cb1105be86a7"
+    "file": "rfoundry-dm32-2026.12.02-131ecb3b.bin",
+    "size": 873392,
+    "sha256": "092bd9ffd12253032bf89e771623db214216acceadd4a0104e6394133ee59c5d"
   },
   "ranges": [
     {
       "addr": "0x0300C000",
-      "size": 873660
+      "size": 873392
     }
   ],
   "sectors": [
@@ -37,5 +37,5 @@
   "toolchain": "csky-elf-gcc (GCC) 14.3.0",
   "variant": "full",
   "off": "USB_SERIAL_REQUEST,VOICE_CAPTURE,DMR_IP_GATEWAY,NET_TCP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,DMR_CONTROL_STATION,SNMP,SFR,SFR_DUALPATH_RX,SFR_CWID,NET_PPP,BACKLIGHT_TEST,LANG_ES,LANG_IT,LANG_FR,LANG_DEFAULT_ES,LANG_DEFAULT_IT,LANG_DEFAULT_FR,LANG_DEFAULT_ZH,RX_EXT_ON,VIBRATE,AIR_RAW,UI_KAWAII,MONITOR_SCAN,CW,SATELLITE_TLE",
-  "git_time": 1796067886
+  "git_time": 1796229538
 }
