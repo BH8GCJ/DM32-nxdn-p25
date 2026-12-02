@@ -315,6 +315,9 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-custom-frequency-row.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-custom-frequency-row-tests.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'i18n-sync.patch', cwd=tree)
+	# The status strip names a protected transmission with the padlock and says nothing else: the clear-voice chip
+	# the owner read as a broken glyph is gone.
+	run('git', 'apply', '--binary', PATCH_DIR / 'clear-voice-chip-removed.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
