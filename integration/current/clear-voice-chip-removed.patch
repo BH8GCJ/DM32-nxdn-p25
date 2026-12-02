@@ -144,3 +144,17 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "Voice lock on Home with a cipher key", "cipher:ready", "", "markafter=DMR", 0, false },
  	{ "No voice lock with a missing cipher key", "cipher:missing", "", "nomarkafter=DMR hides=Priv", 0, false },
  	{ "Voice lock and ENC during a DMR over", "cipher:ready", "pttdown", "shows=ENC markbefore=TS1", 1, false },
+diff --git a/docs/user/09-dmr.md b/docs/user/09-dmr.md
+--- a/docs/user/09-dmr.md
++++ b/docs/user/09-dmr.md
+@@ -310,8 +310,8 @@
+   traffic key refuses **PTT**.
+ - **\***, **6** turns privacy on for your calls ("Privacy on for now"). **Back** on Home turns it off again.
+ - Home and the transmit screen show a shield for Basic Privacy, Enhanced Privacy or either AES type with a usable transmit key.
+-  The Home strip shows a hollow circle on a voice-capable DMR channel with privacy off. If privacy is selected and its
+-  key is unavailable, no privacy symbol appears.
++  A DMR channel in the clear shows nothing beside the mode on the Home strip, and if privacy is selected and its key is
++  unavailable, no privacy symbol appears either.
+   The caller's name gets a shield when the radio starts decoding protected voice. When the cipher withholds audio, the
+   call says **Encrypted: not played**.
+ 
