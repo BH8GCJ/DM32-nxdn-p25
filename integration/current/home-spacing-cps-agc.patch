@@ -1,16 +1,30 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -374,7 +374,9 @@
+@@ -308,6 +308,9 @@
+ 	ui_theme_set(ui_theme);
+ }
+ 
++// Classic draws its own Home rows, so the 2 px CJK nudge below is for the stock layout only.
++static bool factory_ui_enabled(void);
++
+ void ui_layout_init(void)
+ {
+ 	int w = gfx_width(), h = gfx_height();
+@@ -372,7 +375,11 @@
  	// Rows that are dropped when the display is short: the zone line, then the separator
  	int need = L->small->h + L->large->h + L->medium->h + L->small->h + 2 + L->small->h;
  	bool zone = L->strip_h + need + L->small->h <= h;
 -	L->zone_y = zone ? y : -1;
 +	// Keep the zone line and its right-hand zone position off the status strip: on the 240 px
 +	// class its ink is 16 px high, so two rows still clear the channel glyphs below.
-+	L->zone_y = zone ? y + (L->small->h >= CJK_FONT_H ? 2 : 0) : -1;
++	// Two pixels keep the ink of a 16 px CJK row off the status strip; Classic draws its own Home and
++	// already has that room, so there the row stays where the style puts it.
++	L->zone_y = zone ? y + ((L->small->h >= CJK_FONT_H && !factory_ui_enabled()) ? 2 : 0) : -1;
  	if (zone)
  		y += L->small->h;
  	L->channel_y = y;
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -8894,7 +8894,7 @@
