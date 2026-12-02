@@ -338,6 +338,9 @@ def prepare(tree, dstar=False):
 	shutil.copyfile(ROOT / 'integration/fonts/cjk_font_data.c', tree / 'core/ui/cjk_font_data.c')
 	# Pinyin text entry, the APRS frequency the operator types, and the host tests for both.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'pinyin-aprs.patch', cwd=tree)
+	# The portrait call helpers are only used by the YSF screens: the DMR portrait TX above them is switched off
+	# with #if 0, so a DMR-only build saw them as unused (zero warnings, docs/dev/contributing.md).
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'portrait-helper-guard.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 

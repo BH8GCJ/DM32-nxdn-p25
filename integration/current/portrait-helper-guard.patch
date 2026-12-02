@@ -1,0 +1,13 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3403,7 +3403,8 @@
+ }
+ 
+ // Voice PTT uses the same heading, timer and rows for each mode. The target and air settings come from the view.
+-#if CONFIG_DMR || CONFIG_YSF
++// Only the YSF call screens use these now: draw_dmr_portrait_tx, the other user, is switched off below.
++#if CONFIG_YSF
+ static bool portrait_calls(void)
+ {
+ 	return gfx_width() >= 200 && gfx_height() >= 300;
