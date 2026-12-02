@@ -81,11 +81,16 @@ static void fill(void *ctx)
 				symbols(e, dstar_end, DSTAR_END_BITS);
 			} else {
 				uint8_t slow[DSTAR_SLOW_DATA_BYTES];
-				dstar_slow_header(e->slow_header, e->seq, slow);
+				dstar_slow_tx(e->slow_header, &e->tx_data, e->seq, e->data_cycle, slow);
 				if (!have_voice)
 					memcpy(voice, dstar_silence, sizeof(voice));
 				dstar_frame_encode(frame, voice, slow, e->seq);
-				e->seq = (e->seq + 1u) % DSTAR_SUPERFRAME_FRAMES;
+				if (++e->seq == DSTAR_SUPERFRAME_FRAMES) {
+				e->seq = 0;
+				unsigned capacity = e->tx_data.message[0] ? 30u : 50u;
+				e->data_cycle = e->data_cycle && e->data_cycle * capacity >= e->tx_data.dprs_len ?
+					0 : e->data_cycle + 1u;
+			}
 				symbols(e, frame, DSTAR_FRAME_BITS);
 			}
 		}
@@ -122,7 +127,7 @@ bool dstar_engine_prime(dstar_engine_t *e, const dstar_header_t *header)
 	dstar_open_bits(header, bits);
 	symbols(e, bits, DSTAR_OPEN_BITS);
 	e->stopping = e->tail = false;
-	e->seq = 0;
+	e->seq = e->data_cycle = 0;
 	return air_session_tx_prime(&e->session);
 }
 

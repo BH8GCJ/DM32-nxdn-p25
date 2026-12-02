@@ -119,6 +119,18 @@ The **TX** NAC/RAN must match the other device; Pi-Star uses NAC 293 and RAN 1. 
 
 To change the group without editing the codeplug, open **Quick Menu › TG** on the P25 or NXDN channel and enter the ID with the keypad or arrows; in YSF, **Quick Menu › Dest** edits the destination callsign. **Quick Menu › Code** changes NAC, RAN or DG-ID depending on the mode. These values are temporary; use **Save channel** if you want to keep them.
 
+### WIRES-X from the DM-32UV
+
+On a YSF channel or in the VFO, open **Quick menu › 9 WX**. **Find node** asks which node answers and shows the
+linked room. To change it, select **Connect by ID**, type the five digits and press **OK**. **Disconnect** asks to
+close the link. Wait for the node to confirm before talking with PTT.
+
+For a WPSD or Pi-Star hotspot running YSFGateway, use the hotspot frequencies, the radio's YSF callsign and the
+deviation and DG-ID settings the hotspot expects. For a conventional gateway, try **YSF Wide** and **DG-ID 00**.
+To link a Yaesu network repeater the local node has to offer WIRES-X over the air. Look the five-digit ID up in the
+gateway or network list you use. This implementation covers detection, direct connection and disconnection; on-air
+interoperability is still to be tested with a physical radio.
+
 ### DMR AES-256 with stock firmware
 
 1. In the Baofeng CPS, open **Digital Encrypt Systems** and note the 32-byte **AES256** key and its number in the **Encryption ID** column. Use the full 64 hexadecimal characters from the key editor. The grid may hide the first eight.
@@ -195,6 +207,16 @@ variants, their manifests and `SHA256SUMS` in the same release. The workflow use
 ## Fork and upstream
 
 This fork is maintained by [BH8GCJ](https://github.com/BH8GCJ). The upstream project is [donttellmeimcute/DM32-nxdn-p25](https://github.com/donttellmeimcute/DM32-nxdn-p25), originally by **lyra XE1POC**.
+
+### What this fork adds on top of upstream
+
+- Chinese and English in one image, with no default language: the radio starts in English and Settings > Display >
+  Language picks 中文.
+- A pinyin input method for channel names, contacts and free text: the old-phone letter pad types the reading, the
+  candidate row sits above the hint, and the table holds the 2,500 common characters plus the ones the UI needs.
+- An APRS frequency typed on the radio: Settings > APRS > Use custom APRS frequency switches the region row to a
+  hand-entered frequency inside an amateur band.
+- A slashed zero in the numeric fonts, CJK glyphs on the Latin baseline, and no clear-voice chip in the status strip.
 
 The firmware is free and open (GPL-3.0-or-later). AMBE is not distributed here and still comes from your own radio.
 

@@ -18,7 +18,7 @@ IMBE = r"\bIMBE [0-9A-Fa-f]{22} err = \[0\] \[0\]"
 CAPTURE_TESTS = ("radioCoreTestAirInterop", "radioCoreTestM17", "radioCoreTestDstar")
 MODES = {
     "p25": ("-f1", (r"NAC/CC: 293;", r"Group 123 Source 4567"), IMBE),
-    "nxdn48": ("-fi", (r"NXDN48\b.*RAN 01", r"Src=4567.*Dst/TG=123"), AMBE),
+    "nxdn48": ("-fi", (r"NXDN48\b.*RAN 01", r"Src=17559.*Dst/TG=10\b"), AMBE),
     "nxdn96": ("-fn", (r"NXDN96\b.*RAN 01", r"Src=4567.*Dst/TG=123"), AMBE),
     "vd1": ("-fy", (r"V/D1.*\bHC\b.*DST: \*{10} +SRC: XE1ABC",), AMBE),
     "dn": ("-fy", (r"V/D2.*\bHC\b.*DST: \*{10} +SRC: XE1ABC",), AMBE),

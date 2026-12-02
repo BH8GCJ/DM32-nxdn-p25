@@ -184,7 +184,13 @@ PATCHES = (
 
 
 def run(*args, cwd=None):
-	subprocess.run([str(a) for a in args], cwd=cwd, check=True)
+	command = [str(a) for a in args]
+	if args[:2] == ('git', 'apply'):
+		# The build tree is checked out with LF. Some overlay patches have CRLF in the repository.
+		patch = Path(args[-1]).read_bytes().replace(b'\r\n', b'\n')
+		subprocess.run([*command[:-1], '-'], input=patch, cwd=cwd, check=True)
+	else:
+		subprocess.run(command, cwd=cwd, check=True)
 
 
 def out(*args, cwd=None):
@@ -285,41 +291,53 @@ def prepare(tree, dstar=False):
 	run('python3', ROOT / 'tools/adapt_portrait_ui.py', tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'issue-fixes-nov29.patch', cwd=tree)
 	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'satellite-tracking.patch', cwd=tree)
-	# Portrait DMR/YSF calls render on Home; keep the host flow expectations aligned.
-	run('git', 'apply', '--binary', PATCH_DIR / 'portrait-ui-test-skips.patch', cwd=tree)
-	# The gfx tests link ui_screens.c without ui_app.c; provide the two UI service stubs and radio_am.c.
-	run('git', 'apply', '--binary', PATCH_DIR / 'gfx-test-radio-am.patch', cwd=tree)
-	# Chinese polish touches strings added by rssi-graph and monitor-scan, so it goes after them.
-	run('git', 'apply', '--binary', PATCH_DIR / 'zh-translation-polish.patch', cwd=tree)
-	# CPS read-PIN labels are added by optional-access-pins.patch; translate them after the polish entries.
-	run('git', 'apply', '--binary', PATCH_DIR / 'pin-read-zh.patch', cwd=tree)
-	# UI labels for the firmware/mode summary: 综合, 盒子 and the full-width punctuation around them.
-	run('git', 'apply', '--binary', PATCH_DIR / 'cjk-firmware-glyphs.patch', cwd=tree)
-	# A build without the Kawaii style must not fall back to the stored Pink value either.
-	run('git', 'apply', '--binary', PATCH_DIR / 'pink-theme-removal.patch', cwd=tree)
-	# Upstream #160 (c1c6f9b) rebased onto this patch stack: validated DMR Tier III control traffic,
-	# P25/NXDN talk-group names, radio regressions, i18n sync and the Chinese follow-up.
-	run('git', 'apply', '--binary', PATCH_DIR / 'upstream-c1c6f9b-adapted.patch', cwd=tree)
-	# Keep the English {Destination|Dest} alternate groups in the Chinese quick label.
-	run('git', 'apply', '--binary', PATCH_DIR / 'zh-dest-alt.patch', cwd=tree)
-	# UTF-8 name fields make seven foreign-image evidence fields valid; keep the exact count in the test.
-	run('git', 'apply', '--binary', PATCH_DIR / 'utf8-codeplug-test.patch', cwd=tree)
-	# Chinese text entry: type a character by its pinyin reading (the table and the 2500 common characters come
-	# from tools/pinyin_data.py and tools/pinyin_rank.txt), and an APRS frequency the operator types instead of a
-	# region preset.
-	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-custom.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-ui.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-aprs-state.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-multitap.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'pinyin-ime-down.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-custom-frequency-row.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-custom-frequency-row-tests.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'i18n-sync.patch', cwd=tree)
-	# The status strip names a protected transmission with the padlock and says nothing else: the clear-voice chip
-	# the owner read as a broken glyph is gone. Applied with fuzz: the D-STAR line in the dual pane's mode comparison
-	# is one of this hunk's trailing context lines, and the satellite image builds without D-STAR.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i',
-	    PATCH_DIR / 'clear-voice-chip-removed.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'monitor-dmr-control.patch', cwd=tree)
+	# P25/NXDN: contact names for the called group; a late-entered trunked call keeps its grant's group; an NXDN
+	# channel with no contact calls all (#155, #156)
+	# -C1: the Chinese mixed-font hunk sits in this patch's three-line context (draw_talk).
+	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'issue155-156-air-talk-names.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'issue159-radio-regressions.patch', cwd=tree)
+	if dstar:
+		run('git', 'apply', '--binary', PATCH_DIR / 'issue159-dstar-integration-tests.patch', cwd=tree)
+	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
+	run('git', 'apply', '--binary', '--unidiff-zero', PATCH_DIR / 'issue159-chinese-translations.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'ysf-wiresx.patch', cwd=tree)
+	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
+	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'dmr-crc-diagnostics.patch', cwd=tree)
+	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'm17-fixed-rx.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn48-hotspot-interop.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'issue155-nxdn-rx-list.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'fm-mdc-ptt-default.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'vox-talkaround-nxdn-ran-only.patch', cwd=tree)
+	# Keep live caller and destination names visible in monitored and Large Text Home layouts (#174).
+	run('git', 'apply', '--binary', PATCH_DIR / 'issue174-home-caller.patch', cwd=tree)
+	# Show M17 RX metadata, preserve scan stops, and expose D-STAR DV slow-data settings.
+	run('git', 'apply', '--binary', PATCH_DIR / 'issue187-m17-rx-metadata.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'scan-dstar-am-ui.patch', cwd=tree)
+	if dstar:
+		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-slow-data-tests.patch', cwd=tree)
+	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'scan-dstar-translations.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'monitor-dmr-voice-without-lc.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'p25-trunk-rx-groups.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'm17-hotspot-voice.patch', cwd=tree)
+	# Retain received D-STAR text/positions and expose monitor toggle / scan skip on short or held keys.
+	run('git', 'apply', '--binary', PATCH_DIR / 'dstar-rx-side-keys.patch', cwd=tree)
+	if dstar:
+		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-rx-integration-tests.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'remove-diagnostic-logging.patch', cwd=tree)
+	# Optional, persistent Classic visual style; no factory assets or codec material.
+	run('git', 'apply', '--binary', PATCH_DIR / 'classic-ui.patch', cwd=tree)
+	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'tools-visible-shortcuts.patch', cwd=tree)
+	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
+	# Chinese text: the four .po catalogs plus the pinyin index, rebased on this stack (the older per-feature patches
+	# were folded in when the author's WIRES-X and Classic UI work landed).
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'zh-data.patch', cwd=tree)
+	# The glyph table is generated (tools/cjkfont.py over the catalogs and tools/cjk_names_zh.txt) and kept as a file:
+	# rebuilding it needs the CJK font, which a release build should not depend on.
+	shutil.copyfile(ROOT / 'integration/fonts/cjk_font_data.c', tree / 'core/ui/cjk_font_data.c')
+	# Pinyin text entry, the APRS frequency the operator types, and the host tests for both.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'pinyin-aprs.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
@@ -451,11 +469,13 @@ def main():
 	if 'aprs' not in disabled:
 		options['APRS_AFSK'] = 'y'
 	# No IP services: the browser CPS and flasher, the serial KISS TNC and the APRS iGate helper (tools/aprs_gate.py)
-	# all run on the programming cable's host link, and its 115200 baud gives about 10 KB/s at best. Passing this on
-	# the command line also leaves CONFIG_NET_PPP off (platform/hrc7000/config.mk), so PPP, TCP, KISS over TCP, mDNS,
-	# TFTP and the DMR IP gateway stay out of the image. APRS itself is untouched: APRS_AFSK, APRS_RX, APRS_DMR and
-	# APRS_IGATE stay on.
-	options['DMR_IP_GATEWAY'] = 'n'
+	# all run on the programming cable's host link, and its 115200 baud gives about 10 KB/s at best. NET_PPP off
+	# (platform/hrc7000/config.mk) leaves no network link, so CONFIG_DMR_IP_GATEWAY resolves to n on its own and PPP,
+	# TCP, KISS over TCP, mDNS, TFTP and the DMR IP gateway stay out of the image. APRS itself is untouched:
+	# APRS_AFSK, APRS_RX, APRS_DMR and APRS_IGATE stay on. DMR_IP_GATEWAY itself is never named on a command line: make
+	# hands such an assignment to the per-board `make print-vars` that tools/boards.py runs, and a board that keeps
+	# NET_PPP on fails its own validation there.
+	options['NET_PPP'] = 'n'
 	options.update({name: 'y' if key in args.with_modules else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
