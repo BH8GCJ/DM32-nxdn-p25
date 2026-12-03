@@ -1,492 +1,76 @@
 diff --git a/boards/dm32/board.c b/boards/dm32/board.c
-index a329d1d..2e3b1d7 100644
+index a329d1d..b6d7df5 100644
 --- a/boards/dm32/board.c
 +++ b/boards/dm32/board.c
-@@ -161,6 +161,9 @@ const board_t board = {
+@@ -161,6 +161,7 @@ const board_t board = {
  	.netif = &hostlink_ppp_netif,	// IPv4 over PPP on the programming cable's UART (docs/spec/ppp.md)
  #endif
  #if CONFIG_GPS
-+#if CONFIG_RTC
 +	.rtc = &hrc_rtc,	// the RTC on I2C2 (docs/spec/hardware-dm32.md 3.3)
-+#endif
  	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
  #endif
  	.system = &hrc_system,
-@@ -302,6 +305,11 @@ static const hrc_bcast_cfg_t bcast_cfg = {
+@@ -302,6 +303,11 @@ static const hrc_bcast_cfg_t bcast_cfg = {
  
  void board_init(void)
  {
-+	// A RTC that never held a valid time starts at the epoch (1970-01-01 00:00) instead of showing nothing, so the
-+	// owner only corrects the hour and minute on a clock that already runs
++	// A RTC that never held a valid time starts at the epoch (1970-01-01 00:00) instead of showing nothing
 +	if (board.rtc != NULL && !board.rtc->valid()) {
 +		board.rtc->set(0, 0, 0, 0);
 +	}
++
  	hrc_flash_spi0_configure(&flash_cfg);
  	lcdbus = xSemaphoreCreateRecursiveMutex();
  	dm32_power.init();
-diff --git a/boards/dm32/config.mk b/boards/dm32/config.mk
-index ec7b1f1..4b05370 100644
---- a/boards/dm32/config.mk
-+++ b/boards/dm32/config.mk
-@@ -1,6 +1,6 @@
- # SPDX-License-Identifier: MIT
- # Copyright (c) 2026 The RadioFoundry Authors
--CONFIG_DIAG ?= n
-+CONFIG_DIAG ?= y
- # DM-32UV feature defaults (config/features.mk lists them all). 880 KB of code space before the codec slot, so RAM is
- # the limit: 211,456 B below the codec's RAM window (boards/dm32/memory.ld, docs/spec/hardware-dm32.md 17.1), the
- # The RTOS heap is included in that region (freertos_board.h). The codec's encoder and decoder share a state block
-diff --git a/boards/dm32/diag_dm32.c b/boards/dm32/diag_dm32.c
-index 986a18e..030d74e 100644
---- a/boards/dm32/diag_dm32.c
-+++ b/boards/dm32/diag_dm32.c
-@@ -10,6 +10,8 @@
- 
- #if CONFIG_DIAG
- 
-+#define RTC_DIAG_VSTAT	0x12u	// RTC_LOAD_VSTAT: bit 0 says the cell kept a valid time
-+
- typedef struct {
- 	char *p, *end;
- } out_t;
-@@ -229,6 +231,84 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
- 		put(&o, on ? " on" : " off");
- 		break;
- 	}
-+#endif
-+#if CONFIG_RTC
-+	case 15: {	// The RTC on I2C2 (platform/hrc7000/rtc.c, hardware-dm32.md 3.3): does the chip answer, is its time valid
-+		if (board.rtc == NULL) {
-+			return false;
-+		}
-+		uint8_t vstat = 0;
-+		if (!board.rtc->get(NULL, NULL, NULL, NULL) || !board.rtc->reg(RTC_DIAG_VSTAT, &vstat)) {
-+			put(&o, "rtc no answer");
-+			break;
-+		}
-+		put(&o, "rtc v");
-+		put_u(&o, vstat & 1u);
-+		break;
-+	}
-+	case 16: {	// The time as the chip holds it, with its day counter
-+		uint8_t h = 0, m = 0, sec = 0;
-+		uint16_t day = 0;
-+		if (board.rtc == NULL || !board.rtc->get(&h, &m, &sec, &day)) {
-+			put(&o, "rtc --:--:--");
-+			break;
-+		}
-+		put(&o, "rtc ");
-+		if (h < 10) {
-+			put(&o, "0");
-+		}
-+		put_u(&o, h);
-+		put(&o, ":");
-+		if (m < 10) {
-+			put(&o, "0");
-+		}
-+		put_u(&o, m);
-+		put(&o, ":");
-+		if (sec < 10) {
-+			put(&o, "0");
-+		}
-+		put_u(&o, sec);
-+		put(&o, " d");
-+		put_u(&o, day);
-+		break;
-+	}
-+	case 17: {	// The chip's raw time registers, for a bench check of the bus
-+		if (board.rtc == NULL || board.rtc->reg == NULL) {
-+			return false;
-+		}
-+		put(&o, "rtc reg");
-+		for (uint8_t r = 0; r <= 4; r++) {
-+			uint8_t v = 0;
-+			if (!board.rtc->reg(r, &v)) {
-+				put(&o, " --");
-+			} else {
-+				put(&o, " ");
-+				put_x(&o, v, 2);
-+			}
-+		}
-+		break;
-+	}
-+	case 18: {	// Who answers on I2C2 at all: the RTC is claimed to be at 0x70, so anything else is news
-+		uint8_t found[8];
-+		bool block = false;
-+		uint8_t n = hrc_i2c2_scan(found, sizeof found, &block);
-+		put(&o, "i2c2 ");
-+		if (!block) {
-+			put(&o, "no block");
-+			break;
-+		}
-+		if (n == 0) {
-+			put(&o, "none");
-+			break;
-+		}
-+		for (uint8_t i = 0; i < n; i++) {
-+			if (i != 0) {
-+				put(&o, ",");
-+			}
-+			put_x(&o, found[i], 2);
-+		}
-+		break;
-+	}
- #endif
- 	default:
- 		return false;
 diff --git a/config/features.mk b/config/features.mk
-index 63c241b..0e9098f 100644
+index 63c241b..46bad2c 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -251,6 +251,10 @@ CONFIG_VIBRATE ?= n
+@@ -250,7 +250,10 @@ CONFIG_VIBRATE ?= n
+ # the GPS receiver: the board's module driver and its NMEA parsing (drivers/gps, platform/*/gps*, CAP_GPS). Off, the
  # radio has no GPS: DMR_GPS, LRRP and APRS send the fixed position when one is set (core/position), else none. Off
  # where the radio has none
++# the RTC the SoC carries (platform/*/rtc*, hal_rtc.h): the strip's clock, kept while the radio is off. Off, the
++# strip shows no time
  CONFIG_GPS ?= y
-+# the clock chip on the SoC's own I2C2 with its backup cell (docs/spec/hardware-dm32.md 3.3): the status
-+# strip's hh:mm and its settings (hal_rtc.h, platform/*/rtc.c). Off, the radio has no clock rows. Off where there is none
 +CONFIG_RTC ?= y
-+FEATURES += RTC
  # air band AM receive: FM channels and the VFO in 108-137 MHz are received in AM, receive only, on radios whose
  # receiver does AM (CAP_AM_RX; needs FM; docs/spec/airband-and-broadcast.md). Off where the receiver can't
  CONFIG_AM_RX ?= $(CONFIG_FM)
+@@ -406,6 +409,7 @@ endif
+ # Tools > RSSI graph: a time history for the tuned receive frequency.
+ CONFIG_RSSI_GRAPH ?= n
+ FEATURES += RSSI_GRAPH
++FEATURES += RTC
+ FEATURES += MONITOR_SCAN CW
+ 
+ # Optional TLE storage and tracking (docs/spec/satellite.md); requires DEBUGLINK.
 diff --git a/core/config.h b/core/config.h
-index e901888..8380c3e 100644
+index e901888..1df827d 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -289,6 +289,9 @@
- #ifndef CONFIG_VIBRATE
- #define CONFIG_VIBRATE			1
+@@ -292,6 +292,9 @@
+ #ifndef CONFIG_GPS
+ #define CONFIG_GPS			1
  #endif
 +#ifndef CONFIG_RTC
 +#define CONFIG_RTC			1
 +#endif
- #ifndef CONFIG_GPS
- #define CONFIG_GPS			1
+ #ifndef CONFIG_AUDIO_PROBE
+ #define CONFIG_AUDIO_PROBE		(CONFIG_DEBUGLINK && CONFIG_DMR)
  #endif
-diff --git a/core/position/position.c b/core/position/position.c
-index 06cdfee..97debd0 100644
---- a/core/position/position.c
-+++ b/core/position/position.c
-@@ -248,6 +248,54 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
- 	return src;
- }
- 
-+// Days from 1970-01-01 to a proleptic Gregorian date (Howard Hinnant's civil_from_days, inverted). Kept here so the
-+// clock and the satellite pass share one calendar.
-+static uint32_t days_from_civil(uint32_t y, uint32_t m, uint32_t d)
-+{
-+	y -= m <= 2u;
-+	uint32_t era = y / 400u;
-+	uint32_t yoe = y - era * 400u;
-+	uint32_t doy = (153u * (m > 2u ? m - 3u : m + 9u) + 2u) / 5u + d - 1u;
-+	uint32_t doe = yoe * 365u + yoe / 4u - yoe / 100u + doy;
-+	return era * 146097u + doe - 719468u;
-+}
-+
-+bool position_utc_clock(int8_t utc_offset, uint8_t *hour, uint8_t *minute, uint8_t *second, uint16_t *day)
-+{
-+	if (hour == NULL || minute == NULL || second == NULL || day == NULL) {
-+		return false;
-+	}
-+	uint32_t date = 0, hms = 0;
-+	if (!position_utc_fields(&date, &hms, hal_millis())) {
-+		return false;
-+	}
-+	uint32_t d = date / 10000u;		// ddmmyy as the sentence carries it
-+	uint32_t mo = date / 100u % 100u;
-+	uint32_t y = date % 100u;
-+	if (d < 1u || d > 31u || mo < 1u || mo > 12u) {
-+		return false;
-+	}
-+	uint32_t secs = (hms / 10000u) * 3600u + (hms / 100u % 100u) * 60u + hms % 100u;
-+	int32_t local = (int32_t)secs + (int32_t)utc_offset * 3600;
-+	int32_t days = (int32_t)days_from_civil(2000u + y, mo, d);
-+	while (local < 0) {
-+		local += 86400;
-+		days--;
-+	}
-+	while (local >= 86400) {
-+		local -= 86400;
-+		days++;
-+	}
-+	if (days < 0 || days > 65535) {
-+		return false;
-+	}
-+	*hour = (uint8_t)(local / 3600);
-+	*minute = (uint8_t)(local / 60 % 60);
-+	*second = (uint8_t)(local % 60);
-+	*day = (uint16_t)days;
-+	return true;
-+}
-+
- bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms)
- {
- 	if (date_ddmmyy == NULL || utc_hms == NULL)
-diff --git a/core/position/position.h b/core/position/position.h
-index 5aaf784..65a81ee 100644
---- a/core/position/position.h
-+++ b/core/position/position.h
-@@ -71,9 +71,11 @@ uint8_t position_fix(position_fix_t *out, uint32_t now_ms);
- #if CONFIG_SATELLITE_TLE
- // For satellite prediction: use the selected source, falling back to an altitude-bearing fixed position
- uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms);
-+#endif
- // Current date and UTC from a fresh GPS or host NMEA stream, independent of the selected coordinate source
- bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms);
--#endif
-+// The same shifted into a local zone, as the clock wants it: hours, minutes, seconds and days since 1970-01-01
-+bool position_utc_clock(int8_t utc_offset, uint8_t *hour, uint8_t *minute, uint8_t *second, uint16_t *day);
- // The same for a DMR report (LRRP), with the ambiguity setting applied; err_m the error estimate in meters, the blur
- // included
- uint8_t position_report(position_fix_t *out, uint32_t *err_m, uint32_t now_ms);
-diff --git a/core/settings/settings.c b/core/settings/settings.c
-index 4e6f8ec..f3d828f 100644
---- a/core/settings/settings.c
-+++ b/core/settings/settings.c
-@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
- _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
- _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
- _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
--_Static_assert(sizeof(settings_t) == 464, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
-+_Static_assert(sizeof(settings_t) == 468, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
- 
- static settings_t live;			// under the quick lock
- static settings_t saved;		// what the newest record holds (or the defaults)
-diff --git a/core/settings/settings.h b/core/settings/settings.h
-index d637c9b..4d231ed 100644
---- a/core/settings/settings.h
-+++ b/core/settings/settings.h
-@@ -274,7 +274,12 @@ typedef struct {
- 	uint8_t rs_fm_mdc_when;	// default FM MDC-1200 PTT timing, zero when off
- 	uint8_t dstar_dprs;	// opt-in position on D-STAR PTT
- 	int8_t p25_tx_offset_steps;	// signed 50 Hz steps, zero on older settings
--	uint8_t reserved_fm_mdc;
-+	// The status strip's clock and figure (appended; was reserved_fm_mdc)
-+	uint8_t clock_on;		// 1: the time in the strip, from the RTC (0 in an older record: no clock)
-+	uint8_t clock_24h;		// 1: 24-hour, 0: 12-hour with A/P where the strip has the room
-+	uint8_t batt_pct_icon;	// 1: the percentage inside the battery icon when it fits
-+	int8_t utc_offset;		// hours the clock runs ahead of UTC, -12..+14 (0 in an older record: UTC)
-+	uint8_t reserved_clock[1];	// keeps the record a multiple of four bytes
- } settings_t;
- 
- // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
-diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index ea0facc..57ba6f6 100644
---- a/core/ui/lang/es.po
-+++ b/core/ui/lang/es.po
-@@ -4657,6 +4657,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
- msgstr "Nombre de canal XL"
- 
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "Reloj"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "Reloj de 24 horas"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "Hora del reloj"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "Minuto del reloj"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "Desfase UTC"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "% de batería en el icono"
-+
- #: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
-diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index d300b2c..b908a2c 100644
---- a/core/ui/lang/fr.po
-+++ b/core/ui/lang/fr.po
-@@ -4657,6 +4657,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
- msgstr "Nom de canal agrandi"
- 
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "Horloge"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "Horloge 24 h"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "Heure de l'horloge"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "Minute de l'horloge"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "Décalage UTC"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "% de batterie dans l'icône"
-+
- #: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
-diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index bff5008..fac4d13 100644
---- a/core/ui/lang/it.po
-+++ b/core/ui/lang/it.po
-@@ -4657,6 +4657,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
- msgstr "Nome canale grande"
- 
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "Orologio"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "Orologio 24 ore"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "Ora dell'orologio"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "Minuto dell'orologio"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "Scostamento UTC"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "% batteria nell'icona"
-+
- #: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
-diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index c97de66..6427119 100644
---- a/core/ui/lang/zh.po
-+++ b/core/ui/lang/zh.po
-@@ -4659,6 +4659,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
- msgstr "大号信道名"
- 
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "时钟"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "24 小时制"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "时钟·小时"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "时钟·分钟"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "UTC 偏移"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "电池百分比入图标"
-+
- #: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 07d3397..938c97e 100644
+index 07d3397..d99a7f0 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2290,7 +2290,8 @@ void ui_app_init(void)
- 					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
- 					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
- 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
--					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE,
-+					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE, UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR,
-+					  UI_SET_CLOCK_MIN, UI_SET_BATT_PCT_ICON, UI_SET_TZ,
- #if CONFIG_SCAN
- 					  UI_SET_SCAN_CHANNEL_NUMBER,
- #endif
-@@ -2414,6 +2415,12 @@ void ui_apply_setting(uint8_t id, int32_t v)
- #endif
- 	case UI_SET_HOME_TEXT_COLOR: ui_st.home_text_color = v >= 0 && v < UI_ACCENT_COUNT ? (uint8_t)v : 0; break;
- 	case UI_SET_HOME_COMPACT_DUAL: ui_st.home_compact_dual = v != 0; break;
-+	case UI_SET_CLOCK: ui_st.clock_on = v != 0; break;
-+	case UI_SET_CLOCK_24H: ui_st.clock_24h = v != 0; break;
-+	case UI_SET_TZ:
-+		ui_st.utc_offset = (int8_t)(v < -12 ? -12 : (v > 14 ? 14 : v));
-+		break;
-+	case UI_SET_BATT_PCT_ICON: ui_st.batt_pct_icon = v != 0; break;
- 	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
- 	case UI_SET_ALIAS_SHOW: ui_st.alias_show = v != 0; break;
- 	case UI_SET_HEAR_ALL_DEFAULT:
-@@ -2924,6 +2931,48 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+@@ -2924,6 +2924,27 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
  #endif
  	ui_svc_poll();
  	ui_svc_keys_poll();
 +#if CONFIG_RTC
-+	// GPS time (CONFIG_GPS): the chip keeps its time on a coin cell the board may not have, so a fresh fix sets it,
-+	// once a minute, when the chip holds nothing or has drifted by a minute. The zone is the owner's, not the
-+	// satellite's: the chip runs local time and the strip shows it as it is.
-+	static uint32_t clock_sync_ms;
-+	if (board.rtc != NULL && (clock_sync_ms == 0u || now_ms - clock_sync_ms >= 60000u)) {
-+		uint8_t gh = 0, gm = 0, gs = 0;
-+		uint16_t gday = 0;
-+		clock_sync_ms = now_ms != 0u ? now_ms : 1u;
-+		if (ui_svc_clock_from_gps(ui_st.utc_offset, &gh, &gm, &gs, &gday)) {
-+			uint8_t h = 0, m = 0, sec = 0;
-+			uint16_t day = 0;
-+			bool held = board.rtc->get(&h, &m, &sec, &day) &&
-+				    (board.rtc->valid == NULL || board.rtc->valid());
-+			if (!held || h != gh || m != gm) {
-+				board.rtc->set(gh, gm, gs, gday);
-+			}
-+		}
-+	}
-+	// The strip's clock: the chip read once a second, not on every frame
++	// The strip's clock: the chip read once a second, not on every frame (docs/spec/hardware-dm32.md 3.3)
 +	static uint32_t clock_read_ms;
-+	if (ui_st.clock_on && board.rtc != NULL) {
++	if (board.rtc != NULL) {
 +		if (now_ms - clock_read_ms >= 1000u || clock_read_ms == 0) {
 +			uint8_t h = 0, m = 0, sec = 0;
 +			clock_read_ms = now_ms;
@@ -502,342 +86,52 @@ index 07d3397..938c97e 100644
 +				ui_dirty();
 +			}
 +		}
-+	} else if (ui_st.clock_valid) {
-+		ui_st.clock_valid = false;
-+		ui_dirty();
 +	}
 +#endif
  #if CONFIG_ZONE_EDIT
  	ui_svc_zone_poll();
  #endif
-diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 5076231..36577f8 100644
---- a/core/ui/ui_menus.c
-+++ b/core/ui/ui_menus.c
-@@ -9214,6 +9214,17 @@ static const set_item_t s_display[] = {
- 		v_style, n_style),
- 	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
- #endif
-+#if CONFIG_RTC
-+	// The status strip's clock: the RTC keeps the time while the radio is off
-+	TOGGLE(TRN(SET_LABEL_CLOCK, "Clock"), "time status bar strip", UI_SET_CLOCK),
-+	TOGGLE(TRN(SET_LABEL_CLOCK_24H, "24-hour clock"), "time format am pm", UI_SET_CLOCK_24H),
-+	NUMBER(TRN(SET_LABEL_CLOCK_HOUR, "Clock hour"), "time set rtc", UI_SET_CLOCK_HOUR, 0, 23, 1, NULL),
-+	NUMBER(TRN(SET_LABEL_CLOCK_MINUTE, "Clock minute"), "time set rtc", UI_SET_CLOCK_MIN, 0, 59, 1, NULL),
-+	// The satellite gives UTC and the owner lives somewhere: this is what the clock is set ahead by when a fix
-+	// carries a time, and what the manual setting above is expressed in
-+	NUMBER(TRN(SET_LABEL_TZ, "UTC offset"), "time zone gps", UI_SET_TZ, -12, 14, 1, NULL),
-+#endif
-+	TOGGLE(TRN(SET_LABEL_BATT_PCT_ICON, "Battery % in the icon"), "percentage gauge power", UI_SET_BATT_PCT_ICON),
- 	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber blink scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
- 	TOGGLE(TRN(SET_LABEL_HOME_ZONE, "Zone name on Home"), "display current zone name", UI_SET_HOME_ZONE),
- #if CONFIG_UI_COLOR
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 0c60c5b..10ff252 100644
+index 0c60c5b..89be5a2 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -730,21 +730,20 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
- 	}
- 	int ty = (ph - f->h + 1) / 2;
- 
--	// Right side, right to left: battery %, battery icon, signal bars, unread messages, lock
-+	// Right side, right to left: the battery against the right edge (its figure inside the icon when Settings >
-+	// Display > Battery % in the icon says so and the room is there), the clock, signal bars, unread messages, lock
- 	sbuf_t b;
- 	int rx = w;
- 	if (!merged) {
- 		color_t bc = sfg;
-+		char pct[6] = "";
- 		if (!s->no_battery) {
--			char pct[6];
- 			sb_init(&b, pct, sizeof pct);
- 			sb_u32(&b, s->battery_pct, 1);
- 			sb_chr(&b, '%');
--			rx -= gfx_text_width(f, pct);
- 			// Settings > Power saving > Low battery warning
- 			uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;
- 			bc = s->battery_pct <= low ? swarn : sfg;
--			gfx_text(f, rx, ty, pct, bc);
- 		}
- 		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
- 		// Leave room for the mode and the lock and unread indicators when they are present.
-@@ -757,20 +756,64 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
- 			bh += 3;
- 		int by = bigger ? (ph - bh) / 2 : ty + f->ascent - bh;
- 		int bw = bh * 2;
--		if (!s->no_battery) {
--			rx -= bw + 2;
-+		// Settings > Display > "Battery % in the icon" replaces the icon with the figure alone: the number is the
-+		// reading, and the drawing stays small enough for the smallest strip
-+		bool only_pct = s->batt_pct_icon && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
-+		if (only_pct) {
-+			gfx_text(f, rx - gfx_text_width(f, pct), ty, pct, bc);
-+			rx -= gfx_text_width(f, pct) + f->w / 2;
-+		} else if (!s->no_battery) {
-+			rx -= bw;	// flush with the right edge: the battery is the strip's last thing
- 			if (factory_ui_enabled())
-                 factory_battery(rx, by, bw, bh, s->battery_pct, sfg, !filled && bc == sfg ? ui_col.rx : bc);
-             else
-                 gfx_icon_battery(rx, by, bw, bh, s->battery_pct, sfg, bc);
-+			rx -= gfx_text_width(f, pct) + 1;	// the figure sits left of the icon
-+			gfx_text(f, rx, ty, pct, bc);
+@@ -771,6 +771,19 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+                            filled ? sfg : ui_col.rx, filled ? ui_col.idle : ui_col.line);
+         else
+             gfx_icon_bars(rx, by - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
++		#if CONFIG_RTC
++		// The time from the RTC (docs/spec/hardware-dm32.md 3.3), to the left of the bars so no cell moves
++		// Narrow strips keep their cells: the clock needs the room the mode and the indicators may want
++		if (s->clock_valid && w >= 200) {
++			char hh[6];
++			sb_init(&b, hh, sizeof hh);
++			sb_u32(&b, s->clock_h, 2);
++			sb_chr(&b, ':');
++			sb_u32(&b, s->clock_m, 2);
++			rx -= gfx_text_width(f, hh) + f->w / 2;
++			gfx_text(f, rx, ty, hh, sfg);
 +		}
-+		bool clock_shown = false;
-+#if CONFIG_RTC
-+		// Settings > Display > Clock: the time in the place the battery used to stand
-+		if (s->clock_on && s->clock_valid) {
-+			clock_shown = true;
-+			char clk[8];
-+			sbuf_t cb;
-+			sb_init(&cb, clk, sizeof clk);
-+			unsigned hh = s->clock_h;
-+			bool pm = false;
-+			if (!s->clock_24h) {
-+				pm = hh >= 12;
-+				hh = hh % 12u;
-+				if (hh == 0) {
-+					hh = 12;
-+				}
-+			} else if (hh < 10) {
-+				sb_chr(&cb, '0');
-+			}
-+			sb_u32(&cb, hh, 1);
-+			sb_chr(&cb, ':');
-+			if (s->clock_m < 10) {
-+				sb_chr(&cb, '0');
-+			}
-+			sb_u32(&cb, s->clock_m, 1);
-+			if (!s->clock_24h && w >= 200) {
-+				sb_chr(&cb, pm ? 'P' : 'A');	// no room for it on a narrow strip
-+			}
-+			rx -= gfx_text_width(f, clk) + f->w;
-+			gfx_text(f, rx, ty, clk, sfg);
-+		}
-+#endif
-+		// With the time shown the strip carries what the owner asked for; four cells of bars beside it squeeze the
-+		// clock to a smaller font or push the battery off, so the bars give way.
-+		if (!clock_shown) {
-+			int sw = bh + 4;
-+			rx -= sw + f->w / 2;
-+			if (factory_ui_enabled())
-+				factory_signal(rx, by - 1, sw, bh + 1, v->rssi_dbm, sfg,
-+					       filled ? sfg : ui_col.rx, filled ? ui_col.idle : ui_col.line);
-+			else
-+				gfx_icon_bars(rx, by - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
- 		}
--		int sw = bh + 4;
--		rx -= sw + f->w / 2;
--        if (factory_ui_enabled())
--            factory_signal(rx, by - 1, sw, bh + 1, v->rssi_dbm, sfg,
--                           filled ? sfg : ui_col.rx, filled ? ui_col.idle : ui_col.line);
--        else
--            gfx_icon_bars(rx, by - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
++		#endif
  	}
  	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
  	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;
 diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
-index ae989d5..6ad5abc 100644
+index ae989d5..d9b05bf 100644
 --- a/core/ui/ui_screens.h
 +++ b/core/ui/ui_screens.h
-@@ -111,6 +111,13 @@ enum { UI_GPS_OFF, UI_GPS_SEARCHING, UI_GPS_FIX };
+@@ -111,6 +111,10 @@ enum { UI_GPS_OFF, UI_GPS_SEARCHING, UI_GPS_FIX };
  typedef struct {
  	uint32_t now_ms;
  	uint8_t battery_pct;
-+	// The strip's clock (Settings > Display): the RTC's time, read once a second by the UI task
-+	bool clock_on;
-+	bool clock_24h;
++#if CONFIG_RTC
 +	bool clock_valid;	// the RTC answered and holds a valid time
-+	uint8_t clock_h, clock_m;
-+	int8_t utc_offset;	// hours the clock runs ahead of UTC (Settings > Display > UTC offset)
-+	bool batt_pct_icon;	// the percentage inside the battery icon when it fits
++	uint8_t clock_h, clock_m;	// what the strip shows
++#endif
  	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
  	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
  	bool entry;			// VFO frequency entry in progress
-diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
-index 3fab2c4..c903ec1 100644
---- a/core/ui/ui_svc.h
-+++ b/core/ui/ui_svc.h
-@@ -286,6 +286,10 @@ bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off
- #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
- bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
- #endif
-+#if CONFIG_RTC
-+// The RTC's time from a fresh fix, in the owner's zone (Settings > Display > UTC offset)
-+bool ui_svc_clock_from_gps(int8_t utc_offset, uint8_t *h, uint8_t *m, uint8_t *sec, uint16_t *day);
-+#endif
- #if CONFIG_SATELLITE_TLE
- uint8_t ui_svc_satellite_count(void);
- bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record);
-@@ -498,6 +502,7 @@ typedef enum {
- 	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
- 	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
- 	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
-+	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_PCT_ICON, UI_SET_TZ,	// the strip (CONFIG_RTC)
- 	UI_SET_DIGITAL_RX_TRIM,	// decoded digital voice level (Settings > Sound), in dB
- 	UI_SET_DMR_REPLAY,	// session-only recording opt-in
- 	UI_SET_SCAN_DELAY_MS,	// Tools > Zone scan speed: wait after a received call
-diff --git a/core/ui/ui_svc_position.c b/core/ui/ui_svc_position.c
-index b1b507c..e353a98 100644
---- a/core/ui/ui_svc_position.c
-+++ b/core/ui/ui_svc_position.c
-@@ -33,6 +33,12 @@ bool ui_svc_position(ui_position_t *out)
- }
- 
- #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
-+// The clock's time from the satellite: the fix carries UTC and the owner's zone turns it into what the chip keeps
-+bool ui_svc_clock_from_gps(int8_t utc_offset, uint8_t *h, uint8_t *m, uint8_t *sec, uint16_t *day)
-+{
-+	return position_utc_clock(utc_offset, h, m, sec, day);
-+}
-+
- bool ui_svc_position_save_gps(void)
- {
- 	return board_has_gps() && position_save_gps(hal_millis());
-diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
-index be93904..2620fdc 100644
---- a/core/ui/ui_svc_storage.c
-+++ b/core/ui/ui_svc_storage.c
-@@ -325,6 +325,26 @@ int32_t ui_svc_setting_get(uint8_t id)
- 	case UI_SET_HOME_TEXT_COLOR:
- 		settings_read(&st);
- 		return st.home_text_color < UI_ACCENT_COUNT ? st.home_text_color : UI_ACCENT_DEFAULT;
-+	case UI_SET_CLOCK:
-+		settings_read(&st);
-+		return st.clock_on == 1;
-+	case UI_SET_CLOCK_24H:
-+		settings_read(&st);
-+		return st.clock_24h != 0;	// 0 or an older record: 24-hour
-+	case UI_SET_BATT_PCT_ICON:
-+		settings_read(&st);
-+		return st.batt_pct_icon == 1;
-+	case UI_SET_TZ:
-+		settings_read(&st);
-+		return (int16_t)st.utc_offset;
-+	case UI_SET_CLOCK_HOUR:
-+	case UI_SET_CLOCK_MIN: {
-+		uint8_t h = 0, m = 0, sec = 0;
-+		if (board.rtc != NULL && board.rtc->get(&h, &m, &sec, NULL)) {
-+			return id == UI_SET_CLOCK_HOUR ? h : m;
-+		}
-+		return 0;
-+	}
- 	case UI_SET_THEME:
- 		settings_read(&st);
- 		return settings_theme(&st);
-@@ -604,6 +624,47 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
- 		st->home_text_color = (uint8_t)clamp16(value, 0, UI_ACCENT_COUNT - 1);
- 		settings_end(hal_millis());
- 		return true;
-+	case UI_SET_CLOCK:
-+		st = settings_begin();
-+		st->clock_on = value != 0;
-+		st->clock_24h = value != 0 && st->clock_24h == SETTINGS_UNSET8 ? 1 : st->clock_24h;
-+		settings_end(hal_millis());
-+		return true;
-+	case UI_SET_CLOCK_24H:
-+		st = settings_begin();
-+		st->clock_24h = value != 0;
-+		settings_end(hal_millis());
-+		return true;
-+	case UI_SET_BATT_PCT_ICON:
-+		st = settings_begin();
-+		st->batt_pct_icon = value != 0;
-+		settings_end(hal_millis());
-+		return true;
-+	case UI_SET_TZ:
-+		st = settings_begin();
-+		st->utc_offset = (int8_t)(value < -12 ? -12 : (value > 14 ? 14 : value));
-+		settings_end(hal_millis());
-+		return true;
-+	case UI_SET_CLOCK_HOUR:
-+	case UI_SET_CLOCK_MIN: {
-+		uint8_t h = 0, m = 0, sec = 0;
-+		uint16_t day = 0;
-+		if (board.rtc == NULL) {
-+			return false;
-+		}
-+		// A chip whose time was never set reads nothing: the owner is setting it now, so the day starts at
-+		// zero and only the write has to succeed.
-+		if (!board.rtc->get(&h, &m, &sec, &day)) {
-+			day = 0;
-+		}
-+		if (id == UI_SET_CLOCK_HOUR) {
-+			h = (uint8_t)clamp16(value, 0, 23);
-+		} else {
-+			m = (uint8_t)clamp16(value, 0, 59);
-+		}
-+		// The UI task reads the chip once a second, so the strip follows from here on its own
-+		return board.rtc->set(h, m, 0, day);
-+	}
- 	case UI_SET_THEME:
- 	case UI_SET_ACCENT:
- 	case UI_SET_STRIP:
-diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
-index 686022e..e7ea30d 100644
---- a/core/ui/ui_svc_stub.c
-+++ b/core/ui/ui_svc_stub.c
-@@ -131,6 +131,11 @@ WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
- #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
- WEAK bool ui_svc_position_save_gps(void) { return false; }
- #endif
-+WEAK bool ui_svc_clock_from_gps(int8_t utc_offset, uint8_t *h, uint8_t *m, uint8_t *sec, uint16_t *day)
-+{
-+	(void)utc_offset; (void)h; (void)m; (void)sec; (void)day;
-+	return false;
-+}
- #if CONFIG_SATELLITE_TLE
- WEAK uint8_t ui_svc_satellite_count(void) { return 0; }
- WEAK bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record)
-diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index 7a41866..6f657c4 100644
---- a/docs/spec/settings-store.md
-+++ b/docs/spec/settings-store.md
-@@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
- ### 2.1 Pages
- 
- `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
--`SETTINGS_PAGES` is the number its size needs (2 now, 464 bytes); the page field allows 16 (3776 bytes). Each page is
-+`SETTINGS_PAGES` is the number its size needs (2 now, 468 bytes); the page field allows 16 (3776 bytes). Each page is
- a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
- 
- | Rule | Why |
-diff --git a/docs/spec/ui.md b/docs/spec/ui.md
-index be3c0c4..1dc3782 100644
---- a/docs/spec/ui.md
-+++ b/docs/spec/ui.md
-@@ -469,7 +469,13 @@ stays for a call being played.
- 
- Small displays (under 200 px tall) merge a screen's title into the status strip: the state pill shows only when not
- idle, the bars and the battery (icon and percent) give way, so the title is centered across the whole row; the lock
--and the unread count stay. Home shows the battery, and the low battery banner warns on any screen. On a radio without
-+and the unread count stay. Home shows the battery, and the low battery banner warns on any screen. With Settings > Display > Clock on, a radio
-+with a clock chip (`board.rtc`) draws the time where the battery icon was (the icon sits at the right edge, the
-+percentage text to its left, or inside it with Battery % in the icon) and the signal bars give way to it: a strip
-+cell is taken in the order unread, lock, clock, bars, battery. The clock is read once a second, shown as `hh:mm`
-+(`h:mm` and an `A` or `P` only from 200 px wide), and takes its time from the chip; `position_utc_clock()` turns a
-+fresh GPS fix's UTC into the owner's zone (Settings > Display > UTC offset, -12..14 hours) as days since
-+1970-01-01, and `ui_app_tick` writes that into the chip once a minute when the chip holds no valid time or differs. On a radio without
- a battery, `CAP_NO_BATTERY`, the battery is drawn nowhere, and Tools > Battery, Settings > Power saving > Battery saver and Low battery warning are left
- out of their lists, so the other Tools rows move up), and only the name part of the title is
- shortened with a middle ellipsis (the prefix stays whole: "Quick COUNTY DMR", not "Quick ..tions").
-diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
-index dd02795..f9708e4 100644
---- a/docs/user/17-settings.md
-+++ b/docs/user/17-settings.md
-@@ -71,6 +71,11 @@ Some settings are on the menu before the feature behind them exists, or don't ap
- | Scan channel number | On, Off | On | Shows the number before the name on Home during a zone scan. Turn it off to give the name more space. | Scan builds |
- | Home text color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | Changes the Home foreground without replacing transmit, receive or warning colors. The display adjusts the tint for the chosen background. | Color screens |
- | Hide second watch pane | On, Off | Off | Home shows the selected channel and the DUAL or DW indicator. Both channels remain in the watch. | Dual watch builds |
-+| Clock | On, Off | Off | The status line shows the time from the radio's clock chip, in place of the battery icon. The signal bars give way to it. | Works where the radio has a clock chip |
-+| 24-hour clock | On, Off | On | 24-hour time, or 12-hour with A or P on a screen wide enough for it | As Clock |
-+| Clock hour, Clock minute | Clock hour 0 to 23, Clock minute 0 to 59 | 0:00 | Sets the clock by hand. A GPS fix sets it too, in the zone below. | As Clock |
-+| UTC offset | -12 to 14 | 0 | The hours your local time is ahead of UTC. A GPS fix carries UTC, so this turns it into the time the clock keeps. | As Clock |
-+| Battery % in the icon | On, Off | Off | The battery percentage replaces the battery icon; the icon is drawn at the right edge either way | Works |
- | Status LEDs | Default, Scan amber, Off | Default | Gives an amber blink while a zone or VFO scan is searching, or turns the indicators off | Works |
- | Hint row | On, Off | On | The bottom line with key hints | Works |
- | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
 diff --git a/hal/board.h b/hal/board.h
-index a6909de..8eb61c4 100644
+index a6909de..ca385f8 100644
 --- a/hal/board.h
 +++ b/hal/board.h
 @@ -22,6 +22,7 @@
@@ -852,7 +146,7 @@ index a6909de..8eb61c4 100644
  	const hal_baseband_t *baseband;
  	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built
  	const hal_gps_t *gps;
-+	// Optional: the clock kept while the radio is off (hal_rtc.h); NULL on a board without one
++	// Optional: the RTC (hal_rtc.h); NULL when the board has none
 +	const hal_rtc_t *rtc;
  	// Optional: a second receiver, so dual watch hears both channels at once (hal_rx2.h); NULL on one-receiver radios
  	const hal_rx2_t *rx2;
@@ -886,7 +180,7 @@ index 0000000..f0c891a
 +
 +#endif
 diff --git a/platform/hrc7000/platform.h b/platform/hrc7000/platform.h
-index 6ef1b6f..e7c032c 100644
+index 6ef1b6f..3f4ea8a 100644
 --- a/platform/hrc7000/platform.h
 +++ b/platform/hrc7000/platform.h
 @@ -12,6 +12,7 @@
@@ -897,16 +191,11 @@ index 6ef1b6f..e7c032c 100644
  
  #define REG32(a)		(*(volatile uint32_t *)(uintptr_t)(a))
  
-@@ -405,6 +406,12 @@ typedef struct {
+@@ -405,6 +406,7 @@ typedef struct {
  	uint32_t txd_mux_clear;	// UART TXD to an ATGM336H command input; 0 for a receive-only board
  } hrc_gps_cfg_t;
  void hrc_gps_init(const hrc_gps_cfg_t *cfg);
-+extern const hal_rtc_t hrc_rtc;
-+#if CONFIG_DIAG
-+// Bench probe on the same bus (platform/hrc7000/rtc.c): who answers, and whether the block itself comes up
-+uint8_t hrc_i2c2_scan(uint8_t *found, uint8_t max, bool *peripheral);
-+bool hrc_i2c2_peek(uint8_t addr, uint8_t off, uint8_t *value);
-+#endif	// board_t.rtc: the clock on I2C2, kept by its cell while the radio is off
++extern const hal_rtc_t hrc_rtc;	// board_t.rtc: the RTC on I2C2 (docs/spec/hardware-dm32.md 3.3)
  extern const hal_gps_t hrc_gps;	// board_t.gps: once heard, the module's power follows the setting
  
  #endif
@@ -1162,16 +451,16 @@ index 0000000..377ca7e
 +
 +#endif	// CONFIG_RTC
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 347d655..b8e348a 100644
+index 347d655..df36ad6 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -437,6 +437,46 @@ static uint8_t p_battery(void) { return battery; }
- static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
- static hal_power_t power = { .battery_pct = p_battery };
+@@ -479,10 +479,45 @@ static const hal_radio_t tone_radio = { .rx_tone_test = r_rx_tone_test };
+ // The broadcast receiver (the "bcast" token): the UI needs its frequency range and tuning grid
+ static const hal_bcast_t fm_broadcast = { .lo_khz = 65000, .hi_khz = 108000, .grid_khz = 50 };
  
-+// The RTC (the "clock:hh:mm" token): the UI reads it once a second, the clock rows write it
++// The RTC (the "clock:hh:mm" script token): the UI reads it once a second
 +static uint8_t rtc_h = 12, rtc_m = 34, rtc_s = 0;
-+static bool rtc_valid = true, rtc_answers = true;
++static bool rtc_answers = true;
 +static bool r_get(uint8_t *hour, uint8_t *minute, uint8_t *second, uint16_t *day)
 +{
 +	if (!rtc_answers) {
@@ -1189,88 +478,74 @@ index 347d655..b8e348a 100644
 +	rtc_h = hour;
 +	rtc_m = minute;
 +	rtc_s = second;
-+	rtc_valid = true;
 +	return true;
 +}
-+static bool r_valid(void) { return rtc_valid; }
++static bool r_valid(void) { return true; }
 +static bool r_reg(uint8_t reg, uint8_t *value)
 +{
-+	if (!rtc_answers) {
-+		return false;
-+	}
 +	switch (reg) {
 +	case 0: *value = rtc_s; break;
 +	case 1: *value = rtc_m; break;
 +	case 2: *value = rtc_h; break;
-+	case 12: *value = rtc_valid ? 1 : 0; break;
 +	default: return false;
 +	}
 +	return true;
 +}
 +static const hal_rtc_t sim_rtc = { .get = r_get, .set = r_set, .valid = r_valid, .reg = r_reg };
 +
- // The air band receive only, as on radios that have it (docs/spec/airband-and-broadcast.md 3.2)
- static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true },
- 				{ 108000000, 136000000, false } };
-@@ -482,7 +522,7 @@ static const hal_bcast_t fm_broadcast = { .lo_khz = 65000, .hi_khz = 108000, .gr
  board_t board = {
  	.name = "Simulator", .bands = bands, .band_count = 3, .rx_ext_on = &rx_ext_on,
  	.power_count = 9, .power_names = power_names,
 -	.power_default = 4, .display = &disp, .power = &power, .afsk = &afsk, .vocoder = &vocoder,
-+	.power_default = 4, .display = &disp, .power = &power, .rtc = &sim_rtc, .afsk = &afsk, .vocoder = &vocoder,
++	.power_default = 4, .display = &disp, .power = &power, .afsk = &afsk, .vocoder = &vocoder, .rtc = &sim_rtc,
  };
  
  #if CONFIG_DMR_CRC_DIAG
-@@ -4428,6 +4468,37 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4428,6 +4463,20 @@ static bool run_token(char *t, char *err, size_t len)
  	}
  	if (strcmp(t, "expect") == 0 && arg != NULL)
  		return check(arg, err, len);
-+	if (strcmp(t, "clock") == 0 && arg != NULL) {	// "clock:12:34" or "clock:15:07,12h": the time and the strip's format
++	if (strcmp(t, "clock") == 0 && arg != NULL) {	// "clock:12:34": the time the chip holds
 +		unsigned h = 0, m = 0;
-+		char fmt[8] = "";
-+		if (sscanf(arg, "%u:%u,%7s", &h, &m, fmt) < 2 || h > 23 || m > 59)
-+			return false;
-+		rtc_h = (uint8_t)h;
-+		rtc_m = (uint8_t)m;
-+		rtc_s = 0;
-+		rtc_valid = true;
-+		ui_svc_setting_set(UI_SET_CLOCK, 1);
-+		ui_svc_setting_set(UI_SET_CLOCK_24H, strcmp(fmt, "12h") != 0);
-+		ui_apply_setting(UI_SET_CLOCK, 1);
-+		ui_apply_setting(UI_SET_CLOCK_24H, strcmp(fmt, "12h") != 0);
-+		changed();
-+		advance(100);
-+		return true;
++		if (sscanf(arg, "%u:%u", &h, &m) == 2 && h < 24 && m < 60) {
++			rtc_h = (uint8_t)h;
++			rtc_m = (uint8_t)m;
++			rtc_answers = true;
++			return true;
++		}
++		return false;
 +	}
-+	if (strcmp(t, "clockbad") == 0) {	// the chip answers but holds no valid time
-+		rtc_valid = false;
-+		ui_svc_setting_set(UI_SET_CLOCK, 1);
-+		changed();
-+		advance(100);
-+		return true;
-+	}
-+	if (strcmp(t, "battpct") == 0 && arg != NULL) {	// "battpct:icon": the figure inside the icon
-+		ui_svc_setting_set(UI_SET_BATT_PCT_ICON, strcmp(arg, "icon") == 0);
-+		ui_apply_setting(UI_SET_BATT_PCT_ICON, strcmp(arg, "icon") == 0);
-+		changed();
-+		advance(100);
++	if (strcmp(t, "clockbad") == 0) {	// the chip does not answer
++		rtc_answers = false;
 +		return true;
 +	}
  	return press(t, false, err, len);
  }
  
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 5544544..f7b28ec 100644
+index 5544544..fce030a 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -101,6 +101,10 @@ static const flow_t flows[] = {
- 	{ "YSF call page: the caller, the DG-ID and the signal", "dlmode:ysf", "ysfrx:K1ABC",
- 	  "screen=home shows=K1ABC shows=DG-ID shows=dBm", 0, false },
- #if CONFIG_DSTAR
-+	// Settings > Display > Clock and Battery % in the icon (Status strip, docs/spec/ui.md)
-+	{ "Home shows the clock where the battery was", "clock:12:34", "", "screen=home shows=12:34", 0, false },
-+	{ "The clock can be 12-hour", "clock:15:07,12h", "", "screen=home shows=3:07", 0, false },
-+	{ "The chip holding no time leaves no clock", "clockbad", "", "screen=home", 0, false },
- 	{ "D-STAR call page: the caller and the text it carries", "dstar dlmode:dstar",
- 	  "dstarmessage:HELLO_THERE", "screen=home shows=N0CALL shows=HELLO_THERE", 0, false },
- #endif
+@@ -74,6 +74,12 @@ typedef struct {
+ #define TALK_BACK	"ok 7 3 down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
+ #define BCAST_881	"bcast ok 4 up ok 0 8 8 1 ok"
+ 
++// The RTC's clock needs the room a wide strip has: the narrow ones keep their cells
++static const flow_t flows_rtc[] = {
++	{ "Home shows the time from the RTC", "clock:12:34 wait:1100", "", "screen=home shows=12:34", 0, false },
++	{ "A chip that does not answer shows no time", "clockbad wait:1100", "", "screen=home hides=12:34", 0, false },
++};
++
+ static const flow_t flows[] = {
+ 	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
+ 	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
+@@ -2850,6 +2856,9 @@ static void m17_metadata_checks(void)
+ 		printf("FAIL M17 large text metadata: %s\n", err); fails++;
+ 	} else printf("# PASS M17 large text metadata\n");
+ #if CONFIG_P25
++	for (size_t i = 0; i < sizeof flows_rtc / sizeof flows_rtc[0]; i++) {
++		run_flow(&flows_rtc[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
++	}
+ 	for (size_t i = 0; i < sizeof flows_recent / sizeof flows_recent[0]; i++) {
+ 		run_flow(&flows_recent[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K DM-1701");
+ 		run_flow(&flows_recent[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
