@@ -325,6 +325,9 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'm17-hash-address.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-dtmf-gnss-home-frequency.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-gps-bds-default.patch', cwd=tree)
+	# The RTC the HR_C7000 carries (CONFIG_RTC): the DM-32UV's clock in the status strip, set by a GPS fix in
+	# the owner's zone, read and written over the chip's internal I2C2; diagnostics read the chip and the bus
+	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'rtc-strip-clock.patch', cwd=tree)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
