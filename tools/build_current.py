@@ -350,6 +350,9 @@ def prepare(tree, dstar=False):
 	# 'portrait_calls' has no caller left once the DMR portrait TX is off: the guard above only narrowed the build
 	# that warned, so remove the function ('a definition takes the guard of its callers', and it has none).
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'portrait-calls-unused.patch', cwd=tree)
+	# A message of your own from the Messages screen: a DMR ID typed there, the text kept under the presets until it is
+	# sent, and "New APRS message" always there so an APRS message can be started without a station heard.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'msg-compose.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
