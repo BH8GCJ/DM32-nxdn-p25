@@ -1,8 +1,6 @@
-diff --git a/boards/dm32/board.c b/boards/dm32/board.c
-index a329d1d..b6d7df5 100644
 --- a/boards/dm32/board.c
 +++ b/boards/dm32/board.c
-@@ -161,6 +161,7 @@ const board_t board = {
+@@ -161,6 +161,7 @@
  	.netif = &hostlink_ppp_netif,	// IPv4 over PPP on the programming cable's UART (docs/spec/ppp.md)
  #endif
  #if CONFIG_GPS
@@ -10,7 +8,7 @@ index a329d1d..b6d7df5 100644
  	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
  #endif
  	.system = &hrc_system,
-@@ -302,6 +303,11 @@ static const hrc_bcast_cfg_t bcast_cfg = {
+@@ -302,6 +303,11 @@
  
  void board_init(void)
  {
@@ -22,11 +20,9 @@ index a329d1d..b6d7df5 100644
  	hrc_flash_spi0_configure(&flash_cfg);
  	lcdbus = xSemaphoreCreateRecursiveMutex();
  	dm32_power.init();
-diff --git a/config/features.mk b/config/features.mk
-index 63c241b..46bad2c 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -250,7 +250,10 @@ CONFIG_VIBRATE ?= n
+@@ -250,7 +250,10 @@
  # the GPS receiver: the board's module driver and its NMEA parsing (drivers/gps, platform/*/gps*, CAP_GPS). Off, the
  # radio has no GPS: DMR_GPS, LRRP and APRS send the fixed position when one is set (core/position), else none. Off
  # where the radio has none
@@ -37,7 +33,7 @@ index 63c241b..46bad2c 100644
  # air band AM receive: FM channels and the VFO in 108-137 MHz are received in AM, receive only, on radios whose
  # receiver does AM (CAP_AM_RX; needs FM; docs/spec/airband-and-broadcast.md). Off where the receiver can't
  CONFIG_AM_RX ?= $(CONFIG_FM)
-@@ -406,6 +409,7 @@ endif
+@@ -406,6 +409,7 @@
  # Tools > RSSI graph: a time history for the tuned receive frequency.
  CONFIG_RSSI_GRAPH ?= n
  FEATURES += RSSI_GRAPH
@@ -45,8 +41,6 @@ index 63c241b..46bad2c 100644
  FEATURES += MONITOR_SCAN CW
  
  # Optional TLE storage and tracking (docs/spec/satellite.md); requires DEBUGLINK.
-diff --git a/core/config.h b/core/config.h
-index e901888..1df827d 100644
 --- a/core/config.h
 +++ b/core/config.h
 @@ -292,6 +292,9 @@
@@ -59,18 +53,184 @@ index e901888..1df827d 100644
  #ifndef CONFIG_AUDIO_PROBE
  #define CONFIG_AUDIO_PROBE		(CONFIG_DEBUGLINK && CONFIG_DMR)
  #endif
-diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 07d3397..d99a7f0 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -29,7 +29,7 @@
+ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+-_Static_assert(sizeof(settings_t) == 464, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 468, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+@@ -68,6 +68,7 @@
+ 	s->vfo2_cc = 1;
+ 	s->vfo2_ts = 1;
+ 	s->satellite_index = SETTINGS_UNSET8;
++	s->clock_on = 1;		// the strip showed the time before Settings > Display had the option
+ 	s->power_levels = board.power_count;
+ }
+ 
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -275,6 +275,9 @@
+ 	uint8_t dstar_dprs;	// opt-in position on D-STAR PTT
+ 	int8_t p25_tx_offset_steps;	// signed 50 Hz steps, zero on older settings
+ 	uint8_t reserved_fm_mdc;
++	uint8_t clock_on;	// 1: the status strip shows the RTC's time; on in the defaults, as it showed before the option
++	uint8_t clock_12h;	// 1: h:mm with A or P; 0, and an older record, is 24-hour hh:mm
++	uint8_t reserved_clock[2];	// keeps settings_t a multiple of 4 bytes
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -4688,6 +4688,26 @@
+ msgstr "Idioma/Language"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK"
++msgid "Clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_24H"
++msgid "24-hour clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_HOUR"
++msgid "Clock hour"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_MINUTE"
++msgid "Clock minute"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_REPLY_WINDOW"
+ msgid "Reply window"
+ msgstr "Ventana resp"
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -4688,6 +4688,26 @@
+ msgstr "Langue / Language"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK"
++msgid "Clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_24H"
++msgid "24-hour clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_HOUR"
++msgid "Clock hour"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_MINUTE"
++msgid "Clock minute"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_REPLY_WINDOW"
+ msgid "Reply window"
+ msgstr "Fenêtre de réponse"
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -4688,6 +4688,26 @@
+ msgstr "Lingua/Language"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK"
++msgid "Clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_24H"
++msgid "24-hour clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_HOUR"
++msgid "Clock hour"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_MINUTE"
++msgid "Clock minute"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_REPLY_WINDOW"
+ msgid "Reply window"
+ msgstr "Finestra risposta"
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -4690,6 +4690,26 @@
+ msgstr "语言"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK"
++msgid "Clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_24H"
++msgid "24-hour clock"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_HOUR"
++msgid "Clock hour"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_CLOCK_MINUTE"
++msgid "Clock minute"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_REPLY_WINDOW"
+ msgid "Reply window"
+ msgstr "回复窗口"
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2924,6 +2924,27 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+@@ -2291,6 +2291,9 @@
+ 					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
+ 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
+ 					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE,
++#if CONFIG_RTC
++					  UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN,
++#endif
+ #if CONFIG_SCAN
+ 					  UI_SET_SCAN_CHANNEL_NUMBER,
+ #endif
+@@ -2409,6 +2412,10 @@
+ 	case UI_SET_HINTS: ui_st.hints = v != 0; break;
+ 	case UI_SET_LARGE_TEXT: ui_st.large_text = v != 0; break;
+ 	case UI_SET_HOME_ZONE: ui_st.home_no_zone = v == 0; break;
++#if CONFIG_RTC
++	case UI_SET_CLOCK: ui_st.clock_on = v != 0; break;
++	case UI_SET_CLOCK_24H: ui_st.clock_24h = v != 0; break;
++#endif
+ #if CONFIG_SCAN
+ 	case UI_SET_SCAN_CHANNEL_NUMBER: ui_st.home_no_scan_number = v == 0; break;
+ #endif
+@@ -2924,6 +2931,27 @@
  #endif
  	ui_svc_poll();
  	ui_svc_keys_poll();
 +#if CONFIG_RTC
 +	// The strip's clock: the chip read once a second, not on every frame (docs/spec/hardware-dm32.md 3.3)
 +	static uint32_t clock_read_ms;
-+	if (board.rtc != NULL) {
++	if (ui_st.clock_on && board.rtc != NULL) {
 +		if (now_ms - clock_read_ms >= 1000u || clock_read_ms == 0) {
 +			uint8_t h = 0, m = 0, sec = 0;
 +			clock_read_ms = now_ms;
@@ -91,23 +251,51 @@ index 07d3397..d99a7f0 100644
  #if CONFIG_ZONE_EDIT
  	ui_svc_zone_poll();
  #endif
-diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 0c60c5b..89be5a2 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9226,9 +9226,15 @@
+ 	TOGGLE(TRN(SET_LABEL_SCAN_CHANNEL_NUMBER, "Scan channel number"), "hide prefix zone scan name",
+ 		UI_SET_SCAN_CHANNEL_NUMBER),
+ #endif
+-	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
+-	// can't read the English
++	// Its search words are "language" in other languages, for a user who can't read the English
+ 	ACTION(TRN(SET_LABEL_LANGUAGE, "Language"), "idioma langue sprache lingua taal jezyk", SA_LANGUAGE),
++#if CONFIG_RTC
++	// The status strip's clock: the RTC keeps the time while the radio is off (docs/spec/hardware-dm32.md 3.3)
++	TOGGLE(TRN(SET_LABEL_CLOCK, "Clock"), "time status bar strip", UI_SET_CLOCK),
++	TOGGLE(TRN(SET_LABEL_CLOCK_24H, "24-hour clock"), "time format am pm", UI_SET_CLOCK_24H),
++	NUMBER(TRN(SET_LABEL_CLOCK_HOUR, "Clock hour"), "time set rtc", UI_SET_CLOCK_HOUR, 0, 23, 1, NULL),
++	NUMBER(TRN(SET_LABEL_CLOCK_MINUTE, "Clock minute"), "time set rtc", UI_SET_CLOCK_MIN, 0, 59, 1, NULL),
++#endif
+ };
+ static const set_item_t s_talk[] = {
+ 	NUMBER(TRN(SET_LABEL_REPLY_WINDOW, "Reply window"), NULL, UI_SET_REPLY_S, 0, 30, 1, " s"),
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -771,6 +771,19 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+@@ -771,6 +771,29 @@
                             filled ? sfg : ui_col.rx, filled ? ui_col.idle : ui_col.line);
          else
              gfx_icon_bars(rx, by - 1, sw, bh + 1, 4, rssi_bars(v->rssi_dbm), sfg, filled ? ui_col.idle : ui_col.line);
 +		#if CONFIG_RTC
 +		// The time from the RTC (docs/spec/hardware-dm32.md 3.3), to the left of the bars so no cell moves
 +		// Narrow strips keep their cells: the clock needs the room the mode and the indicators may want
-+		if (s->clock_valid && w >= 200) {
-+			char hh[6];
++		if (s->clock_on && s->clock_valid && w >= 200) {
++			char hh[8];
++			unsigned h = s->clock_h;
++			bool pm = false;
++			if (!s->clock_24h) {
++				pm = h >= 12;
++				h %= 12;
++				if (h == 0)
++					h = 12;
++			}
 +			sb_init(&b, hh, sizeof hh);
-+			sb_u32(&b, s->clock_h, 2);
++			sb_u32(&b, h, s->clock_24h ? 2 : 1);
 +			sb_chr(&b, ':');
 +			sb_u32(&b, s->clock_m, 2);
++			if (!s->clock_24h)
++				sb_chr(&b, pm ? 'P' : 'A');
 +			rx -= gfx_text_width(f, hh) + f->w / 2;
 +			gfx_text(f, rx, ty, hh, sfg);
 +		}
@@ -115,23 +303,106 @@ index 0c60c5b..89be5a2 100644
  	}
  	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
  	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;
-diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
-index ae989d5..d9b05bf 100644
 --- a/core/ui/ui_screens.h
 +++ b/core/ui/ui_screens.h
-@@ -111,6 +111,10 @@ enum { UI_GPS_OFF, UI_GPS_SEARCHING, UI_GPS_FIX };
+@@ -111,6 +111,12 @@
  typedef struct {
  	uint32_t now_ms;
  	uint8_t battery_pct;
 +#if CONFIG_RTC
 +	bool clock_valid;	// the RTC answered and holds a valid time
 +	uint8_t clock_h, clock_m;	// what the strip shows
++	bool clock_on;		// the settings' switch for the strip's clock
++	bool clock_24h;		// 1: hh:mm; 0: the 12-hour h:mm with A or P
 +#endif
  	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
  	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
  	bool entry;			// VFO frequency entry in progress
-diff --git a/hal/board.h b/hal/board.h
-index a6909de..ca385f8 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -507,6 +507,8 @@
+ 	UI_SET_FM_MDC_WHEN, UI_SET_DSTAR_DPRS,
+ 	UI_SET_VOX_LEVEL, UI_SET_VOX_TAIL_MS,
+ 	UI_SET_P25_TX_OFFSET,
++	UI_SET_CLOCK, UI_SET_CLOCK_24H,	// the status strip's clock from the RTC (CONFIG_RTC): on, 24-hour form
++	UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN,	// the RTC's own time, written through board.rtc
+ 	UI_SET_COUNT
+ } ui_setting_t;
+ 
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -484,6 +484,19 @@
+ 		       id == UI_SET_POS_FIXED_LON ? pc.fix_lon : pc.dmr_gps;
+ 	}
+ #endif
++	case UI_SET_CLOCK:
++		settings_read(&st);
++		return st.clock_on != 0;
++	case UI_SET_CLOCK_24H:
++		settings_read(&st);
++		return st.clock_12h == 0;	// the row says "24-hour clock": on unless the record chose the 12-hour form
++	case UI_SET_CLOCK_HOUR:
++	case UI_SET_CLOCK_MIN: {
++		uint8_t h = 0, m = 0, sec = 0;
++		if (board.rtc == NULL || board.rtc->get == NULL || !board.rtc->get(&h, &m, &sec, NULL))
++			return 0;
++		return id == UI_SET_CLOCK_HOUR ? h : m;
++	}
+ 	default:
+ 		return ui_svc_ram_get(id);
+ 	}
+@@ -885,6 +898,32 @@
+ 		return true;
+ 	}
+ #endif
++	case UI_SET_CLOCK:
++		st = settings_begin();
++		st->clock_on = value != 0;
++		settings_end(hal_millis());
++		return true;
++	case UI_SET_CLOCK_24H:
++		st = settings_begin();
++		st->clock_12h = value == 0;
++		settings_end(hal_millis());
++		return true;
++	case UI_SET_CLOCK_HOUR:
++	case UI_SET_CLOCK_MIN: {
++		if (board.rtc == NULL || board.rtc->set == NULL)
++			return false;
++		uint8_t h = 0, m = 0, sec = 0;
++		uint16_t day = 0;
++		// The chip keeps the day counter: only a time it did not keep validly starts from day 0
++		if (board.rtc->get == NULL || !board.rtc->get(&h, &m, &sec, &day) ||
++		    (board.rtc->valid != NULL && !board.rtc->valid()))
++			h = m = 0, day = 0;
++		if (id == UI_SET_CLOCK_HOUR)
++			h = (uint8_t)clamp16(value, 0, 23);
++		else
++			m = (uint8_t)clamp16(value, 0, 59);
++		return board.rtc->set(h, m, 0, day);
++	}
+ 	default:
+ 		return ui_svc_ram_set(id, value);
+ 	}
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -76,7 +76,7 @@
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (2 now, 464 bytes); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (2 now, 468 bytes); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+@@ -177,6 +177,7 @@
+ | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
+ | talk permit style | The appended `rs_permit_style` byte lets the owner pick a chirp or three beeps across modes. Zero keeps each mode's original behavior. The existing flags still store talk-permit enable and FM roger beep. |
+ | visual style | Page 1: `classic_style` uses the first byte reserved after the VFO digital settings. Zero uses the build's default style. One uses RadioFoundry styling and boot artwork. Two uses the centered Home layout with RadioFoundry boot artwork. The appended byte `home_name_first` is 1 for a larger channel name on Pink Home, 0 for the default frequency emphasis. Older records read 0. |
++| clock | Appended after `reserved_fm_mdc`: `clock_on` (1 = the status strip shows the RTC's time; the defaults keep it on, as the strip showed it before the option, so a record from before these fields does too) and `clock_12h` (1 = h:mm with A or P; 0 and an older record = 24-hour hh:mm). Settings > Display > Clock sets them; its Clock hour and Clock minute rows write the RTC ([hardware-dm32.md](hardware-dm32.md) 3.3), not the settings |
+ 
+ All of these are still layout 1: they were appended before any firmware with the settings store shipped. Page 0
+ is full: its later fields went into reserved bytes where 0 already meant
 --- a/hal/board.h
 +++ b/hal/board.h
 @@ -22,6 +22,7 @@
@@ -142,7 +413,7 @@ index a6909de..ca385f8 100644
  #include "hal_afsk.h"
  #include "hal_air.h"
  #include "hal_baseband.h"
-@@ -143,6 +144,8 @@ typedef struct {
+@@ -143,6 +144,8 @@
  	const hal_baseband_t *baseband;
  	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built
  	const hal_gps_t *gps;
@@ -151,10 +422,7 @@ index a6909de..ca385f8 100644
  	// Optional: a second receiver, so dual watch hears both channels at once (hal_rx2.h); NULL on one-receiver radios
  	const hal_rx2_t *rx2;
  	// Optional: bench access to the radio's RF chip registers (the debug link's CHIP_REG, docs/spec/debuglink.md
-diff --git a/hal/hal_rtc.h b/hal/hal_rtc.h
-new file mode 100644
-index 0000000..f0c891a
---- /dev/null
+--- a/hal/hal_rtc.h
 +++ b/hal/hal_rtc.h
 @@ -0,0 +1,22 @@
 +// SPDX-License-Identifier: MIT
@@ -179,8 +447,6 @@ index 0000000..f0c891a
 +} hal_rtc_t;
 +
 +#endif
-diff --git a/platform/hrc7000/platform.h b/platform/hrc7000/platform.h
-index 6ef1b6f..3f4ea8a 100644
 --- a/platform/hrc7000/platform.h
 +++ b/platform/hrc7000/platform.h
 @@ -12,6 +12,7 @@
@@ -191,7 +457,7 @@ index 6ef1b6f..3f4ea8a 100644
  
  #define REG32(a)		(*(volatile uint32_t *)(uintptr_t)(a))
  
-@@ -405,6 +406,7 @@ typedef struct {
+@@ -405,6 +406,7 @@
  	uint32_t txd_mux_clear;	// UART TXD to an ATGM336H command input; 0 for a receive-only board
  } hrc_gps_cfg_t;
  void hrc_gps_init(const hrc_gps_cfg_t *cfg);
@@ -199,10 +465,7 @@ index 6ef1b6f..3f4ea8a 100644
  extern const hal_gps_t hrc_gps;	// board_t.gps: once heard, the module's power follows the setting
  
  #endif
-diff --git a/platform/hrc7000/rtc.c b/platform/hrc7000/rtc.c
-new file mode 100644
-index 0000000..377ca7e
---- /dev/null
+--- a/platform/hrc7000/rtc.c
 +++ b/platform/hrc7000/rtc.c
 @@ -0,0 +1,245 @@
 +// SPDX-License-Identifier: MIT
@@ -450,11 +713,9 @@ index 0000000..377ca7e
 +};
 +
 +#endif	// CONFIG_RTC
-diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 347d655..df36ad6 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -479,10 +479,45 @@ static const hal_radio_t tone_radio = { .rx_tone_test = r_rx_tone_test };
+@@ -479,10 +479,45 @@
  // The broadcast receiver (the "bcast" token): the UI needs its frequency range and tuning grid
  static const hal_bcast_t fm_broadcast = { .lo_khz = 65000, .hi_khz = 108000, .grid_khz = 50 };
  
@@ -501,7 +762,43 @@ index 347d655..df36ad6 100644
  };
  
  #if CONFIG_DMR_CRC_DIAG
-@@ -4428,6 +4463,20 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -778,6 +813,10 @@
+ 	if (id == UI_SET_DMR_REPLAY)
+ 		return view.dmr.replay_enabled;
+ #endif
++#if CONFIG_RTC
++	if (id == UI_SET_CLOCK_24H)	// the record keeps the 12-hour form; the row is "24-hour clock"
++		return sim_late[id - UI_SET_RAM_COUNT] == 0;
++#endif
+ 	return id >= UI_SET_RAM_COUNT && id < UI_SET_COUNT ? sim_late[id - UI_SET_RAM_COUNT] : ui_svc_ram_get(id);
+ }
+ 
+@@ -789,6 +828,12 @@
+ #endif
+ 	if (id == UI_SET_VFO_SCAN_LOW || id == UI_SET_VFO_SCAN_HIGH)
+ 		return true;	// ui_svc_apply updates the radio-owned value
++#if CONFIG_RTC
++	if (id == UI_SET_CLOCK_24H) {	// the record keeps the 12-hour form, so the row's value is its opposite
++		sim_late[id - UI_SET_RAM_COUNT] = value == 0;
++		return true;
++	}
++#endif
+ 	if (id < UI_SET_RAM_COUNT || id >= UI_SET_COUNT)
+ 		return ui_svc_ram_set(id, value);
+ 	sim_late[id - UI_SET_RAM_COUNT] = value;
+@@ -3171,6 +3216,11 @@
+ 	memset(&crash_sim, 0, sizeof crash_sim);
+ 	memset(&zs_sim, 0, sizeof zs_sim);
+ 	ptt_blocked = false;
++#if CONFIG_RTC
++	// sim_late outlives a flow; the clock rows start off so a flow can turn them on the way a user does
++	sim_late[UI_SET_CLOCK - UI_SET_RAM_COUNT] = 0;
++	sim_late[UI_SET_CLOCK_24H - UI_SET_RAM_COUNT] = 0;
++#endif
+ 	ui_app_init();
+ 	presses = 0;
+ 	advance(200);
+@@ -4428,6 +4478,20 @@
  	}
  	if (strcmp(t, "expect") == 0 && arg != NULL)
  		return check(arg, err, len);
@@ -522,30 +819,102 @@ index 347d655..df36ad6 100644
  	return press(t, false, err, len);
  }
  
-diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 5544544..fce030a 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -74,6 +74,12 @@ typedef struct {
+@@ -74,6 +74,36 @@
  #define TALK_BACK	"ok 7 3 down down down down down down down down down ok long:back quick 7 ctx 3 5 ok "	// on, and A 3 / B 5
  #define BCAST_881	"bcast ok 4 up ok 0 8 8 1 ok"
  
++// Settings > Display ends with the clock's rows (ui_menus.c) and "up" from the first row wraps to the last, so
++// Language and Scan channel number are five and six presses away from the top instead of one and two
++#if CONFIG_RTC
++#define LANG_UPS	"up up up up up"
++#define SCAN_ROW_UPS	"up up up up up up"
++#else
++#define LANG_UPS	"up"
++#define SCAN_ROW_UPS	"up up"
++#endif
++
 +// The RTC's clock needs the room a wide strip has: the narrow ones keep their cells
++#if CONFIG_UI_COLOR && CONFIG_M17 && CONFIG_P25 && CONFIG_RTC
 +static const flow_t flows_rtc[] = {
-+	{ "Home shows the time from the RTC", "clock:12:34 wait:1100", "", "screen=home shows=12:34", 0, false },
-+	{ "A chip that does not answer shows no time", "clockbad wait:1100", "", "screen=home hides=12:34", 0, false },
++	{ "Home shows the time from the RTC", "clock:12:34", "ok 7 2 up up up up ok long:back wait:1100",
++	  "screen=home shows=12:34", 9, false },
++	{ "A chip that does not answer shows no time", "clockbad", "ok 7 2 up up up up ok long:back wait:1100",
++	  "screen=home hides=12:34", 9, false },
 +};
++
++// The clock's rows sit at the end of Settings > Display: the strip's switch, its form, and the two that write the RTC
++static const flow_t flows_clock[] = {
++	{ "S the Clock row shows the RTC's time", "clock:12:34", "ok 7 2 up up up up ok long:back wait:1100",
++	  "screen=home shows=12:34", 9, false },
++	{ "S the 24-hour row turns the time 12-hour", "clock:09:05", "ok 7 2 up up up up ok down ok long:back wait:1100",
++	  "screen=home shows=9:05A", 11, false },
++	{ "S the Clock row off keeps the strip clear", "clock:12:34", "ok 7 2 up up up up ok ok long:back wait:1100",
++	  "screen=home hides=12:34", 10, false },
++};
++#endif
 +
  static const flow_t flows[] = {
  	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
  	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
-@@ -2850,6 +2856,9 @@ static void m17_metadata_checks(void)
+@@ -313,7 +343,7 @@
+ 	  "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok long:back ok 2 ok up",
+ 	  "screen=compose shows=HI", 23, false },
+ #if CONFIG_LANG_ES
+-	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
++	{ "6 preset sends in selected language", "ok 7 2 " LANG_UPS " ok down ok long:back", "5 6 3 ctx 3 down ok",
+ 	  "sent=1 text=En_camino", 7, false },
+ #endif
+ 	{ "7 read message, banner up", "msg:9991234,Meet_at_the_north_lot", "ctx", "screen=message", 1, false },
+@@ -463,18 +493,18 @@
+ 	{ "S backlight tests: OK to the rate", "ok 7 up ok down down down ok", "ok ok", "shows=PWM_rate", 2, false },
+ 	{ "S backlight tests: BACK leaves", "ok 7 up ok down down down ok", "back", "screen=group", 1, false },
+ #endif
+-	// Settings > Display > Language, the last row (i18n.h; set78 = UI_SET_LANGUAGE, 'e' << 8 | 's' = 25971 Spanish,
+-	// 'e' << 8 | 'n' = 25966 English picked; 0 never picked)
+-	{ "S language list", "", "ok 7 2 up ok", "screen=language shows=English", 5, false },
++	// Settings > Display > Language, just before the clock's rows (i18n.h; set78 = UI_SET_LANGUAGE,
++	// 'e' << 8 | 's' = 25971 Spanish, 'e' << 8 | 'n' = 25966 English picked; 0 never picked)
++	{ "S language list", "", "ok 7 2 " LANG_UPS " ok", "screen=language shows=English", 9, false },
+ #if CONFIG_LANG_ES
+-	{ "S language: Spanish", "", "ok 7 2 up ok down ok", "set78=25971 screen=group shows=Idioma", 7, false },
++	{ "S language: Spanish", "", "ok 7 2 " LANG_UPS " ok down ok", "set78=25971 screen=group shows=Idioma", 11, false },
+ 	// A long banner title breaks before the station's name, also at a name that holds the word (" de ")
+-	{ "S language: a banner keeps the name whole", "ok 7 2 up ok down ok back back back", "privcall:9991500,Maria_de_la_Cruz",
++	{ "S language: a banner keeps the name whole", "ok 7 2 " LANG_UPS " ok down ok back back back", "privcall:9991500,Maria_de_la_Cruz",
+ 	  "shows=Llamada_privada shows=Maria_de_la_Cruz", 0, false },
+-	{ "S language: back to English", "ok 7 2 up ok down ok", "ok up ok", "set78=25966 shows=Language", 3, false },
++	{ "S language: back to English", "ok 7 2 " LANG_UPS " ok down ok", "ok up ok", "set78=25966 shows=Language", 3, false },
+ #else
+-	{ "S language not in this build: dimmed", "", "ok 7 2 up ok down ok",
+-	  "set78=0 toast=Not_in_this_build screen=language", 7, false },
++	{ "S language not in this build: dimmed", "", "ok 7 2 " LANG_UPS " ok down ok",
++	  "set78=0 toast=Not_in_this_build screen=language", 11, false },
+ #endif
+ #if CONFIG_BCAST_FM
+ 	{ "S FM broadcast step on a radio with the receiver", "bcast", "ok 7 3 down down down down", "shows=FM_broadcast_step",
+@@ -2467,7 +2497,7 @@
+ 			continue;
+ 		}
+ 		int name_height = sim_text_height(name);
+-		if (!sim_run("back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
++		if (!sim_run("back ok 7 2 " SCAN_ROW_UPS " expect:focus=Scan_channel_number ok long:back wait:2000",
+ 			     error, sizeof error) || ui_svc_setting_get(UI_SET_SCAN_CHANNEL_NUMBER) != 0 ||
+ 		    !sim_run("reboot expect:scanning=0", error, sizeof error) || !sim_text_height(number) ||
+ 		    !sim_run("scankey expect:scanning=1 expect:shows=SCAN", error, sizeof error) ||
+@@ -2850,6 +2880,14 @@
  		printf("FAIL M17 large text metadata: %s\n", err); fails++;
  	} else printf("# PASS M17 large text metadata\n");
  #if CONFIG_P25
++#if CONFIG_RTC
 +	for (size_t i = 0; i < sizeof flows_rtc / sizeof flows_rtc[0]; i++) {
 +		run_flow(&flows_rtc[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
 +	}
++	for (size_t i = 0; i < sizeof flows_clock / sizeof flows_clock[0]; i++) {
++		run_flow(&flows_clock[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
++	}
++#endif
  	for (size_t i = 0; i < sizeof flows_recent / sizeof flows_recent[0]; i++) {
  		run_flow(&flows_recent[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K DM-1701");
  		run_flow(&flows_recent[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
