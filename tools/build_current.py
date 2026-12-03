@@ -379,6 +379,9 @@ def prepare(tree, dstar=False):
 	# Every digital mode opens the call page DMR has (who calls, where it goes, the signal), from one drawing code
 	# and each mode's own fields: the P25/YSF pages only showed a call the strip did not fit.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'call-page-all-modes.patch', cwd=tree)
+	# The DM-32UV names its power levels in watts and ramps the PA on the calibration rows (upstream #1049): five
+	# levels, 500 mW to 8 W UHF / 9 W VHF, the lowest a fixed drive over the PA's turn-on
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'dm32-power-watts.patch', cwd=tree)
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
