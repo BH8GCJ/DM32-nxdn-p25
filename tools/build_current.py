@@ -347,6 +347,9 @@ def prepare(tree, dstar=False):
 	# Text messages outside Latin-1: the radio's text is UTF-8, and TMS, ETSI IP text and short data text carry it
 	# as UTF-16 (short data only when the text is not Latin-1).
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'sms-utf8.patch', cwd=tree)
+	# 'portrait_calls' has no caller left once the DMR portrait TX is off: the guard above only narrowed the build
+	# that warned, so remove the function ('a definition takes the guard of its callers', and it has none).
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'portrait-calls-unused.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
