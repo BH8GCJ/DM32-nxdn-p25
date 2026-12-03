@@ -344,6 +344,9 @@ def prepare(tree, dstar=False):
 	# Home's P25 activity list: the calls heard on the channel, as the DMR Home screen already lists them, and its
 	# uiFlowTest flows.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'p25-home-recent.patch', cwd=tree)
+	# Text messages outside Latin-1: the radio's text is UTF-8, and TMS, ETSI IP text and short data text carry it
+	# as UTF-16 (short data only when the text is not Latin-1).
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'sms-utf8.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
