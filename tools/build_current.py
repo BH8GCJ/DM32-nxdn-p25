@@ -332,7 +332,9 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'remove-diagnostic-logging.patch', cwd=tree)
 	# Optional, persistent Classic visual style; no factory assets or codec material.
 	run('git', 'apply', '--binary', PATCH_DIR / 'classic-ui.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'classic-ui-multimode-followup.patch', cwd=tree)
+	# Fuzz: the Classic UI follow-up descends into draw_home, where this fork's Chinese text and P25 activity list
+	# moved the lines it quotes, and git apply -C2 refuses what patch -F3 places.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'classic-ui-multimode-followup.patch', cwd=tree)
 	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'tools-visible-shortcuts.patch', cwd=tree)
 	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'dec02-radio-cps.patch', cwd=tree)
 	# M17 RX: the high-fidelity integer Codec 2 3200 decoder (CONFIG_M17_HIFI_DEC, on with M17), not the fixed-point

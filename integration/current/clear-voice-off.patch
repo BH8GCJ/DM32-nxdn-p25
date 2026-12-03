@@ -1,23 +1,23 @@
 --- a/core/ui/ui_dual.c
 +++ b/core/ui/ui_dual.c
-@@ -53,7 +53,7 @@
+@@ -63,7 +63,7 @@
  // quick settings show it (its changes for now included) while the receiver is on the other one
  typedef struct {
  	bool valid;
--	bool vfo, temporary, am, vox_on, tx_voice_lock, tx_voice_clear;
-+	bool vfo, temporary, am, vox_on, tx_voice_lock;
+-	bool vfo, temporary, am, vfo_am, vox_on, tx_voice_lock, tx_voice_clear;
++	bool vfo, temporary, am, vfo_am, vox_on, tx_voice_lock;
  	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
  	char zone_name[CODEPLUG_NAME_LEN + 1];
  	channel_t ch;
-@@ -248,7 +248,6 @@
- #endif
- 	p->rx_hz = ch.rx_hz;
+@@ -292,7 +292,6 @@
+ 	p->tx_hz = ch.rx_only ? 0 : ch.tx_hz;
+ 	p->power = s->valid ? s->power : ch.power == CODEPLUG_POWER_DEFAULT ? board.power_default : ch.power;
  	p->tx_voice_lock = s->valid && s->tx_voice_lock;
 -	p->tx_voice_clear = s->valid && s->tx_voice_clear;
  	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17 ||
  	    p->mode == RADIO_MODE_DSTAR)
  		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
-@@ -297,7 +296,7 @@
+@@ -352,7 +351,7 @@
  {
  	snap_t *s = &snap[i];
  	bool was = s->valid;
@@ -26,7 +26,7 @@
  	uint8_t power = s->power;
  	static channel_t ch;
  	ch = s->ch;
-@@ -322,7 +321,6 @@
+@@ -378,7 +377,6 @@
  	s->squelch = v->squelch;
  	if (v->state != RS_TX) {
  		s->tx_voice_lock = ui_voice_lock_for_tx(v);
@@ -34,7 +34,7 @@
  	}
  #if CONFIG_DMR
  	s->active = v->dmr.active;
-@@ -350,7 +348,7 @@
+@@ -406,7 +404,7 @@
  	if (target != s->target_id || ts != s->ts)
  		refill[i] = true;
  #endif
@@ -43,7 +43,7 @@
  	    memcmp(&ch, &s->ch, sizeof ch) != 0)
  		refill[i] = true;
  }
-@@ -1017,7 +1015,7 @@
+@@ -1074,7 +1072,7 @@
  	cp_serial = codeplug_serial();
  	for (uint8_t i = 0; i < 2; i++) {
  		snap[i].tx_voice_lock = d->pane[i].tx_voice_lock = false;

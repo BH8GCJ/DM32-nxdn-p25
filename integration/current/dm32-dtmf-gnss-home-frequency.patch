@@ -86,7 +86,7 @@ index 5aae201e2c321fb65494b0709b112dbabf517fe4..ad9c33a32ca91a09c89c6bd37c2759aa
  	if (v->ch.mode == RADIO_MODE_DMR) {
  		sb_str(&b, TR(WHY_DMR_NOT_IN_BUILD, "DMR: not in this build"));
  		c = ui_col.warn;
-@@ -1802,15 +1803,19 @@ static void draw_talk(const radio_view_t *v, bool label_first)
+@@ -1819,18 +1819,22 @@
  		sb_str(&b, v->m17.talk);	// the same for M17 ("ALL": broadcast)
  #endif
  	} else {
@@ -103,6 +103,9 @@ index 5aae201e2c321fb65494b0709b112dbabf517fe4..ad9c33a32ca91a09c89c6bd37c2759aa
 +		sb_freq(&b, hz);
  		sb_str(&b, TEXT_ALT_CLOSE);
  	}
+ 	// A Chinese target name uses the 16 px font: the 12x24 Latin font would dwarf its ASCII ("TG 91")
+ 	if (wide_text(buf))
+ 		f = L->small;
 -	// Too wide: shorter text, never a smaller font
 -	int icon_w = gfx_text_width(f, GLYPH_ARROW);
 +	// The arrow identifies a talk destination. The RX frequency has no PTT marker.
