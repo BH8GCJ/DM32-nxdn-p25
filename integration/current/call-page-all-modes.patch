@@ -1,0 +1,255 @@
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3013,6 +3013,155 @@
+ }
+ #endif
+ 
++static const char *home_hint(const radio_view_t *v, const ui_state_t *s);
++
++// What a call heard on a mode other than DMR says: who calls, where it goes, and the mode's own detail. A field a
++// mode does not have stays empty and the page draws what is there, so every mode shows the page DMR has.
++typedef struct {
++	char title[40];		// the destination, as the top line shows it
++	char caller[40];	// who calls
++	char dst[48];		// where the call goes, or the mode's detail
++	char extra[48];		// what the mode carries besides: a D-STAR message
++	const char *why;	// why the call is not heard, else NULL
++	bool enc;		// the call is protected
++} call_page_t;
++
++static call_page_t home_page;	// the UI task's stack is tight: one page, not one per call
++
++#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
++static bool call_page_text(const radio_view_t *v, const ui_state_t *s, call_page_t *t)
++{
++	sbuf_t b;
++
++	memset(t, 0, sizeof *t);
++#if CONFIG_AIR
++	air_call_t c;
++
++	// Digital monitor keeps the strip: it shows the access code it heard and every call that passes, not one page
++	if (v->dmr.hear_all)
++		return false;
++	if (air_call(v, &c)) {
++		sb_init(&b, t->caller, sizeof t->caller);
++		if (c.name[0])
++			sb_str(&b, c.name);
++		else {
++			sb_str(&b, "ID ");
++			sb_u32(&b, c.src, 1);
++		}
++		sb_init(&b, t->title, sizeof t->title);
++		sb_air_dst(&b, &c, s->label_first);
++		sb_init(&b, t->dst, sizeof t->dst);
++		sb_air_dst(&b, &c, s->label_first);
++		if (!c.played)	// the caller's ID stays: it is read before the call decides to play
++			t->why = c.enc ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") :
++				TR(CALL_WHY_OTHER_TG, "Other TG: not played");
++		t->enc = c.enc;
++		return true;
++	}
++#else
++	(void)s;
++#endif
++#if CONFIG_YSF
++	if (v->ch.mode == RADIO_MODE_YSF && (v->ysf.flags & RADIO_YSF_RX) != 0) {
++		sb_init(&b, t->caller, sizeof t->caller);
++		sb_str(&b, v->ysf.src);
++		sb_init(&b, t->title, sizeof t->title);
++		sb_str(&b, v->ysf.dest);
++		sb_init(&b, t->dst, sizeof t->dst);
++		sb_str(&b, "DG-ID ");
++		sb_u32(&b, v->ysf.dgid, 1);
++		if ((v->ysf.flags & RADIO_YSF_PLAYED) == 0)
++			t->why = TR(CALL_WHY_OTHER_TG, "Other TG: not played");
++		return true;
++	}
++#endif
++#if CONFIG_M17
++	if (v->ch.mode == RADIO_MODE_M17 && (v->m17.flags & RADIO_M17_RX) != 0) {
++		sb_init(&b, t->caller, sizeof t->caller);
++		sb_str(&b, v->m17.src);
++		sb_init(&b, t->title, sizeof t->title);
++		sb_str(&b, v->m17.dst);
++		sb_init(&b, t->dst, sizeof t->dst);
++		sb_str(&b, "CAN ");
++		sb_u32(&b, v->m17.can, 1);
++		sb_str(&b, " " GLYPH_ARROW " ");
++		sb_str(&b, v->m17.dst);
++		if ((v->m17.flags & RADIO_M17_PLAYED) == 0)
++			t->why = TR(CALL_WHY_OTHER_TG, "Other TG: not played");
++		return true;
++	}
++#endif
++#if CONFIG_DSTAR
++	if (v->ch.mode == RADIO_MODE_DSTAR && v->dstar.rx) {
++		sb_init(&b, t->caller, sizeof t->caller);
++		sb_str(&b, v->dstar.source);
++		sb_init(&b, t->title, sizeof t->title);
++		sb_str(&b, v->dstar.destination);
++		sb_init(&b, t->dst, sizeof t->dst);
++		sb_str(&b, v->dstar.source);
++		sb_str(&b, " " GLYPH_ARROW " ");
++		sb_str(&b, v->dstar.destination);
++		sb_init(&b, t->extra, sizeof t->extra);
++		sb_str(&b, v->dstar.message);	// the text it carries, where the activity strip showed it
++		if (!v->dstar.played)
++			t->why = TR(CALL_WHY_OTHER_TG, "Other TG: not played");
++		return true;
++	}
++#endif
++	(void)v;
++	return false;
++}
++
++// The page DMR shows while a call is heard, for every other digital mode: the caller large, where the call goes,
++// the signal, and the calls heard on this channel when the panel has the room for the list.
++static void draw_call_page(const radio_view_t *v, const ui_state_t *s)
++{
++	const ui_layout_t *L = &ui_layout;
++	int w = gfx_width();
++	char buf[64], fit[48];
++	sbuf_t b;
++	call_page_t *t = &home_page;
++
++	if (!call_page_text(v, s, t))
++		return;
++	gfx_clear(ui_col.bg);
++	int y = ui_draw_top(v, s, NULL, t->title[0] != '\0' ? t->title : NULL) + 1;
++	// Tall panels show the receive frequency above the caller, as the DMR page does.
++	if (w >= 200 && gfx_height() >= 300) {
++		sb_init(&b, buf, sizeof buf);
++		sb_freq(&b, v->ch.rx_hz);
++		sb_str(&b, " MHz");
++		const font_t *freq = gfx_text_width(L->large, buf) <= w ? L->large : L->medium;
++		y = call_line(freq, y, buf, ui_col.rx) + 2;
++	}
++	const int room = w - (t->enc ? voice_lock_width(L->small) : 0);
++	const font_t *big = gfx_text_width(L->large, t->caller) <= room ? L->large :
++		gfx_text_width(L->medium, t->caller) <= room ? L->medium : L->small;
++	gfx_text_fit(big, t->caller, w - (t->enc ? voice_lock_width(big) : 0), fit, sizeof fit);
++	y = call_line_marked(big, y, fit, t->why != NULL ? ui_col.warn : ui_col.fg, t->enc);
++	if (t->dst[0] != '\0')
++		y = call_line(L->small, y, t->dst, ui_col.fg);
++	if (t->why != NULL && y + L->small->h <= L->hint_y)	// the reason under the target, never instead of it
++		y = call_line(L->small, y, t->why, ui_col.warn);
++	if (t->extra[0] != '\0' && y + L->small->h <= L->hint_y)
++		y = call_line(L->small, y, t->extra, ui_col.fg);
++	if (y + L->small->h <= L->hint_y) {
++		sb_init(&b, buf, sizeof buf);
++		sb_i32(&b, v->rssi_dbm);
++		sb_str(&b, " dBm");
++		int tw = gfx_text_width(L->small, buf);
++		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
++		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, v->rssi_dbm);
++		y += L->small->h + 2;
++	}
++	if (w >= 200 && gfx_height() >= 300 && y + 2 + L->small->h <= L->hint_y) {
++		gfx_hline(0, y, w, ui_col.line);
++		draw_recent_mode(v, s, y + 2, v->ch.mode);
++	}
++	ui_draw_hint(home_hint(v, s), false);
++}
++#endif
++
+ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ {
+ 	const ui_layout_t *L = &ui_layout;
+@@ -3764,8 +3913,23 @@
+ 	}
+ #if CONFIG_DMR
+ 	ui_st_dmr_off = s->dmr_off;
++#endif
++#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
++	// A call being heard opens its own page, on every digital mode: who calls, where the call goes, the signal. DMR
++	// draws it from its own fields, the rest from theirs.
++	bool page = false;
++#if CONFIG_DMR
+ 	if (v->state == RS_RX && v->ch.mode == RADIO_MODE_DMR && v->dmr.active && !v->hotspot &&
+-	    (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER)) {
++	    (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER))
++		page = true;
++#endif
++#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
++	if (!page) {
++		page = call_page_text(v, s, &home_page);
++	}
++#endif
++#if CONFIG_DMR
++	if (page && v->ch.mode == RADIO_MODE_DMR) {
+ 		draw_dmr_call(v, s);
+ 		ui_draw_banner(s);
+ 		if (s->toast != NULL)
+@@ -3773,6 +3937,17 @@
+ 		return;
+ 	}
+ #endif
++#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
++	if (page) {
++		draw_call_page(v, s);
++		ui_draw_banner(s);
++		if (s->toast != NULL)
++			ui_draw_hint(s->toast, true);
++		return;
++	}
++#endif
++	(void)page;
++#endif
+ 	gfx_clear(ui_col.bg);
+ 	ui_draw_top(v, s, NULL, NULL);
+ 	if (s->large_text) {
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -84,8 +84,12 @@
+ - While a VFO frequency is being typed in dual watch, its selected pane shows the digits and blanks for the remaining
+   places in place of the old frequency, including on Large text Home. The other pane keeps its frequency. Back removes
+   a digit; OK or # tunes the selected pane.
+-- The DMR RX screen shows the destination in its title (for example, "TG 91", "Private to you" or "Private to Joe
+-  Smith"). A talker alias takes two lines when it needs them.
++- A call being heard opens the call page on every digital mode, DMR, P25, NXDN, YSF, M17 and D-STAR: the caller
++  large, the destination as its title (for example, "TG 91", "Private to you" or "Private to Joe Smith"), the
++  destination and the mode's own detail, then the signal. A talker alias takes two lines when it needs them. DMR
++  adds its receive frequency and the calls heard on the channel; the others show what their mode carries, as the
++  DG-ID of a YSF call, the CAN of an M17 call and the text of a D-STAR call. Digital monitor keeps the strip
++  instead, because it shows every call that passes and the access code it heard.
+ - During voice PTT on single-channel Home, FM, DMR, P25, NXDN and YSF share the same screen. It shows the TX state,
+   elapsed time and any timeout, the destination, the mode's details and the transmit power. A private DMR call
+   keeps its contact name on the destination line and identifies the private call in the details. "ENC" indicates
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -95,6 +95,13 @@
+ 	  "mode=ysf vfo=1 screen=home shows=YSF hides=FM", 0, false },
+ 	{ "YSF caller on Home", "dlmode:ysf ysfrx:K1ABC", "", "screen=home shows=K1ABC", 0, false },
+ 	{ "YSF call ended", "dlmode:ysf ysfrx:K1ABC", "ysfrxend", "screen=home", 0, false },
++	// Every digital mode opens the call page DMR has: who calls, where it goes, the signal
++	{ "YSF call page: the caller, the DG-ID and the signal", "dlmode:ysf", "ysfrx:K1ABC",
++	  "screen=home shows=K1ABC shows=DG-ID shows=dBm", 0, false },
++#if CONFIG_DSTAR
++	{ "D-STAR call page: the caller and the text it carries", "dstar dlmode:dstar",
++	  "dstarmessage:HELLO_THERE", "screen=home shows=N0CALL shows=HELLO_THERE", 0, false },
++#endif
+ 	{ "YSF Quick: two-digit DG-ID 99", "dlmode:ysf", "quick 2 9 9 ok", "screen=quick shows=DG-ID aircode=99 temporary=1", 5, false },
+ 	{ "YSF Quick: DG-ID 00", "dlmode:ysf", "quick 2 0 0 ok", "screen=quick shows=00 aircode=0 temporary=1", 5, false },
+ 	{ "YSF WIRES-X: enter a five-digit room ID", "vfokey quick 4 4 back wait:4000", "quick 9 down ok 0 0 0 1 4 ok",
+@@ -141,10 +148,18 @@
+ 	  "screen=home shows=County", 0, false },
+ 	{ "P25 home: a unit call to a stored contact", "dlmode:p25", "p25rx:3101234,3105555,u airdst:Joe",
+ 	  "shows=Private_to_Joe hides=3105555", 0, false },
+-	{ "P25 home: encrypted", "dlmode:p25", "p25rx:3101234,7,e", "shows=Encrypted:_not_played hides=ID_3101234", 0,
++	// The call page has a line for the reason, so the caller's ID stays beside it
++	{ "P25 home: encrypted", "dlmode:p25", "p25rx:3101234,7,e", "shows=Encrypted:_not_played shows=ID_3101234",
++	  0, false },
++	{ "P25 home: lock with decrypted voice", "dlmode:p25", "p25rx:3101234,7,a", "markbefore=ID_3101234 hides=Encrypted:", 0,
+ 	  false },
+-	{ "P25 home: lock with decrypted voice", "dlmode:p25", "p25rx:3101234,7,a", "markbefore=AES hides=Encrypted:", 0, false },
+ 	{ "P25 home: another talk group", "dlmode:p25", "p25rx:3101234,7,o", "shows=Other_TG:_not_played", 0, false },
++	{ "NXDN call page: the caller and the target", "dlmode:nxdn", "nxdnrx:15,3100",
++	  "screen=home shows=ID_15 shows=TG_3100 shows=dBm", 0, false },
++#if CONFIG_M17
++	{ "M17 call page: the caller, the CAN and the target", "dlmode:m17", "m17rx:N0CALL,M17TEST,5",
++	  "screen=home shows=N0CALL shows=CAN_5 shows=M17TEST", 0, false },
++#endif
+ 	{ "P25 home: the call ends", "dlmode:p25 p25rx:3101234,7", "p25rxend", "screen=home hides=ID_3101234", 0, false },
+ 	{ "P25 Recent keeps the caller after the call", "dlmode:p25 p25rx:3101234,7 p25rxend", "ok 3",
+ 	  "screen=recent shows=3101234 shows=TG_7", 2, false },

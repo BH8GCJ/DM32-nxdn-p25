@@ -356,6 +356,9 @@ def prepare(tree, dstar=False):
 	# The strip marks encryption only: the clear-voice square that issue53-clear-voice.patch put after the mode is gone,
 	# and the ID composer's title no longer repeats the "To" its prefix already says.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'clear-voice-off.patch', cwd=tree)
+	# Every digital mode opens the call page DMR has (who calls, where it goes, the signal), from one drawing code
+	# and each mode's own fields: the P25/YSF pages only showed a call the strip did not fit.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'call-page-all-modes.patch', cwd=tree)
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
