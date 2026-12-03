@@ -382,6 +382,9 @@ def prepare(tree, dstar=False):
 	# The DM-32UV names its power levels in watts and ramps the PA on the calibration rows (upstream #1049): five
 	# levels, 500 mW to 8 W UHF / 9 W VHF, the lowest a fixed drive over the PA's turn-on
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'dm32-power-watts.patch', cwd=tree)
+	# The status strip has a clock: the RTC on I2C2 (the DM-32UV carries one on a coin cell), the battery figure
+	# inside its icon when the owner wants it, and the icon flush right.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'rtc-strip-clock.patch', cwd=tree)
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
