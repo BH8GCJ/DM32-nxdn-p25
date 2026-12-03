@@ -746,7 +746,7 @@
  #if CONFIG_LANG_ES
  	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
  	  "sent=1 text=En_camino", 7, false },
-@@ -1176,8 +1180,9 @@
+@@ -1176,8 +1180,15 @@
  	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up" " up up ok", "ok", "screen=aprs-station shows=Message", 2, false },
  	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up" " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 2, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
@@ -755,20 +755,12 @@
 +	{ "A new APRS message opens its composer", "ok 2", "down ok", "screen=compose shows=To_callsign", 2, false },
 +	{ "A new APRS message needs no heard station", "aprs:nocall ok 2", "", "shows=New_APRS_message", 0, false },
 +	{ "A new DMR message opens its composer", "ok 2", "ok", "screen=compose shows=To_DMR_ID", 1, false },
- 	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
- 	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
- 	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
-@@ -1402,6 +1407,13 @@
- // DM-1701 key map only: the top side key, long waits
- static const flow_t flows_k[] = {
- 	LONG_MESSAGE_FLOWS
-+	// A DMR ID typed on the composer's own row. On the key maps without a full pad a digit arrives twice, so the
-+	// id ends up one digit longer there: these run on the keypad map only.
++	// A DMR ID typed on the composer's own row, then sent: to a person first, then with the Talkgroup switch on
 +	{ "A typed DMR ID sends to it", "ok 2", "ok ok 2 3 4 5 6 7 8 ok down ok",
 +	  "sent=1 txid=2345678 txgroup=0 text=OK screen=home", 14, false },
 +	{ "A typed DMR ID can be a talkgroup", "ok 2",
 +	  "ok ok 2 3 4 5 6 7 8 ok down down down down down down ok up up up up up ok",
 +	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
- 	// Dual watch on the side keys: SK2 is A/B pressed, Dual watch held; P1 / P2 (zones) and the knob act on the
- 	// selected channel
- 	{ "11 dual watch: SK2 pressed is A/B", "quick 7 ctx 3 5 ok", "sk2", "dual=1 sel=B", 1, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
+ 	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+ 	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
