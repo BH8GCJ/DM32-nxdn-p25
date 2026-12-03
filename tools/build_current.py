@@ -353,6 +353,12 @@ def prepare(tree, dstar=False):
 	# A message of your own from the Messages screen: a DMR ID typed there, the text kept under the presets until it is
 	# sent, and "New APRS message" always there so an APRS message can be started without a station heard.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'msg-compose.patch', cwd=tree)
+	# The strip marks encryption only: the clear-voice square that issue53-clear-voice.patch put after the mode is gone,
+	# and the ID composer's title no longer repeats the "To" its prefix already says.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'clear-voice-off.patch', cwd=tree)
+	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
+	# the tree `tools/i18n.py --check` accepts is the tree that is built.
+	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 

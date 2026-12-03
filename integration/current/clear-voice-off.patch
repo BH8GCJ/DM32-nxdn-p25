@@ -1,0 +1,160 @@
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -53,7 +53,7 @@
+ // quick settings show it (its changes for now included) while the receiver is on the other one
+ typedef struct {
+ 	bool valid;
+-	bool vfo, temporary, am, vox_on, tx_voice_lock, tx_voice_clear;
++	bool vfo, temporary, am, vox_on, tx_voice_lock;
+ 	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
+ 	char zone_name[CODEPLUG_NAME_LEN + 1];
+ 	channel_t ch;
+@@ -248,7 +248,6 @@
+ #endif
+ 	p->rx_hz = ch.rx_hz;
+ 	p->tx_voice_lock = s->valid && s->tx_voice_lock;
+-	p->tx_voice_clear = s->valid && s->tx_voice_clear;
+ 	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17 ||
+ 	    p->mode == RADIO_MODE_DSTAR)
+ 		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
+@@ -297,7 +296,7 @@
+ {
+ 	snap_t *s = &snap[i];
+ 	bool was = s->valid;
+-	bool lock = s->tx_voice_lock, clear = s->tx_voice_clear;
++	bool lock = s->tx_voice_lock;
+ 	uint8_t power = s->power;
+ 	static channel_t ch;
+ 	ch = s->ch;
+@@ -322,7 +321,6 @@
+ 	s->squelch = v->squelch;
+ 	if (v->state != RS_TX) {
+ 		s->tx_voice_lock = ui_voice_lock_for_tx(v);
+-		s->tx_voice_clear = ui_voice_clear_for_tx(v);
+ 	}
+ #if CONFIG_DMR
+ 	s->active = v->dmr.active;
+@@ -350,7 +348,7 @@
+ 	if (target != s->target_id || ts != s->ts)
+ 		refill[i] = true;
+ #endif
+-	if (!was || power != s->power || lock != s->tx_voice_lock || clear != s->tx_voice_clear ||
++	if (!was || power != s->power || lock != s->tx_voice_lock ||
+ 	    memcmp(&ch, &s->ch, sizeof ch) != 0)
+ 		refill[i] = true;
+ }
+@@ -1017,7 +1015,7 @@
+ 	cp_serial = codeplug_serial();
+ 	for (uint8_t i = 0; i < 2; i++) {
+ 		snap[i].tx_voice_lock = d->pane[i].tx_voice_lock = false;
+-		snap[i].tx_voice_clear = d->pane[i].tx_voice_clear = false;
++		d->pane[i].tx_voice_lock = false;
+ 		if (ref[i].vfo)
+ 			continue;
+ 		ui_dual_ref_t r;
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -618,29 +618,6 @@
+ 	}
+ }
+ 
+-bool ui_voice_clear_for_tx(const radio_view_t *v)
+-{
+-#if CONFIG_DMR
+-	return v->ch.mode == RADIO_MODE_DMR && v->dmr.active && v->dmr.codec &&
+-	       !v->ch.rx_only && !v->aprs_tx && !v->tx_auto && !v->hotspot &&
+-	       !v->dmr.privacy && v->dmr.tx_privacy == RDMR_PRIVACY_NONE;
+-#else
+-	(void)v;
+-	return false;
+-#endif
+-}
+-
+-static int draw_clear_voice(const font_t *f, int x, int y, color_t color)
+-{
+-	int d = voice_lock_height(f) - 2;
+-	int top = y + (f->h - d) / 2;
+-	gfx_hline(x + 1, top, d - 2, color);
+-	gfx_hline(x + 1, top + d - 1, d - 2, color);
+-	gfx_vline(x, top + 1, d - 2, color);
+-	gfx_vline(x + d - 1, top + 1, d - 2, color);
+-	return x + d + f->w / 2;
+-}
+-
+ // Status strip (P2): state pill, mode, monitor, lock, unread messages, signal, battery.
+ // A titled screen (prefix and / or name) on a display under UI_TALL_PX high merges its title into the strip
+ // (wireframes 160x128 and 128x64): the pill shows only while not idle, the signal bars and the battery give way to the
+@@ -831,18 +808,16 @@
+ 		mw = "FM";
+ 	int lx = gfx_text(f, x, ty, mw, sfg);
+ 	if (!titled && st == RS_IDLE && !v->hotspot && !v->aprs_tx && lx + f->w + voice_lock_width(f) <= rx) {
+-		bool voice_lock = ui_voice_lock_for_tx(v), voice_clear = ui_voice_clear_for_tx(v);
++		bool voice_lock = ui_voice_lock_for_tx(v);
+ #if CONFIG_DUAL_WATCH
+ 		if (s->dual.on) {
+ 			const ui_dual_pane_t *pane = &s->dual.pane[s->dual.sel];
+ 			voice_lock = pane->tx_voice_lock;
+-			voice_clear = pane->tx_voice_clear;
+ 		}
+ #endif
++		// Only the lock shows: a channel that sends clear voice says nothing in the strip
+ 		if (voice_lock)
+ 			lx = draw_voice_lock(f, lx + f->w / 2, ty, swarn);
+-		else if (voice_clear)
+-			lx = draw_clear_voice(f, lx + f->w / 2, ty, sfg);
+ 	}
+ #if CONFIG_DUAL_WATCH
+ 	const char *dual = "DW";	// the same compact chip in every language
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -48,7 +48,6 @@
+ 
+ // A loaded privacy key for the visible channel, or the protection of an active voice transmission.
+ bool ui_voice_lock_for_tx(const radio_view_t *v);
+-bool ui_voice_clear_for_tx(const radio_view_t *v);
+ 
+ #if CONFIG_DUAL_WATCH
+ // Dual watch (docs/ux/dual-watch.md): the two channels Home shows, A and B, each a channel of any zone or the VFO. Read
+@@ -66,7 +65,6 @@
+ 	bool rx;		// a call or signal coming in on it now (on two receivers, both can)
+ 	bool heard;		// its audio is playing (with two calls at once, one of them)
+ 	bool tx_voice_lock;	// last tuned view showed a usable transmit privacy key
+-	bool tx_voice_clear;	// last tuned view showed a DMR channel with privacy off
+ 	bool rx_voice_lock;	// current call supplied protected voice to the codec
+ 	bool rx_privacy_blocked;	// protected voice of the current call is withheld
+ 	bool busy;		// one receiver: a look in the wait after a call on the other pane found a signal here (not
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -600,7 +600,7 @@
+ 		str_copy(t, sizeof t, aprs_to[0] ? aprs_to : TR(TEXT_TITLE_CALLSIGN, "Callsign"));
+ 	} else if (compose_id()) {
+ 		if (msg_to_id[0] == '\0') {
+-			str_copy(t, sizeof t, TR(MSG_LABEL_TO_DMR_ID, "To DMR ID"));
++			str_copy(t, sizeof t, TR(MSG_LABEL_DMR_ID, "DMR ID"));	// the screen's prefix already says "To"
+ 		} else {
+ 			ui_target_t c = compose_target();
+ 			ui_sb_target(t, sizeof t, &c);
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -470,6 +470,9 @@
+ out of their lists, so the other Tools rows move up), and only the name part of the title is
+ shortened with a middle ellipsis (the prefix stays whole: "Quick COUNTY DMR", not "Quick ..tions").
+ 
++The strip marks encryption: a lock follows the mode word when the channel will transmit protected (a privacy key or
++basic privacy), and nothing follows it for a channel that sends clear voice.
++
+ ### 3.1 Key assignment
+ 
+ Switch: `CONFIG_KEY_ASSIGN`. The board lists the keys a user may reassign (`board.side_keys`, `side_key_count` of them,
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -322,7 +322,8 @@
+ 	{ "9 power one step", "", "quick 1 back", "power=8 screen=home", 3, false },
+ 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
+ 	{ "10 privacy", "", "quick 6 back", "privacy=1 screen=home", 3, false },
+-	{ "Clear DMR voice is marked on Home", "", "", "markafter=DMR", 0, false },
++	// A clear DMR channel marks nothing after the mode: only encryption shows, as a lock.
++	{ "Clear DMR voice leaves Home unmarked", "", "", "nomarkafter=DMR", 0, false },
+ 	{ "Voice lock on Home with a cipher key", "cipher:ready", "", "markafter=DMR", 0, false },
+ 	{ "No voice lock with a missing cipher key", "cipher:missing", "", "nomarkafter=DMR hides=Priv", 0, false },
+ 	{ "Voice lock and ENC during a DMR over", "cipher:ready", "pttdown", "shows=ENC markbefore=TS1", 1, false },
