@@ -1,0 +1,142 @@
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2592,21 +2592,36 @@
+ 		gfx_text(f, x, L->chips_y, priv, ui_col.priv);
+ }
+ 
+-// Activity on Home, DMR idle: the last call heard. Two lines where they fit (the caller, then where and when), else
+-// one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or "Joe Smith  TG 91 11s ago"
+-// Use the existing DMR recent list, without enlarging any radio view or duplicating its history.
+-static int draw_dmr_recent(const radio_view_t *v, const ui_state_t *s, int y)
++// Activity on Home, idle: the last calls heard of this channel's mode. Two lines where they fit (the caller, then
++// where and when), else one line where the caller's name gives way first: "Joe Smith" / "TG 91, 11s ago", or
++// "Joe Smith  TG 91 11s ago". Use the existing recent list, without enlarging any radio view or duplicating its
++// history: DMR and P25 both feed it (ui_app.c recent_air_update). The activity area bounds it, so a small screen
++// lists the calls it has room for, and the caller that does not fit is simply not drawn: no gate here, the caller
++// that wants the roomier form asks for it (draw_last_heard).
++static int draw_recent_mode(const radio_view_t *v, const ui_state_t *s, int y, uint8_t mode)
+ {
+ 	const font_t *f = ui_layout.small;
+ 	int w = gfx_width();
+-	if (w < 200 || gfx_height() < 300)
+-		return y;
+ 	char who[32], right[32], fit[40];
+ 	sbuf_t b;
+ 	for (uint8_t i = 0; i < ui_recent_count() && y + f->h <= ui_layout.hint_y; i++) {
+ 		const ui_recent_t *r = ui_recent_get(i);
+-		if (!r || r->mode != RADIO_MODE_DMR || (!r->out && v->state == RS_RX && r->src == v->dmr.call.src && r->dst == v->dmr.call.dst))
++		if (!r || r->mode != mode)
+ 			continue;
++		// The call being heard has its own line, so it is not repeated here
++		if (!r->out && v->state == RS_RX) {
++			bool hearing = false;
++#if CONFIG_DMR
++			if (mode == RADIO_MODE_DMR)
++				hearing = r->src == v->dmr.call.src && r->dst == v->dmr.call.dst;
++#endif
++#if CONFIG_P25
++			if (mode == RADIO_MODE_P25)
++				hearing = r->src == v->p25.src && r->dst == v->p25.dst;
++#endif
++			if (hearing)
++				continue;
++		}
+ 		sb_init(&b, who, sizeof who);
+ 		if (r->out)
+ 			sb_str(&b, GLYPH_ARROW);
+@@ -2631,7 +2646,9 @@
+ 
+ static void draw_last_heard(const radio_view_t *v, const ui_state_t *s, int y)
+ {
+-	if (draw_dmr_recent(v, s, y) != y)
++	// The list wants two lines of room for its two columns; the small screens keep the one line below, which its own
++	// "TG 91, 11s ago" wording is laid out for
++	if ((gfx_width() >= 200) && (gfx_height() >= 300) && (draw_recent_mode(v, s, y, RADIO_MODE_DMR) != y))
+ 		return;
+ 	const font_t *sm = ui_layout.small;
+ 	const radio_dmr_view_t *d = &v->dmr;
+@@ -2815,7 +2832,7 @@
+ 	}
+ 	if (w >= 200 && gfx_height() >= 300 && y + 2 + L->small->h <= L->hint_y) {
+ 		gfx_hline(0, y, w, ui_col.line);
+-		draw_dmr_recent(v, s, y + 2);
++		draw_recent_mode(v, s, y + 2, RADIO_MODE_DMR);
+ 	}
+ 	ui_draw_hint(d->state == RDMR_RX_OTHER ? TR(CALL_HINT_MON_DMON, "MON: digital monitor") :
+ 		TR(HINT_PTT_REPLIES, "PTT replies"), false);
+@@ -3179,6 +3196,11 @@
+ 			break;
+ 		}
+ #endif
++#if CONFIG_P25
++		// The calls heard on this channel, as DMR lists them: P25 has no call screen of its own
++		if (v->ch.mode == RADIO_MODE_P25 && draw_recent_mode(v, s, y, RADIO_MODE_P25) != y)
++			break;
++#endif
+ #if CONFIG_MDC1200
+ 		if (mdc_channel(v) && v->mdc.last_ms != 0) {
+ 			sb_str(&b, TR(ACTIVITY_BODY_LAST_ID, "Last ID "));
+@@ -3579,7 +3597,7 @@
+ 	y = digital_timer(v, y);
+ 	if (y + 2 + L->small->h <= L->hint_y) {
+ 		gfx_hline(0, y, gfx_width(), ui_col.line);
+-		draw_dmr_recent(v, s, y + 2);
++		draw_recent_mode(v, s, y + 2, RADIO_MODE_DMR);
+ 	}
+ 	ui_draw_banner(s);
+ 	ui_draw_bottom(s, TR(CALL_HINT_RELEASE_PTT, "Release PTT to stop"));
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -39,7 +39,9 @@
+ `uiSim --layout` fails a class whose row pitch drops below these. A narrow portrait panel (120x160) keeps the 128 px
+ class's small font (24 characters a line) and takes the 160 px class's channel and talk target fonts. Home's Activity region shows the last caller on two lines
+ (name, then "TG 91 11s ago") where it has the rows for them, else one line where the name gives way first; a single
+-line ("No calls heard yet") is centered in the region. While a hardware option is pending (`board_hwopt_pending`: one
++line ("No calls heard yet") is centered in the region. A P25 channel lists the calls heard on it the same way, newest
++first, and the list holds the mode being listened to, so P25 calls are not listed on a DMR channel or the other way
++round. While a hardware option is pending (`board_hwopt_pending`: one
+ the board asks for, or one waiting for a restart) the idle region says so first, in the warning color ("Set: Board
+ revision", or "Restart to apply"), with "Transmit waits for it" under it where there is a second line, and the hint
+ row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio off and on". PTT then shows the same
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -148,6 +148,10 @@
+ 	{ "P25 home: the call ends", "dlmode:p25 p25rx:3101234,7", "p25rxend", "screen=home hides=ID_3101234", 0, false },
+ 	{ "P25 Recent keeps the caller after the call", "dlmode:p25 p25rx:3101234,7 p25rxend", "ok 3",
+ 	  "screen=recent shows=3101234 shows=TG_7", 2, false },
++	// The calls heard, listed on Home as DMR lists them (a P25 channel has no call screen of its own). The activity
++	// area bounds the list, so this is all every screen shows: the newest call. flows_recent has the room for two.
++	{ "P25 home lists the last calls", "dlmode:p25 p25rx:3101234,7 p25rxend p25rx:3109999,8 p25rxend", "",
++	  "screen=home shows=3109999 shows=TG_8", 0, false },
+ 	{ "P25 Dual Watch Home shows the stored caller and group",
+ 	  "dlmode:p25 quick 7 tune:a", "p25rx:3101234,7 airsrc:Joe airdst:Ops",
+ 	  "dual=1 screen=home shows=Joe shows=Ops", 0, false },
+@@ -1361,6 +1365,15 @@
+ #endif
+ };
+ 
++#if CONFIG_P25
++// The Home screens whose activity area has two lines (160x120 and 240x320): the whole list is on screen, newest
++// first. On a 128x64 screen only its newest call fits, which the flow in flows[] checks
++static const flow_t flows_recent[] = {
++	{ "P25 home lists the last calls", "dlmode:p25 p25rx:3101234,7 p25rxend p25rx:3109999,8 p25rxend", "",
++	  "screen=home shows=3109999 shows=3101234 shows=TG_8", 0, false },
++};
++#endif
++
+ // GD-77 key map on its 128x64 monochrome screen only (it has the Left / Right arrow keys)
+ static const flow_t flows_mono[] = {
+ 	LONG_MESSAGE_FLOWS
+@@ -2788,6 +2801,12 @@
+ 		for (size_t i = 0; i < sizeof flows / sizeof flows[0]; i++)
+ 			run_flow(&flows[i], g, runs[r].map, runs[r].name);
+ 	}
++#if CONFIG_P25
++	for (size_t i = 0; i < sizeof flows_recent / sizeof flows_recent[0]; i++) {
++		run_flow(&flows_recent[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K DM-1701");
++		run_flow(&flows_recent[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
++	}
++#endif
+ 	for (size_t i = 0; i < sizeof flows_mono / sizeof flows_mono[0]; i++)
+ 		run_flow(&flows_mono[i], sim_geom_find("128x64"), SIM_MAP_M, "M GD-77");
+ 	for (size_t i = 0; i < sizeof flows_k / sizeof flows_k[0]; i++)

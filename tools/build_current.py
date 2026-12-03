@@ -341,6 +341,9 @@ def prepare(tree, dstar=False):
 	# The portrait call helpers are only used by the YSF screens: the DMR portrait TX above them is switched off
 	# with #if 0, so a DMR-only build saw them as unused (zero warnings, docs/dev/contributing.md).
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'portrait-helper-guard.patch', cwd=tree)
+	# Home's P25 activity list: the calls heard on the channel, as the DMR Home screen already lists them, and its
+	# uiFlowTest flows.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'p25-home-recent.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
