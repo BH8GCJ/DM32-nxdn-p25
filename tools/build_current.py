@@ -361,7 +361,8 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-key-types.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-monitor-default.patch', cwd=tree)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-key-types-es.patch', cwd=tree)
+	# vfo-key-types-es.patch is not applied: its Spanish entries are in integration/lang/es.po, which replaces the
+	# catalog further down, and its context no longer matches after the i18n sync above (CI: es.po:450).
 	# Pinyin text entry's index, rebased on this stack (the older per-feature patches were folded in when the
 	# author's WIRES-X and Classic UI work landed). The catalogs themselves are copied in further down.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'zh-data.patch', cwd=tree)
