@@ -385,6 +385,9 @@ def prepare(tree, dstar=False):
 	# The status strip has a clock: the RTC on I2C2 (the DM-32UV carries one on a coin cell), the battery figure
 	# inside its icon when the owner wants it, and the icon flush right.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'rtc-strip-clock.patch', cwd=tree)
+	# The CJK face: 2,571 characters at 16x16, two bits a pixel, packed with a per-column Huffman code and a
+	# repeat-the-line above code, so Chinese text stays sharp in 61 KB of flash instead of a 1-bit 82 KB table.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'cjk-aa-font.patch', cwd=tree)
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
