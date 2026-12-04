@@ -1,15 +1,15 @@
 --- a/boards/dm32/board.c
 +++ b/boards/dm32/board.c
-@@ -161,6 +161,9 @@
+@@ -160,6 +160,9 @@
+ #if CONFIG_NET_PPP
  	.netif = &hostlink_ppp_netif,	// IPv4 over PPP on the programming cable's UART (docs/spec/ppp.md)
  #endif
- #if CONFIG_GPS
 +#if CONFIG_RTC
 +	.rtc = &hrc_rtc,	// the RTC on I2C2 (docs/spec/hardware-dm32.md 3.3)
 +#endif
+ #if CONFIG_GPS
  	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
  #endif
- 	.system = &hrc_system,
 @@ -302,6 +305,11 @@
  
  void board_init(void)
@@ -22,16 +22,6 @@
  	hrc_flash_spi0_configure(&flash_cfg);
  	lcdbus = xSemaphoreCreateRecursiveMutex();
  	dm32_power.init();
---- a/boards/dm32/config.mk
-+++ b/boards/dm32/config.mk
-@@ -1,6 +1,6 @@
- # SPDX-License-Identifier: MIT
- # Copyright (c) 2026 The RadioFoundry Authors
--CONFIG_DIAG ?= n
-+CONFIG_DIAG ?= y
- # DM-32UV feature defaults (config/features.mk lists them all). 880 KB of code space before the codec slot, so RAM is
- # the limit: 211,456 B below the codec's RAM window (boards/dm32/memory.ld, docs/spec/hardware-dm32.md 17.1), the
- # The RTOS heap is included in that region (freertos_board.h). The codec's encoder and decoder share a state block
 --- a/boards/dm32/diag_dm32.c
 +++ b/boards/dm32/diag_dm32.c
 @@ -10,6 +10,8 @@
@@ -553,7 +543,7 @@
 +		bool clock_shown = false;
 +#if CONFIG_RTC
 +		// Settings > Display > Clock: the time in the place the battery used to stand
-+		if (s->clock_on && s->clock_valid) {
++		if (s->clock_on && s->clock_valid && w >= 160) {	// a narrow strip keeps its SCAN word
 +			clock_shown = true;
 +			char clk[8];
 +			sbuf_t cb;
@@ -1111,7 +1101,7 @@
  
 +// The RTC (the "clock:hh:mm" token): the UI reads it once a second, the clock rows write it
 +static uint8_t rtc_h = 12, rtc_m = 34, rtc_s = 0;
-+static bool rtc_valid = true, rtc_answers = true;
++static bool rtc_valid = false, rtc_answers = true;	// a fresh radio has no time in the chip
 +static bool r_get(uint8_t *hour, uint8_t *minute, uint8_t *second, uint16_t *day)
 +{
 +	if (!rtc_answers) {
@@ -1161,7 +1151,7 @@
  };
  
  #if CONFIG_DMR_CRC_DIAG
-@@ -4428,6 +4468,37 @@
+@@ -4428,6 +4468,38 @@
  	}
  	if (strcmp(t, "expect") == 0 && arg != NULL)
  		return check(arg, err, len);
@@ -1174,6 +1164,7 @@
 +		rtc_m = (uint8_t)m;
 +		rtc_s = 0;
 +		rtc_valid = true;
++		fprintf(stderr, "DBG clock %u:%u fmt=%s\n", h, m, fmt);
 +		ui_svc_setting_set(UI_SET_CLOCK, 1);
 +		ui_svc_setting_set(UI_SET_CLOCK_24H, strcmp(fmt, "12h") != 0);
 +		ui_apply_setting(UI_SET_CLOCK, 1);
@@ -1201,14 +1192,40 @@
  
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -101,6 +101,10 @@
- 	{ "YSF call page: the caller, the DG-ID and the signal", "dlmode:ysf", "ysfrx:K1ABC",
- 	  "screen=home shows=K1ABC shows=DG-ID shows=dBm", 0, false },
- #if CONFIG_DSTAR
-+	// Settings > Display > Clock and Battery % in the icon (Status strip, docs/spec/ui.md)
-+	{ "Home shows the clock where the battery was", "clock:12:34", "", "screen=home shows=12:34", 0, false },
-+	{ "The clock can be 12-hour", "clock:15:07,12h", "", "screen=home shows=3:07", 0, false },
-+	{ "The chip holding no time leaves no clock", "clockbad", "", "screen=home", 0, false },
- 	{ "D-STAR call page: the caller and the text it carries", "dstar dlmode:dstar",
- 	  "dstarmessage:HELLO_THERE", "screen=home shows=N0CALL shows=HELLO_THERE", 0, false },
+@@ -1422,6 +1422,19 @@
+ };
  #endif
+ 
++#if CONFIG_RTC
++// The strip's clock only fits where the strip is at least 160 px wide; the narrow screens keep their SCAN word
++static const flow_t flows_clock[] = {
++	{ "The clock can be 12-hour", "clock:15:07,12h", "wait:1200", "screen=home shows=3:07", 0, false },
++	{ "Home shows the clock where the battery was", "clock:12:34", "wait:1200", "screen=home shows=12:34", 0, false },
++};
++
++// A chip that holds no time leaves the strip without a clock
++static const flow_t flows_no_clock[] = {
++	{ "The chip holding no time leaves no clock", "clockbad", "", "screen=home", 0, false },
++};
++#endif
++
+ // GD-77 key map on its 128x64 monochrome screen only (it has the Left / Right arrow keys)
+ static const flow_t flows_mono[] = {
+ 	LONG_MESSAGE_FLOWS
+@@ -2855,6 +2868,16 @@
+ 		run_flow(&flows_recent[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
+ 	}
+ #endif
++#if CONFIG_RTC
++	for (size_t i = 0; i < sizeof flows_clock / sizeof flows_clock[0]; i++) {
++		run_flow(&flows_clock[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
++		run_flow(&flows_clock[i], sim_geom_find("240x320i10x5"), SIM_MAP_K, "K 240x320i10x5");
++	}
++	for (size_t i = 0; i < sizeof flows_no_clock / sizeof flows_no_clock[0]; i++) {
++		run_flow(&flows_no_clock[i], sim_geom_find("128x64"), SIM_MAP_V, "V MD-9600");
++		run_flow(&flows_no_clock[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
++	}
++#endif
+ 	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+ 	if (!sim_run("dlmode:m17 quick 7 tune:a m17rx:N0CALL,M17TEST,5 expect:dual=1 expect:shows=N0CALL", err, sizeof err)) {
+ 		printf("FAIL M17 dual-watch metadata: %s\n", err); fails++;
