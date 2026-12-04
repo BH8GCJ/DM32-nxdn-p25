@@ -1280,11 +1280,10 @@ index 351cf05..6338dc0 100644
  // GD-77 key map on its 128x64 monochrome screen only (it has the Left / Right arrow keys)
  static const flow_t flows_mono[] = {
  	LONG_MESSAGE_FLOWS
-@@ -2890,6 +2903,16 @@ static void m17_metadata_checks(void)
- 		run_flow(&flows_recent[i], sim_geom_find("160x120i5"), SIM_MAP_K, "K DM-1701");
+@@ -3110,5 +3116,15 @@ int main(int argc, char **argv)
  		run_flow(&flows_recent[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
  	}
-+#endif
+ #endif
 +#if CONFIG_RTC
 +	for (size_t i = 0; i < sizeof flows_clock / sizeof flows_clock[0]; i++) {
 +		run_flow(&flows_clock[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
@@ -1294,6 +1293,6 @@ index 351cf05..6338dc0 100644
 +		run_flow(&flows_no_clock[i], sim_geom_find("128x64"), SIM_MAP_V, "V MD-9600");
 +		run_flow(&flows_no_clock[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
 +	}
- #endif
- 			const char *end = "expect:hides=N0CALL";
- #if CONFIG_UI_KAWAII
++#endif
+ 	for (size_t i = 0; i < sizeof flows_mono / sizeof flows_mono[0]; i++)
+ 		run_flow(&flows_mono[i], sim_geom_find("128x64"), SIM_MAP_M, "M GD-77");
