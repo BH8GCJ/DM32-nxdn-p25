@@ -1,21 +1,24 @@
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 3bee992..eca3331 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -1903,6 +1903,11 @@
+@@ -1922,6 +1922,11 @@ msgctxt "MSG_VALUE_ENTER"
+ msgid "Enter"
  msgstr "Introducir"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TO_DMR_ID"
 +msgid "To DMR ID"
 +msgstr "A ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_ROW_WRITE"
  msgid "Write..."
- msgstr "Escribir..."
-@@ -1918,6 +1923,16 @@
+@@ -1937,6 +1942,16 @@ msgctxt "MSG_LABEL_INCLUDE_POSITION"
+ msgid "Include position"
  msgstr "Incluir posición"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TALKGROUP"
 +msgid "Talkgroup"
 +msgstr "Grupo"
@@ -25,52 +28,54 @@
 +msgid "Enter a DMR ID first"
 +msgstr "Introduce antes un ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_TOAST_SEND_FAILED"
  msgid "Couldn't send: try again"
- msgstr "No se envió: reintenta"
-@@ -1978,6 +1993,11 @@
+@@ -1997,6 +2012,11 @@ msgctxt "MSG_ROW_NEW_APRS"
+ msgid "New APRS message"
  msgstr "Nuevo mensaje APRS"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_ROW_NEW_DMR"
 +msgid "New DMR message"
 +msgstr "Nuevo mensaje DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_HINT_LIST"
  msgid "OK open  # reply  Back"
- msgstr "OK abrir  # responder  Atrás"
-@@ -2338,6 +2358,11 @@
- msgstr "Satélite"
+@@ -2362,6 +2382,11 @@ msgctxt "LABEL_KEY"
+ msgid "Key"
+ msgstr "Clave"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_DMR_ID"
 +msgid "DMR ID"
 +msgstr "ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
- msgstr "1 ABC"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index 641d073..23155d3 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -1903,6 +1903,11 @@
+@@ -1922,6 +1922,11 @@ msgctxt "MSG_VALUE_ENTER"
+ msgid "Enter"
  msgstr "Saisir"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TO_DMR_ID"
 +msgid "To DMR ID"
 +msgstr "Vers ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_ROW_WRITE"
  msgid "Write..."
- msgstr "Écrire..."
-@@ -1918,6 +1923,16 @@
+@@ -1937,6 +1942,16 @@ msgctxt "MSG_LABEL_INCLUDE_POSITION"
+ msgid "Include position"
  msgstr "Position APRS"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TALKGROUP"
 +msgid "Talkgroup"
 +msgstr "Groupe"
@@ -80,52 +85,54 @@
 +msgid "Enter a DMR ID first"
 +msgstr "Entrez d'abord un ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_TOAST_SEND_FAILED"
  msgid "Couldn't send: try again"
- msgstr "Erreur d'envoi"
-@@ -1978,6 +1993,11 @@
+@@ -1997,6 +2012,11 @@ msgctxt "MSG_ROW_NEW_APRS"
+ msgid "New APRS message"
  msgstr "Nouveau message APRS"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_ROW_NEW_DMR"
 +msgid "New DMR message"
 +msgstr "Nouveau message DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_HINT_LIST"
  msgid "OK open  # reply  Back"
- msgstr "OK ouv  # rép  Ret"
-@@ -2338,6 +2358,11 @@
- msgstr "Satellite"
+@@ -2362,6 +2382,11 @@ msgctxt "LABEL_KEY"
+ msgid "Key"
+ msgstr ""
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_DMR_ID"
 +msgid "DMR ID"
 +msgstr "ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
- msgstr "1 ABC"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index 3657504..6e9bb0b 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -1903,6 +1903,11 @@
+@@ -1922,6 +1922,11 @@ msgctxt "MSG_VALUE_ENTER"
+ msgid "Enter"
  msgstr "Inserisci"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TO_DMR_ID"
 +msgid "To DMR ID"
 +msgstr "A ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_ROW_WRITE"
  msgid "Write..."
- msgstr "Scrivi..."
-@@ -1918,6 +1923,16 @@
+@@ -1937,6 +1942,16 @@ msgctxt "MSG_LABEL_INCLUDE_POSITION"
+ msgid "Include position"
  msgstr "Includi posizione"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TALKGROUP"
 +msgid "Talkgroup"
 +msgstr "Gruppo"
@@ -135,52 +142,54 @@
 +msgid "Enter a DMR ID first"
 +msgstr "Inserisci prima un ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_TOAST_SEND_FAILED"
  msgid "Couldn't send: try again"
- msgstr "Invio non riuscito: riprova"
-@@ -1978,6 +1993,11 @@
+@@ -1997,6 +2012,11 @@ msgctxt "MSG_ROW_NEW_APRS"
+ msgid "New APRS message"
  msgstr "Nuovo messaggio APRS"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_ROW_NEW_DMR"
 +msgid "New DMR message"
 +msgstr "Nuovo messaggio DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_HINT_LIST"
  msgid "OK open  # reply  Back"
- msgstr "OK apri  # rispondi  Indietro"
-@@ -2338,6 +2358,11 @@
- msgstr "Satellite"
+@@ -2362,6 +2382,11 @@ msgctxt "LABEL_KEY"
+ msgid "Key"
+ msgstr ""
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_DMR_ID"
 +msgid "DMR ID"
 +msgstr "ID DMR"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
- msgstr "1 ABC"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index d963805..429e419 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -1905,6 +1905,11 @@
+@@ -1924,6 +1924,11 @@ msgctxt "MSG_VALUE_ENTER"
+ msgid "Enter"
  msgstr "输入"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TO_DMR_ID"
 +msgid "To DMR ID"
 +msgstr "至 DMR ID"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_ROW_WRITE"
  msgid "Write..."
- msgstr "编写……"
-@@ -1920,6 +1925,16 @@
+@@ -1939,6 +1944,16 @@ msgctxt "MSG_LABEL_INCLUDE_POSITION"
+ msgid "Include position"
  msgstr "APRS 位置"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_TALKGROUP"
 +msgid "Talkgroup"
 +msgstr "通话组"
@@ -190,37 +199,38 @@
 +msgid "Enter a DMR ID first"
 +msgstr "请先输入 DMR ID"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_TOAST_SEND_FAILED"
  msgid "Couldn't send: try again"
- msgstr "发送失败：请重试"
-@@ -1980,6 +1995,11 @@
+@@ -1999,6 +2014,11 @@ msgctxt "MSG_ROW_NEW_APRS"
+ msgid "New APRS message"
  msgstr "新 APRS 消息"
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_ROW_NEW_DMR"
 +msgid "New DMR message"
 +msgstr "新 DMR 消息"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "MSG_HINT_LIST"
  msgid "OK open  # reply  Back"
- msgstr "OK 打开  # 回复  返回"
-@@ -2340,6 +2360,11 @@
- msgstr "卫星"
+@@ -2364,6 +2384,11 @@ msgctxt "LABEL_KEY"
+ msgid "Key"
+ msgstr ""
  
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
 +msgctxt "MSG_LABEL_DMR_ID"
 +msgid "DMR ID"
 +msgstr "DMR ID"
 +
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
  msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
  msgid "1 ABC"
- msgstr "1 ABC"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 5c61dd7..0771c37 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -423,6 +423,13 @@
+@@ -436,6 +436,13 @@ static char aprs_to[AX25_CALL_LEN + 4];
  static char aprs_compose_to[AX25_CALL_LEN + 4];
  static uint8_t aprs_message_flags;
  static bool aprs_composing;
@@ -234,7 +244,7 @@
  #if CONFIG_APRS_AFSK
  static void ui_text_open_to(char *target, uint8_t max);
  #endif
-@@ -430,6 +437,9 @@
+@@ -443,6 +450,9 @@ static void ui_text_open_to(char *target, uint8_t max);
  static void ui_text_open_message(bool aprs);
  #endif
  static bool compose_aprs(void) { return aprs_composing; }
@@ -244,7 +254,7 @@
  
  void ui_aprs_compose(const char *call)
  {
-@@ -437,41 +447,82 @@
+@@ -450,41 +460,82 @@ void ui_aprs_compose(const char *call)
  	ui_push(SCR_COMPOSE, 1);
  }
  
@@ -343,7 +353,7 @@
  	if (aprs) {
  		str_copy(name, sizeof name, aprs_to);
  		if (text != message_buffer)
-@@ -483,14 +534,21 @@
+@@ -496,14 +547,21 @@ static void send_text(const char *text, bool aprs)
  				*p = '?';
  		}
  		text = message_buffer;
@@ -368,7 +378,7 @@
  	sbuf_t b;
  	sb_init(&b, msg, sizeof msg);
  	sb_str(&b, TR(TOAST_SENDING_TO, "Sending to "));
-@@ -502,35 +560,54 @@
+@@ -515,35 +573,54 @@ static void send_text(const char *text, bool aprs)
  static void compose_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -436,7 +446,7 @@
  	return t;
  }
  
-@@ -540,6 +617,8 @@
+@@ -553,6 +630,8 @@ static void compose_enter(void)
  	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
  	aprs_compose_to[0] = 0;
  	aprs_message_flags = APRS_MSG_ACK;
@@ -445,7 +455,7 @@
  }
  
  static const ui_scr_def_t compose_screen = {
-@@ -763,19 +842,55 @@
+@@ -776,19 +855,55 @@ static bool text_page_key(const input_event_t *ev, uint16_t *first, uint16_t max
  _Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
  	       "an inbox index must stay under the arg's flag bits");
  
@@ -506,7 +516,7 @@
  }
  
  // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
-@@ -809,10 +924,10 @@
+@@ -822,10 +937,10 @@ static bool msg_row(uint16_t row, bool *aprs, uint16_t *index)
  
  static void msgs_item(uint16_t i, ui_item_t *it)
  {
@@ -521,7 +531,7 @@
  		return;
  	}
  	bool aprs;
-@@ -856,9 +971,13 @@
+@@ -869,9 +984,13 @@ static void msgs_item(uint16_t i, ui_item_t *it)
  static void msgs_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -538,25 +548,25 @@
  		bool aprs;
  		uint16_t index;
  		if (msg_row(i, &aprs, &index))
-@@ -2301,6 +2420,7 @@
- #if CONFIG_SATELLITE_TLE
- 	TEXT_SATELLITE,
+@@ -2318,6 +2437,7 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+ #if UI_KEY_TEXT
+ 	TEXT_KEY,
  #endif
 +	TEXT_DMR_ID,
  	TEXT_PREFIXES };
  static uint8_t text_prefix;
  
-@@ -2319,7 +2439,8 @@
+@@ -2336,7 +2456,8 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
  		(max < UI_NAME_EDIT_MAX ? max : UI_NAME_EDIT_MAX);
  #endif
  	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
 -		screen == SCR_APRS_TO ? TEXT_CALLSIGN : TEXT_NAME;
 +		screen == SCR_APRS_TO ? TEXT_CALLSIGN :
 +		screen == SCR_MESSAGE_TO ? TEXT_DMR_ID : TEXT_NAME;
- #if CONFIG_SATELLITE_TLE
- 	if (screen == SCR_SATELLITE_TEXT)
- 		text_prefix = TEXT_SATELLITE;
-@@ -2328,15 +2449,21 @@
+ #if UI_KEY_TEXT
+ 	if (screen == SCR_KEY_TEXT) {
+ 		text_buf = target;	// up to 64 hex digits: longer than a name
+@@ -2352,15 +2473,21 @@ static void text_open(char *target, uint8_t max, uint8_t screen)
  }
  
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
@@ -581,7 +591,7 @@
  	text_open(message_buffer, aprs ? APRS_MSG_TEXT_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
  	text_done = message_text_kept;
  }
-@@ -2363,6 +2490,8 @@
+@@ -2387,6 +2514,8 @@ void ui_menus_satellite_text(char *target, uint8_t line, void (*done)(void))
  static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
  #endif
  
@@ -590,31 +600,37 @@
  static void text_enter(void)
  {
  	if (text_buf != text_target)
-@@ -2370,7 +2499,8 @@
+@@ -2394,7 +2523,8 @@ static void text_enter(void)
  	text_buf[text_max] = 0;
  	text_len = (uint8_t)strlen(text_buf);
  	text_key = -1;
 -	text_mode = TEXT_UPPER;
 +	// A DMR ID is digits: the pad types them without a trip through the modes
 +	text_mode = ui_frame()->scr == SCR_MESSAGE_TO ? TEXT_DIGITS : TEXT_UPPER;
- #if CONFIG_LANG_ZH
- 	py_clear();
- #endif
-@@ -2427,10 +2557,11 @@
+ #if UI_KEY_TEXT
+ 	if (text_prefix == TEXT_KEY)
+ 		text_mode = TEXT_DIGITS;	// a key is mostly digits: # ABC for A-F
+@@ -2451,17 +2581,18 @@ static void text_append(char c)
+ 	text_buf[text_len] = 0;
+ }
+ 
+-#if CONFIG_SATELLITE_TLE || UI_KEY_TEXT
+ static void text_draw(void)
  {
- 	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
- #if CONFIG_SATELLITE_TLE
--		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite") };
-+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"), TRN(SATELLITE_2, "Satellite"),
- #else
--		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
-+		TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
+ 	static const tr_id_t prefixes[TEXT_PREFIXES] = {
+ 		[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
+ 		[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
++#if CONFIG_SATELLITE_TLE
+ 		[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
  #endif
-+		TRN(MSG_LABEL_DMR_ID, "DMR ID") };
+ #if UI_KEY_TEXT
+ 		[TEXT_KEY] = TRN(LABEL_KEY, "Key"),
+ #endif
++		[TEXT_DMR_ID] = TRN(MSG_LABEL_DMR_ID, "DMR ID"),
+ 	};
  	static const char *const modes[] = { "ABC", "123", "abc"
  #if CONFIG_LANG_ZH
- 		, "PY"
-@@ -2779,6 +2910,13 @@
+@@ -2838,6 +2969,13 @@ static const ui_scr_def_t aprs_to_screen = {
  #endif
  
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
@@ -628,7 +644,7 @@
  static const ui_scr_def_t message_text_screen = {
  	.name = "message-text", .flags = SF_LIST, .prefix = TRN(WORD_MESSAGE, "Message"), .title = text_title,
  	.hint = TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send"
-@@ -10563,6 +10701,7 @@
+@@ -10634,6 +10772,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -636,9 +652,11 @@
  #endif
  #if CONFIG_CHANNEL_LIST
  	[SCR_CHANNELS] = &chlist_screen, [SCR_CHANNEL] = &chinfo_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 61c8cf1..509e3dc 100644
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -40,6 +40,7 @@
+@@ -40,6 +40,7 @@ typedef enum {
  	SCR_CP_FOREIGN,			// another firmware's codeplug: what the first edit does with it (ui_svc_codeplug_answer)
  	SCR_APRS_TO,			// destination callsign editor for APRS transmission
  	SCR_APRS_STATION,		// a heard station's actions
@@ -646,9 +664,11 @@
  	SCR_MESSAGE_TEXT,		// message body editor
  	SCR_MESSAGE_READ,		// a message's whole text, scrolled (the message screen's Full message row)
  	SCR_DATA_SERVICES,		// Settings > Connections > Data services: ARS server, IP gateway (CONFIG_DMR_ARS / _IP_GATEWAY)
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 4b18926..26022c8 100644
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
-@@ -123,7 +123,8 @@
+@@ -123,7 +123,8 @@ with the DMR backend alone.
    or fixed source. Its text counts toward the 67-character limit; a message that cannot fit is refused.
    The send API accepts printable ASCII text and rejects control bytes. An incoming `rej` stops retries without
    reporting the message as acknowledged.
@@ -658,9 +678,11 @@
    Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
    localized preset or typed text through `aprs_send_message`. Presets fold accented letters to printable ASCII; typed
    text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index 3160d16..c1bbe19 100644
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -745,7 +745,16 @@
+@@ -745,7 +745,16 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
    between steps is refused with the range. Only key slot 1 is reachable from the menu.
  - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
  - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
@@ -678,9 +700,11 @@
  - Deleting a message has no undo (`sms_inbox_delete` removes it from the RAM inbox).
  - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
    UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
+diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-signaling.md
+index 63e79de..a15b2c4 100644
 --- a/docs/user/10-messages-and-signaling.md
 +++ b/docs/user/10-messages-and-signaling.md
-@@ -49,10 +49,14 @@
+@@ -49,10 +49,14 @@ The radio keeps DMR and APRS messages in memory. They are lost when the radio tu
  
  ## Sending a message
  
@@ -699,9 +723,11 @@
  
  <img src="../ux/screens/160x120i5/compose.png" width="200" alt="The message composer">
  
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index ffae6df..3166ef6 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -2725,8 +2725,8 @@
+@@ -2814,8 +2814,8 @@ bool ui_svc_msg_delete(uint16_t i)
  }
  bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
  {
@@ -711,7 +737,7 @@
  	strncpy(sim_rec.last_text, text, sizeof sim_rec.last_text - 1);
  	sim_rec.tx_id = dst;
  	return true;
-@@ -3250,6 +3250,7 @@
+@@ -3361,6 +3361,7 @@ static bool check(const char *kv, char *err, size_t len)
  	else if (strcmp(key, "vfoaes") == 0) snprintf(got, sizeof got, "%ld", (long)ui_vfo_aes_id(&view));
  	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
  	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
@@ -719,9 +745,11 @@
  	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
  	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
  	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
+diff --git a/tests/host/sim/ui_sim.h b/tests/host/sim/ui_sim.h
+index cf79a8b..7f8143f 100644
 --- a/tests/host/sim/ui_sim.h
 +++ b/tests/host/sim/ui_sim.h
-@@ -92,6 +92,7 @@
+@@ -92,6 +92,7 @@ typedef struct {
  	uint32_t tx_count;		// transmissions started
  	uint32_t tx_id;			// the last transmission's target
  	bool tx_private;
@@ -729,9 +757,11 @@
  	uint32_t codeplug_writes;	// save to channel, make default
  	uint32_t radio_checks, call_alerts, messages_sent;
  	char last_text[48];
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index d4e0f42..9d5c437 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -289,8 +289,12 @@
+@@ -286,8 +286,12 @@ static const flow_t flows[] = {
  	{ "6 canned to contact by name", "", "5 6 3 ctx 3 ok", "sent=1 text=OK", 6, false },
  	{ "6 custom message opens editor", "", "5 6 3 ctx 3 down down down down ok",
  	  "screen=message-text", 10, false },
@@ -746,7 +776,7 @@
  #if CONFIG_LANG_ES
  	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
  	  "sent=1 text=En_camino", 7, false },
-@@ -1176,8 +1180,15 @@
+@@ -1233,8 +1237,15 @@ static const flow_t flows[] = {
  	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up" " up up ok", "ok", "screen=aprs-station shows=Message", 2, false },
  	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up" " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 2, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },

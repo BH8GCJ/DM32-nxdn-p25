@@ -4,7 +4,7 @@
 # D-STAR DV on the DM-32UV
 
 Build with `python3 tools/build_current.py`. Pass `--no-dstar` to build without
-D-STAR. Use the radio name in Settings → My radio as the station's callsign
+D-STAR. Set the station callsign in Settings → My radio → DMR ID, name, splash → Radio name
 (up to eight letters and digits). In the VFO, choose Quick → Mode. To save a
 memory, open Channels → Edit channel → Mode, select D-STAR on a supported
 frequency and hold OK to save. The web Codeplug Editor shows D-STAR when
@@ -56,7 +56,7 @@ are available in this build.
 - **Settings → Location → D-STAR TX message** sets an optional message of up to
   20 characters. Save an empty message to turn it off. The codeplug keeps the
   text across power cycles. The home screen shows complete incoming messages
-  during the call; **Tools → D-STAR RX** keeps the last received text available
+  during the call; **Quick → D-STAR RX (tile 9)** keeps the last received text available
   afterward.
 - **Settings → Location → D-PRS on PTT** sends a GPS-A position report during a
   D-STAR transmission. It defaults to Off. Position source and ambiguity come
@@ -66,7 +66,7 @@ are available in this build.
 
 ### Reading received text and positions
 
-Open **Tools → D-STAR RX** to see the last station that supplied valid text or
+Open **Quick → D-STAR RX (tile 9)** to see the last station that supplied valid text or
 position data. Select **Message** and press **OK** to read all of the text on
 its own page. **Up** and **Down** scroll the page; **Back** returns to the list.
 
@@ -105,7 +105,7 @@ DV slow data alternates complete metadata bursts with repeats of the opening
 callsigns, routing flags, and header CRC. With text and D-PRS disabled, every
 superframe repeats the header. The receiver displays DV text and the transmitter
 sends GPS-A positions; received text and supported position reports are retained
-for **Tools → D-STAR RX**.
+for **Quick → D-STAR RX (tile 9)**.
 The radio header, sync, and slow data follow JARL's
 [D-STAR specification](https://www.jarl.org/English/7_dstar/STD7_0_E.pdf),
 sections 4.1 and 6 and appendices 1–2. Microphone and speaker blocks go through

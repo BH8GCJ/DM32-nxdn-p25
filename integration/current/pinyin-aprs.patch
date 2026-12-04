@@ -1,5 +1,105 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index f39d025..b5d80ff 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -79,7 +79,13 @@ uint32_t aprs_cfg_freq(const aprs_cfg_t *c);
+ uint32_t aprs_region_hz(uint8_t region);
+ const char *aprs_region_name(uint8_t region);
+ // In a 2 m, 1.25 m or 70 cm amateur band
+-bool aprs_amateur_hz(uint32_t hz);
++/* The ham bands this radio may send APRS on. Inline so the UI can validate a typed frequency without
++ * linking the APRS transmitter (the host UI test builds ui_aprs.c on its own). */
++static inline bool aprs_amateur_hz(uint32_t hz)
++{
++	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
++	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
++}
+ // A plausible amateur callsign (letters and digits, 3-6 characters, a digit after the first character, not N0CALL)
+ bool aprs_callsign_ok(const char *call);
+ 
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 234aa94..0888889 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -65,12 +65,6 @@ uint32_t aprs_cfg_freq(const aprs_cfg_t *c)
+ 	return c->region == APRS_REGION_CUSTOM ? c->freq_hz : aprs_region_hz(c->region);
+ }
+ 
+-bool aprs_amateur_hz(uint32_t hz)
+-{
+-	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
+-	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
+-}
+-
+ bool aprs_callsign_ok(const char *call)
+ {
+ 	size_t n = strlen(call);
+diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
+index 9ebc5ec..57f1dab 100644
+--- a/core/codeplug/codeplug.c
++++ b/core/codeplug/codeplug.c
+@@ -377,17 +377,53 @@ static void set_used(uint16_t number, bool on)
+ 	}
+ }
+ 
+-// A name field (codeplug-stock-tyt.md 2): printable text, Latin-1 or UTF-8 (0x20-0xFE except 0x7F), up to the
+-// first 0x00 or 0xFF, only 0x00 or 0xFF after it. UTF-8 names let the radio draw Chinese channel names; a
+-// UTF-16 name still fails: its second byte is 0x00 and printable bytes follow
++// One character of a name: printable ASCII, Latin-1, or a well-formed UTF-8 sequence. Returns the bytes it took, or
++// 0 for a byte no name may hold. A lone continuation byte and an overlong or surrogate sequence fail, so a record
++// of random bytes does not pass for a name and the foreign-codeplug evidence stays at 0 good
++static unsigned name_char(const uint8_t *p, unsigned len)
++{
++	unsigned char c = p[0];
++
++	if (c < 0x80u) {
++		return (c >= 0x20u && c != 0x7Fu) ? 1u : 0u;
++	}
++	unsigned need, cp, min;
++	if ((c & 0xE0u) == 0xC0u) {
++		need = 1; cp = c & 0x1Fu; min = 0x80u;
++	} else if ((c & 0xF0u) == 0xE0u) {
++		need = 2; cp = c & 0x0Fu; min = 0x800u;
++	} else if ((c & 0xF8u) == 0xF0u) {
++		need = 3; cp = c & 0x07u; min = 0x10000u;
++	} else {
++		return 0;	// a continuation byte with nothing to continue, or 0xF8-0xFF
++	}
++	if (len < need + 1u) {
++		return 0;
++	}
++	for (unsigned i = 1; i <= need; i++) {
++		if ((p[i] & 0xC0u) != 0x80u) {
++			return 0;
++		}
++		cp = (cp << 6) | (p[i] & 0x3Fu);
++	}
++	if (cp < min || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) {
++		return 0;	// overlong, beyond Unicode, or a surrogate half
++	}
++	return need + 1u;
++}
++
++// A name field (codeplug-stock-tyt.md 2): printable text, Latin-1 or UTF-8, up to the first 0x00 or 0xFF, only 0x00
++// or 0xFF after it. UTF-8 names let the radio draw Chinese channel names; a UTF-16 name still fails: its second byte
++// is 0x00 and printable bytes follow
+ static bool latin_name(const uint8_t *p, unsigned len, bool *empty)
+ {
+ 	unsigned n = 0;
+ 	while (n < len && p[n] != 0x00 && p[n] != 0xFF) {
+-		if (p[n] < 0x20u || p[n] == 0x7Fu) {
++		unsigned took = name_char(p + n, len - n);
++		if (took == 0) {
+ 			return false;
+ 		}
+-		n++;
++		n += took;
+ 	}
+ 	*empty = n == 0;
+ 	for (unsigned i = n; i < len; i++) {
 diff --git a/core/ui/pinyin.c b/core/ui/pinyin.c
 new file mode 100644
+index 0000000..604d1b2
 --- /dev/null
 +++ b/core/ui/pinyin.c
 @@ -0,0 +1,76 @@
@@ -79,7 +179,182 @@ new file mode 100644
 +	return n;
 +}
 +#endif	// CONFIG_LANG_ZH
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index fab2416..1ec5eb5 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -47,7 +47,8 @@ WEAK bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out) { (void)i; (void)o
+ WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (void)call; (void)out; return false; }
+ WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg) { (void)s; (void)m; (void)deg; return false; }
+ 
+-enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_COUNT };
++enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD,
++	AP_CUSTOM, AP_CUSTOM_HZ, AP_COUNT };
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+ // "Send via" only when there is a choice (both backends built)
+@@ -63,10 +64,18 @@ static const uint8_t rows[] = {
+ 	AP_KISS,
+ #if CONFIG_APRS_AFSK
+ 	AP_HEARD, AP_SSID,	// set once: last, so the rows above keep their digits
++	AP_CUSTOM,		// ditto: switching to a typed frequency is also a one-off action
++	AP_CUSTOM_HZ,		// the frequency itself, below the switch and only while it is on
+ #endif
+ };
+ #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
+ 
++// The APRS frequency is a region (a table of national frequencies) or a custom one typed on the radio
++static uint8_t aprs_prev_region = APRS_REGION_NA;	// what to go back to when the custom frequency is turned off
++static bool aprs_entry;					// typing the custom frequency
++static char aprs_digits[10];
++static uint8_t aprs_ent_len;
++
+ // Beacons go out on RF only: no DMR backend, or the setting says so
+ static bool rf_only(const aprs_cfg_t *c)
+ {
+@@ -168,11 +177,14 @@ static uint8_t interval_index(uint16_t s)
+ static void aprs_item(uint16_t i, ui_item_t *it)
+ {
+ 	static const tr_id_t names[] = { TRN(APRS_ROW_SEND_NOW, "Send position now"),
+-		TRN(APRS_LABEL_BEACONS, "Automatic beacons"), TRN(APRS_LABEL_FREQUENCY, "Frequency"),
++		TRN(APRS_LABEL_BEACONS, "Automatic beacons"),
++		TRN(APRS_LABEL_FREQUENCY, "Frequency"),
+ 		TRN(LABEL_POWER, "Power"), TRN(APRS_LABEL_PATH, "Path"), TRX(APRS_LABEL_SSID, "SSID"),
+ 		TRN(APRS_LABEL_INTERVAL, "Interval"),
+ 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
+-		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard") };
++		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
++		TRN(APRS_LABEL_CUSTOM_FREQUENCY, "Use custom APRS frequency"),
++		TRN(APRS_LABEL_CUSTOM_HZ, "Custom frequency value") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+@@ -198,15 +210,36 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		}
+ 		break;
+ 	case AP_AUTO: sb_str(&b, c.tx_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case AP_CUSTOM:
++		if (board.afsk == NULL && !CONFIG_APRS_RX) {
++			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
++		} else {
++			sb_str(&b, c.region == APRS_REGION_CUSTOM ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		}
++		break;
+ 	case AP_FREQ:
+ 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
+ 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
+-		} else if (c.region == APRS_REGION_CUSTOM) {
+-			sb_freq(&b, c.freq_hz);
+ 		} else {
+ 			sb_str(&b, tr(region_names[c.region < APRS_REGION_COUNT ? c.region : 0]));
+ 		}
+ 		break;
++	case AP_CUSTOM_HZ:
++		if (c.region != APRS_REGION_CUSTOM || (board.afsk == NULL && !CONFIG_APRS_RX)) {
++			it->flags |= UI_ITEM_DIM | UI_ITEM_INFO;	// gray and not selectable until the switch is on
++		} else if (aprs_entry) {
++			// The same digits-and-decimal-point display as the channel RX/TX rows
++			uint8_t mhz = aprs_ent_len == UI_ENTRY_MAX ? UI_ENTRY_GHZ_MHZ : UI_ENTRY_MHZ;
++			for (uint8_t k = 0; k < aprs_ent_len; k++) {
++				if (k == mhz)
++					sb_chr(&b, '.');
++				sb_chr(&b, aprs_digits[k]);
++			}
++			sb_chr(&b, '_');
++		} else if (c.freq_hz) {
++			sb_freq(&b, c.freq_hz);
++		}
++		break;
+ 	case AP_POWER:
+ 		if (!rf_send()) {
+ 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here (no transmit tone path)
+@@ -267,6 +300,27 @@ static void aprs_select(uint16_t i, bool hold)
+ 		c.tx_on = !c.tx_on;
+ 		ui_toast(c.tx_on ? TR(APRS_TOAST_BEACONS_ON, "Beacons on") : TR(APRS_TOAST_BEACONS_OFF, "Beacons off"));
+ 		break;
++	case AP_CUSTOM:
++		if (board.afsk == NULL && !CONFIG_APRS_RX) {
++			return;
++		}
++		if (c.region == APRS_REGION_CUSTOM && !aprs_entry) {
++			c.region = aprs_prev_region < APRS_REGION_COUNT && aprs_prev_region != APRS_REGION_CUSTOM ?
++				aprs_prev_region : APRS_REGION_NA;
++		} else {
++			aprs_prev_region = c.region;
++			c.region = APRS_REGION_CUSTOM;
++			aprs_entry = false;
++		}
++		break;
++	case AP_CUSTOM_HZ:
++		if (c.region != APRS_REGION_CUSTOM || (board.afsk == NULL && !CONFIG_APRS_RX))
++			return;
++		aprs_entry = true;
++		aprs_ent_len = 0;
++		aprs_digits[0] = 0;
++		ui_toast(TR(APRS_TOAST_TYPE_FREQUENCY, "Type the APRS frequency, then OK"));
++		break;
+ 	case AP_FREQ:
+ 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
+ 			return;
+@@ -317,10 +371,55 @@ static void aprs_select(uint16_t i, bool hold)
+ 	ui_dirty();
+ }
+ 
++// Digits while a custom frequency is being typed: OK takes it (a ham band only), Back leaves it as it was
++static bool aprs_key(const input_event_t *ev)
++{
++	if (!aprs_entry) {
++		return false;
++	}
++	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_BACK) {
++		aprs_entry = false;
++		// Leaving before a frequency was taken must not leave APRS on an unset Custom region
++		aprs_cfg_t c;
++		ui_svc_aprs_cfg(&c);
++		if (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0) {
++			c.region = aprs_prev_region < APRS_REGION_COUNT && aprs_prev_region != APRS_REGION_CUSTOM ?
++				aprs_prev_region : APRS_REGION_NA;
++			ui_svc_aprs_set_cfg(&c);
++		}
++		ui_dirty();
++		return true;
++	}
++	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
++		uint32_t hz = aprs_ent_len ? ui_freq_entry_hz(aprs_digits, aprs_ent_len) : 0;
++		aprs_cfg_t c;
++		ui_svc_aprs_cfg(&c);
++		if (hz == 0 || !aprs_amateur_hz(hz)) {
++			if (hz != 0)
++				ui_toast(TR(APRS_WHY_NOT_HAM_BAND, "Pick a frequency in a ham band this radio sends on."));
++			aprs_entry = false;	// Back out; the region stays Custom until a valid frequency or Back restores it
++			ui_dirty();
++			return true;
++		}
++		aprs_entry = false;
++		ui_svc_aprs_cfg(&c);
++		c.region = APRS_REGION_CUSTOM;
++		c.freq_hz = hz;
++		ui_svc_aprs_set_cfg(&c);
++		ui_dirty();
++		return true;
++	}
++	if (ev->gesture == GESTURE_PRESS && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
++		ui_freq_entry_digit(aprs_digits, &aprs_ent_len, (char)('0' + ev->action - ACT_DIGIT_0));
++		return true;
++	}
++	return false;
++}
++
+ const ui_scr_def_t ui_aprs_screen = {
+ 	.name = "aprs", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRX(WORD_APRS, "APRS"),
+ 	.hint = TRN(HINT_0_9_PICK_BACK, "0-9 pick  Back"),
+-	.count = aprs_count, .item = aprs_item, .select = aprs_select, .body = aprs_body,
++	.count = aprs_count, .item = aprs_item, .select = aprs_select, .key = aprs_key, .body = aprs_body,
+ };
+ 
+ // Full bytes are copied once; a new packet never changes the rows being inspected.
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index bb5a25e..5c61dd7 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -31,6 +31,9 @@
@@ -92,7 +367,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #include "hal_time.h"
  #include "radio/tones.h"
  #include "radio/mic_gain.h"
-@@ -2238,8 +2241,59 @@
+@@ -2252,8 +2255,59 @@ static uint8_t text_len;
  static int8_t text_key = -1;		// the key that typed the last character, -1 = none to cycle
  static uint8_t text_idx;
  static uint32_t text_ms;
@@ -153,18 +428,16 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_SATELLITE_TLE
  static uint8_t satellite_text_line;
  #endif
-@@ -2317,9 +2371,15 @@
- 	text_len = (uint8_t)strlen(text_buf);
- 	text_key = -1;
- 	text_mode = TEXT_UPPER;
--}
--
--static uint16_t text_count(void) { return 1; }
+@@ -2345,9 +2399,15 @@ static void text_enter(void)
+ 	if (text_prefix == TEXT_KEY)
+ 		text_mode = TEXT_DIGITS;	// a key is mostly digits: # ABC for A-F
+ #endif
 +#if CONFIG_LANG_ZH
 +	py_clear();
 +#endif
-+}
-+
+ }
+ 
+-static uint16_t text_count(void) { return 1; }
 +static uint16_t text_count(void)
 +{
 +	return 1;	// one row: the text itself. The pinyin rows are drawn by text_draw, not listed
@@ -172,18 +445,17 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  static void text_item(uint16_t i, ui_item_t *it)
  {
-@@ -2363,7 +2423,6 @@
- 	text_buf[text_len] = 0;
- }
- 
+@@ -2397,14 +2457,17 @@ static void text_draw(void)
+ 	static const tr_id_t prefixes[TEXT_PREFIXES] = {
+ 		[TEXT_NAME] = TRN(LABEL_NAME, "Name"), [TEXT_MESSAGE] = TRN(WORD_MESSAGE, "Message"),
+ 		[TEXT_CALLSIGN] = TRN(TEXT_TITLE_CALLSIGN, "Callsign"),
 -#if CONFIG_SATELLITE_TLE
- static void text_draw(void)
- {
- 	static const tr_id_t prefixes[TEXT_PREFIXES] = { TRN(LABEL_NAME, "Name"), TRN(WORD_MESSAGE, "Message"),
-@@ -2372,7 +2431,11 @@
- #else
- 		TRN(TEXT_TITLE_CALLSIGN, "Callsign") };
+ 		[TEXT_SATELLITE] = TRN(SATELLITE_2, "Satellite"),
  #endif
+ #if UI_KEY_TEXT
+ 		[TEXT_KEY] = TRN(LABEL_KEY, "Key"),
+ #endif
+ 	};
 -	static const char *const modes[TEXT_MODES] = { "ABC", "123", "abc" };
 +	static const char *const modes[] = { "ABC", "123", "abc"
 +#if CONFIG_LANG_ZH
@@ -193,7 +465,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_SATELLITE_TLE
  	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
  		{ TRN(SATELLITE_TLE_TITLE_LINE1_UPPER, "1 ABC"), TRN(SATELLITE_TLE_TITLE_LINE1_NUMERIC, "1 123"),
-@@ -2387,6 +2450,10 @@
+@@ -2419,6 +2482,10 @@ static void text_draw(void)
  	uint8_t text_linewidth = gfx_width() / L->small->w;
  	uint8_t line_len;
  	const char *title = modes[text_mode];
@@ -204,7 +476,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  #if CONFIG_SATELLITE_TLE
  	if (text_prefix == TEXT_SATELLITE)
-@@ -2398,11 +2465,24 @@
+@@ -2430,11 +2497,24 @@ static void text_draw(void)
  	int y = ui_draw_top(ui_view(), &ui_st, tr(prefixes[text_prefix]), title) + 2;
  	// The count sits bottom right of the entry area, on a line of its own so the text never runs under it
  	int bottom = L->hint_y - L->small->h;
@@ -234,7 +506,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	uint8_t roomy = (bottom - y) / L->small->h;	// number of lines of text we can show
  	uint16_t max_chars = roomy * text_linewidth;
  	uint16_t start_char;
-@@ -2430,14 +2510,149 @@
+@@ -2462,14 +2542,149 @@ static void text_draw(void)
  		y += L->small->h;
  	} while (start_char < text_len + 1);
  
@@ -277,8 +549,6 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	else
  		ui_draw_hint(tr(TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
  }
--
--#endif
 +#if CONFIG_LANG_ZH
 +static char py_char(const char *set, uint8_t idx)
 +{
@@ -309,7 +579,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +	text_buf[text_len++] = (char)(0x80u | (cp & 0x3Fu));
 +	text_buf[text_len] = 0;
 +}
-+
+ 
 +// Pinyin mode: the digits type letters into the syllable, up/down pick a candidate, OK inserts it, Back deletes a
 +// letter (then a character of the name)
 +static bool text_pinyin_key(const input_event_t *ev, bool press, uint32_t now)
@@ -381,12 +651,12 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +	}
 +	return true;	// the other keys do nothing while a syllable is being typed
 +}
-+#endif
+ #endif
 +
  static bool text_key_fn(const input_event_t *ev)
  {
  	// A key's characters within the timing window: its letters, its digit, its letters in the other case (text_char)
-@@ -2445,6 +2660,11 @@
+@@ -2477,6 +2692,11 @@ static bool text_key_fn(const input_event_t *ev)
  		"TUV8", "WXYZ9" };
  	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
  	uint32_t now = hal_millis();
@@ -398,7 +668,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
  		int8_t k = (int8_t)(ev->action - ACT_DIGIT_0);
  		const char *set = keys[k];
-@@ -2472,7 +2692,7 @@
+@@ -2520,7 +2740,7 @@ static bool text_key_fn(const input_event_t *ev)
  		if (text_len == 0)
  			text_append('A');
  		else if (dir < 0 && text_buf[text_len - 1] == ' ')
@@ -407,7 +677,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		else
  			text_buf[text_len - 1] = (char)(' ' + (text_buf[text_len - 1] - ' ' + dir + 95) % 95);
  		text_key = -1;
-@@ -2480,8 +2700,18 @@
+@@ -2528,8 +2748,18 @@ static bool text_key_fn(const input_event_t *ev)
  		return true;
  	}
  	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
@@ -427,7 +697,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		ui_dirty();
  		return true;
  	}
-@@ -2492,7 +2722,7 @@
+@@ -2540,7 +2770,7 @@ static bool text_key_fn(const input_event_t *ev)
  	if (((ev->action == ACT_BACK || ev->action == ACT_NAV_LEFT) && ev->gesture == GESTURE_PRESS) ||
  			(ev->action == ACT_QUICK && press)) {	// a slow * deletes too (it doesn't lock here)
  		if (text_len > 0)
@@ -436,7 +706,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		text_key = -1;
  		ui_dirty();
  		return true;
-@@ -2516,8 +2746,13 @@
+@@ -2564,8 +2794,13 @@ static bool text_key_fn(const input_event_t *ev)
  // The title carries the mode, so it shows however long the name is: "Name Â· ABC"
  static const char *text_title(void)
  {
@@ -452,7 +722,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  }
  
  #if CONFIG_CHANNEL_EDIT
-@@ -2525,7 +2760,7 @@
+@@ -2573,7 +2808,7 @@ static const ui_scr_def_t text_screen = {
  	.name = "text", .flags = SF_LIST, .prefix = TRN(LABEL_NAME, "Name"), .title = text_title,
  	.hint = TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep"
  		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
@@ -460,8 +730,8 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
  };
  #endif
- #if CONFIG_SATELLITE_TLE
-@@ -2539,7 +2774,7 @@
+ #if UI_KEY_TEXT
+@@ -2598,7 +2833,7 @@ static const ui_scr_def_t aprs_to_screen = {
  	.name = "aprs-to", .flags = SF_LIST, .prefix = TRN(TEXT_TITLE_CALLSIGN, "Callsign"), .title = text_title,
  	.hint = TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep"
  		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
@@ -470,7 +740,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  };
  #endif
  
-@@ -2548,7 +2783,7 @@
+@@ -2607,7 +2842,7 @@ static const ui_scr_def_t message_text_screen = {
  	.name = "message-text", .flags = SF_LIST, .prefix = TRN(WORD_MESSAGE, "Message"), .title = text_title,
  	.hint = TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send"
  		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
@@ -479,275 +749,37 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  };
  #endif
  
-diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
---- a/core/ui/ui_aprs.c
-+++ b/core/ui/ui_aprs.c
-@@ -47,7 +47,8 @@
- WEAK bool ui_svc_aprs_station_find(const char *call, aprs_station_t *out) { (void)call; (void)out; return false; }
- WEAK bool ui_svc_aprs_range(const aprs_station_t *s, uint32_t *m, uint16_t *deg) { (void)s; (void)m; (void)deg; return false; }
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index d85da9f..c78b26c 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -845,6 +845,11 @@ i18nTestNoLang: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/u
+ i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
+ 	$(CC) $(CFLAGS) -Iout/gen -Wshadow -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_LANG_DEFAULT_ES=1 -o $@ i18nTest.c $(I18N)
  
--enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD, AP_COUNT };
-+enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS, AP_HEARD,
-+	AP_CUSTOM, AP_CUSTOM_HZ, AP_COUNT };
- 
- // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
- // "Send via" only when there is a choice (both backends built)
-@@ -63,9 +64,17 @@
- 	AP_KISS,
- #if CONFIG_APRS_AFSK
- 	AP_HEARD, AP_SSID,	// set once: last, so the rows above keep their digits
-+	AP_CUSTOM,		// ditto: switching to a typed frequency is also a one-off action
-+	AP_CUSTOM_HZ,		// the frequency itself, below the switch and only while it is on
- #endif
- };
- #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
++# The pinyin input method's candidate lookup (core/ui/pinyin.c) on the table tools/pinyin_data.py builds from the CJK face
++TESTS   += pinyinTest
++pinyinTest: pinyinTest.c $(CORE)/ui/pinyin.c $(CORE)/ui/pinyin_data.c $(CORE)/ui/pinyin_data.h
++	$(CC) $(CFLAGS) -DCONFIG_LANG_ZH=1 -Wshadow -o $@ pinyinTest.c $(CORE)/ui/pinyin.c $(CORE)/ui/pinyin_data.c
 +
-+// The APRS frequency is a region (a table of national frequencies) or a custom one typed on the radio
-+static uint8_t aprs_prev_region = APRS_REGION_NA;	// what to go back to when the custom frequency is turned off
-+static bool aprs_entry;					// typing the custom frequency
-+static char aprs_digits[10];
-+static uint8_t aprs_ent_len;
+ # The UI host simulator (tests/host/sim/ui_sim.c): the whole of core/ui against a simulated radio, codeplug and
+ # board at any display geometry and key map. uiFlowTest runs the task flows of docs/ux/task-flows.md against their
+ # press budgets, crawls every screen (BACK leaves it, long BACK reaches Home, the status strip is drawn) and checks
+@@ -956,9 +961,10 @@ ui-sheets: uiSim
+ 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
  
- // Beacons go out on RF only: no DMR backend, or the setting says so
- static bool rf_only(const aprs_cfg_t *c)
-@@ -168,11 +177,14 @@
- static void aprs_item(uint16_t i, ui_item_t *it)
- {
- 	static const tr_id_t names[] = { TRN(APRS_ROW_SEND_NOW, "Send position now"),
--		TRN(APRS_LABEL_BEACONS, "Automatic beacons"), TRN(APRS_LABEL_FREQUENCY, "Frequency"),
-+		TRN(APRS_LABEL_BEACONS, "Automatic beacons"),
-+		TRN(APRS_LABEL_FREQUENCY, "Frequency"),
- 		TRN(LABEL_POWER, "Power"), TRN(APRS_LABEL_PATH, "Path"), TRX(APRS_LABEL_SSID, "SSID"),
- 		TRN(APRS_LABEL_INTERVAL, "Interval"),
- 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
--		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard") };
-+		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
-+		TRN(APRS_LABEL_CUSTOM_FREQUENCY, "Use custom APRS frequency"),
-+		TRN(APRS_LABEL_CUSTOM_HZ, "Custom frequency value") };
- 	aprs_view_t v;
- 	aprs_cfg_t c;
- 	bool built = ui_svc_aprs_view(&v);
-@@ -198,13 +210,34 @@
- 		}
- 		break;
- 	case AP_AUTO: sb_str(&b, c.tx_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
-+	case AP_CUSTOM:
-+		if (board.afsk == NULL && !CONFIG_APRS_RX) {
-+			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
-+		} else {
-+			sb_str(&b, c.region == APRS_REGION_CUSTOM ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
-+		}
-+		break;
- 	case AP_FREQ:
- 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
- 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
--		} else if (c.region == APRS_REGION_CUSTOM) {
-+		} else {
-+			sb_str(&b, tr(region_names[c.region < APRS_REGION_COUNT ? c.region : 0]));
-+		}
-+		break;
-+	case AP_CUSTOM_HZ:
-+		if (c.region != APRS_REGION_CUSTOM || (board.afsk == NULL && !CONFIG_APRS_RX)) {
-+			it->flags |= UI_ITEM_DIM | UI_ITEM_INFO;	// gray and not selectable until the switch is on
-+		} else if (aprs_entry) {
-+			// The same digits-and-decimal-point display as the channel RX/TX rows
-+			uint8_t mhz = aprs_ent_len == UI_ENTRY_MAX ? UI_ENTRY_GHZ_MHZ : UI_ENTRY_MHZ;
-+			for (uint8_t k = 0; k < aprs_ent_len; k++) {
-+				if (k == mhz)
-+					sb_chr(&b, '.');
-+				sb_chr(&b, aprs_digits[k]);
-+			}
-+			sb_chr(&b, '_');
-+		} else if (c.freq_hz) {
- 			sb_freq(&b, c.freq_hz);
--		} else {
--			sb_str(&b, tr(region_names[c.region < APRS_REGION_COUNT ? c.region : 0]));
- 		}
- 		break;
- 	case AP_POWER:
-@@ -266,6 +299,27 @@
- 	case AP_AUTO:
- 		c.tx_on = !c.tx_on;
- 		ui_toast(c.tx_on ? TR(APRS_TOAST_BEACONS_ON, "Beacons on") : TR(APRS_TOAST_BEACONS_OFF, "Beacons off"));
-+		break;
-+	case AP_CUSTOM:
-+		if (board.afsk == NULL && !CONFIG_APRS_RX) {
-+			return;
-+		}
-+		if (c.region == APRS_REGION_CUSTOM && !aprs_entry) {
-+			c.region = aprs_prev_region < APRS_REGION_COUNT && aprs_prev_region != APRS_REGION_CUSTOM ?
-+				aprs_prev_region : APRS_REGION_NA;
-+		} else {
-+			aprs_prev_region = c.region;
-+			c.region = APRS_REGION_CUSTOM;
-+			aprs_entry = false;
-+		}
-+		break;
-+	case AP_CUSTOM_HZ:
-+		if (c.region != APRS_REGION_CUSTOM || (board.afsk == NULL && !CONFIG_APRS_RX))
-+			return;
-+		aprs_entry = true;
-+		aprs_ent_len = 0;
-+		aprs_digits[0] = 0;
-+		ui_toast(TR(APRS_TOAST_TYPE_FREQUENCY, "Type the APRS frequency, then OK"));
- 		break;
- 	case AP_FREQ:
- 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
-@@ -317,10 +371,55 @@
- 	ui_dirty();
- }
- 
-+// Digits while a custom frequency is being typed: OK takes it (a ham band only), Back leaves it as it was
-+static bool aprs_key(const input_event_t *ev)
-+{
-+	if (!aprs_entry) {
-+		return false;
-+	}
-+	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_BACK) {
-+		aprs_entry = false;
-+		// Leaving before a frequency was taken must not leave APRS on an unset Custom region
-+		aprs_cfg_t c;
-+		ui_svc_aprs_cfg(&c);
-+		if (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0) {
-+			c.region = aprs_prev_region < APRS_REGION_COUNT && aprs_prev_region != APRS_REGION_CUSTOM ?
-+				aprs_prev_region : APRS_REGION_NA;
-+			ui_svc_aprs_set_cfg(&c);
-+		}
-+		ui_dirty();
-+		return true;
-+	}
-+	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
-+		uint32_t hz = aprs_ent_len ? ui_freq_entry_hz(aprs_digits, aprs_ent_len) : 0;
-+		aprs_cfg_t c;
-+		ui_svc_aprs_cfg(&c);
-+		if (hz == 0 || !aprs_amateur_hz(hz)) {
-+			if (hz != 0)
-+				ui_toast(TR(APRS_WHY_NOT_HAM_BAND, "Pick a frequency in a ham band this radio sends on."));
-+			aprs_entry = false;	// Back out; the region stays Custom until a valid frequency or Back restores it
-+			ui_dirty();
-+			return true;
-+		}
-+		aprs_entry = false;
-+		ui_svc_aprs_cfg(&c);
-+		c.region = APRS_REGION_CUSTOM;
-+		c.freq_hz = hz;
-+		ui_svc_aprs_set_cfg(&c);
-+		ui_dirty();
-+		return true;
-+	}
-+	if (ev->gesture == GESTURE_PRESS && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
-+		ui_freq_entry_digit(aprs_digits, &aprs_ent_len, (char)('0' + ev->action - ACT_DIGIT_0));
-+		return true;
-+	}
-+	return false;
-+}
-+
- const ui_scr_def_t ui_aprs_screen = {
- 	.name = "aprs", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRX(WORD_APRS, "APRS"),
- 	.hint = TRN(HINT_0_9_PICK_BACK, "0-9 pick  Back"),
--	.count = aprs_count, .item = aprs_item, .select = aprs_select, .body = aprs_body,
-+	.count = aprs_count, .item = aprs_item, .select = aprs_select, .key = aprs_key, .body = aprs_body,
- };
- 
- // Full bytes are copied once; a new packet never changes the rows being inspected.
-diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
---- a/core/aprs/aprs.h
-+++ b/core/aprs/aprs.h
-@@ -79,7 +79,13 @@
- uint32_t aprs_region_hz(uint8_t region);
- const char *aprs_region_name(uint8_t region);
- // In a 2 m, 1.25 m or 70 cm amateur band
--bool aprs_amateur_hz(uint32_t hz);
-+/* The ham bands this radio may send APRS on. Inline so the UI can validate a typed frequency without
-+ * linking the APRS transmitter (the host UI test builds ui_aprs.c on its own). */
-+static inline bool aprs_amateur_hz(uint32_t hz)
-+{
-+	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
-+	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
-+}
- // A plausible amateur callsign (letters and digits, 3-6 characters, a digit after the first character, not N0CALL)
- bool aprs_callsign_ok(const char *call);
- 
-diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
---- a/core/aprs/aprs_ax25.c
-+++ b/core/aprs/aprs_ax25.c
-@@ -63,12 +63,6 @@
- uint32_t aprs_cfg_freq(const aprs_cfg_t *c)
- {
- 	return c->region == APRS_REGION_CUSTOM ? c->freq_hz : aprs_region_hz(c->region);
--}
--
--bool aprs_amateur_hz(uint32_t hz)
--{
--	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
--	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
- }
- 
- bool aprs_callsign_ok(const char *call)
-diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
---- a/core/codeplug/codeplug.c
-+++ b/core/codeplug/codeplug.c
-@@ -350,17 +350,53 @@
- 	}
- }
- 
--// A name field (codeplug-stock-tyt.md 2): printable text, Latin-1 or UTF-8 (0x20-0xFE except 0x7F), up to the
--// first 0x00 or 0xFF, only 0x00 or 0xFF after it. UTF-8 names let the radio draw Chinese channel names; a
--// UTF-16 name still fails: its second byte is 0x00 and printable bytes follow
-+// One character of a name: printable ASCII, Latin-1, or a well-formed UTF-8 sequence. Returns the bytes it took, or
-+// 0 for a byte no name may hold. A lone continuation byte and an overlong or surrogate sequence fail, so a record
-+// of random bytes does not pass for a name and the foreign-codeplug evidence stays at 0 good
-+static unsigned name_char(const uint8_t *p, unsigned len)
-+{
-+	unsigned char c = p[0];
-+
-+	if (c < 0x80u) {
-+		return (c >= 0x20u && c != 0x7Fu) ? 1u : 0u;
-+	}
-+	unsigned need, cp, min;
-+	if ((c & 0xE0u) == 0xC0u) {
-+		need = 1; cp = c & 0x1Fu; min = 0x80u;
-+	} else if ((c & 0xF0u) == 0xE0u) {
-+		need = 2; cp = c & 0x0Fu; min = 0x800u;
-+	} else if ((c & 0xF8u) == 0xF0u) {
-+		need = 3; cp = c & 0x07u; min = 0x10000u;
-+	} else {
-+		return 0;	// a continuation byte with nothing to continue, or 0xF8-0xFF
-+	}
-+	if (len < need + 1u) {
-+		return 0;
-+	}
-+	for (unsigned i = 1; i <= need; i++) {
-+		if ((p[i] & 0xC0u) != 0x80u) {
-+			return 0;
-+		}
-+		cp = (cp << 6) | (p[i] & 0x3Fu);
-+	}
-+	if (cp < min || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) {
-+		return 0;	// overlong, beyond Unicode, or a surrogate half
-+	}
-+	return need + 1u;
-+}
-+
-+// A name field (codeplug-stock-tyt.md 2): printable text, Latin-1 or UTF-8, up to the first 0x00 or 0xFF, only 0x00
-+// or 0xFF after it. UTF-8 names let the radio draw Chinese channel names; a UTF-16 name still fails: its second byte
-+// is 0x00 and printable bytes follow
- static bool latin_name(const uint8_t *p, unsigned len, bool *empty)
- {
- 	unsigned n = 0;
- 	while (n < len && p[n] != 0x00 && p[n] != 0xFF) {
--		if (p[n] < 0x20u || p[n] == 0x7Fu) {
-+		unsigned took = name_char(p + n, len - n);
-+		if (took == 0) {
- 			return false;
- 		}
--		n++;
-+		n += took;
- 	}
- 	*empty = n == 0;
- 	for (unsigned i = n; i < len; i++) {
+ run: run-ui
+-run-ui: gfxTest gfxTestZh i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestMdc uiFlowTestNxdnScrambler uiSim beepReel
++run-ui: gfxTest gfxTestZh i18nTest i18nTestNoLang i18nTestDefault pinyinTest uiFlowTest uiFlowTestNoColor uiFlowTestMdc uiFlowTestNxdnScrambler uiSim beepReel
+ 	./gfxTest
+ 	./gfxTestZh
++	./pinyinTest
+ 	./i18nTest
+ 	./i18nTestNoLang
+ 	./i18nTestDefault
 diff --git a/tests/host/pinyinTest.c b/tests/host/pinyinTest.c
 new file mode 100644
+index 0000000..b6e8e76
 --- /dev/null
 +++ b/tests/host/pinyinTest.c
 @@ -0,0 +1,74 @@
@@ -826,9 +858,10 @@ new file mode 100644
 +	return 0;
 +}
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index bd17044..75c4769 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -270,7 +270,7 @@
+@@ -267,7 +267,7 @@ static const flow_t flows[] = {
  	{ "RSSI graph exits with Back", "ok 6 up ok", "back", "screen=tools", 1, false },
  #endif
  	{ "Tools shortcut 3 opens Roaming", "ok 6", "3", "screen=roaming", 1, false },
@@ -837,7 +870,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "2 zone 2 positions away", "", "ok 4 down down ok", "zone=2 screen=home", 5, false },
  	{ "3 one-shot TG, 2nd in picker", "", "tt down ptt", "txid=91 txpriv=0", 3, false },
  	{ "3 one-shot typed TG 3100", "", "3 1 0 0 ptt", "txid=3100 txpriv=0", 5, false },
-@@ -1077,7 +1077,7 @@
+@@ -1134,7 +1134,7 @@ static const flow_t flows[] = {
  	{ "S scan on a channel: the zone", "", "ok 6 1 1", "toast=Scanning_this_zone scanning=1", 4, false },
  	{ "S message failed text", "", "", "screen=home", 0, false },
  	// APRS (docs/spec/aprs.md 10): Tools > APRS, one row each
@@ -846,7 +879,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #if CONFIG_DMR_TRUNK
  	// Trunked channels (dmr-trunking.md 12.4): "t3" makes channel 3 a channel of "County" and 5 one of "Metro", not set up
  	{ "T a trunked channel names its system in the zone", "t3", "ok 4 ctx", "screen=zone shows=County", 3, false },
-@@ -1115,26 +1115,26 @@
+@@ -1172,26 +1172,26 @@ static const flow_t flows[] = {
  	  "screen=home shows=TX_APRS shows=SENDING hides=144.390 hides=0:00 hides=left_of", 0, false },
  	{ "A APRS RF returns to the channel", "aprstx", "aprsend",
  	  "screen=home hides=TX_APRS hides=SENDING", 0, false },
@@ -889,7 +922,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
  	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
  	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
-@@ -1160,17 +1160,17 @@
+@@ -1217,17 +1217,17 @@ static const flow_t flows[] = {
  	{ "G GPS clock page", "ok 6 2", "up", "shows=2026-11-23", 1, false },
  	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
  	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
@@ -916,7 +949,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
  	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
  	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
-@@ -1186,7 +1186,7 @@
+@@ -1243,7 +1243,7 @@ static const flow_t flows[] = {
  	  "screen=message shows=Newer", 1, false },
  	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
  	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
@@ -925,7 +958,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
  	{ "C crash log from Advanced", "crash:on", "ok 7 up ok down down down " ADV_BELOW_DIAG "down ok", "screen=crash shows=Fault_3 shows=Crash_Log crash_seen=1",
  	  9 + ADV_BELOW_DIAG_N, false },
-@@ -1965,11 +1965,11 @@
+@@ -2038,11 +2038,11 @@ static void call_screen_checks(void)
  #endif
  #if CONFIG_YSF
  		{ "YSF V/D1", "dlmode:ysf ysfdt:0 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_V/D-1",
@@ -940,7 +973,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #endif
  	};
  	char err[300], buf[200];
-@@ -2015,7 +2015,7 @@
+@@ -2088,7 +2088,7 @@ static void heard_checks(void)
  	for (int g = 0; g < sim_geom_count; g++) {
  		for (size_t i = 0; i < sizeof cases / sizeof cases[0]; i++) {
  			sim_reset(&sim_geoms[g], SIM_MAP_K);
@@ -949,7 +982,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  				 "expect:shows=QJ4XYZ expect:%s=14.5_km_NE", cases[i].setup,
  				 cases[i].range ? "shows" : "hides");
  			if (!sim_run(buf, err, sizeof err)) {
-@@ -2027,7 +2027,7 @@
+@@ -2100,7 +2100,7 @@ static void heard_checks(void)
  	// Packets without a position since the last one: the row's age is the position's (10 min), not the last
  	// packet's (1 min), so it says how old the range is
  	sim_reset(&sim_geoms[0], SIM_MAP_K);
@@ -958,7 +991,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  		     sizeof err)) {
  		printf("FAIL stations heard position age [%s]: %s\n", sim_geoms[0].name, err);
  		fails++;
-@@ -2035,7 +2035,7 @@
+@@ -2108,7 +2108,7 @@ static void heard_checks(void)
  	// BVA on the row's width: a display too narrow for the call, the range and the age gives up the range, never
  	// the call (96 px: under 20 cells, the call and the range alone are 20)
  	sim_reset(sim_geom_find("96x64m"), SIM_MAP_K);
@@ -967,7 +1000,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  		printf("FAIL stations heard narrow [96x64m]: %s\n", err);
  		fails++;
  	}
-@@ -2045,33 +2045,33 @@
+@@ -2118,33 +2118,33 @@ static void heard_checks(void)
  static void station_checks(void)
  {
  	static const struct { const char *name, *script; } cases[] = {
@@ -1014,30 +1047,3 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },
  	};
  	char err[300];
-diff --git a/tests/host/Makefile b/tests/host/Makefile
---- a/tests/host/Makefile
-+++ b/tests/host/Makefile
-@@ -811,6 +811,11 @@
- i18nTestDefault: i18nTest.c $(I18N) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
- 	$(CC) $(CFLAGS) -Iout/gen -Wshadow -DCONFIG_FONT_XL=1 -DFONT_BOTH -DCONFIG_LANG_DEFAULT_ES=1 -o $@ i18nTest.c $(I18N)
- 
-+# The pinyin input method's candidate lookup (core/ui/pinyin.c) on the table tools/pinyin_data.py builds from the CJK face
-+TESTS   += pinyinTest
-+pinyinTest: pinyinTest.c $(CORE)/ui/pinyin.c $(CORE)/ui/pinyin_data.c $(CORE)/ui/pinyin_data.h
-+	$(CC) $(CFLAGS) -DCONFIG_LANG_ZH=1 -Wshadow -o $@ pinyinTest.c $(CORE)/ui/pinyin.c $(CORE)/ui/pinyin_data.c
-+
- # The UI host simulator (tests/host/sim/ui_sim.c): the whole of core/ui against a simulated radio, codeplug and
- # board at any display geometry and key map. uiFlowTest runs the task flows of docs/ux/task-flows.md against their
- # press budgets, crawls every screen (BACK leaves it, long BACK reaches Home, the status strip is drawn) and checks
-@@ -912,9 +917,10 @@
- 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
- 
- run: run-ui
--run-ui: gfxTest gfxTestZh i18nTest i18nTestNoLang i18nTestDefault uiFlowTest uiFlowTestNoColor uiFlowTestMdc uiFlowTestNxdnScrambler uiSim beepReel
-+run-ui: gfxTest gfxTestZh i18nTest i18nTestNoLang i18nTestDefault pinyinTest uiFlowTest uiFlowTestNoColor uiFlowTestMdc uiFlowTestNxdnScrambler uiSim beepReel
- 	./gfxTest
- 	./gfxTestZh
-+	./pinyinTest
- 	./i18nTest
- 	./i18nTestNoLang
- 	./i18nTestDefault

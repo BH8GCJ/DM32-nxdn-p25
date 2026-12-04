@@ -1,3 +1,5 @@
+diff --git a/boards/dm32/board.c b/boards/dm32/board.c
+index 8c5dd79..a329d1d 100644
 --- a/boards/dm32/board.c
 +++ b/boards/dm32/board.c
 @@ -8,6 +8,7 @@
@@ -8,7 +10,7 @@
  #include "platform.h"
  #include "hrc_afsk.h"
  #include "hrc_bcast.h"
-@@ -54,9 +55,17 @@
+@@ -54,9 +55,17 @@ static const band_t bands[] = {
  #endif
  };
  
@@ -29,7 +31,7 @@
  
  // docs/ux/information-architecture.md 7.1 (the DM-32 has no top key; SK1 / SK2 are the side keys below the PTT)
  static const keymap_entry_t keymap[] = {
-@@ -110,7 +119,9 @@
+@@ -110,7 +119,9 @@ const board_t board = {
  #endif
  	.power_count = sizeof(power_names) / sizeof(power_names[0]),
  	.power_names = power_names,
@@ -40,1062 +42,10 @@
  	.display = &dm32_display,
  	.input = &dm32_input,
  	.keymap = keymap,
---- a/boards/dm32/radio_dm32.c
-+++ b/boards/dm32/radio_dm32.c
-@@ -8,6 +8,7 @@
- #include "dm32.h"
- #include "config.h"
- #include "pins.h"
-+#include "power_levels.h"
- #include "platform.h"
- #include "hal_time.h"
- #include "rf/fd6818/fd6818.h"
-@@ -19,7 +20,7 @@
- 
- #define DAC_C_INIT		0x06E2u
- 
--#define UHF_FROM_HZ		280000000u	// PA / LNA band split (8.5)
-+#define UHF_FROM_HZ		DM32_UHF_FROM_HZ	// PA / LNA band split (8.5, power_levels.h)
- #define TX_BENCH_VHF_CAL_HZ	174000000u	// last calibrated VHF power point, hardware-dm32.md 11.3
- #define TX_BENCH_DAC_MAX	1024u		// raw DAC ceiling, not a calibrated RF power
- #define MIC_GAIN_DB		11u		// GCR_ADCL at init (9.1)
-@@ -38,18 +39,24 @@
- #define TASK_WAKE_US		420u		// the RF task's latest wake after the interrupt
- // The earliest key-up point: the split's switch still after the task's wake
- #define KEYUP_MAX_AHEAD_US	(RF_TX_LEAD * 100u + HRC_RFBURST_SYMBOL_AFTER_LEAD_US - TASK_WAKE_US - SWITCH_AHEAD_SPLIT_US)
--// The key-up constants (docs/spec/pa-keyup.md), [VHF, UHF]: converted from the constants measured with the rule's
--// earlier form (hardware-dm32.md 8.5) for VHF, and measured with tools/bench/pa_cal.py for UHF, judged by the ramp's
--// shape (every level boosts; the four lower ones within 0.5 dB of their level from the first symbol, the top one's
--// PA creeps its last 2 dB over about 2 ms whatever the drive). The knee goes with pa_us:
--// the control charges less with the PA selected, so a later PA wants a smaller knee (UHF: 1450 with the PA at the
--// boost). The VHF PA comes up about 0.15 ms after it is selected whatever the boost, so its point sets the top
--// level's rise. The dead zone is dead_pm/1000 of the low row's drive
-+// The key-up constants (docs/spec/pa-keyup.md), [VHF, UHF], fitted on the SDR bench at the five levels in watts over
-+// both bands, edges included (hardware-dm32.md 8.5). No dead zone and no knee: every level boosts to slope / (window -
-+// settle) of its own drive (1.6 x on UHF, 1.5 x on VHF), at most PA_KEYUP_BOOST_MAX_PCT of the top level's, from
-+// 1.5 ms to 0.4 ms before the first symbol. The dead zone anchored on the low row put the levels under it on one boost,
-+// about twice their drive: the two lowest came up 1-3 dB over. The top level is at the cap and creeps its last
-+// 0.3-0.9 dB over a few ms whatever the boost (a longer one moved it 0.2 dB and put the lower levels 0.5 dB over).
-+// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_floor_drive, just over the PA's
-+// turn-on): 1.6 x that drive left the PA dark for the first 8-11 symbols of every burst, and a repeater missed the
-+// wake-up. The lift brings it up by the first symbol, with the loop's overshoot from the turn-on (8.5)
- #define KEYUP_BOOST_US		1500u
- #define KEYUP_PA_US_VHF		500u
- #define KEYUP_PA_US_UHF		900u
- #define KEYUP_DRIVE_US_VHF	400u
- #define KEYUP_DRIVE_US_UHF	400u
-+#define KEYUP_SLOPE_US_VHF	1650u	// 1.5 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_VHF): the boost's part of the drive
-+#define KEYUP_SLOPE_US_UHF	1760u	// 1.6 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_UHF)
-+#define KEYUP_LIFT_PM_VHF	2150u	// the least boost, 1/1000 of the 500 mW level's drive (146 MHz: on time)
-+#define KEYUP_LIFT_PM_UHF	2150u
- _Static_assert(KEYUP_BOOST_US <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_VHF <= KEYUP_BOOST_US &&
- 	       KEYUP_PA_US_UHF <= KEYUP_BOOST_US && KEYUP_DRIVE_US_VHF <= KEYUP_BOOST_US &&
- 	       KEYUP_DRIVE_US_UHF <= KEYUP_BOOST_US,
-@@ -59,10 +66,10 @@
- 	       "the simplex switch to TX must come after the inbound burst before ours");
- #if CONFIG_DMR
- static const pa_keyup_cfg_t keyup_cfg[2] = {
--	{ .dead_pm = 650, .knee_us = 520, .slope_us = 600, .window_us = KEYUP_BOOST_US,
--	  .settle_us = KEYUP_DRIVE_US_VHF, .pa_us = KEYUP_PA_US_VHF },
--	{ .dead_pm = 793, .knee_us = 500, .slope_us = 1350, .window_us = KEYUP_BOOST_US,	// measured: pa_cal.py, pa_shape.py
--	  .settle_us = KEYUP_DRIVE_US_UHF, .pa_us = KEYUP_PA_US_UHF },
-+	{ .dead_pm = 0, .knee_us = 0, .slope_us = KEYUP_SLOPE_US_VHF, .window_us = KEYUP_BOOST_US,
-+	  .settle_us = KEYUP_DRIVE_US_VHF, .pa_us = KEYUP_PA_US_VHF, .lift_pm = KEYUP_LIFT_PM_VHF },
-+	{ .dead_pm = 0, .knee_us = 0, .slope_us = KEYUP_SLOPE_US_UHF, .window_us = KEYUP_BOOST_US,
-+	  .settle_us = KEYUP_DRIVE_US_UHF, .pa_us = KEYUP_PA_US_UHF, .lift_pm = KEYUP_LIFT_PM_UHF },
- };
- #endif
- // TX data advance (hrc7000_t.tx_pre_on): the chip's 0.4 ms until the inbound burst's offset against the outbound is
-@@ -188,6 +195,41 @@
- 	DAC_DATA_B = tx_drive;
- }
- 
-+// The lowest level's drive at the TX frequency, the FM ramps' knee (power_levels.h), set at the key-up
-+static uint16_t ramp_floor;
-+
-+// DAC B along the ramp between its start (pct of the knee) and tx_drive, with the PA selected: the crawl's steps
-+// crawl_us apart and the rise's rise_us, ending on the drive (up) or the start (down)
-+static void pa_ramp(bool up, uint8_t pct, uint16_t crawl, uint16_t crawl_us, uint16_t rise, uint16_t rise_us)
-+{
-+	uint16_t n = (uint16_t)(crawl + rise);
-+	for (uint16_t i = 1u; i <= n; i++) {
-+		uint16_t j = up ? i : (uint16_t)(n - i);
-+		DAC_DATA_B = dm32_ramp_level(tx_drive, ramp_floor, pct, j, crawl, rise);
-+		hal_delay_us((up ? j <= crawl : j < crawl) ? crawl_us : rise_us);	// the step lands in the crawl
-+	}
-+}
-+
-+// FM keys down on the ramp (power_levels.h), so the carrier doesn't splatter (a cut at once put the channel next to it
-+// 20 dB higher than the key-up's, and a 5 ms ramp 5-15 dB higher than the 10 ms one), then 0 for the PA loop's low-pass
-+// to settle; the caller then turns the PA off. Every path out of an FM transmission (tx_end, a retune with the PA up)
-+// comes here before pa_off
-+#define RAMP_TAIL_US		300u
-+
-+static void fm_key_down(void)
-+{
-+	if (transmitting && mode == RADIO_MODE_FM) {
-+		pa_ramp(false, DM32_DOWN_END_PCT, DM32_DOWN_CRAWL_STEPS, DM32_DOWN_CRAWL_US, DM32_DOWN_RISE_STEPS,
-+			DM32_DOWN_RISE_US);
-+		uint16_t end = dm32_ramp_start(tx_drive, ramp_floor, DM32_DOWN_END_PCT);
-+		for (uint16_t i = 1u; i <= DM32_DOWN_TAIL_STEPS; i++) {
-+			DAC_DATA_B = dm32_tail_level(end, i);
-+			hal_delay_us(DM32_DOWN_TAIL_US);
-+		}
-+		hal_delay_us(RAMP_TAIL_US);
-+	}
-+}
-+
- static uint16_t fm_bw_reg(radio_bw_t bw)
- {
- 	return bw == RADIO_BW_25K ? fd.variant->bw_fm_25k : fd.variant->bw_fm_12k5;
-@@ -306,18 +348,22 @@
- 	}
- }
- 
--// The burst's TX off, after the task's hold to its last symbol: PA off, the FD6818 and the LNA back to RX, so the
--// radio hears the other slot (the hotspot listens while keyed)
-+// The burst's TX off, after the task's hold to its last symbol: the drive to 0 and the loop's own fall (power_levels.h),
-+// then the PA off, the FD6818 and the LNA back to RX, so the radio hears the other slot (the hotspot listens while
-+// keyed)
- static void burst_off(void)
- {
-+	DAC_DATA_B = 0;
-+	hal_delay_us(DM32_DMR_FALL_US);
- 	pa_off();
- 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
- 	lna(rx_hz, true);
- }
- 
--// The PA drops at once: off at the task's point, the carrier was 5 dB down 0.2 ms before the last symbol's end and
--// 10 to 28 dB down at its end (SDR bench, every level). 300 us later it holds to the end and is off inside the guard
--static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, .off_after_us = 300 };
-+// The fall 300 us after the last symbol's point, inside the guard (hardware-dm32.md 8.5): the drive and the PA cut at
-+// once at the point left the carrier 5 dB down 0.2 ms before the last symbol's end, and 300 us later the carrier holds
-+// to the end. The PA select goes off DM32_DMR_FALL_US later, 1.1 ms after the point, inside the mask's 1.5 ms
-+static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, .off_after_us = DM32_DMR_OFF_AFTER_US };
- 
- static void dmr_tx_end(void);
- 
-@@ -466,6 +512,7 @@
- 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
- 	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
- 	wake();
-+	fm_key_down();
- 	pa_off();
- 	lna(hz, true);
- 	if (back) {
-@@ -537,16 +584,15 @@
- // level's. Any task sets it; tx_off clears it
- static volatile uint16_t drive_override;
- 
--// A power level's PA drive: five of the calibration's nine steps (drivers/cal/baofeng): very low, low, mid, a step
--// between mid and high, high. Draft choice, to be set with a wattmeter
-+// A power level's PA drive at the TX frequency: a fixed drive for the lowest, this radio's own calibration rows for
-+// the others (power_levels.h, hardware-dm32.md 11.4)
- static uint16_t level_drive(uint32_t hz, uint8_t level)
- {
- 	if (board_manual_fm_tx_only(hz)) {
- 		uint16_t drive = bf_cal_power_level(TX_BENCH_VHF_CAL_HZ, 0);
- 		return drive < TX_BENCH_DAC_MAX ? drive : TX_BENCH_DAC_MAX;
- 	}
--	static const uint8_t step[5] = { 0, 1, 4, 6, 8 };
--	return bf_cal_power_level(hz, step[level > 4u ? 4u : level]);
-+	return dm32_level_drive_at(hz, level);
- }
- 
- #if CONFIG_DMR
-@@ -559,7 +605,8 @@
- 		top = v > top ? v : top;
- 	}
- 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
--	ku = pa_keyup_plan(tx_drive, top, level_drive(hz, 1));	// the dead zone's anchor: the calibration's low row
-+	// The anchor: the 500 mW level's fixed drive, just over the PA's turn-on, which the lift is a part of
-+	ku = pa_keyup_plan(tx_drive, top, dm32_floor_drive(hz));
- }
- #endif
- 
-@@ -584,6 +631,8 @@
- 	wake();
- 	tx_uhf = hz >= UHF_FROM_HZ;
- 	tx_drive = level_drive(hz, power);
-+	// The floor is a fixed drive, so the ramps take the same shape without calibration too
-+	ramp_floor = dm32_floor_drive(hz);
- 	if (!bench && drive_override != 0u) {
- 		tx_drive = drive_override;
- 	}
-@@ -637,7 +686,11 @@
- 			tx_off();
- 			return false;
- 		}
--		pa_key();
-+		// Up on the ramp from its start (power_levels.h): a step of the drive came up in 0.09 ms with 2 dB of overshoot
-+		// where the PA loop is fast (the top of the UHF band)
-+		pa_select();
-+		DAC_DATA_B = dm32_ramp_start(tx_drive, ramp_floor, DM32_UP_START_PCT);
-+		pa_ramp(true, DM32_UP_START_PCT, DM32_UP_CRAWL_STEPS, DM32_UP_CRAWL_US, DM32_UP_RISE_STEPS, DM32_UP_RISE_US);
- 	}
- 	ring_play();
- 	return true;
-@@ -646,6 +699,7 @@
- static void tx_end(bool keep)
- {
- 	dmr_disarm();
-+	fm_key_down();
- 	pa_off();
- 	fd6818_tx_audio(&fd, false);
- #if CONFIG_APRS_AFSK
---- a/core/debuglink/debuglink_view.c
-+++ b/core/debuglink/debuglink_view.c
-@@ -145,9 +145,9 @@
- 		uint16_t top, ref, ahead, max;
- 		pa_keyup_t k = pa_keyup_last(&top, &ref);
- 		pa_keyup_limits(&ahead, &max);
--		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
-+		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
- 			(unsigned)ku->slope_us, (unsigned)ku->window_us, (unsigned)ku->settle_us, (unsigned)ku->pa_us,
--			(unsigned)ku->ease_pm);
-+			(unsigned)ku->ease_pm, (unsigned)ku->lift_pm);
- 		dl_text(t, "pa_keyup.limits=%u/%u\n", (unsigned)ahead, (unsigned)max);
- 		dl_text(t, "pa_keyup.last=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)k.boost, (unsigned)k.drive, (unsigned)k.boost_us,
- 			(unsigned)k.pa_us, (unsigned)k.drive_us, (unsigned)top, (unsigned)ref);
---- a/core/debuglink/debuglink_view_radio.c
-+++ b/core/debuglink/debuglink_view_radio.c
-@@ -564,9 +564,9 @@
- 		}
- 		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
- 	case DL_OP_PA_KEYUP: {
--		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us and (optional, else 0) ease_pm, each u16: the DMR
--		// PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's again
--		if (len != 0 && len != 12 && len != 14) {
-+		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, then (optional, else 0) ease_pm and lift_pm, each
-+		// u16: the DMR PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's
-+		if (len != 0 && len != 12 && len != 14 && len != 16) {
- 			return DL_ST_BAD_ARG;
- 		}
- #if !CONFIG_DMR
-@@ -582,7 +582,8 @@
- 			.dead_pm = (uint16_t)(a[0] | (a[1] << 8)), .knee_us = (uint16_t)(a[2] | (a[3] << 8)),
- 			.slope_us = (uint16_t)(a[4] | (a[5] << 8)), .window_us = (uint16_t)(a[6] | (a[7] << 8)),
- 			.settle_us = (uint16_t)(a[8] | (a[9] << 8)), .pa_us = (uint16_t)(a[10] | (a[11] << 8)),
--			.ease_pm = len == 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
-+			.ease_pm = len >= 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
-+			.lift_pm = len == 16 ? (uint16_t)(a[14] | (a[15] << 8)) : (uint16_t)0u,
- 		};
- 		return pa_keyup_set(&c) ? DL_ST_OK : DL_ST_BAD_ARG;
- #endif
---- a/core/radio/pa_keyrun.c
-+++ b/core/radio/pa_keyrun.c
-@@ -31,8 +31,18 @@
- 			.settle_us = get16(c + 8), .pa_us = get16(c + 10), .ease_pm = get16(c + 12),
- 		};
- 		at = (uint16_t)(at + PA_KEYRUN_CFG);
-+		if ((a[4] & PA_KEYRUN_FLAG_LIFT) != 0u) {
-+			if (len < at + 2u) {
-+				return false;
-+			}
-+			r->cfg.lift_pm = get16(a + at);
-+			at = (uint16_t)(at + 2u);
-+		}
-+	} else if ((a[4] & PA_KEYRUN_FLAG_LIFT) != 0u) {
-+		return false;	// a lift without the constants it goes with
- 	}
--	if ((a[4] & (uint8_t)~(PA_KEYRUN_FLAG_CFG | PA_KEYRUN_FLAG_REATTACH | PA_KEYRUN_FLAG_RESTART)) != 0u || r->n == 0u || len != at + 2u * r->n || r->key_ms == 0u ||
-+	if ((a[4] & (uint8_t)~(PA_KEYRUN_FLAG_CFG | PA_KEYRUN_FLAG_REATTACH | PA_KEYRUN_FLAG_RESTART | PA_KEYRUN_FLAG_LIFT)) != 0u ||
-+	    r->n == 0u || len != at + 2u * r->n || r->key_ms == 0u ||
- 	    r->key_ms > PA_KEYRUN_KEY_MS_MAX || r->gap_ms < PA_KEYRUN_GAP_MS_MIN || r->gap_ms > PA_KEYRUN_GAP_MS_MAX) {
- 		return false;
- 	}
---- a/core/radio/pa_keyrun.h
-+++ b/core/radio/pa_keyrun.h
-@@ -20,6 +20,7 @@
- #define PA_KEYRUN_FLAG_REATTACH	2u	// after the run and its reply the host port leaves the bus and comes back
- #define PA_KEYRUN_FLAG_RESTART	4u	// after the run and its reply the radio restarts: what a USB port its own RF
- 					// upset needs on some radios (a reattach isn't enough); the constants set are lost
-+#define PA_KEYRUN_FLAG_LIFT	8u	// with PA_KEYRUN_FLAG_CFG: lift_pm (u16) follows the seven; without it, lift 0
- #define PA_KEYRUN_END_MS	1000u	// how long a key-down may take before the run stops
- 
- typedef struct {
---- a/core/radio/pa_keyup.c
-+++ b/core/radio/pa_keyup.c
-@@ -51,6 +51,10 @@
- 		}
- 		// rounded up: the boost never short of the window. No window, no boost: the level comes up late
- 		b = room != 0u ? dead + (q + room - 1u) / room : d;
-+		uint32_t lift = (uint32_t)ref * c->lift_pm / 1000u;
-+		if (room != 0u && b < lift) {
-+			b = lift;	// the least boost that brings the PA's turn-on in the window
-+		}
- 		if (b > ceiling) {
- 			b = ceiling;	// the level comes up late: the window is too short for it
- 		}
---- a/core/radio/pa_keyup.h
-+++ b/core/radio/pa_keyup.h
-@@ -25,6 +25,10 @@
- // key-up, before the window when it has to (the window is the boosts'): the board's earliest point bounds it. A boost
- // stops at a as well
- //
-+// lift (a part of ref, the drive just over the PA's turn-on) is a boost's least drive. The law sizes a boost from the
-+// level's own drive, and a level a few counts over the turn-on gets a boost too small to bring the turn-on in the
-+// window: its output creeps up through the first symbols. Its least boost brings it up in time
-+//
- // So a level that is fast by itself leaves its time to the receiver, a slow one gets only the boost it needs (a
- // short high boost overshoots with the timer's jitter), and no level starts earlier than the window. A level at or
- // under the dead zone's edge gets the edge's boost (the law at d = dead), never none: the edge is a part of ref, and
-@@ -57,10 +61,13 @@
- 	uint16_t settle_us;	// a boost ends this long before the first symbol (under window_us)
- 	uint16_t pa_us;		// the PA on this long before, or with the first drive when that is later
- 	uint16_t ease_pm;	// the fastest approach: at most this drive over the dead zone, in 1/1000 of ref (0: no limit)
-+	uint16_t lift_pm;	// a boost's least drive, in 1/1000 of ref (0: none): the drive that brings the PA's turn-on in
-+				// the window, so a level just over the turn-on comes up by the first symbol
- } pa_keyup_cfg_t;
- 
- // A board that keys its PA with the drive, one fixed time before the first symbol at every level
--#define PA_KEYUP_FIXED(us)	{ .dead_pm = 0, .knee_us = 0, .slope_us = (us), .window_us = (us), .settle_us = 0, .pa_us = (us), .ease_pm = 0 }
-+#define PA_KEYUP_FIXED(us)	{ .dead_pm = 0, .knee_us = 0, .slope_us = (us), .window_us = (us), .settle_us = 0, .pa_us = (us), .ease_pm = 0, \
-+				  .lift_pm = 0 }
- 
- // The boost's ceiling: a little over the top level, never far over what the cal table drives
- #define PA_KEYUP_BOOST_MAX_PCT	120u
---- a/docs/spec/debuglink.md
-+++ b/docs/spec/debuglink.md
-@@ -428,10 +428,10 @@
- | 34 | digit u8, down u8 | `radio_req_dtmf`: a DTMF key's down (1) or up (0) during FM TX (`radio-features.md` 3.7), with the same timing as a key. digit is ASCII `0`-`9`, `*`, `#`, `A`-`D`. A down is REFUSED unless the `features` view's `dtmf_ready` is 1; an up is always taken. A digit that isn't DTMF or a short argument answers BAD_ARG, a build without `CONFIG_DTMF` UNAVAILABLE. `rfoundry_debug.py radio dtmf DIGITS [ms]` |
- | 35 | flags u8, n u8, hz u32 × n | the test TX limit (`tx_limit_set`, [radio-features.md](radio-features.md) 3.1), RAM only: a restart clears it. Flags bit 0 blocks every transmission; else the radio keys only on the n frequencies (Hz, n ≤ 10); no block and n 0: off. Set before the reply. The `core` view shows it (`txlim`). A flag bit other than 0, n over 10 or a length that isn't 2 + 4n answers BAD_ARG. `rfoundry_debug.py radio tx-limit off\|block\|MHZ[,MHZ...]` |
- | 36 | drive u16 | the PA drive of the next transmission (`hal_radio_t.tx_drive`), for power calibration with a wattmeter ([power-calibration.md](../testing/power-calibration.md)): in the board's own units (its power control DAC counts), in place of the power level's drive, from the next key-up until that transmission ends; 0 = the level's drive again. Set it before key-up: a change during a transmission takes effect at the next one. Every transmit rule still applies (the arm, the test TX limit, a level the radio can key at that frequency). RAM only. A drive over the board's limit or a short argument answers BAD_ARG, a radio without the hook UNAVAILABLE. The `core` view's `tx_drive` lists each level's drive. `rfoundry_debug.py radio tx-drive N\|off` |
--| 37 | dead_pm u16, knee_us u16, slope_us u16, window_us u16, settle_us u16, pa_us u16, then ease_pm u16 or nothing (0); or none | the DMR PA key-up constants ([pa-keyup.md](pa-keyup.md) 2), RAM only, for calibrating a radio: a restart or no argument restores the board's. Taken at the next key-up. Out of range (a window earlier than the board's sequence allows, a settle time not under the window) or a length other than 0, 12 or 14 answers BAD_ARG, a radio that doesn't key this way or a build without DMR UNAVAILABLE. The `core` view shows them (`pa_keyup`), the board's limits (`pa_keyup.limits`: its earliest point in µs and its drive limit) and the last key-up (`pa_keyup.last`: boost, drive, the boost's, the PA's and the drive's points in µs, then the top drive and the anchor it was planned against). `rfoundry_debug.py radio pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US\|default` |
-+| 37 | dead_pm u16, knee_us u16, slope_us u16, window_us u16, settle_us u16, pa_us u16, then ease_pm u16 and lift_pm u16, ease_pm alone, or nothing (0 for each left out); or none | the DMR PA key-up constants ([pa-keyup.md](pa-keyup.md) 2), RAM only, for calibrating a radio: a restart or no argument restores the board's. Taken at the next key-up. Out of range (a window earlier than the board's sequence allows, a settle time not under the window) or a length other than 0, 12, 14 or 16 answers BAD_ARG, a radio that doesn't key this way or a build without DMR UNAVAILABLE. The `core` view shows them (`pa_keyup`), the board's limits (`pa_keyup.limits`: its earliest point in µs and its drive limit) and the last key-up (`pa_keyup.last`: boost, drive, the boost's, the PA's and the drive's points in µs, then the top drive and the anchor it was planned against). `rfoundry_debug.py radio pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM [LIFT_PM]]\|default` |
- | 38 | a u8 | `radio_req_vfo_sfr`: the VFO's SFR role ([sfr.md](sfr.md) 4), a as a codeplug channel's SFR byte A (role bits 0 = none; the outbound color code is the VFO's own), saved with the VFO. The radio core takes it in the VFO only, and in force only in DMR on one frequency: read `dmr.sfr_role` (in force) and `ch.sfr` (stored). A role byte over 4 or a short argument answers BAD_ARG, a build without `CONFIG_SFR` UNAVAILABLE. `rfoundry_debug.py radio sfr off\|user\|user-erdm\|rpt\|rpt-erdm [ts=1\|2] [framing=N] [hang=N]` |
- | 39 | start u16, step i16, count u8, on_ms u8, off_ms u8, ceiling u8, mark_ms u8 | the PA drive sweep on the FM carrier the radio transmits now (`radio/pa_sweep.h`, [pa-keyup.md](pa-keyup.md)): `count` drives from `start` by `step`, each held `on_ms` then off `off_ms`, none above `ceiling` % of the top level's drive; returns when done. The view's `pa_sweep.last` gives the points run and the top drive. Refused when not transmitting FM |
--| 40 | key_ms u16, gap_ms u16, flags u8 (bit 0 the constants follow, bit 1 the host port re-attaches after the reply, bit 2 the radio restarts after the reply), n u8, [seven u16 key-up constants when flags bit 0], n drives u16 | the PA key run ([pa-keyup.md](pa-keyup.md) 4, `radio/pa_keyrun.h`): the radio keys DMR on its channel once per drive, `key_ms` each (1..2000) with `gap_ms` (100..2000) after the key-down, by itself; the constants, when given, are set first as op 37's. The reply comes when the run ends (refused: it stopped short). The `features` view's `pa_keyrun.last` gives the keys run and the keys asked. Without DMR: unavailable |
-+| 40 | key_ms u16, gap_ms u16, flags u8 (bit 0 the constants follow, bit 1 the host port re-attaches after the reply, bit 2 the radio restarts after the reply, bit 3 lift_pm follows the constants), n u8, [seven u16 key-up constants when flags bit 0, then lift_pm u16 when bit 3 too (else 0)], n drives u16 | the PA key run ([pa-keyup.md](pa-keyup.md) 4, `radio/pa_keyrun.h`): the radio keys DMR on its channel once per drive, `key_ms` each (1..2000) with `gap_ms` (100..2000) after the key-down, by itself; the constants, when given, are set first as op 37's. The reply comes when the run ends (refused: it stopped short). The `features` view's `pa_keyrun.last` gives the keys run and the keys asked. Without DMR: unavailable |
- | 41 | n u8 | voice capture (`ambeVoiceCaptureArm`, `CONFIG_VOICE_CAPTURE` builds; status 4 without): the next n voice frames received (up to 32), raw as on air before the FEC, lost frames marked; 0 stops. Arming clears what was captured. The `voice_cap` section shows them. For receive tests that compare the bits with what was sent. `DebugLink.voice_capture(n)`, `voice_frames()` |
- | 42 | rx_nac u16, tx_nac u16, rx_tgid u16, talkaround u8, flags u8, tx_dst u32, unit_id u32 | the P25 settings ([p25.md](p25.md) 7.2), RAM only, for the VFO and a mode changed for now (a stored P25 channel runs on its own parameters, and takes only `unit_id` from here): NACs 0 to 0xFFF (`rx_nac` 0xF7E takes every NAC), `rx_tgid` 0 plays every call, talkaround 0 auto, 1 on, 2 off, flags bit 0: PTT calls the unit `tx_dst` (24 bits), else the talk group `tx_dst` (16 bits), `unit_id` 0 = the radio's DMR ID. The engine takes them at once, or when a transmission ends; read the `p25` view. BAD_ARG out of range, UNAVAILABLE without `CONFIG_P25`. `rfoundry_debug.py radio p25 [nac=N] [rx_nac=N] [tx_nac=N] [rx_tgid=N] [talkaround=auto\|on\|off] [tg=N\|unit=N] [unit_id=N]` changes only the fields given |
- | 43 | flags u8, rx_ran u8, tx_ran u8, rx_gid u16, unit_id u16, tx_dst u16 | the NXDN settings ([nxdn.md](nxdn.md) 6.2), RAM only, for the VFO and a channel in NXDN for now (a stored NXDN channel runs on its own): flags bit 0 9600 bit/s (else 4800), bit 1 PTT calls the unit `tx_dst` (else the group `tx_dst`), bit 2 emergency calls; `rx_ran` 0 takes every RAN, `tx_ran` 0 to 63, `rx_gid` 0 plays every call of the RAN, else only that group and calls to `unit_id`, `unit_id` 1 to 65519. The engine takes them at once, or when a transmission ends; a new rate starts it over. Read the `nxdn` view. BAD_ARG out of range, UNAVAILABLE without `CONFIG_NXDN`. `rfoundry_debug.py radio nxdn [rate=9600\|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N\|unit=N] [unit_id=N] [emergency=0\|1]` changes only the fields given |
---- a/docs/spec/hardware-dm32.md
-+++ b/docs/spec/hardware-dm32.md
-@@ -664,7 +664,8 @@
- ## 8. FD6818 RF transceiver
- 
- Single-chip VHF/UHF transceiver; register-compatible in spirit with the RDA1846S/AT1846S family but with its own
--addresses for frequency and band. **No FD6818 datasheet is available**; the values are the ones that work on the radio.
-+addresses for frequency and band. The values are the ones that work on the radio. The chip's datasheet doesn't match every register on this radio: its
-+TX gain register (0x28) has no effect here, and the level that reaches the PA is in 0x36 (11.4).
- 
- ### 8.1 Bus and timing
- 
-@@ -817,18 +818,32 @@
- **Burst TX-on timing.** The per-burst RF task ([modem-hrc7000.md](modem-hrc7000.md) 3.1a) runs the TX-on at points
- counted from the RF TX interrupt. The interrupt comes 2.6 ms ahead of the lead point (`rf_tx_lead` = 26), so the first
- symbol is 3.45 ms after it. The PA keys up from the power cal table ([pa-keyup.md](pa-keyup.md)): the dead
--window is 1.5 ms on both bands. UHF is measured with `tools/bench/pa_cal.py` ([pa-keyup.md](pa-keyup.md) 6) over the
--air on the SDR bench and judged by its shape (`tools/bench/pa_shape.py`): dead zone 79.3 % of the low row's drive, knee
--500 µs, slope 1350 µs, the PA at 0.9 ms and a boost's end at 0.4 ms. Every level boosts. The four lower levels: -3 dB
--point 0.03-0.58 ms before the first symbol, under 1 dB over, 10-symbol mean and RMS within 0.5 dB of the level. The top
--level creeps: -3 dB at 0.12-0.16 ms before the first symbol, then its last 2 dB over about 2 ms (10-symbol mean -1.1 to
---1.2 dB). Its boost is at the 1.2 × top cap, and open-loop drives up to 3000 creep the same way, so the creep is the PA's
--own (the earlier set, knee 574 µs and slope 927 µs, left level 0 2 dB over and the three upper levels creeping).
--The set converted from the earlier form (dead zone 65 %, knee 650 µs, slope 600 µs) keyed the two top levels
--0.27-0.36 ms late. VHF is still that conversion (dead zone 65 %, knee 520 µs, slope 600 µs, the PA at 0.5 ms, a
--boost's end at 0.4 ms; the earlier form: one boost level, 1.2 × top, for a time per step, then a hold at 0.8 × d)
--and is untested on the radio. The measurements below were taken with the earlier form, whose knee was in drive
--counts × ms.
-+window is 1.5 ms on both bands. The constants are fitted over the air on the SDR bench at the five levels in watts
-+(11.4), at 137.0, 155, 173.975, 400.025, 440, 449.9, 470 and 479.975 MHz: no dead zone and no knee, so every level
-+boosts to slope / (window − settle) of its own drive, 1.6 × on UHF (slope 1760 µs) and 1.5 × on VHF (1650 µs), at
-+most 1.2 × the top level's, from 1.5 ms to 0.4 ms before the first symbol; the PA at 0.9 ms (UHF) and 0.5 ms (VHF).
-+A boost is at least the lift, 2.15 × the 500 mW level's drive (`lift_pm` 2150 on `ref` = `dm32_floor_drive`, a drive
-+just over the PA's turn-on, so the lift follows the turn-on over the band). Only the 500 mW and 1 W levels are lifted.
-+Without the lift, 1.6 × the 500 mW drive left the PA dark for the first 8-11 symbols of every burst (−42 to −45 dB at the
-+first symbol, −1 dB point 1.8-2.3 ms after the first symbol; the first 2 ms from the first symbol −7 to −8 dB), and a repeater that
-+heard the radio weakly lost the wake-up CSBK: 0 of 10 decoded, against 30 of 45 with the lift and 6 of 10 with the
-+earlier lowest level (about 2 W) on the same bench. A plain step to the drive (no boost) is later still. The lift costs the overshoot of
-+the PA loop's turn-on: once the output comes up at a low drive, the loop overshoots 2-3 dB and settles in about 1 ms,
-+so the first 2 ms from the first symbol read +1.6 to +2.2 dB at 500 mW and +0.8 to +0.9 dB at 1 W (451.875 and 146 MHz),
-+while the burst's mean stays within 0.4 dB of the call's median. No boost found puts the PA up by the first symbol at
-+500 mW without that overshoot, and the lift takes the overshoot: a burst that starts strong and settles is decoded,
-+while a late or weak start loses the burst's first symbols. At the levels of 11.4, at those frequencies and 432, 475, 144.01 and 147.99 MHz, the
-+mean of a burst's first 2 ms from its −3 dB point is −0.25 to +0.38 dB from the burst's level from 2.5 W to 5 W, and
-+the first burst is within 0.47 dB of the call's median (bursts spread 0.11 dB at most). The top level is at the cap and creeps: its first 2 ms
-+read 0.2-0.9 dB under its level whatever the boost (a longer boost, window 1.58 ms and settle 0.3 ms, moved the top
-+level 0.2 dB and put the lower levels up to 0.7 dB over). The set before (a dead zone at 79.3 % of the low row on UHF, 65 % on VHF) gave every level
-+under the dead zone one boost, about twice its drive: the two lowest levels came up 1.0-3.0 dB over for their first 2 ms,
-+and the middle levels sagged 0.2-0.6 dB. From 470 MHz up the PA loop is fast: the 1 W and 2.5 W levels peak
-+1.6-5.0 dB over for a moment, and the adjacent channel power around a burst's start is −30 to −50 dBc (−44 to −65
-+under 450 MHz and on VHF). Without the boost there and with a 0.5 ms ramp from the PA's point instead of a step, the
-+peaks fell to 0.7-3.0 dB, but the first 2 ms of 2.5 W to the top came up 0.6-1.1 dB late and 479.975 MHz kept −27 to
-+−36 dBc, so the boost stays. The measurements below
-+were taken with the earlier form, whose knee was in drive counts × ms.
- 
- | Point | Before the first symbol | What |
- |---|---|---|
-@@ -980,7 +995,8 @@
- ([modem-hrc7000.md](modem-hrc7000.md) 3.1a); the `up` line's `f` is by how much. The PA
- drops at once, so it is switched off 0.3 ms after the last symbol's point (`off_after_us`): off at the point, the
- carrier was 5 dB down 0.2 ms before the last symbol's end and 10 to 28 dB down at its end, at every level. With
--the delay it holds to within 0.2 dB at the symbol's end and is off the air 0.17 to 0.44 ms after it. The switch moved earlier only
-+the delay the carrier holds to within 0.2 dB at the symbol's end. From there the drive goes to 0, the PA loop takes the
-+carrier down, and the PA select goes off 0.8 ms later (11.4, the PA ramps). The switch moved earlier only
- on a split channel, where no inbound burst is heard on the TX frequency. On a simplex channel it is at 1.2 ms, after
- the inbound burst before ours, as an SFR needs (8.5, the simplex switch and SFR).
- 
-@@ -1324,10 +1340,151 @@
- | PA drive points for a TX frequency f | VHF table base 136 MHz, step 9.5 MHz (136, 145.5, 155, 164.5, 174); UHF base 400 MHz, step 17.5 MHz (400, 417.5, 435, 452.5, 470). idx = (f − base) / step capped at 4, linear interpolation to the next point; at idx 4 extrapolate with 2·v4 − v3; clamp 0..4096. f < 136 MHz: VHF point 0, no interpolation. UHF is f > 280 MHz |
- | Power levels | low L, mid M, high H from above. Level 0 = 0.90·L; 1 = L; 2, 3 = L + (M − L)·f1, f2; 4 = M; 5, 6, 7 = M + (H − M)·f3, f4, f5; 8 = H; 9 = user value; clamp 4095 |
- | Fractions f0..f5 | VHF 0.90, 0.41, 0.76, 0.34, 0.60, 0.81; 220 MHz 0.90, 0.42, 0.75, 0.31, 0.55, 0.78; UHF 0.90, 0.43, 0.74, 0.27, 0.51, 0.75 |
--| Fallback without calibration | DAC B = 1408 for every level; SIG_CENTER = 0x6D6C0000, RF_MOD_BIAS_CTRL = 0x01F0FFFF  |
-+| Fallback without calibration | DAC B = 1408 (the levels without calibration: 11.4); SIG_CENTER = 0x6D6C0000, RF_MOD_BIAS_CTRL = 0x01F0FFFF  |
- 
- For a UHF frequency below 400 MHz an unsigned subtraction gives idx 4. Clamp to 0.
- 
-+### 11.4 Power levels
-+
-+RadioFoundry has five levels: 500 mW, 1 W, 2.5 W, 5 W, and the high row H at the top (8 W on UHF, 9 W on VHF). The
-+lower four are the same power on both bands. The drives are in `boards/dm32/power_levels.h`
-+(`dm32_floor_drive`, `dm32_level_drive`), on the rows of 11.3 with one change: past the last point (470 MHz) the rows
-+are held at that point, not extrapolated (`bf_cal_power_held`). Extrapolated, the falling low row put the two lowest
-+levels at 479.975 MHz at 639 and 790, where the PA gives nothing.
-+
-+| Level | UHF drive | VHF drive |
-+|---|---|---|
-+| 500 mW | 1085 at 400 MHz, 2.6 less per MHz over 400 (877 at 480) | 925 |
-+| 1 W | 0.418 · H | place 782 (0.782 · L) |
-+| 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
-+| 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
-+| 8 W (UHF), 9 W (VHF) | H | H |
-+
-+A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
-+to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
-+every level but the lowest, because the factory calibration puts each radio's rows at the same powers.
-+
-+- **The lowest level is a fixed drive over the PA's turn-on.** Under a drive of about 805-905 the PA gives nothing;
-+  for the next 25-50 counts the PA comes on and creeps (a key-up there reads 0.3-2 dB under its final power for
-+  130 ms); over that the output is stable. The lowest stable output is 0.30-0.46 W on UHF and 0.22-0.60 W on VHF, so 100, 200 and
-+  250 mW are not stable everywhere and the lowest level is 500 mW. The turn-on is at a nearly fixed drive (840-955
-+  on both bands, 2-3 counts per MHz), while L moves by hundreds of counts over the UHF band (1712 at 400 MHz, 1312 at
-+  435, 1584 at 452.5): as a place on L the turn-on lands anywhere from 0.55 to 0.70 · L, and the earlier lowest level
-+  at 0.65 · L was dark from 470 MHz up and creeping elsewhere. The floor sits 35-130 counts over the stable edge on UHF
-+  and 20-60 on VHF.
-+- **UHF on H, VHF on L and M.** On UHF the low row doesn't follow the PA: as places on the rows, 1 W and 2.5 W were
-+  1.0-1.6 dB off over the band at best; as parts of H, 0.6 dB. On VHF the places are within 0.5 dB.
-+- **Without calibration** the 500 mW level keeps its fixed drive, which doesn't depend on the rows. The levels
-+  over 500 mW take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on VHF) and are capped at the
-+  fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before (`dm32_level_drive_at`):
-+  1 W is 1217 at 440 MHz and 1064 at 155 MHz, and 2.5 W, 5 W and the top level are 1408.
-+
-+Measured on one radio, FM, into a dummy load: a receiver through a 60 dB pad, its readings set by the top level's
-+wattmeter reading at each frequency (the path is flat within 0.3 dB against the wattmeter), watts:
-+
-+| MHz | 500 mW | 1 W | 2.5 W | 5 W | Top |
-+|---|---|---|---|---|---|
-+| 400.025 | 0.50 | 0.95 | 2.35 | 4.79 | 8.25 |
-+| 432 | 0.50 | 1.15 | 2.89 | 5.65 | 8.47 |
-+| 440 | 0.46 | 1.08 | 2.71 | 5.38 | 8.14 |
-+| 449.9 | 0.43 | 0.87 | 2.28 | 4.75 | 7.64 |
-+| 470 | 0.44 | 0.86 | 2.27 | 4.84 | 7.49 |
-+| 475 | 0.47 | 0.96 | 2.49 | 5.19 | 7.17 |
-+| 479.975 | 0.51 | 1.06 | 2.69 | 5.26 | 6.27 |
-+| 137 | 0.47 | 1.01 | 2.35 | 4.48 | 8.22 |
-+| 144.01 | 0.50 | 0.91 | 2.31 | 4.65 | 9.35 |
-+| 147.99 | 0.55 | 0.96 | 2.47 | 5.04 | 9.00 |
-+| 155 | 0.67 | 1.14 | 2.89 | 5.80 | 8.40 |
-+| 173.975 | 0.60 | 0.98 | 2.47 | 5.51 | 9.38 |
-+
-+The 500 mW level's 0.67 W at 155 MHz stays: the output there is flat to the PA's turn-on, then drops (drive 925
-+0.64 W, 919 0.62 W, 912 0.60 W, 905 0.38 W), so no drive over the turn-on gives 0.5 W, and a lower VHF floor would
-+sit closer to the creep. The UHF 2.5 W part is 0.563 · H; at 0.584 the level read 0.03 to 1.05 dB high (mean
-++0.47 dB), at 0.563 −0.42 to +0.63 dB (mean +0.04 dB). DMR bursts
-+read the same as FM within 0.1 dB, and spread 0.11 dB at most.
-+
-+**The PA ramps.** DAC B moves in two parts on the shared APC ramp's curve (`core/radio/apc_ramp.h`), with the PA
-+selected. The crawl runs between a part of the knee and the knee, which is the lowest level's drive (or the level's
-+own, when lower): the PA's turn-on lies between them. The rise runs between the knee and the level's drive. The
-+constants are in `boards/dm32/power_levels.h`.
-+
-+| Edge | Ramp | Then | Time |
-+|---|---|---|---|
-+| FM key-up | the PA select, 90 % of the knee, the crawl in 60 steps of 250 µs, the rise in 30 of 100 µs | the level's drive | 18 ms |
-+| FM key-down | the rise down in 40 steps of 100 µs, the crawl down in 60 of 100 µs to 80 % of the knee, then to 0 in 20 of 100 µs | 0.3 ms for the PA loop's low-pass, the PA select off | 12.3 ms |
-+| DMR burst end | 0.3 ms after the last symbol's point (8.5): the drive to 0, the PA select still on | the PA select off 0.8 ms later | 1.1 ms |
-+
-+The limits are those of ETSI EN 300 113 V3.1.1: the adjacent channel transient power at most 50 dB under the carrier
-+for 12.5 kHz channels and 60 dB for 20 and 25 kHz (clauses 7.9.4.2.1 and 7.9.4.2.2, without the need to be under
-+−27 dBm, which every level is above), an attack time of at most 25 ms (7.7.3) and a release time of at most 20 ms
-+(7.8.3). A DMR burst's edges also sit in the 1.5 ms ramp regions of the burst's power mask (ETSI TS 102 361-1 clause
-+10.2.3.1.1, figure 10.3). The measurement follows clause 7.9.3: the SDR bench's receiver behind a 60 dB pad, the
-+adjacent channel filter of annex C in software (−6 dB 4.25 kHz from the adjacent channel's center, −26 dB at 5.25 kHz,
-+−90 dB from 6.6 kHz; 8 kHz for 25 kHz channels), the peak of 20 µs averages over each edge against the carrier
-+through the same filter, the worse side, at least 4 key-ups (FM) or 16 bursts (DMR) a level. The carrier is
-+unmodulated for FM. DMR can't be, so the DMR figures include the modulation. Worst edge at the five levels, dBc:
-+
-+| MHz | FM key-up | FM key-down | FM 25 kHz key-up | FM 25 kHz key-down | DMR burst start | DMR burst end |
-+|---|---|---|---|---|---|---|
-+| 400.025 | −54.4 to −57.6 | −57.2 to −60.4 | | | −38.9 to −44.7 | −30.6 to −54.8 |
-+| 440 | −56.0 to −60.7 | −55.5 to −61.2 | −53.9 to −57.4 | −55.5 to −57.7 | −29.6 to −42.4 | −33.4 to −43.1 |
-+| 470 | −55.9 to −59.9 | −55.5 to −59.4 | | | −15.0 to −34.2 | −24.5 to −50.3 |
-+| 475 | −57.2 to −58.7 | −57.7 to −60.7 | | | −13.4 to −30.4 | −27.7 to −50.9 |
-+| 479.975 | −52.6 to −55.8 | −56.7 to −60.1 | −52.7 to −56.1 | −53.1 to −57.0 | −13.0 to −18.8 | −27.0 to −51.3 |
-+| 137 | −59.6 to −62.1 | −59.2 to −61.0 | | | −37.1 to −45.2 | −30.8 to −50.0 |
-+| 155 | −59.0 to −61.5 | −59.6 to −62.0 | −56.3 to −57.9 | −56.7 to −57.9 | −32.5 to −44.7 | −27.1 to −53.2 |
-+| 173.975 | −55.9 to −59.9 | −58.5 to −61.8 | | | −31.5 to −43.1 | −19.7 to −45.3 |
-+
-+In each DMR range the low figure is the top level, the high one 500 mW.
-+
-+Every 12.5 kHz FM edge meets −50 dBc. At 25 kHz the edges read −53 to −58 dBc, against −60. The steady carrier
-+reads −50 to −54 dBc on the same peak measure there (−51 to −57 dBc at 12.5 kHz): the edges are no higher than the
-+carrier's own adjacent channel noise, and the average adjacent channel power of the steady carrier is −59 to −70
-+dBc. Before these ramps (crawl and rise in 50 µs steps, 5 ms each way) the FM key-up read −17 to −30 dBc at 2.5 W
-+and over at 479.975 MHz and the key-down −34 to −45 dBc at 400.025 MHz.
-+
-+- **Why the crawl is long.** DAC B is the PA loop's set point. Under about 0.5 W the loop barely sees the output, so
-+  through a short crawl the loop's control winds up while the PA is dark, and when the PA turns on the carrier comes up
-+  in 0.1-0.2 ms. A 2 ms wait for the synthesizer before the PA select changed nothing. Lengthening the crawl is what
-+  helps: with 200 µs steps a 12 ms crawl read −49 to −53 dBc at 479.975 MHz and a 3 ms one −25 to −50; the rise's
-+  length matters little. Starting the crawl at 90 % of the knee instead of 80 % gained 2-3 dB.
-+- **Why the key-down goes on to 0.** At 400.025 MHz 80 % of the knee still gave about −12 dB of the 2.5 W level's
-+  output, and the step to 0 from there put the adjacent channel 45 dB under the carrier at every level.
-+- **A DMR burst's start** misses −50 dBc at every frequency and level (table): −13 dBc at the top levels at the top of
-+  the UHF band, −30 to −45 dBc elsewhere. The PA comes up within 40 µs of its turn-on (the loop has
-+  wound up while dark), with the carrier pulled up to 13 kHz at 479.975 MHz. Each lever was tried at 479.975 MHz, all
-+  within the mask's 1.5 ms: no boost with a 0.8 ms raised-cosine drive ramp from 0 (−8 to −21 dBc); the PA selected
-+  between bursts with the drive parked at 80 % or 95 % of the knee (−10 to −27; the output stays dark through the ramp,
-+  then rises 44 dB in 40 µs); raised-cosine boost and drive points over 0.3-0.6 ms (−9 to −24); the FD6818 to TX 0.5 ms
-+  earlier (−10 to −29); the FD6818's 0x36 level up its 17 values from 0x38 (−4 to −19, with 9.5 dB of overshoot at
-+  500 mW). None reached −50 dBc: the PA loop's response to its turn-on is faster than the mask's ramp region allows to
-+  shape, and the loop has no input but DAC B. The burst's start stays as 8.5 describes.
-+- **A DMR burst's end** meets −50 dBc at 500 mW at most frequencies and misses at 1 W and over (table; the old ramp,
-+  0.5 ms of drive down and then the PA select off, read −14 to −36). The loop's own fall with the drive at 0 is fast
-+  at 1 W and under (about 40 dB a millisecond) and slow at the top levels (5-12 dB in 0.8-1.3 ms at 8 W, 440 MHz),
-+  so the PA select still cuts a carrier 5-12 dB down there. A ramp of the drive in that time left the carrier 1-3 dB
-+  down, so the cut came from higher. Starting the fall 0.7-1 ms before the last symbol's point, with the PA select
-+  off 1.6 ms after the point, read −40 to −41 dBc at 8 W and 5 W, −47 at 2.5 W and −56 at 500 mW at 440 MHz: better,
-+  but short of −50 at the top levels and with the last symbols up to 3 dB down, so that timing isn't used. Holding
-+  the carrier longer leaves the mask.
-+- **The FD6818's own output level is no second lever.** Under the PA loop's knee the drive has no control, so the
-+  FD6818's transmit registers were tried as a second one, each written over the debug link during a key-up at
-+  479.975 MHz. 0x28 (all 16 bits, 0x0000 to 0xFFFF; the radio's value is 0x6B38) and the PA bias word 0x19 (bits 3:0)
-+  change the output by less than 0.05 dB at 500 mW, under the knee (drive 860) and at the top level. The driver enable,
-+  0x30 bit 3 (0xC1FE to 0xC1F6), cuts the carrier by 49 dB. 0x36 (0x003F after power-on) sets the level that reaches
-+  the PA: at the top level its bits 2:0 take the output down 11.6 dB in steps of 0.3 to 3.8 dB. At 500 mW the output
-+  falls off a cliff, as for the drive: 0x3C reads −0.5 dB, 0x27 −1.5 dB, 0x34 −3.6 dB, 0x26 −5.1 dB, 0x2C −13.9 dB,
-+  0x1E −22.7 dB, 0x38 −43.8 dB. Each write of 0x36 also moves the carrier about 1.7 kHz. A ramp of 0x36 through
-+  those 17 values made every edge worse, FM and DMR. The ramps stay on DAC B alone, and 0x36 stays 0x003F.
-+- **The other slot.** A DMR burst now ends 0.8 ms later than with a cut at once, so the receiver comes back 0.8 ms
-+  later. With the simplex repeater (SFR) and split duplex HIL tests on a bench hotspot (`test_sfr_standalone`,
-+  `test_hotspot_sfr`, `test_split_duplex`), the radio repeated 32 bursts with none lost and decoded both slots in
-+  each receive mode, and the split tests that time the other half (`test_split_align`, `test_split_rx_half_labels`,
-+  `test_split_tx_sched`) pass. The two-frequency repeater tests (`test_dmr_repeater_slots`,
-+  `test_dmr_repeater_keyup`, `test_dmr_tx_split_repeater`) fail the same way on the firmware before the ramps: the
-+  bench repeater heard none of the radio's inbound bursts on either build.
-+- Not measured yet: a low battery and other radios.
-+
- ---
- 
- ## 12. GPS
---- a/docs/spec/pa-keyup.md
-+++ b/docs/spec/pa-keyup.md
-@@ -59,6 +59,16 @@
- the window. The boost is never over `PA_KEYUP_BOOST_MAX_PCT` (120 %) of the top step's drive or the board's drive
- limit; a step that needs more comes up late, and the window is too short for it.
- 
-+`lift_pm` sets a boost's least drive, `ref` × `lift_pm` / 1000. A PA whose output stays dark under a turn-on drive
-+and then rises steeply gives the law a problem at a step a few counts over the turn-on: the law sizes the boost from
-+the step's own drive, and that boost brings the turn-on in so late that the first symbols go out 10-45 dB low. A
-+receiver that hears one burst alone (a repeater's wake-up) loses that burst. The lift raises such a boost to the drive that
-+brings the turn-on in the window. `ref` is then a drive just over the turn-on (the board's lowest step), so the lift
-+moves with the frequency and from radio to radio as the turn-on does. The steps whose own boost is over the lift
-+keep theirs, and the caps above still apply. A step lifted onto its time comes up with the loop's overshoot from the
-+turn-on: the PA's output is steepest there, so on time and within a fraction of a dB of the step's power can't both
-+be met at that step.
-+
- | Constant | What it sets |
- |---|---|
- | `dead_pm` | the dead zone's edge, in 1/1000 of `ref` |
-@@ -68,8 +78,9 @@
- | `settle_us` | a boost ends this long before the first symbol (under `window_us`) |
- | `pa_us` | the PA on this long before, or with the first drive when that is later |
- | `ease_pm` | the fastest approach: the drive over the dead zone a key-up comes up on, in 1/1000 of `ref` (0: no limit) |
-+| `lift_pm` | a boost's least drive, in 1/1000 of `ref` (0: none) |
- 
--Seven 16-bit values per band with its own PA. None is a drive count. `ref` is a drive the radio's own power
-+Eight 16-bit values per band with its own PA. None is a drive count. `ref` is a drive the radio's own power
- calibration gives at the transmit frequency: its lowest step's drive, or the drive where its table says the output
- reaches zero (0: no dead zone). `top` and `d` come from the same table. So one set of constants serves every radio of
- a design: what differs from radio to radio is in its calibration table, and nothing is stored per step or per
-@@ -90,6 +101,7 @@
- q    = knee_us * (top - dead) + slope_us * (d - dead)
- lead = q / (d - dead)                              // d at or under dead: boosted (below)
- b    = dead + ceil(q / (window_us - settle_us))    // only when lead > window_us
-+b    = max(b, ref * lift_pm / 1000)                // a boost's least drive, then the caps
- ease = ref * ease_pm / 1000                        // d - dead > ease: the eased key-up
- s    = slope_us * (d - dead - ease) / (d - dead)
- t    = (knee_us * (top - dead) + slope_us * ease) / ease + s
-@@ -132,18 +144,19 @@
- 
- | `core` view key | Values |
- |---|---|
--| `pa_keyup` | the seven constants, in the table's order |
-+| `pa_keyup` | the eight constants, in the table's order |
- | `pa_keyup.limits` | the board's earliest point (µs) and its drive limit |
- | `pa_keyup.last` | the last key-up: the first drive (a boost, or under the step's drive the approach drive; 0: none), drive, `boost_us`, `pa_us`, `drive_us`, then the `top` and `ref` it was planned against |
- 
- ```
- rfoundry_debug.py radio pa-keyup 900 120 250 1500 300 400        # six values: no fastest approach
- rfoundry_debug.py radio pa-keyup 900 120 250 1500 300 400 350    # with ease_pm
-+rfoundry_debug.py radio pa-keyup 0 0 1760 1500 400 900 0 2150    # with lift_pm (no fastest approach)
- rfoundry_debug.py radio pa-keyup default
- ```
- 
- RADIO op 40, the key run, keys the radio by itself: one request carries the key and gap lengths, optionally the seven
--constants (set first, as op 37), and up to 21 drives (28 without the constants; a request is 64 bytes). Per drive the
-+constants and the lift (set first, as op 37), and up to 21 drives (20 with a lift, 28 without the constants; a request is 64 bytes). Per drive the
- radio sets it (as op 36), holds PTT for the key (its time-out just past it), waits for the key-down and the gap, then
- takes the next. The host link is held until the run ends and nothing is sent while the radio transmits, so a radio
- whose own RF upsets its USB link (VHF near the cable) still runs every key in time. Nothing is kept in RAM: the drives
---- a/docs/testing/dm32-bringup.md
-+++ b/docs/testing/dm32-bringup.md
-@@ -115,7 +115,7 @@
- | Check | If not |
- |---|---|
- | Carrier on frequency within a few hundred Hz | TX center / SIG_CENTER (factory TX center byte) |
--| Power levels 0-8 rise monotonically; level 8 near 5 W VHF / 4 W UHF | `bf_cal_power_level` and the 11.3 fractions; DAC B must be powered (PD_CTRL bit 1 clear) |
-+| The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there) | the drives in `boards/dm32/power_levels.h` on the rows of 11.3 (hardware-dm32.md 11.4); DAC B must be powered (PD_CTRL bit 1 clear) |
- | Deviation about 2.5 kHz (12.5 kHz channel) with normal speech; no distortion | `hrc7000_fm_tx` deviation, mic gain (GCR_ADCL 11 dB) |
- | CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`fd6818_set_tx_ctcss`) |
- | PA off and receiver back on PTT release | `tx_off()` |
---- a/docs/user/23-radios.md
-+++ b/docs/user/23-radios.md
-@@ -432,9 +432,14 @@
- 
- ### DM-32UV power levels
- 
--Five levels, L-, L, M, M+, H, from the radio's factory calibration. The radio is rated 5 W (VHF) and
--4 W (UHF) at high power. The levels haven't been measured. A channel without a power in the codeplug uses L.
--**\***, **1** steps through L-, L and H.
-+Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
-+VHF. Over each band the levels read within about 1 dB of their names (500 mW reads 0.43-0.67 W), and the top level
-+falls to about 6.3 W at the top of the UHF band. The top level differs by band, and the screen shows the level for the
-+channel's band. The upper four are set from the radio's own factory calibration, so a radio whose amplifier needs more
-+drive gets more. A radio without a valid factory calibration keeps 500 mW and about 1 W, and its upper three
-+levels give about 2 W. The lowest level is a fixed drive just over the point where the amplifier turns on: under about
-+0.5 W the amplifier's output is not stable ([how](../spec/hardware-dm32.md#114-power-levels)). A channel without a
-+power in the codeplug uses 1 W. **\***, **1** steps through 500 mW, 1 W and the top level.
- 
- ### DM-32UV battery
- 
---- a/drivers/cal/baofeng/baofeng_cal.c
-+++ b/drivers/cal/baofeng/baofeng_cal.c
-@@ -212,16 +212,16 @@
- 	return (uint16_t)(b << 8 | b);
- }
- 
--// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3), clamped 0..4096
--static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step)
-+// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3, or v4 held), clamped 0..4096
-+static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step, bool hold)
- {
- 	int32_t lo = (int32_t)t[idx] << 4;
--	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : 2 * lo - ((int32_t)t[idx - 1] << 4);
-+	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : hold ? lo : 2 * lo - ((int32_t)t[idx - 1] << 4);
- 	int32_t v = lo + (hi - lo) * (int32_t)rem / (int32_t)step;
- 	return (uint16_t)(v < 0 ? 0 : v > 4096 ? 4096 : v);
- }
- 
--bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
-+static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
- {
- 	if (!valid) {
- 		return false;
-@@ -247,14 +247,26 @@
- 				rem = step;
- 			}
- 		}
--		p->low = interp(t, idx, rem, step);
--		p->mid = interp(t + 5, idx, rem, step);
--		p->high = interp(t + 10, idx, rem, step);
-+		p->low = interp(t, idx, rem, step, hold);
-+		p->mid = interp(t + 5, idx, rem, step, hold);
-+		p->high = interp(t + 10, idx, rem, step, hold);
- 	}
- 	p->very_low = (uint16_t)(p->low * 9u / 10u);
- 	return true;
- }
- 
-+bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
-+{
-+	return power_points(hz, p, false);
-+}
-+
-+// 11.4: past the last point the PA gives less per count, so a row extrapolated down there (2 v4 - v3 on a row that
-+// fell from v3 to v4) left the low levels dark; held at v4 they stay lit
-+bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p)
-+{
-+	return power_points(hz, p, true);
-+}
-+
- // 11.3 fractions f1..f5 in thousandths (f0 = 0.90 is very_low), per band
- static const uint16_t frac[3][5] = {
- 	{ 410, 760, 340, 600, 810 },	// VHF
-@@ -284,6 +296,34 @@
- 	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
- }
- 
-+// 11.4: a fixed place between the rows, so a radio whose PA needs more drive per watt gets more at every level
-+uint16_t bf_cal_drive_pos(const bf_cal_power_points_t *p, uint16_t pos)
-+{
-+	int32_t a, b, part;
-+	if (pos <= BF_CAL_POS_LOW) {
-+		a = 0;
-+		b = p->low;
-+		part = pos;
-+	} else if (pos <= BF_CAL_POS_MID) {
-+		a = p->low;
-+		b = p->mid;
-+		part = pos - BF_CAL_POS_LOW;
-+	} else {
-+		a = p->mid;
-+		b = p->high;
-+		part = pos < BF_CAL_POS_HIGH ? pos - BF_CAL_POS_MID : 1000;
-+	}
-+	int32_t d = b - a;
-+	int32_t v = a + (d * part + (d < 0 ? -500 : 500)) / 1000;
-+	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
-+}
-+
-+uint16_t bf_cal_power_pos(uint32_t hz, uint16_t pos)
-+{
-+	bf_cal_power_points_t p;
-+	return bf_cal_power_held(hz, &p) ? bf_cal_drive_pos(&p, pos) : FALLBACK_DAC;
-+}
-+
- // Band limit in 10 Hz units from a BCD halfword in 100 kHz units (four zero digits below it give the 10 Hz value).
- // 0, or 1000 MHz and up (an erased page reads 1666.5), gives the default, as the radio's start-up does
- static uint32_t limit_10hz(uint16_t off, uint32_t dflt)
---- a/drivers/cal/baofeng/baofeng_cal.h
-+++ b/drivers/cal/baofeng/baofeng_cal.h
-@@ -23,8 +23,20 @@
- uint16_t bf_cal_modcal(uint32_t hz);
- // PA drive points for a TX frequency in Hz; false without calibration
- bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p);
-+// The same with the rows held at the last point past it, not extrapolated (hardware-dm32.md 11.4)
-+bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p);
- // DAC value for a power level 0..8 (hardware-dm32.md 11.3), clamped to 4095; the uncalibrated fallback when false
- uint16_t bf_cal_power_level(uint32_t hz, uint8_t level);
-+// A drive placed on the radio's own rows (hardware-dm32.md 11.4), pos in thousandths of a row: 0..1000 a part of the
-+// low row, 1000..2000 from low to mid, 2000..3000 from mid to high, 3000 and over the high row. Rounded, clamped to
-+// 4095. Pure
-+#define BF_CAL_POS_LOW		1000u
-+#define BF_CAL_POS_MID		2000u
-+#define BF_CAL_POS_HIGH		3000u
-+uint16_t bf_cal_drive_pos(const bf_cal_power_points_t *p, uint16_t pos);
-+// The same at a TX frequency in Hz on the held rows (bf_cal_power_held); the uncalibrated fallback (11.3) when there
-+// is no calibration
-+uint16_t bf_cal_power_pos(uint32_t hz, uint16_t pos);
- // A calibration row read the way the stock firmware reads it (hardware-dm1801pro.md 6.4): the band by the
- // TX frequency (UHF above 200 MHz), the frequency clamped to the band limits (0x00 / 0xCC), the five TX points (0x314 /
- // 0x33C) and linear interpolation truncated toward the lower point's byte. REG40 has three bytes, at TX points 0, 2
---- a/tests/hil/test_pa_cal.py
-+++ b/tests/hil/test_pa_cal.py
-@@ -40,6 +40,11 @@
-     short = dict(e, window_us=600, settle_us=100)                       # the window is the boosts'
-     assert pa_cal.plan(short, 1448, 1448, 760, 4095)["boost_us"] == 1053
-     assert pa_cal.plan(short, 1448, 1448, 760, 4095, 800)["boost_us"] == 800    # the board's earliest point
-+    # a boost's least drive (lift_pm, a part of ref): the low levels' boosts up to it, the others and the top as before
-+    lift = {"dead_pm": 0, "knee_us": 0, "slope_us": 1760, "window_us": 1500, "settle_us": 400, "pa_us": 900,
-+            "lift_pm": 2150}
-+    assert [pa_cal.plan(lift, d, 2684, 951, 4095)["boost"] for d in (951, 1122, 1511, 2684)] == [2044, 2044, 2418, 3220]
-+    assert pa_cal.plan(lift, 951, 2684, 0, 4095)["boost"] == 1522                     # no anchor, no lift
-     fixed = {"dead_pm": 0, "knee_us": 0, "slope_us": 936, "window_us": 936, "settle_us": 0, "pa_us": 936}
-     for d in (100, 880, 1725):
-         k = pa_cal.plan(fixed, d, 1725, 870, 4095)
---- a/tests/hil/test_radio_features.py
-+++ b/tests/hil/test_radio_features.py
-@@ -513,18 +513,18 @@
-             radio.link.pa_keyup()               # a radio without the view key doesn't key this way
-         skip("other_board", "no DMR PA key-up on this radio (docs/spec/pa-keyup.md)")
-     board = [int(x) for x in core["pa_keyup"].split("/")]
--    assert len(board) == 7, core
--    dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, ease_pm = board
-+    assert len(board) == 8, core
-+    dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, ease_pm, lift_pm = board
-     ahead, max_drive = [int(x) for x in core["pa_keyup.limits"].split("/")]
-     assert window_us <= ahead and (settle_us < window_us or window_us == 0) and max_drive > 0, (board, core)
-     assert len(core["pa_keyup.last"].split("/")) == 7, core
-     window = max(window_us, 2)
--    mine = [dead_pm, knee_us + 50, slope_us, window, window // 2, pa_us, ease_pm + 1]
-+    mine = [dead_pm, knee_us + 50, slope_us, window, window // 2, pa_us, ease_pm + 1, lift_pm + 1]
-     try:
-         radio.link.pa_keyup(*mine)
-         assert [int(x) for x in radio.core()["pa_keyup"].split("/")] == mine
-         # a window ahead of the board's earliest point, a boost that ends before it starts
--        for bad in (mine[:3] + [ahead + 1] + mine[4:], mine[:4] + [window, pa_us, 1], mine[:4] + [window + 1, pa_us, 1]):
-+        for bad in (mine[:3] + [ahead + 1] + mine[4:], mine[:4] + [window, pa_us, 1, 1], mine[:4] + [window + 1, pa_us, 1, 1]):
-             if bad[3] > 0xFFFF:
-                 continue
-             with pytest.raises(DebugLinkError) as e:
---- a/tests/host/baofengCalTest.c
-+++ b/tests/host/baofengCalTest.c
-@@ -111,6 +111,8 @@
- 	CHECK(bf_cal_power(426250000u, &p) && p.low == 184);	// halfway between points 1 and 2
- 	CHECK(bf_cal_power(470000000u, &p) && p.low == 224);	// the last point
- 	CHECK(bf_cal_power(480000000u, &p) && p.low == 233);	// past it: 2 v4 - v3, 10 of 17.5 MHz
-+	CHECK(bf_cal_power_held(480000000u, &p) && p.low == 224);	// held at the last point
-+	CHECK(bf_cal_power_held(426250000u, &p) && p.low == 184);	// under it: as bf_cal_power
- 	CHECK(bf_cal_power(350000000u, &p) && p.low == 160);	// UHF below 400 MHz: the first point, not the last
- 	CHECK(bf_cal_power(145500000u, &p) && p.low == 336 && p.high == 1936);
- 	CHECK(bf_cal_power(130000000u, &p) && p.low == 320 && p.mid == 960);	// below 136 MHz: VHF point 0
-@@ -178,8 +180,28 @@
- 	CHECK(bf_cal_tx_byte(145500000u, BF_ROW_MOD) == 0);		// no calibration
- }
- 
-+// A drive placed on the rows (bf_cal_drive_pos, hardware-dm32.md 11.4): a part of the low row, the rows themselves,
-+// past the high row
-+static void test_drive_pos(void)
-+{
-+	static const bf_cal_power_points_t p = { .low = 1000, .mid = 2000, .high = 2500 };
-+	CHECK(bf_cal_drive_pos(&p, 0) == 0);
-+	CHECK(bf_cal_drive_pos(&p, 500) == 500);
-+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_LOW) == 1000);
-+	CHECK(bf_cal_drive_pos(&p, 1500) == 1500);
-+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_MID) == 2000);
-+	CHECK(bf_cal_drive_pos(&p, 2500) == 2250);
-+	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_HIGH) == 2500);
-+	CHECK(bf_cal_drive_pos(&p, 4000) == 2500);
-+	static const bf_cal_power_points_t hot = { .low = 3000, .mid = 4000, .high = 4080 };
-+	CHECK(bf_cal_drive_pos(&hot, BF_CAL_POS_HIGH) == 4080);
-+	static const bf_cal_power_points_t down = { .low = 1000, .mid = 900, .high = 800 };	// rounded either way
-+	CHECK(bf_cal_drive_pos(&down, 1505) == 949);
-+}
-+
- int main(void)
- {
-+	test_drive_pos();
- 	// Nothing in flash: no calibration, fallbacks
- 	CHECK(!bf_cal_load(&flash, COPY_ADDR));
- 	CHECK(strcmp(bf_cal_source(), "none") == 0);
---- a/tests/host/paKeyrunTest.c
-+++ b/tests/host/paKeyrunTest.c
-@@ -115,8 +115,19 @@
- 	CHECK(pa_keyrun_parse(b, len, &r) && r.reattach && !r.has_cfg);
- 	b[4] = PA_KEYRUN_FLAG_RESTART;
- 	CHECK(pa_keyrun_parse(b, len, &r) && r.restart && !r.reattach);
--	b[4] = 8u;					// an unknown flag
-+	b[4] = PA_KEYRUN_FLAG_LIFT;			// a lift without the constants
- 	CHECK(!pa_keyrun_parse(b, len, &r));
-+	b[4] = 16u;					// an unknown flag
-+	CHECK(!pa_keyrun_parse(b, len, &r));
-+	// The constants with a lift: two bytes more after the seven
-+	len = req(b, 300, 350, true, d3, 3);
-+	CHECK(pa_keyrun_parse(b, len, &r) && r.cfg.lift_pm == 0u);
-+	memmove(b + 6 + 16, b + 6 + 14, 6);
-+	b[6 + 14] = 0x66; b[6 + 15] = 0x08;		// 2150
-+	b[4] |= PA_KEYRUN_FLAG_LIFT;
-+	CHECK(pa_keyrun_parse(b, (uint16_t)(len + 2u), &r) && r.cfg.lift_pm == 2150u && r.cfg.ease_pm == 304 && r.n == 3 &&
-+	      r.drives == b + 6 + 16);
-+	CHECK(!pa_keyrun_parse(b, len, &r));		// the lift flag, its two bytes not counted
- 	CHECK(!pa_keyrun_parse(b, req(b, 0, 350, false, d3, 3), &r));
- 	CHECK(!pa_keyrun_parse(b, req(b, PA_KEYRUN_KEY_MS_MAX + 1, 350, false, d3, 3), &r));
- 	CHECK(!pa_keyrun_parse(b, req(b, 300, PA_KEYRUN_GAP_MS_MIN - 1, false, d3, 3), &r));
---- a/tests/host/paKeyupTest.c
-+++ b/tests/host/paKeyupTest.c
-@@ -211,6 +211,50 @@
- 	CHECK(apc_ramp_from(0, 0, 180, &base, &span) == 1 && span == 0);
- }
- 
-+// No dead zone and no knee, a slope over the window's room: every level boosts to the same part of its own drive,
-+// slope / (window - settle), rounded up, the top level at the cap. The drives are five levels of one radio at 440 MHz
-+static void test_proportional(void)
-+{
-+	static const pa_keyup_cfg_t c = { .dead_pm = 0, .knee_us = 0, .slope_us = 1760, .window_us = 1500,
-+					  .settle_us = 400, .pa_us = 900 };
-+	static const uint16_t d[5] = { 904, 1117, 1419, 2102, 2912 };
-+	static const uint16_t b[5] = { 1447, 1788, 2271, 3364, 3494 };	// 1.6 x d; the top at 1.2 x 2912
-+	for (int i = 0; i < 5; i++) {
-+		pa_keyup_t k = pa_keyup_drives(&c, d[i], 2912, 1389, 4095);
-+		CHECK(k.boost == b[i] && k.drive == d[i] && k.boost_us == 1500 && k.pa_us == 900 && k.drive_us == 400);
-+	}
-+	CHECK(pa_keyup_valid(&c, 1580));
-+}
-+
-+// A boost's least drive (lift_pm, a part of ref): a level just over the PA's turn-on whose own boost is too small to
-+// bring the turn-on in the window gets the lift; the levels whose boost is over it, the top at its cap, a level fast
-+// by itself and a board with no window keep theirs
-+static void test_lift(void)
-+{
-+	pa_keyup_cfg_t c = { .dead_pm = 0, .knee_us = 0, .slope_us = 1760, .window_us = 1500, .settle_us = 400,
-+			     .pa_us = 900, .lift_pm = 2150 };
-+	static const uint16_t d[5] = { 951, 1122, 1511, 2024, 2684 };
-+	static const uint16_t b[5] = { 2044, 2044, 2418, 3239, 3220 };	// the lift (2.15 x 951), then 1.6 x d; the top 1.2 x
-+	for (int i = 0; i < 5; i++) {
-+		pa_keyup_t k = pa_keyup_drives(&c, d[i], 2684, 951, 4095);
-+		CHECK(k.boost == (b[i] > 3220 ? 3220 : b[i]) && k.drive == d[i] && k.boost_us == 1500 && k.pa_us == 900 &&
-+		      k.drive_us == 400);
-+	}
-+	CHECK(pa_keyup_drives(&c, 951, 2684, 951, 1900).boost == 1900);	// the board's limit over the lift
-+	CHECK(pa_keyup_drives(&c, 951, 2684, 0, 4095).boost == 1522);	// no anchor, no lift
-+	c.ease_pm = 1000;						// an approach caps the lift as it caps a boost
-+	CHECK(pa_keyup_drives(&c, 900, 2684, 951, 4095).boost == 951);
-+	// A level fast by itself is keyed at its own time: no boost to lift
-+	static const pa_keyup_cfg_t fast = { .dead_pm = 0, .knee_us = 0, .slope_us = 800, .window_us = 1500,
-+					     .settle_us = 400, .pa_us = 900, .lift_pm = 2150 };
-+	pa_keyup_t k = pa_keyup_drives(&fast, 951, 2684, 951, 4095);
-+	CHECK(k.boost == 0u && k.pa_us == 800);
-+	// A board keyed at one time (no room for a boost) is never lifted
-+	pa_keyup_cfg_t fixed = PA_KEYUP_FIXED(1500);
-+	fixed.lift_pm = 2150;
-+	CHECK(pa_keyup_drives(&fixed, 951, 2684, 951, 4095).boost == 0);
-+}
-+
- int main(void)
- {
- 	// Five levels of a table whose top drive is 1448: each keyed (knee * (top - dead) + slope * (d - dead)) / (d - dead)
-@@ -403,6 +447,8 @@
- 	CHECK(pa_keyup_step_wait(2489, 500, 1959, 30) == 0 && pa_keyup_step_wait(2489, 500, 1958, 30) == 1989);
- 	check_walks();
- 	test_ramp_from();
-+	test_proportional();
-+	test_lift();
- 
- 	if (failures == 0) {
- 		printf("paKeyupTest: all passed\n");
---- a/tools/bench/pa_cal.py
-+++ b/tools/bench/pa_cal.py
-@@ -73,7 +73,7 @@
- OFF_HOLD_MS = 0.3           # off the air: under that level this long
- END_MIN_DB = -3.0           # the carrier at the last symbol's end: lower, and the key-down cut the symbol
- BOOST_MAX_PCT = 120     # PA_KEYUP_BOOST_MAX_PCT
--NAMES = ("dead_pm", "knee_us", "slope_us", "window_us", "settle_us", "pa_us", "ease_pm")
-+NAMES = ("dead_pm", "knee_us", "slope_us", "window_us", "settle_us", "pa_us", "ease_pm", "lift_pm")
- EASE_START_PCT = 80     # the fastest approach to start from: this much of the lowest overshooting level's own drive
- EASE_STEP_PCT = 85      # and of itself, each round an eased level still overshoots
- FEATURES = ("bursts_raw", "bursts_ramp")
-@@ -86,7 +86,7 @@
- # ---- the rule and the fit (pure) ---------------------------------------------------------------------------------
- 
- def plan(c, d, top, ref, max_drive, ahead=0):
--    """pa_keyup_drives(): c the six constants (a dict), all integer math as the firmware's. Returns a dict with
-+    """pa_keyup_drives(): c the constants (a dict, NAMES), all integer math as the firmware's. Returns a dict with
-     boost (0: none), drive, boost_us, pa_us, drive_us. ahead: the board's earliest point, which bounds an eased
-     level's start as pa_keyup_plan() does (0: unbounded, as pa_keyup_drives())."""
-     dead = ref * c["dead_pm"] // 1000
-@@ -104,7 +104,9 @@
-     if lead > c["window_us"]:
-         lead = c["window_us"]
-         room = c["window_us"] - c["settle_us"]
--        b = min(dead + (q + room - 1) // room, top * BOOST_MAX_PCT // 100, max_drive)
-+        # no window, no boost; else at least the lift, a boost's least drive
-+        b = max(dead + (q + room - 1) // room, ref * c.get("lift_pm", 0) // 1000) if room else d
-+        b = min(b, top * BOOST_MAX_PCT // 100, max_drive)
-         if ease:
-             b = min(b, dead + ease)
-     pa = min(c["pa_us"], lead)
-@@ -624,8 +626,9 @@
-         i = 0
-         while i < len(specs):
-             c = specs[i][0]
-+            most = self.keyrun_max - 1 if c and c.get("lift_pm") else self.keyrun_max    # a lift takes a key's room
-             j = i
--            while j < len(specs) and specs[j][0] == c and j - i < self.keyrun_max:
-+            while j < len(specs) and specs[j][0] == c and j - i < most:
-                 j += 1
-             drives = [d for _, d in specs[i:j]]
-             if c is None:
-@@ -772,7 +775,7 @@
-         self.bench.open([mhz])
-         radio.tune(mhz)
-         v = radio.view()
--        eases = len(v.get("pa_keyup", "").split("/")) >= len(NAMES)    # the firmware has the fastest approach
-+        eases = len(v.get("pa_keyup", "").split("/")) > NAMES.index("ease_pm")    # the firmware has the fastest approach
-         board = dict(zip(NAMES, radio.ints(v, "pa_keyup", len(NAMES), 6)))
-         ahead, max_drive = radio.ints(v, "pa_keyup.limits", 2)
-         drives = [int(x) for x in v.get("tx_drive", "").split("/") if x]
-@@ -833,7 +836,7 @@
-         # Open loop at the window the radio will use, not at the board's earliest point: the same points of its burst
-         # sequence as a real key-up, so whatever the sequence adds is in the times
-         fixed = lambda w: {"dead_pm": 0, "knee_us": 0, "slope_us": w, "window_us": w, "settle_us": 0, "pa_us": 0xFFFF,
--                           "ease_pm": 0}
-+                           "ease_pm": 0, "lift_pm": 0}
-         pts, top_rise, own_over = [], None, {}
-         limit = top * a.max_pct // 100
-         ds = grid([drives[l] for l in levels if drives[l] <= limit], limit, a.points)
-@@ -864,7 +867,8 @@
-         c = {"dead_pm": dead_pm, "knee_us": knee, "slope_us": slope, "window_us": window,
-              "settle_us": min(a.settle_us if a.settle_us is not None else board["settle_us"] or window // 5,
-                               max(window - 1, 0)),
--             "pa_us": a.pa_us if a.pa_us is not None else board["pa_us"], "ease_pm": 0}
-+             "pa_us": a.pa_us if a.pa_us is not None else board["pa_us"], "ease_pm": 0,
-+             "lift_pm": board.get("lift_pm", 0)}     # not fitted here: the board's least boost stays
-         # A level that runs far past its power on its own drive came up too fast: the fastest approach starts under
-         # the lowest such level's drive, and every level over it comes up on that drive first (pa-keyup.md 2)
-         if a.ease_pm is not None:
---- a/tools/rfoundry_debug.py
-+++ b/tools/rfoundry_debug.py
-@@ -1475,12 +1475,13 @@
-         self.radio(OP_TX_DRIVE, struct.pack("<H", int(drive)))
- 
-     def pa_keyup(self, dead_pm=None, knee_us=None, slope_us=None, window_us=None, settle_us=None, pa_us=None,
--                 ease_pm=0):
-+                 ease_pm=0, lift_pm=0):
-         """The DMR PA key-up constants (RADIO op 37; docs/spec/pa-keyup.md), RAM only, from the next key-up: the dead
-         zone (1/1000 of the calibration's anchor drive), the knee and the slope (us), the window (the earliest start
-         before the first symbol), the boost's end before it (settle), the PA's point and the fastest approach (ease_pm,
--        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six). No arguments: the board's
--        again. The core view shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
-+        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six) and a
-+        boost's least drive (lift_pm, 1/1000 of the anchor; 0: none, and then not sent). No arguments: the board's
-+        again. The core view section shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
-         the highest drive) and the last key-up (pa_keyup.last: boost, drive, the boost's, PA's and drive's points in
-         us, then the top drive and the anchor it was planned against). Raises DebugLinkError out of range or on a
-         radio without it."""
-@@ -1490,7 +1491,7 @@
-             return
-         if any(x is None for x in v):
-             raise ValueError("pa_keyup: the six values, or none")
--        v = v + (ease_pm,) if ease_pm else v
-+        v = v + (ease_pm, lift_pm) if lift_pm else v + (ease_pm,) if ease_pm else v
-         self.radio(OP_PA_KEYUP, struct.pack(f"<{len(v)}H", *(int(x) for x in v)))
- 
-     def pa_sweep(self, start, step, count, on_ms, off_ms, ceiling=100, mark_ms=0):
-@@ -1508,7 +1509,8 @@
-     def pa_keyrun(self, drives, key_ms, gap_ms, constants=None, reattach=False, restart=False):
-         """One PA key run (RADIO op 40; docs/spec/pa-keyup.md 7): the radio keys DMR on its channel once per drive, for
-         key_ms each with gap_ms between, by itself: the link is quiet until it is done, for a radio whose own RF upsets
--        its USB link. constants: the seven key-up constants set first (as pa_keyup), or None to keep the ones it has.
-+        its USB link. constants: the key-up constants set first (as pa_keyup: six to eight; an eighth, lift_pm, only
-+        when not 0), or None to keep the ones it has.
-         reattach: after the reply the radio's USB port leaves the bus and comes back (what a replug does), for a host
-         that gave up on the port while the radio transmitted; the link is then closed here, and the caller opens it
-         again and reads pa_keyrun.last itself. restart: the radio restarts after the reply instead (a USB controller
-@@ -1518,11 +1520,14 @@
-         drives = [int(d) for d in drives]
-         if not drives or len(drives) > (PA_KEYRUN_MAX if constants is not None else 28):
-             raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX} drives with the constants, 28 without")
--        flags = (1 if constants is not None else 0) | (2 if reattach else 0) | (4 if restart else 0)
-+        c = [int(x) for x in constants] + [0] * (8 - len(constants)) if constants is not None else None
-+        lift = c is not None and c[7] != 0
-+        if lift and len(drives) > PA_KEYRUN_MAX - 1:
-+            raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX - 1} drives with a lift")
-+        flags = (1 if c is not None else 0) | (2 if reattach else 0) | (4 if restart else 0) | (8 if lift else 0)
-         args = struct.pack("<HHBB", int(key_ms), int(gap_ms), flags, len(drives))
--        if constants is not None:
--            c = [int(x) for x in constants] + [0] * (7 - len(constants))
--            args += struct.pack("<7H", *c[:7])
-+        if c is not None:
-+            args += struct.pack("<7H", *c[:7]) + (struct.pack("<H", c[7]) if lift else b"")
-         args += struct.pack(f"<{len(drives)}H", *drives)
-         run_s = len(drives) * (key_ms + gap_ms + 1000) / 1000.0
-         self.request(RADIO, bytes([OP_PA_KEYRUN]) + args, timeout=self.timeout + run_s)
-@@ -2080,8 +2085,8 @@
-     elif op == "pa-sweep":            # pa-sweep START STEP COUNT ON_MS OFF_MS [CEILING_PCT] [MARK_MS] (keys FM itself)
-         runs = link.pa_sweep_grid(*[num(i) for i in range(len(args))])
-         print("points", sum(n for _, n in runs), "sweeps", " ".join(f"{d}:{n}" for d, n in runs))
--    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM]|default (RAM only)
--        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(7 if len(args) > 6 else 6)]))
-+    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM [LIFT_PM]]|default (RAM only)
-+        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(min(max(len(args), 6), 8))]))
-     elif op == "set":                 # set NAME VALUE
-         link.setting(args[0], num(1))
-     elif op == "usb":                 # usb network|serial
---- a/boards/dm32/power_levels.h
+diff --git a/boards/dm32/power_levels.h b/boards/dm32/power_levels.h
+new file mode 100644
+index 0000000..4f1183e
+--- /dev/null
 +++ b/boards/dm32/power_levels.h
 @@ -0,0 +1,125 @@
 +// SPDX-License-Identifier: MIT
@@ -1223,7 +173,216 @@
 +}
 +
 +#endif
---- a/boards/dm32/tests/dm32PowerTest.c
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+index 88c175e..818462f 100644
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -8,6 +8,7 @@
+ #include "dm32.h"
+ #include "config.h"
+ #include "pins.h"
++#include "power_levels.h"
+ #include "platform.h"
+ #include "hal_time.h"
+ #include "rf/fd6818/fd6818.h"
+@@ -19,7 +20,7 @@
+ 
+ #define DAC_C_INIT		0x06E2u
+ 
+-#define UHF_FROM_HZ		280000000u	// PA / LNA band split (8.5)
++#define UHF_FROM_HZ		DM32_UHF_FROM_HZ	// PA / LNA band split (8.5, power_levels.h)
+ #define TX_BENCH_VHF_CAL_HZ	174000000u	// last calibrated VHF power point, hardware-dm32.md 11.3
+ #define TX_BENCH_DAC_MAX	1024u		// raw DAC ceiling, not a calibrated RF power
+ #define MIC_GAIN_DB		11u		// GCR_ADCL at init (9.1)
+@@ -38,18 +39,24 @@
+ #define TASK_WAKE_US		420u		// the RF task's latest wake after the interrupt
+ // The earliest key-up point: the split's switch still after the task's wake
+ #define KEYUP_MAX_AHEAD_US	(RF_TX_LEAD * 100u + HRC_RFBURST_SYMBOL_AFTER_LEAD_US - TASK_WAKE_US - SWITCH_AHEAD_SPLIT_US)
+-// The key-up constants (docs/spec/pa-keyup.md), [VHF, UHF]: converted from the constants measured with the rule's
+-// earlier form (hardware-dm32.md 8.5) for VHF, and measured with tools/bench/pa_cal.py for UHF, judged by the ramp's
+-// shape (every level boosts; the four lower ones within 0.5 dB of their level from the first symbol, the top one's
+-// PA creeps its last 2 dB over about 2 ms whatever the drive). The knee goes with pa_us:
+-// the control charges less with the PA selected, so a later PA wants a smaller knee (UHF: 1450 with the PA at the
+-// boost). The VHF PA comes up about 0.15 ms after it is selected whatever the boost, so its point sets the top
+-// level's rise. The dead zone is dead_pm/1000 of the low row's drive
++// The key-up constants (docs/spec/pa-keyup.md), [VHF, UHF], fitted on the SDR bench at the five levels in watts over
++// both bands, edges included (hardware-dm32.md 8.5). No dead zone and no knee: every level boosts to slope / (window -
++// settle) of its own drive (1.6 x on UHF, 1.5 x on VHF), at most PA_KEYUP_BOOST_MAX_PCT of the top level's, from
++// 1.5 ms to 0.4 ms before the first symbol. The dead zone anchored on the low row put the levels under it on one boost,
++// about twice their drive: the two lowest came up 1-3 dB over. The top level is at the cap and creeps its last
++// 0.3-0.9 dB over a few ms whatever the boost (a longer one moved it 0.2 dB and put the lower levels 0.5 dB over).
++// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_floor_drive, just over the PA's
++// turn-on): 1.6 x that drive left the PA dark for the first 8-11 symbols of every burst, and a repeater missed the
++// wake-up. The lift brings it up by the first symbol, with the loop's overshoot from the turn-on (8.5)
+ #define KEYUP_BOOST_US		1500u
+ #define KEYUP_PA_US_VHF		500u
+ #define KEYUP_PA_US_UHF		900u
+ #define KEYUP_DRIVE_US_VHF	400u
+ #define KEYUP_DRIVE_US_UHF	400u
++#define KEYUP_SLOPE_US_VHF	1650u	// 1.5 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_VHF): the boost's part of the drive
++#define KEYUP_SLOPE_US_UHF	1760u	// 1.6 x (KEYUP_BOOST_US - KEYUP_DRIVE_US_UHF)
++#define KEYUP_LIFT_PM_VHF	2150u	// the least boost, 1/1000 of the 500 mW level's drive (146 MHz: on time)
++#define KEYUP_LIFT_PM_UHF	2150u
+ _Static_assert(KEYUP_BOOST_US <= KEYUP_MAX_AHEAD_US && KEYUP_PA_US_VHF <= KEYUP_BOOST_US &&
+ 	       KEYUP_PA_US_UHF <= KEYUP_BOOST_US && KEYUP_DRIVE_US_VHF <= KEYUP_BOOST_US &&
+ 	       KEYUP_DRIVE_US_UHF <= KEYUP_BOOST_US,
+@@ -59,10 +66,10 @@ _Static_assert(SWITCH_AHEAD_US + KEYUP_PA_US_VHF <= SWITCH_AHEAD_SIMPLEX_MAX_US
+ 	       "the simplex switch to TX must come after the inbound burst before ours");
+ #if CONFIG_DMR
+ static const pa_keyup_cfg_t keyup_cfg[2] = {
+-	{ .dead_pm = 650, .knee_us = 520, .slope_us = 600, .window_us = KEYUP_BOOST_US,
+-	  .settle_us = KEYUP_DRIVE_US_VHF, .pa_us = KEYUP_PA_US_VHF },
+-	{ .dead_pm = 793, .knee_us = 500, .slope_us = 1350, .window_us = KEYUP_BOOST_US,	// measured: pa_cal.py, pa_shape.py
+-	  .settle_us = KEYUP_DRIVE_US_UHF, .pa_us = KEYUP_PA_US_UHF },
++	{ .dead_pm = 0, .knee_us = 0, .slope_us = KEYUP_SLOPE_US_VHF, .window_us = KEYUP_BOOST_US,
++	  .settle_us = KEYUP_DRIVE_US_VHF, .pa_us = KEYUP_PA_US_VHF, .lift_pm = KEYUP_LIFT_PM_VHF },
++	{ .dead_pm = 0, .knee_us = 0, .slope_us = KEYUP_SLOPE_US_UHF, .window_us = KEYUP_BOOST_US,
++	  .settle_us = KEYUP_DRIVE_US_UHF, .pa_us = KEYUP_PA_US_UHF, .lift_pm = KEYUP_LIFT_PM_UHF },
+ };
+ #endif
+ // TX data advance (hrc7000_t.tx_pre_on): the chip's 0.4 ms until the inbound burst's offset against the outbound is
+@@ -188,6 +195,41 @@ static void pa_key(void)
+ 	DAC_DATA_B = tx_drive;
+ }
+ 
++// The lowest level's drive at the TX frequency, the FM ramps' knee (power_levels.h), set at the key-up
++static uint16_t ramp_floor;
++
++// DAC B along the ramp between its start (pct of the knee) and tx_drive, with the PA selected: the crawl's steps
++// crawl_us apart and the rise's rise_us, ending on the drive (up) or the start (down)
++static void pa_ramp(bool up, uint8_t pct, uint16_t crawl, uint16_t crawl_us, uint16_t rise, uint16_t rise_us)
++{
++	uint16_t n = (uint16_t)(crawl + rise);
++	for (uint16_t i = 1u; i <= n; i++) {
++		uint16_t j = up ? i : (uint16_t)(n - i);
++		DAC_DATA_B = dm32_ramp_level(tx_drive, ramp_floor, pct, j, crawl, rise);
++		hal_delay_us((up ? j <= crawl : j < crawl) ? crawl_us : rise_us);	// the step lands in the crawl
++	}
++}
++
++// FM keys down on the ramp (power_levels.h), so the carrier doesn't splatter (a cut at once put the channel next to it
++// 20 dB higher than the key-up's, and a 5 ms ramp 5-15 dB higher than the 10 ms one), then 0 for the PA loop's low-pass
++// to settle; the caller then turns the PA off. Every path out of an FM transmission (tx_end, a retune with the PA up)
++// comes here before pa_off
++#define RAMP_TAIL_US		300u
++
++static void fm_key_down(void)
++{
++	if (transmitting && mode == RADIO_MODE_FM) {
++		pa_ramp(false, DM32_DOWN_END_PCT, DM32_DOWN_CRAWL_STEPS, DM32_DOWN_CRAWL_US, DM32_DOWN_RISE_STEPS,
++			DM32_DOWN_RISE_US);
++		uint16_t end = dm32_ramp_start(tx_drive, ramp_floor, DM32_DOWN_END_PCT);
++		for (uint16_t i = 1u; i <= DM32_DOWN_TAIL_STEPS; i++) {
++			DAC_DATA_B = dm32_tail_level(end, i);
++			hal_delay_us(DM32_DOWN_TAIL_US);
++		}
++		hal_delay_us(RAMP_TAIL_US);
++	}
++}
++
+ static uint16_t fm_bw_reg(radio_bw_t bw)
+ {
+ 	return bw == RADIO_BW_25K ? fd.variant->bw_fm_25k : fd.variant->bw_fm_12k5;
+@@ -306,18 +348,22 @@ static void burst_on(hrc_rfburst_wait_fn at, hrc_rfburst_wait_fn wait)
+ 	}
+ }
+ 
+-// The burst's TX off, after the task's hold to its last symbol: PA off, the FD6818 and the LNA back to RX, so the
+-// radio hears the other slot (the hotspot listens while keyed)
++// The burst's TX off, after the task's hold to its last symbol: the drive to 0 and the loop's own fall (power_levels.h),
++// then the PA off, the FD6818 and the LNA back to RX, so the radio hears the other slot (the hotspot listens while
++// keyed)
+ static void burst_off(void)
+ {
++	DAC_DATA_B = 0;
++	hal_delay_us(DM32_DMR_FALL_US);
+ 	pa_off();
+ 	fd6818_dmr_burst_at(&fd, false, fd.variant->bw_dmr, synth_hz(rx_hz));
+ 	lna(rx_hz, true);
+ }
+ 
+-// The PA drops at once: off at the task's point, the carrier was 5 dB down 0.2 ms before the last symbol's end and
+-// 10 to 28 dB down at its end (SDR bench, every level). 300 us later it holds to the end and is off inside the guard
+-static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, .off_after_us = 300 };
++// The fall 300 us after the last symbol's point, inside the guard (hardware-dm32.md 8.5): the drive and the PA cut at
++// once at the point left the carrier 5 dB down 0.2 ms before the last symbol's end, and 300 us later the carrier holds
++// to the end. The PA select goes off DM32_DMR_FALL_US later, 1.1 ms after the point, inside the mask's 1.5 ms
++static const hrc_rfburst_board_t rf_board = { .on = burst_on, .off = burst_off, .off_after_us = DM32_DMR_OFF_AFTER_US };
+ 
+ static void dmr_tx_end(void);
+ 
+@@ -466,6 +512,7 @@ static bool rx_tune(uint32_t hz, radio_bw_t bw, const subtone_t *tone, bool am,
+ 	dmr_disarm();	// a retune ends DMR TX (the hotspot's rx() disarms too)
+ 	bool back = keep && mode == RADIO_MODE_DMR && have_rx && hz == rx_hz && !asleep;
+ 	wake();
++	fm_key_down();
+ 	pa_off();
+ 	lna(hz, true);
+ 	if (back) {
+@@ -537,16 +584,15 @@ static void retune(bool keep)
+ // level's. Any task sets it; tx_off clears it
+ static volatile uint16_t drive_override;
+ 
+-// A power level's PA drive: five of the calibration's nine steps (drivers/cal/baofeng): very low, low, mid, a step
+-// between mid and high, high. Draft choice, to be set with a wattmeter
++// A power level's PA drive at the TX frequency: a fixed drive for the lowest, this radio's own calibration rows for
++// the others (power_levels.h, hardware-dm32.md 11.4)
+ static uint16_t level_drive(uint32_t hz, uint8_t level)
+ {
+ 	if (board_manual_fm_tx_only(hz)) {
+ 		uint16_t drive = bf_cal_power_level(TX_BENCH_VHF_CAL_HZ, 0);
+ 		return drive < TX_BENCH_DAC_MAX ? drive : TX_BENCH_DAC_MAX;
+ 	}
+-	static const uint8_t step[5] = { 0, 1, 4, 6, 8 };
+-	return bf_cal_power_level(hz, step[level > 4u ? 4u : level]);
++	return dm32_level_drive_at(hz, level);
+ }
+ 
+ #if CONFIG_DMR
+@@ -559,7 +605,8 @@ static void keyup_plan(uint32_t hz)
+ 		top = v > top ? v : top;
+ 	}
+ 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
+-	ku = pa_keyup_plan(tx_drive, top, level_drive(hz, 1));	// the dead zone's anchor: the calibration's low row
++	// The anchor: the 500 mW level's fixed drive, just over the PA's turn-on, which the lift is a part of
++	ku = pa_keyup_plan(tx_drive, top, dm32_floor_drive(hz));
+ }
+ #endif
+ 
+@@ -584,6 +631,8 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ 	wake();
+ 	tx_uhf = hz >= UHF_FROM_HZ;
+ 	tx_drive = level_drive(hz, power);
++	// The floor is a fixed drive, so the ramps take the same shape without calibration too
++	ramp_floor = dm32_floor_drive(hz);
+ 	if (!bench && drive_override != 0u) {
+ 		tx_drive = drive_override;
+ 	}
+@@ -637,7 +686,11 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ 			tx_off();
+ 			return false;
+ 		}
+-		pa_key();
++		// Up on the ramp from its start (power_levels.h): a step of the drive came up in 0.09 ms with 2 dB of overshoot
++		// where the PA loop is fast (the top of the UHF band)
++		pa_select();
++		DAC_DATA_B = dm32_ramp_start(tx_drive, ramp_floor, DM32_UP_START_PCT);
++		pa_ramp(true, DM32_UP_START_PCT, DM32_UP_CRAWL_STEPS, DM32_UP_CRAWL_US, DM32_UP_RISE_STEPS, DM32_UP_RISE_US);
+ 	}
+ 	ring_play();
+ 	return true;
+@@ -646,6 +699,7 @@ static bool tx(uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ static void tx_end(bool keep)
+ {
+ 	dmr_disarm();
++	fm_key_down();
+ 	pa_off();
+ 	fd6818_tx_audio(&fd, false);
+ #if CONFIG_APRS_AFSK
+diff --git a/boards/dm32/tests/dm32PowerTest.c b/boards/dm32/tests/dm32PowerTest.c
+new file mode 100644
+index 0000000..788080a
+--- /dev/null
 +++ b/boards/dm32/tests/dm32PowerTest.c
 @@ -0,0 +1,189 @@
 +// SPDX-License-Identifier: MIT
@@ -1415,7 +574,10 @@
 +	printf("dm32PowerTest: all passed\n");
 +	return 0;
 +}
---- a/boards/dm32/tests/host.mk
+diff --git a/boards/dm32/tests/host.mk b/boards/dm32/tests/host.mk
+new file mode 100644
+index 0000000..60775d2
+--- /dev/null
 +++ b/boards/dm32/tests/host.mk
 @@ -0,0 +1,14 @@
 +# SPDX-License-Identifier: MIT
@@ -1432,3 +594,894 @@
 +
 +run-boards:: dm32PowerTest
 +	./dm32PowerTest
+diff --git a/core/debuglink/debuglink_view.c b/core/debuglink/debuglink_view.c
+index cfd3fad..cef3bc0 100644
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -145,9 +145,9 @@ static void core_section(const radio_view_t *v, dl_text_t *t)
+ 		uint16_t top, ref, ahead, max;
+ 		pa_keyup_t k = pa_keyup_last(&top, &ref);
+ 		pa_keyup_limits(&ahead, &max);
+-		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
++		dl_text(t, "pa_keyup=%u/%u/%u/%u/%u/%u/%u/%u\n", (unsigned)ku->dead_pm, (unsigned)ku->knee_us,
+ 			(unsigned)ku->slope_us, (unsigned)ku->window_us, (unsigned)ku->settle_us, (unsigned)ku->pa_us,
+-			(unsigned)ku->ease_pm);
++			(unsigned)ku->ease_pm, (unsigned)ku->lift_pm);
+ 		dl_text(t, "pa_keyup.limits=%u/%u\n", (unsigned)ahead, (unsigned)max);
+ 		dl_text(t, "pa_keyup.last=%u/%u/%u/%u/%u/%u/%u\n", (unsigned)k.boost, (unsigned)k.drive, (unsigned)k.boost_us,
+ 			(unsigned)k.pa_us, (unsigned)k.drive_us, (unsigned)top, (unsigned)ref);
+diff --git a/core/debuglink/debuglink_view_radio.c b/core/debuglink/debuglink_view_radio.c
+index 3ffd819..6359c52 100644
+--- a/core/debuglink/debuglink_view_radio.c
++++ b/core/debuglink/debuglink_view_radio.c
+@@ -564,9 +564,9 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
+ 		}
+ 		return board.radio->tx_drive((uint16_t)(a[0] | (a[1] << 8))) ? DL_ST_OK : DL_ST_BAD_ARG;
+ 	case DL_OP_PA_KEYUP: {
+-		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us and (optional, else 0) ease_pm, each u16: the DMR
+-		// PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's again
+-		if (len != 0 && len != 12 && len != 14) {
++		// dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, then (optional, else 0) ease_pm and lift_pm, each
++		// u16: the DMR PA key-up constants (radio/pa_keyup.h), RAM only, from the next key-up; no argument = the board's
++		if (len != 0 && len != 12 && len != 14 && len != 16) {
+ 			return DL_ST_BAD_ARG;
+ 		}
+ #if !CONFIG_DMR
+@@ -582,7 +582,8 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
+ 			.dead_pm = (uint16_t)(a[0] | (a[1] << 8)), .knee_us = (uint16_t)(a[2] | (a[3] << 8)),
+ 			.slope_us = (uint16_t)(a[4] | (a[5] << 8)), .window_us = (uint16_t)(a[6] | (a[7] << 8)),
+ 			.settle_us = (uint16_t)(a[8] | (a[9] << 8)), .pa_us = (uint16_t)(a[10] | (a[11] << 8)),
+-			.ease_pm = len == 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
++			.ease_pm = len >= 14 ? (uint16_t)(a[12] | (a[13] << 8)) : (uint16_t)0u,
++			.lift_pm = len == 16 ? (uint16_t)(a[14] | (a[15] << 8)) : (uint16_t)0u,
+ 		};
+ 		return pa_keyup_set(&c) ? DL_ST_OK : DL_ST_BAD_ARG;
+ #endif
+diff --git a/core/radio/pa_keyrun.c b/core/radio/pa_keyrun.c
+index 8a49eb1..dd893ad 100644
+--- a/core/radio/pa_keyrun.c
++++ b/core/radio/pa_keyrun.c
+@@ -31,8 +31,18 @@ bool pa_keyrun_parse(const uint8_t *a, uint16_t len, pa_keyrun_req_t *r)
+ 			.settle_us = get16(c + 8), .pa_us = get16(c + 10), .ease_pm = get16(c + 12),
+ 		};
+ 		at = (uint16_t)(at + PA_KEYRUN_CFG);
++		if ((a[4] & PA_KEYRUN_FLAG_LIFT) != 0u) {
++			if (len < at + 2u) {
++				return false;
++			}
++			r->cfg.lift_pm = get16(a + at);
++			at = (uint16_t)(at + 2u);
++		}
++	} else if ((a[4] & PA_KEYRUN_FLAG_LIFT) != 0u) {
++		return false;	// a lift without the constants it goes with
+ 	}
+-	if ((a[4] & (uint8_t)~(PA_KEYRUN_FLAG_CFG | PA_KEYRUN_FLAG_REATTACH | PA_KEYRUN_FLAG_RESTART)) != 0u || r->n == 0u || len != at + 2u * r->n || r->key_ms == 0u ||
++	if ((a[4] & (uint8_t)~(PA_KEYRUN_FLAG_CFG | PA_KEYRUN_FLAG_REATTACH | PA_KEYRUN_FLAG_RESTART | PA_KEYRUN_FLAG_LIFT)) != 0u ||
++	    r->n == 0u || len != at + 2u * r->n || r->key_ms == 0u ||
+ 	    r->key_ms > PA_KEYRUN_KEY_MS_MAX || r->gap_ms < PA_KEYRUN_GAP_MS_MIN || r->gap_ms > PA_KEYRUN_GAP_MS_MAX) {
+ 		return false;
+ 	}
+diff --git a/core/radio/pa_keyrun.h b/core/radio/pa_keyrun.h
+index f587abb..96bd14c 100644
+--- a/core/radio/pa_keyrun.h
++++ b/core/radio/pa_keyrun.h
+@@ -20,6 +20,7 @@
+ #define PA_KEYRUN_FLAG_REATTACH	2u	// after the run and its reply the host port leaves the bus and comes back
+ #define PA_KEYRUN_FLAG_RESTART	4u	// after the run and its reply the radio restarts: what a USB port its own RF
+ 					// upset needs on some radios (a reattach isn't enough); the constants set are lost
++#define PA_KEYRUN_FLAG_LIFT	8u	// with PA_KEYRUN_FLAG_CFG: lift_pm (u16) follows the seven; without it, lift 0
+ #define PA_KEYRUN_END_MS	1000u	// how long a key-down may take before the run stops
+ 
+ typedef struct {
+diff --git a/core/radio/pa_keyup.c b/core/radio/pa_keyup.c
+index fb56985..d73b15e 100644
+--- a/core/radio/pa_keyup.c
++++ b/core/radio/pa_keyup.c
+@@ -51,6 +51,10 @@ pa_keyup_t pa_keyup_drives(const pa_keyup_cfg_t *c, uint16_t d, uint16_t top, ui
+ 		}
+ 		// rounded up: the boost never short of the window. No window, no boost: the level comes up late
+ 		b = room != 0u ? dead + (q + room - 1u) / room : d;
++		uint32_t lift = (uint32_t)ref * c->lift_pm / 1000u;
++		if (room != 0u && b < lift) {
++			b = lift;	// the least boost that brings the PA's turn-on in the window
++		}
+ 		if (b > ceiling) {
+ 			b = ceiling;	// the level comes up late: the window is too short for it
+ 		}
+diff --git a/core/radio/pa_keyup.h b/core/radio/pa_keyup.h
+index 69c1b82..d0a3d27 100644
+--- a/core/radio/pa_keyup.h
++++ b/core/radio/pa_keyup.h
+@@ -25,6 +25,10 @@
+ // key-up, before the window when it has to (the window is the boosts'): the board's earliest point bounds it. A boost
+ // stops at a as well
+ //
++// lift (a part of ref, the drive just over the PA's turn-on) is a boost's least drive. The law sizes a boost from the
++// level's own drive, and a level a few counts over the turn-on gets a boost too small to bring the turn-on in the
++// window: its output creeps up through the first symbols. Its least boost brings it up in time
++//
+ // So a level that is fast by itself leaves its time to the receiver, a slow one gets only the boost it needs (a
+ // short high boost overshoots with the timer's jitter), and no level starts earlier than the window. A level at or
+ // under the dead zone's edge gets the edge's boost (the law at d = dead), never none: the edge is a part of ref, and
+@@ -57,10 +61,13 @@ typedef struct {
+ 	uint16_t settle_us;	// a boost ends this long before the first symbol (under window_us)
+ 	uint16_t pa_us;		// the PA on this long before, or with the first drive when that is later
+ 	uint16_t ease_pm;	// the fastest approach: at most this drive over the dead zone, in 1/1000 of ref (0: no limit)
++	uint16_t lift_pm;	// a boost's least drive, in 1/1000 of ref (0: none): the drive that brings the PA's turn-on in
++				// the window, so a level just over the turn-on comes up by the first symbol
+ } pa_keyup_cfg_t;
+ 
+ // A board that keys its PA with the drive, one fixed time before the first symbol at every level
+-#define PA_KEYUP_FIXED(us)	{ .dead_pm = 0, .knee_us = 0, .slope_us = (us), .window_us = (us), .settle_us = 0, .pa_us = (us), .ease_pm = 0 }
++#define PA_KEYUP_FIXED(us)	{ .dead_pm = 0, .knee_us = 0, .slope_us = (us), .window_us = (us), .settle_us = 0, .pa_us = (us), .ease_pm = 0, \
++				  .lift_pm = 0 }
+ 
+ // The boost's ceiling: a little over the top level, never far over what the cal table drives
+ #define PA_KEYUP_BOOST_MAX_PCT	120u
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index 7c438ad..5bf406c 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -428,10 +428,10 @@ At most one per 20 ms (busy otherwise; the radio core's queue holds 16).
+ | 34 | digit u8, down u8 | `radio_req_dtmf`: a DTMF key's down (1) or up (0) during FM TX (`radio-features.md` 3.7), with the same timing as a key. digit is ASCII `0`-`9`, `*`, `#`, `A`-`D`. A down is REFUSED unless the `features` view's `dtmf_ready` is 1; an up is always taken. A digit that isn't DTMF or a short argument answers BAD_ARG, a build without `CONFIG_DTMF` UNAVAILABLE. `rfoundry_debug.py radio dtmf DIGITS [ms]` |
+ | 35 | flags u8, n u8, hz u32 × n | the test TX limit (`tx_limit_set`, [radio-features.md](radio-features.md) 3.1), RAM only: a restart clears it. Flags bit 0 blocks every transmission; else the radio keys only on the n frequencies (Hz, n ≤ 10); no block and n 0: off. Set before the reply. The `core` view shows it (`txlim`). A flag bit other than 0, n over 10 or a length that isn't 2 + 4n answers BAD_ARG. `rfoundry_debug.py radio tx-limit off\|block\|MHZ[,MHZ...]` |
+ | 36 | drive u16 | the PA drive of the next transmission (`hal_radio_t.tx_drive`), for power calibration with a wattmeter ([power-calibration.md](../testing/power-calibration.md)): in the board's own units (its power control DAC counts), in place of the power level's drive, from the next key-up until that transmission ends; 0 = the level's drive again. Set it before key-up: a change during a transmission takes effect at the next one. Every transmit rule still applies (the arm, the test TX limit, a level the radio can key at that frequency). RAM only. A drive over the board's limit or a short argument answers BAD_ARG, a radio without the hook UNAVAILABLE. The `core` view's `tx_drive` lists each level's drive. `rfoundry_debug.py radio tx-drive N\|off` |
+-| 37 | dead_pm u16, knee_us u16, slope_us u16, window_us u16, settle_us u16, pa_us u16, then ease_pm u16 or nothing (0); or none | the DMR PA key-up constants ([pa-keyup.md](pa-keyup.md) 2), RAM only, for calibrating a radio: a restart or no argument restores the board's. Taken at the next key-up. Out of range (a window earlier than the board's sequence allows, a settle time not under the window) or a length other than 0, 12 or 14 answers BAD_ARG, a radio that doesn't key this way or a build without DMR UNAVAILABLE. The `core` view shows them (`pa_keyup`), the board's limits (`pa_keyup.limits`: its earliest point in µs and its drive limit) and the last key-up (`pa_keyup.last`: boost, drive, the boost's, the PA's and the drive's points in µs, then the top drive and the anchor it was planned against). `rfoundry_debug.py radio pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US\|default` |
++| 37 | dead_pm u16, knee_us u16, slope_us u16, window_us u16, settle_us u16, pa_us u16, then ease_pm u16 and lift_pm u16, ease_pm alone, or nothing (0 for each left out); or none | the DMR PA key-up constants ([pa-keyup.md](pa-keyup.md) 2), RAM only, for calibrating a radio: a restart or no argument restores the board's. Taken at the next key-up. Out of range (a window earlier than the board's sequence allows, a settle time not under the window) or a length other than 0, 12, 14 or 16 answers BAD_ARG, a radio that doesn't key this way or a build without DMR UNAVAILABLE. The `core` view shows them (`pa_keyup`), the board's limits (`pa_keyup.limits`: its earliest point in µs and its drive limit) and the last key-up (`pa_keyup.last`: boost, drive, the boost's, the PA's and the drive's points in µs, then the top drive and the anchor it was planned against). `rfoundry_debug.py radio pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM [LIFT_PM]]\|default` |
+ | 38 | a u8 | `radio_req_vfo_sfr`: the VFO's SFR role ([sfr.md](sfr.md) 4), a as a codeplug channel's SFR byte A (role bits 0 = none; the outbound color code is the VFO's own), saved with the VFO. The radio core takes it in the VFO only, and in force only in DMR on one frequency: read `dmr.sfr_role` (in force) and `ch.sfr` (stored). A role byte over 4 or a short argument answers BAD_ARG, a build without `CONFIG_SFR` UNAVAILABLE. `rfoundry_debug.py radio sfr off\|user\|user-erdm\|rpt\|rpt-erdm [ts=1\|2] [framing=N] [hang=N]` |
+ | 39 | start u16, step i16, count u8, on_ms u8, off_ms u8, ceiling u8, mark_ms u8 | the PA drive sweep on the FM carrier the radio transmits now (`radio/pa_sweep.h`, [pa-keyup.md](pa-keyup.md)): `count` drives from `start` by `step`, each held `on_ms` then off `off_ms`, none above `ceiling` % of the top level's drive; returns when done. The view's `pa_sweep.last` gives the points run and the top drive. Refused when not transmitting FM |
+-| 40 | key_ms u16, gap_ms u16, flags u8 (bit 0 the constants follow, bit 1 the host port re-attaches after the reply, bit 2 the radio restarts after the reply), n u8, [seven u16 key-up constants when flags bit 0], n drives u16 | the PA key run ([pa-keyup.md](pa-keyup.md) 4, `radio/pa_keyrun.h`): the radio keys DMR on its channel once per drive, `key_ms` each (1..2000) with `gap_ms` (100..2000) after the key-down, by itself; the constants, when given, are set first as op 37's. The reply comes when the run ends (refused: it stopped short). The `features` view's `pa_keyrun.last` gives the keys run and the keys asked. Without DMR: unavailable |
++| 40 | key_ms u16, gap_ms u16, flags u8 (bit 0 the constants follow, bit 1 the host port re-attaches after the reply, bit 2 the radio restarts after the reply, bit 3 lift_pm follows the constants), n u8, [seven u16 key-up constants when flags bit 0, then lift_pm u16 when bit 3 too (else 0)], n drives u16 | the PA key run ([pa-keyup.md](pa-keyup.md) 4, `radio/pa_keyrun.h`): the radio keys DMR on its channel once per drive, `key_ms` each (1..2000) with `gap_ms` (100..2000) after the key-down, by itself; the constants, when given, are set first as op 37's. The reply comes when the run ends (refused: it stopped short). The `features` view's `pa_keyrun.last` gives the keys run and the keys asked. Without DMR: unavailable |
+ | 41 | n u8 | voice capture (`ambeVoiceCaptureArm`, `CONFIG_VOICE_CAPTURE` builds; status 4 without): the next n voice frames received (up to 32), raw as on air before the FEC, lost frames marked; 0 stops. Arming clears what was captured. The `voice_cap` section shows them. For receive tests that compare the bits with what was sent. `DebugLink.voice_capture(n)`, `voice_frames()` |
+ | 42 | rx_nac u16, tx_nac u16, rx_tgid u16, talkaround u8, flags u8, tx_dst u32, unit_id u32 | the P25 settings ([p25.md](p25.md) 7.2), RAM only, for the VFO and a mode changed for now (a stored P25 channel runs on its own parameters, and takes only `unit_id` from here): NACs 0 to 0xFFF (`rx_nac` 0xF7E takes every NAC), `rx_tgid` 0 plays every call, talkaround 0 auto, 1 on, 2 off, flags bit 0: PTT calls the unit `tx_dst` (24 bits), else the talk group `tx_dst` (16 bits), `unit_id` 0 = the radio's DMR ID. The engine takes them at once, or when a transmission ends; read the `p25` view. BAD_ARG out of range, UNAVAILABLE without `CONFIG_P25`. `rfoundry_debug.py radio p25 [nac=N] [rx_nac=N] [tx_nac=N] [rx_tgid=N] [talkaround=auto\|on\|off] [tg=N\|unit=N] [unit_id=N]` changes only the fields given |
+ | 43 | flags u8, rx_ran u8, tx_ran u8, rx_gid u16, unit_id u16, tx_dst u16 | the NXDN settings ([nxdn.md](nxdn.md) 6.2), RAM only, for the VFO and a channel in NXDN for now (a stored NXDN channel runs on its own): flags bit 0 9600 bit/s (else 4800), bit 1 PTT calls the unit `tx_dst` (else the group `tx_dst`), bit 2 emergency calls; `rx_ran` 0 takes every RAN, `tx_ran` 0 to 63, `rx_gid` 0 plays every call of the RAN, else only that group and calls to `unit_id`, `unit_id` 1 to 65519. The engine takes them at once, or when a transmission ends; a new rate starts it over. Read the `nxdn` view. BAD_ARG out of range, UNAVAILABLE without `CONFIG_NXDN`. `rfoundry_debug.py radio nxdn [rate=9600\|4800] [ran=N] [rx_ran=N] [tx_ran=N] [rx_gid=N] [tg=N\|unit=N] [unit_id=N] [emergency=0\|1]` changes only the fields given |
+diff --git a/docs/spec/hardware-dm32.md b/docs/spec/hardware-dm32.md
+index 4daaa88..cf04ca1 100644
+--- a/docs/spec/hardware-dm32.md
++++ b/docs/spec/hardware-dm32.md
+@@ -664,7 +664,8 @@ Inverse video is done by toggling 0x21 / 0x20 with 10 ms around it.
+ ## 8. FD6818 RF transceiver
+ 
+ Single-chip VHF/UHF transceiver; register-compatible in spirit with the RDA1846S/AT1846S family but with its own
+-addresses for frequency and band. **No FD6818 datasheet is available**; the values are the ones that work on the radio.
++addresses for frequency and band. The values are the ones that work on the radio. The chip's datasheet doesn't match every register on this radio: its
++TX gain register (0x28) has no effect here, and the level that reaches the PA is in 0x36 (11.4).
+ 
+ ### 8.1 Bus and timing
+ 
+@@ -817,18 +818,32 @@ hotspot's downlink, never aligned to it, and its bursts were not taken. The radi
+ **Burst TX-on timing.** The per-burst RF task ([modem-hrc7000.md](modem-hrc7000.md) 3.1a) runs the TX-on at points
+ counted from the RF TX interrupt. The interrupt comes 2.6 ms ahead of the lead point (`rf_tx_lead` = 26), so the first
+ symbol is 3.45 ms after it. The PA keys up from the power cal table ([pa-keyup.md](pa-keyup.md)): the dead
+-window is 1.5 ms on both bands. UHF is measured with `tools/bench/pa_cal.py` ([pa-keyup.md](pa-keyup.md) 6) over the
+-air on the SDR bench and judged by its shape (`tools/bench/pa_shape.py`): dead zone 79.3 % of the low row's drive, knee
+-500 µs, slope 1350 µs, the PA at 0.9 ms and a boost's end at 0.4 ms. Every level boosts. The four lower levels: -3 dB
+-point 0.03-0.58 ms before the first symbol, under 1 dB over, 10-symbol mean and RMS within 0.5 dB of the level. The top
+-level creeps: -3 dB at 0.12-0.16 ms before the first symbol, then its last 2 dB over about 2 ms (10-symbol mean -1.1 to
+--1.2 dB). Its boost is at the 1.2 × top cap, and open-loop drives up to 3000 creep the same way, so the creep is the PA's
+-own (the earlier set, knee 574 µs and slope 927 µs, left level 0 2 dB over and the three upper levels creeping).
+-The set converted from the earlier form (dead zone 65 %, knee 650 µs, slope 600 µs) keyed the two top levels
+-0.27-0.36 ms late. VHF is still that conversion (dead zone 65 %, knee 520 µs, slope 600 µs, the PA at 0.5 ms, a
+-boost's end at 0.4 ms; the earlier form: one boost level, 1.2 × top, for a time per step, then a hold at 0.8 × d)
+-and is untested on the radio. The measurements below were taken with the earlier form, whose knee was in drive
+-counts × ms.
++window is 1.5 ms on both bands. The constants are fitted over the air on the SDR bench at the five levels in watts
++(11.4), at 137.0, 155, 173.975, 400.025, 440, 449.9, 470 and 479.975 MHz: no dead zone and no knee, so every level
++boosts to slope / (window − settle) of its own drive, 1.6 × on UHF (slope 1760 µs) and 1.5 × on VHF (1650 µs), at
++most 1.2 × the top level's, from 1.5 ms to 0.4 ms before the first symbol; the PA at 0.9 ms (UHF) and 0.5 ms (VHF).
++A boost is at least the lift, 2.15 × the 500 mW level's drive (`lift_pm` 2150 on `ref` = `dm32_floor_drive`, a drive
++just over the PA's turn-on, so the lift follows the turn-on over the band). Only the 500 mW and 1 W levels are lifted.
++Without the lift, 1.6 × the 500 mW drive left the PA dark for the first 8-11 symbols of every burst (−42 to −45 dB at the
++first symbol, −1 dB point 1.8-2.3 ms after the first symbol; the first 2 ms from the first symbol −7 to −8 dB), and a repeater that
++heard the radio weakly lost the wake-up CSBK: 0 of 10 decoded, against 30 of 45 with the lift and 6 of 10 with the
++earlier lowest level (about 2 W) on the same bench. A plain step to the drive (no boost) is later still. The lift costs the overshoot of
++the PA loop's turn-on: once the output comes up at a low drive, the loop overshoots 2-3 dB and settles in about 1 ms,
++so the first 2 ms from the first symbol read +1.6 to +2.2 dB at 500 mW and +0.8 to +0.9 dB at 1 W (451.875 and 146 MHz),
++while the burst's mean stays within 0.4 dB of the call's median. No boost found puts the PA up by the first symbol at
++500 mW without that overshoot, and the lift takes the overshoot: a burst that starts strong and settles is decoded,
++while a late or weak start loses the burst's first symbols. At the levels of 11.4, at those frequencies and 432, 475, 144.01 and 147.99 MHz, the
++mean of a burst's first 2 ms from its −3 dB point is −0.25 to +0.38 dB from the burst's level from 2.5 W to 5 W, and
++the first burst is within 0.47 dB of the call's median (bursts spread 0.11 dB at most). The top level is at the cap and creeps: its first 2 ms
++read 0.2-0.9 dB under its level whatever the boost (a longer boost, window 1.58 ms and settle 0.3 ms, moved the top
++level 0.2 dB and put the lower levels up to 0.7 dB over). The set before (a dead zone at 79.3 % of the low row on UHF, 65 % on VHF) gave every level
++under the dead zone one boost, about twice its drive: the two lowest levels came up 1.0-3.0 dB over for their first 2 ms,
++and the middle levels sagged 0.2-0.6 dB. From 470 MHz up the PA loop is fast: the 1 W and 2.5 W levels peak
++1.6-5.0 dB over for a moment, and the adjacent channel power around a burst's start is −30 to −50 dBc (−44 to −65
++under 450 MHz and on VHF). Without the boost there and with a 0.5 ms ramp from the PA's point instead of a step, the
++peaks fell to 0.7-3.0 dB, but the first 2 ms of 2.5 W to the top came up 0.6-1.1 dB late and 479.975 MHz kept −27 to
++−36 dBc, so the boost stays. The measurements below
++were taken with the earlier form, whose knee was in drive counts × ms.
+ 
+ | Point | Before the first symbol | What |
+ |---|---|---|
+@@ -980,7 +995,8 @@ burst's interrupt looked early against it. The first burst is now timed from the
+ ([modem-hrc7000.md](modem-hrc7000.md) 3.1a); the `up` line's `f` is by how much. The PA
+ drops at once, so it is switched off 0.3 ms after the last symbol's point (`off_after_us`): off at the point, the
+ carrier was 5 dB down 0.2 ms before the last symbol's end and 10 to 28 dB down at its end, at every level. With
+-the delay it holds to within 0.2 dB at the symbol's end and is off the air 0.17 to 0.44 ms after it. The switch moved earlier only
++the delay the carrier holds to within 0.2 dB at the symbol's end. From there the drive goes to 0, the PA loop takes the
++carrier down, and the PA select goes off 0.8 ms later (11.4, the PA ramps). The switch moved earlier only
+ on a split channel, where no inbound burst is heard on the TX frequency. On a simplex channel it is at 1.2 ms, after
+ the inbound burst before ours, as an SFR needs (8.5, the simplex switch and SFR).
+ 
+@@ -1324,10 +1340,151 @@ Read three pieces into a 0x175-byte working image:
+ | PA drive points for a TX frequency f | VHF table base 136 MHz, step 9.5 MHz (136, 145.5, 155, 164.5, 174); UHF base 400 MHz, step 17.5 MHz (400, 417.5, 435, 452.5, 470). idx = (f − base) / step capped at 4, linear interpolation to the next point; at idx 4 extrapolate with 2·v4 − v3; clamp 0..4096. f < 136 MHz: VHF point 0, no interpolation. UHF is f > 280 MHz |
+ | Power levels | low L, mid M, high H from above. Level 0 = 0.90·L; 1 = L; 2, 3 = L + (M − L)·f1, f2; 4 = M; 5, 6, 7 = M + (H − M)·f3, f4, f5; 8 = H; 9 = user value; clamp 4095 |
+ | Fractions f0..f5 | VHF 0.90, 0.41, 0.76, 0.34, 0.60, 0.81; 220 MHz 0.90, 0.42, 0.75, 0.31, 0.55, 0.78; UHF 0.90, 0.43, 0.74, 0.27, 0.51, 0.75 |
+-| Fallback without calibration | DAC B = 1408 for every level; SIG_CENTER = 0x6D6C0000, RF_MOD_BIAS_CTRL = 0x01F0FFFF  |
++| Fallback without calibration | DAC B = 1408 (the levels without calibration: 11.4); SIG_CENTER = 0x6D6C0000, RF_MOD_BIAS_CTRL = 0x01F0FFFF  |
+ 
+ For a UHF frequency below 400 MHz an unsigned subtraction gives idx 4. Clamp to 0.
+ 
++### 11.4 Power levels
++
++RadioFoundry has five levels: 500 mW, 1 W, 2.5 W, 5 W, and the high row H at the top (8 W on UHF, 9 W on VHF). The
++lower four are the same power on both bands. The drives are in `boards/dm32/power_levels.h`
++(`dm32_floor_drive`, `dm32_level_drive`), on the rows of 11.3 with one change: past the last point (470 MHz) the rows
++are held at that point, not extrapolated (`bf_cal_power_held`). Extrapolated, the falling low row put the two lowest
++levels at 479.975 MHz at 639 and 790, where the PA gives nothing.
++
++| Level | UHF drive | VHF drive |
++|---|---|---|
++| 500 mW | 1085 at 400 MHz, 2.6 less per MHz over 400 (877 at 480) | 925 |
++| 1 W | 0.418 · H | place 782 (0.782 · L) |
++| 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
++| 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
++| 8 W (UHF), 9 W (VHF) | H | H |
++
++A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
++to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
++every level but the lowest, because the factory calibration puts each radio's rows at the same powers.
++
++- **The lowest level is a fixed drive over the PA's turn-on.** Under a drive of about 805-905 the PA gives nothing;
++  for the next 25-50 counts the PA comes on and creeps (a key-up there reads 0.3-2 dB under its final power for
++  130 ms); over that the output is stable. The lowest stable output is 0.30-0.46 W on UHF and 0.22-0.60 W on VHF, so 100, 200 and
++  250 mW are not stable everywhere and the lowest level is 500 mW. The turn-on is at a nearly fixed drive (840-955
++  on both bands, 2-3 counts per MHz), while L moves by hundreds of counts over the UHF band (1712 at 400 MHz, 1312 at
++  435, 1584 at 452.5): as a place on L the turn-on lands anywhere from 0.55 to 0.70 · L, and the earlier lowest level
++  at 0.65 · L was dark from 470 MHz up and creeping elsewhere. The floor sits 35-130 counts over the stable edge on UHF
++  and 20-60 on VHF.
++- **UHF on H, VHF on L and M.** On UHF the low row doesn't follow the PA: as places on the rows, 1 W and 2.5 W were
++  1.0-1.6 dB off over the band at best; as parts of H, 0.6 dB. On VHF the places are within 0.5 dB.
++- **Without calibration** the 500 mW level keeps its fixed drive, which doesn't depend on the rows. The levels
++  over 500 mW take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on VHF) and are capped at the
++  fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before (`dm32_level_drive_at`):
++  1 W is 1217 at 440 MHz and 1064 at 155 MHz, and 2.5 W, 5 W and the top level are 1408.
++
++Measured on one radio, FM, into a dummy load: a receiver through a 60 dB pad, its readings set by the top level's
++wattmeter reading at each frequency (the path is flat within 0.3 dB against the wattmeter), watts:
++
++| MHz | 500 mW | 1 W | 2.5 W | 5 W | Top |
++|---|---|---|---|---|---|
++| 400.025 | 0.50 | 0.95 | 2.35 | 4.79 | 8.25 |
++| 432 | 0.50 | 1.15 | 2.89 | 5.65 | 8.47 |
++| 440 | 0.46 | 1.08 | 2.71 | 5.38 | 8.14 |
++| 449.9 | 0.43 | 0.87 | 2.28 | 4.75 | 7.64 |
++| 470 | 0.44 | 0.86 | 2.27 | 4.84 | 7.49 |
++| 475 | 0.47 | 0.96 | 2.49 | 5.19 | 7.17 |
++| 479.975 | 0.51 | 1.06 | 2.69 | 5.26 | 6.27 |
++| 137 | 0.47 | 1.01 | 2.35 | 4.48 | 8.22 |
++| 144.01 | 0.50 | 0.91 | 2.31 | 4.65 | 9.35 |
++| 147.99 | 0.55 | 0.96 | 2.47 | 5.04 | 9.00 |
++| 155 | 0.67 | 1.14 | 2.89 | 5.80 | 8.40 |
++| 173.975 | 0.60 | 0.98 | 2.47 | 5.51 | 9.38 |
++
++The 500 mW level's 0.67 W at 155 MHz stays: the output there is flat to the PA's turn-on, then drops (drive 925
++0.64 W, 919 0.62 W, 912 0.60 W, 905 0.38 W), so no drive over the turn-on gives 0.5 W, and a lower VHF floor would
++sit closer to the creep. The UHF 2.5 W part is 0.563 · H; at 0.584 the level read 0.03 to 1.05 dB high (mean
+++0.47 dB), at 0.563 −0.42 to +0.63 dB (mean +0.04 dB). DMR bursts
++read the same as FM within 0.1 dB, and spread 0.11 dB at most.
++
++**The PA ramps.** DAC B moves in two parts on the shared APC ramp's curve (`core/radio/apc_ramp.h`), with the PA
++selected. The crawl runs between a part of the knee and the knee, which is the lowest level's drive (or the level's
++own, when lower): the PA's turn-on lies between them. The rise runs between the knee and the level's drive. The
++constants are in `boards/dm32/power_levels.h`.
++
++| Edge | Ramp | Then | Time |
++|---|---|---|---|
++| FM key-up | the PA select, 90 % of the knee, the crawl in 60 steps of 250 µs, the rise in 30 of 100 µs | the level's drive | 18 ms |
++| FM key-down | the rise down in 40 steps of 100 µs, the crawl down in 60 of 100 µs to 80 % of the knee, then to 0 in 20 of 100 µs | 0.3 ms for the PA loop's low-pass, the PA select off | 12.3 ms |
++| DMR burst end | 0.3 ms after the last symbol's point (8.5): the drive to 0, the PA select still on | the PA select off 0.8 ms later | 1.1 ms |
++
++The limits are those of ETSI EN 300 113 V3.1.1: the adjacent channel transient power at most 50 dB under the carrier
++for 12.5 kHz channels and 60 dB for 20 and 25 kHz (clauses 7.9.4.2.1 and 7.9.4.2.2, without the need to be under
++−27 dBm, which every level is above), an attack time of at most 25 ms (7.7.3) and a release time of at most 20 ms
++(7.8.3). A DMR burst's edges also sit in the 1.5 ms ramp regions of the burst's power mask (ETSI TS 102 361-1 clause
++10.2.3.1.1, figure 10.3). The measurement follows clause 7.9.3: the SDR bench's receiver behind a 60 dB pad, the
++adjacent channel filter of annex C in software (−6 dB 4.25 kHz from the adjacent channel's center, −26 dB at 5.25 kHz,
++−90 dB from 6.6 kHz; 8 kHz for 25 kHz channels), the peak of 20 µs averages over each edge against the carrier
++through the same filter, the worse side, at least 4 key-ups (FM) or 16 bursts (DMR) a level. The carrier is
++unmodulated for FM. DMR can't be, so the DMR figures include the modulation. Worst edge at the five levels, dBc:
++
++| MHz | FM key-up | FM key-down | FM 25 kHz key-up | FM 25 kHz key-down | DMR burst start | DMR burst end |
++|---|---|---|---|---|---|---|
++| 400.025 | −54.4 to −57.6 | −57.2 to −60.4 | | | −38.9 to −44.7 | −30.6 to −54.8 |
++| 440 | −56.0 to −60.7 | −55.5 to −61.2 | −53.9 to −57.4 | −55.5 to −57.7 | −29.6 to −42.4 | −33.4 to −43.1 |
++| 470 | −55.9 to −59.9 | −55.5 to −59.4 | | | −15.0 to −34.2 | −24.5 to −50.3 |
++| 475 | −57.2 to −58.7 | −57.7 to −60.7 | | | −13.4 to −30.4 | −27.7 to −50.9 |
++| 479.975 | −52.6 to −55.8 | −56.7 to −60.1 | −52.7 to −56.1 | −53.1 to −57.0 | −13.0 to −18.8 | −27.0 to −51.3 |
++| 137 | −59.6 to −62.1 | −59.2 to −61.0 | | | −37.1 to −45.2 | −30.8 to −50.0 |
++| 155 | −59.0 to −61.5 | −59.6 to −62.0 | −56.3 to −57.9 | −56.7 to −57.9 | −32.5 to −44.7 | −27.1 to −53.2 |
++| 173.975 | −55.9 to −59.9 | −58.5 to −61.8 | | | −31.5 to −43.1 | −19.7 to −45.3 |
++
++In each DMR range the low figure is the top level, the high one 500 mW.
++
++Every 12.5 kHz FM edge meets −50 dBc. At 25 kHz the edges read −53 to −58 dBc, against −60. The steady carrier
++reads −50 to −54 dBc on the same peak measure there (−51 to −57 dBc at 12.5 kHz): the edges are no higher than the
++carrier's own adjacent channel noise, and the average adjacent channel power of the steady carrier is −59 to −70
++dBc. Before these ramps (crawl and rise in 50 µs steps, 5 ms each way) the FM key-up read −17 to −30 dBc at 2.5 W
++and over at 479.975 MHz and the key-down −34 to −45 dBc at 400.025 MHz.
++
++- **Why the crawl is long.** DAC B is the PA loop's set point. Under about 0.5 W the loop barely sees the output, so
++  through a short crawl the loop's control winds up while the PA is dark, and when the PA turns on the carrier comes up
++  in 0.1-0.2 ms. A 2 ms wait for the synthesizer before the PA select changed nothing. Lengthening the crawl is what
++  helps: with 200 µs steps a 12 ms crawl read −49 to −53 dBc at 479.975 MHz and a 3 ms one −25 to −50; the rise's
++  length matters little. Starting the crawl at 90 % of the knee instead of 80 % gained 2-3 dB.
++- **Why the key-down goes on to 0.** At 400.025 MHz 80 % of the knee still gave about −12 dB of the 2.5 W level's
++  output, and the step to 0 from there put the adjacent channel 45 dB under the carrier at every level.
++- **A DMR burst's start** misses −50 dBc at every frequency and level (table): −13 dBc at the top levels at the top of
++  the UHF band, −30 to −45 dBc elsewhere. The PA comes up within 40 µs of its turn-on (the loop has
++  wound up while dark), with the carrier pulled up to 13 kHz at 479.975 MHz. Each lever was tried at 479.975 MHz, all
++  within the mask's 1.5 ms: no boost with a 0.8 ms raised-cosine drive ramp from 0 (−8 to −21 dBc); the PA selected
++  between bursts with the drive parked at 80 % or 95 % of the knee (−10 to −27; the output stays dark through the ramp,
++  then rises 44 dB in 40 µs); raised-cosine boost and drive points over 0.3-0.6 ms (−9 to −24); the FD6818 to TX 0.5 ms
++  earlier (−10 to −29); the FD6818's 0x36 level up its 17 values from 0x38 (−4 to −19, with 9.5 dB of overshoot at
++  500 mW). None reached −50 dBc: the PA loop's response to its turn-on is faster than the mask's ramp region allows to
++  shape, and the loop has no input but DAC B. The burst's start stays as 8.5 describes.
++- **A DMR burst's end** meets −50 dBc at 500 mW at most frequencies and misses at 1 W and over (table; the old ramp,
++  0.5 ms of drive down and then the PA select off, read −14 to −36). The loop's own fall with the drive at 0 is fast
++  at 1 W and under (about 40 dB a millisecond) and slow at the top levels (5-12 dB in 0.8-1.3 ms at 8 W, 440 MHz),
++  so the PA select still cuts a carrier 5-12 dB down there. A ramp of the drive in that time left the carrier 1-3 dB
++  down, so the cut came from higher. Starting the fall 0.7-1 ms before the last symbol's point, with the PA select
++  off 1.6 ms after the point, read −40 to −41 dBc at 8 W and 5 W, −47 at 2.5 W and −56 at 500 mW at 440 MHz: better,
++  but short of −50 at the top levels and with the last symbols up to 3 dB down, so that timing isn't used. Holding
++  the carrier longer leaves the mask.
++- **The FD6818's own output level is no second lever.** Under the PA loop's knee the drive has no control, so the
++  FD6818's transmit registers were tried as a second one, each written over the debug link during a key-up at
++  479.975 MHz. 0x28 (all 16 bits, 0x0000 to 0xFFFF; the radio's value is 0x6B38) and the PA bias word 0x19 (bits 3:0)
++  change the output by less than 0.05 dB at 500 mW, under the knee (drive 860) and at the top level. The driver enable,
++  0x30 bit 3 (0xC1FE to 0xC1F6), cuts the carrier by 49 dB. 0x36 (0x003F after power-on) sets the level that reaches
++  the PA: at the top level its bits 2:0 take the output down 11.6 dB in steps of 0.3 to 3.8 dB. At 500 mW the output
++  falls off a cliff, as for the drive: 0x3C reads −0.5 dB, 0x27 −1.5 dB, 0x34 −3.6 dB, 0x26 −5.1 dB, 0x2C −13.9 dB,
++  0x1E −22.7 dB, 0x38 −43.8 dB. Each write of 0x36 also moves the carrier about 1.7 kHz. A ramp of 0x36 through
++  those 17 values made every edge worse, FM and DMR. The ramps stay on DAC B alone, and 0x36 stays 0x003F.
++- **The other slot.** A DMR burst now ends 0.8 ms later than with a cut at once, so the receiver comes back 0.8 ms
++  later. With the simplex repeater (SFR) and split duplex HIL tests on a bench hotspot (`test_sfr_standalone`,
++  `test_hotspot_sfr`, `test_split_duplex`), the radio repeated 32 bursts with none lost and decoded both slots in
++  each receive mode, and the split tests that time the other half (`test_split_align`, `test_split_rx_half_labels`,
++  `test_split_tx_sched`) pass. The two-frequency repeater tests (`test_dmr_repeater_slots`,
++  `test_dmr_repeater_keyup`, `test_dmr_tx_split_repeater`) fail the same way on the firmware before the ramps: the
++  bench repeater heard none of the radio's inbound bursts on either build.
++- Not measured yet: a low battery and other radios.
++
+ ---
+ 
+ ## 12. GPS
+diff --git a/docs/spec/pa-keyup.md b/docs/spec/pa-keyup.md
+index efd02d7..43a634e 100644
+--- a/docs/spec/pa-keyup.md
++++ b/docs/spec/pa-keyup.md
+@@ -59,6 +59,16 @@ needs: a short high boost overshoots with the timer's jitter, a long low one doe
+ the window. The boost is never over `PA_KEYUP_BOOST_MAX_PCT` (120 %) of the top step's drive or the board's drive
+ limit; a step that needs more comes up late, and the window is too short for it.
+ 
++`lift_pm` sets a boost's least drive, `ref` × `lift_pm` / 1000. A PA whose output stays dark under a turn-on drive
++and then rises steeply gives the law a problem at a step a few counts over the turn-on: the law sizes the boost from
++the step's own drive, and that boost brings the turn-on in so late that the first symbols go out 10-45 dB low. A
++receiver that hears one burst alone (a repeater's wake-up) loses that burst. The lift raises such a boost to the drive that
++brings the turn-on in the window. `ref` is then a drive just over the turn-on (the board's lowest step), so the lift
++moves with the frequency and from radio to radio as the turn-on does. The steps whose own boost is over the lift
++keep theirs, and the caps above still apply. A step lifted onto its time comes up with the loop's overshoot from the
++turn-on: the PA's output is steepest there, so on time and within a fraction of a dB of the step's power can't both
++be met at that step.
++
+ | Constant | What it sets |
+ |---|---|
+ | `dead_pm` | the dead zone's edge, in 1/1000 of `ref` |
+@@ -68,8 +78,9 @@ limit; a step that needs more comes up late, and the window is too short for it.
+ | `settle_us` | a boost ends this long before the first symbol (under `window_us`) |
+ | `pa_us` | the PA on this long before, or with the first drive when that is later |
+ | `ease_pm` | the fastest approach: the drive over the dead zone a key-up comes up on, in 1/1000 of `ref` (0: no limit) |
++| `lift_pm` | a boost's least drive, in 1/1000 of `ref` (0: none) |
+ 
+-Seven 16-bit values per band with its own PA. None is a drive count. `ref` is a drive the radio's own power
++Eight 16-bit values per band with its own PA. None is a drive count. `ref` is a drive the radio's own power
+ calibration gives at the transmit frequency: its lowest step's drive, or the drive where its table says the output
+ reaches zero (0: no dead zone). `top` and `d` come from the same table. So one set of constants serves every radio of
+ a design: what differs from radio to radio is in its calibration table, and nothing is stored per step or per
+@@ -90,6 +101,7 @@ dead = ref * dead_pm / 1000
+ q    = knee_us * (top - dead) + slope_us * (d - dead)
+ lead = q / (d - dead)                              // d at or under dead: boosted (below)
+ b    = dead + ceil(q / (window_us - settle_us))    // only when lead > window_us
++b    = max(b, ref * lift_pm / 1000)                // a boost's least drive, then the caps
+ ease = ref * ease_pm / 1000                        // d - dead > ease: the eased key-up
+ s    = slope_us * (d - dead - ease) / (d - dead)
+ t    = (knee_us * (top - dead) + slope_us * ease) / ease + s
+@@ -132,18 +144,19 @@ sets a drive that is not in the table, for one transmission; the key-up is plann
+ 
+ | `core` view key | Values |
+ |---|---|
+-| `pa_keyup` | the seven constants, in the table's order |
++| `pa_keyup` | the eight constants, in the table's order |
+ | `pa_keyup.limits` | the board's earliest point (µs) and its drive limit |
+ | `pa_keyup.last` | the last key-up: the first drive (a boost, or under the step's drive the approach drive; 0: none), drive, `boost_us`, `pa_us`, `drive_us`, then the `top` and `ref` it was planned against |
+ 
+ ```
+ rfoundry_debug.py radio pa-keyup 900 120 250 1500 300 400        # six values: no fastest approach
+ rfoundry_debug.py radio pa-keyup 900 120 250 1500 300 400 350    # with ease_pm
++rfoundry_debug.py radio pa-keyup 0 0 1760 1500 400 900 0 2150    # with lift_pm (no fastest approach)
+ rfoundry_debug.py radio pa-keyup default
+ ```
+ 
+ RADIO op 40, the key run, keys the radio by itself: one request carries the key and gap lengths, optionally the seven
+-constants (set first, as op 37), and up to 21 drives (28 without the constants; a request is 64 bytes). Per drive the
++constants and the lift (set first, as op 37), and up to 21 drives (20 with a lift, 28 without the constants; a request is 64 bytes). Per drive the
+ radio sets it (as op 36), holds PTT for the key (its time-out just past it), waits for the key-down and the gap, then
+ takes the next. The host link is held until the run ends and nothing is sent while the radio transmits, so a radio
+ whose own RF upsets its USB link (VHF near the cable) still runs every key in time. Nothing is kept in RAM: the drives
+diff --git a/docs/testing/dm32-bringup.md b/docs/testing/dm32-bringup.md
+index 24f8587..0831a66 100644
+--- a/docs/testing/dm32-bringup.md
++++ b/docs/testing/dm32-bringup.md
+@@ -115,7 +115,7 @@ MMDVMHost or a CPS on the same serial port: the host link switches by what it re
+ | Check | If not |
+ |---|---|
+ | Carrier on frequency within a few hundred Hz | TX center / SIG_CENTER (factory TX center byte) |
+-| Power levels 0-8 rise monotonically; level 8 near 5 W VHF / 4 W UHF | `bf_cal_power_level` and the 11.3 fractions; DAC B must be powered (PD_CTRL bit 1 clear) |
++| The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there) | the drives in `boards/dm32/power_levels.h` on the rows of 11.3 (hardware-dm32.md 11.4); DAC B must be powered (PD_CTRL bit 1 clear) |
+ | Deviation about 2.5 kHz (12.5 kHz channel) with normal speech; no distortion | `hrc7000_fm_tx` deviation, mic gain (GCR_ADCL 11 dB) |
+ | CTCSS on the air at the right frequency | C7000 TX sub-audio; or switch to the FD6818's (`fd6818_set_tx_ctcss`) |
+ | PA off and receiver back on PTT release | `tx_off()` |
+diff --git a/docs/user/23-radios.md b/docs/user/23-radios.md
+index afef2d8..a503a00 100644
+--- a/docs/user/23-radios.md
++++ b/docs/user/23-radios.md
+@@ -432,9 +432,14 @@ hold), or change the power with **\***, **1**.
+ 
+ ### DM-32UV power levels
+ 
+-Five levels, L-, L, M, M+, H, from the radio's factory calibration. The radio is rated 5 W (VHF) and
+-4 W (UHF) at high power. The levels haven't been measured. A channel without a power in the codeplug uses L.
+-**\***, **1** steps through L-, L and H.
++Five power levels, measured into a dummy load: 500 mW, 1 W, 2.5 W, 5 W, and a top level of 8 W on UHF or 9 W on
++VHF. Over each band the levels read within about 1 dB of their names (500 mW reads 0.43-0.67 W), and the top level
++falls to about 6.3 W at the top of the UHF band. The top level differs by band, and the screen shows the level for the
++channel's band. The upper four are set from the radio's own factory calibration, so a radio whose amplifier needs more
++drive gets more. A radio without a valid factory calibration keeps 500 mW and about 1 W, and its upper three
++levels give about 2 W. The lowest level is a fixed drive just over the point where the amplifier turns on: under about
++0.5 W the amplifier's output is not stable ([how](../spec/hardware-dm32.md#114-power-levels)). A channel without a
++power in the codeplug uses 1 W. **\***, **1** steps through 500 mW, 1 W and the top level.
+ 
+ ### DM-32UV battery
+ 
+diff --git a/drivers/cal/baofeng/baofeng_cal.c b/drivers/cal/baofeng/baofeng_cal.c
+index 9deadd4..9e5c080 100644
+--- a/drivers/cal/baofeng/baofeng_cal.c
++++ b/drivers/cal/baofeng/baofeng_cal.c
+@@ -212,16 +212,16 @@ uint16_t bf_cal_modcal(uint32_t hz)
+ 	return (uint16_t)(b << 8 | b);
+ }
+ 
+-// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3), clamped 0..4096
+-static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step)
++// Point idx of a five-point row, linearly towards the next (at the last point: 2 v4 - v3, or v4 held), clamped 0..4096
++static uint16_t interp(const uint8_t *t, uint32_t idx, uint32_t rem, uint32_t step, bool hold)
+ {
+ 	int32_t lo = (int32_t)t[idx] << 4;
+-	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : 2 * lo - ((int32_t)t[idx - 1] << 4);
++	int32_t hi = idx < 4 ? (int32_t)t[idx + 1] << 4 : hold ? lo : 2 * lo - ((int32_t)t[idx - 1] << 4);
+ 	int32_t v = lo + (hi - lo) * (int32_t)rem / (int32_t)step;
+ 	return (uint16_t)(v < 0 ? 0 : v > 4096 ? 4096 : v);
+ }
+ 
+-bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
++static bool power_points(uint32_t hz, bf_cal_power_points_t *p, bool hold)
+ {
+ 	if (!valid) {
+ 		return false;
+@@ -247,14 +247,26 @@ bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
+ 				rem = step;
+ 			}
+ 		}
+-		p->low = interp(t, idx, rem, step);
+-		p->mid = interp(t + 5, idx, rem, step);
+-		p->high = interp(t + 10, idx, rem, step);
++		p->low = interp(t, idx, rem, step, hold);
++		p->mid = interp(t + 5, idx, rem, step, hold);
++		p->high = interp(t + 10, idx, rem, step, hold);
+ 	}
+ 	p->very_low = (uint16_t)(p->low * 9u / 10u);
+ 	return true;
+ }
+ 
++bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p)
++{
++	return power_points(hz, p, false);
++}
++
++// 11.4: past the last point the PA gives less per count, so a row extrapolated down there (2 v4 - v3 on a row that
++// fell from v3 to v4) left the low levels dark; held at v4 they stay lit
++bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p)
++{
++	return power_points(hz, p, true);
++}
++
+ // 11.3 fractions f1..f5 in thousandths (f0 = 0.90 is very_low), per band
+ static const uint16_t frac[3][5] = {
+ 	{ 410, 760, 340, 600, 810 },	// VHF
+@@ -284,6 +296,34 @@ uint16_t bf_cal_power_level(uint32_t hz, uint8_t level)
+ 	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
+ }
+ 
++// 11.4: a fixed place between the rows, so a radio whose PA needs more drive per watt gets more at every level
++uint16_t bf_cal_drive_pos(const bf_cal_power_points_t *p, uint16_t pos)
++{
++	int32_t a, b, part;
++	if (pos <= BF_CAL_POS_LOW) {
++		a = 0;
++		b = p->low;
++		part = pos;
++	} else if (pos <= BF_CAL_POS_MID) {
++		a = p->low;
++		b = p->mid;
++		part = pos - BF_CAL_POS_LOW;
++	} else {
++		a = p->mid;
++		b = p->high;
++		part = pos < BF_CAL_POS_HIGH ? pos - BF_CAL_POS_MID : 1000;
++	}
++	int32_t d = b - a;
++	int32_t v = a + (d * part + (d < 0 ? -500 : 500)) / 1000;
++	return (uint16_t)(v < 0 ? 0 : v > 4095 ? 4095 : v);
++}
++
++uint16_t bf_cal_power_pos(uint32_t hz, uint16_t pos)
++{
++	bf_cal_power_points_t p;
++	return bf_cal_power_held(hz, &p) ? bf_cal_drive_pos(&p, pos) : FALLBACK_DAC;
++}
++
+ // Band limit in 10 Hz units from a BCD halfword in 100 kHz units (four zero digits below it give the 10 Hz value).
+ // 0, or 1000 MHz and up (an erased page reads 1666.5), gives the default, as the radio's start-up does
+ static uint32_t limit_10hz(uint16_t off, uint32_t dflt)
+diff --git a/drivers/cal/baofeng/baofeng_cal.h b/drivers/cal/baofeng/baofeng_cal.h
+index 5a91b35..8bee78f 100644
+--- a/drivers/cal/baofeng/baofeng_cal.h
++++ b/drivers/cal/baofeng/baofeng_cal.h
+@@ -23,8 +23,20 @@ uint8_t bf_cal_tx_center(void);		// 128 without calibration
+ uint16_t bf_cal_modcal(uint32_t hz);
+ // PA drive points for a TX frequency in Hz; false without calibration
+ bool bf_cal_power(uint32_t hz, bf_cal_power_points_t *p);
++// The same with the rows held at the last point past it, not extrapolated (hardware-dm32.md 11.4)
++bool bf_cal_power_held(uint32_t hz, bf_cal_power_points_t *p);
+ // DAC value for a power level 0..8 (hardware-dm32.md 11.3), clamped to 4095; the uncalibrated fallback when false
+ uint16_t bf_cal_power_level(uint32_t hz, uint8_t level);
++// A drive placed on the radio's own rows (hardware-dm32.md 11.4), pos in thousandths of a row: 0..1000 a part of the
++// low row, 1000..2000 from low to mid, 2000..3000 from mid to high, 3000 and over the high row. Rounded, clamped to
++// 4095. Pure
++#define BF_CAL_POS_LOW		1000u
++#define BF_CAL_POS_MID		2000u
++#define BF_CAL_POS_HIGH		3000u
++uint16_t bf_cal_drive_pos(const bf_cal_power_points_t *p, uint16_t pos);
++// The same at a TX frequency in Hz on the held rows (bf_cal_power_held); the uncalibrated fallback (11.3) when there
++// is no calibration
++uint16_t bf_cal_power_pos(uint32_t hz, uint16_t pos);
+ // A calibration row read the way the stock firmware reads it (hardware-dm1801pro.md 6.4): the band by the
+ // TX frequency (UHF above 200 MHz), the frequency clamped to the band limits (0x00 / 0xCC), the five TX points (0x314 /
+ // 0x33C) and linear interpolation truncated toward the lower point's byte. REG40 has three bytes, at TX points 0, 2
+diff --git a/tests/hil/test_pa_cal.py b/tests/hil/test_pa_cal.py
+index f1bbb37..204c08d 100644
+--- a/tests/hil/test_pa_cal.py
++++ b/tests/hil/test_pa_cal.py
+@@ -40,6 +40,11 @@ def test_plan_is_the_firmwares():
+     short = dict(e, window_us=600, settle_us=100)                       # the window is the boosts'
+     assert pa_cal.plan(short, 1448, 1448, 760, 4095)["boost_us"] == 1053
+     assert pa_cal.plan(short, 1448, 1448, 760, 4095, 800)["boost_us"] == 800    # the board's earliest point
++    # a boost's least drive (lift_pm, a part of ref): the low levels' boosts up to it, the others and the top as before
++    lift = {"dead_pm": 0, "knee_us": 0, "slope_us": 1760, "window_us": 1500, "settle_us": 400, "pa_us": 900,
++            "lift_pm": 2150}
++    assert [pa_cal.plan(lift, d, 2684, 951, 4095)["boost"] for d in (951, 1122, 1511, 2684)] == [2044, 2044, 2418, 3220]
++    assert pa_cal.plan(lift, 951, 2684, 0, 4095)["boost"] == 1522                     # no anchor, no lift
+     fixed = {"dead_pm": 0, "knee_us": 0, "slope_us": 936, "window_us": 936, "settle_us": 0, "pa_us": 936}
+     for d in (100, 880, 1725):
+         k = pa_cal.plan(fixed, d, 1725, 870, 4095)
+diff --git a/tests/hil/test_radio_features.py b/tests/hil/test_radio_features.py
+index 3ea885e..b1013e9 100644
+--- a/tests/hil/test_radio_features.py
++++ b/tests/hil/test_radio_features.py
+@@ -513,18 +513,18 @@ def test_pa_keyup_op(radio):
+             radio.link.pa_keyup()               # a radio without the view key doesn't key this way
+         skip("other_board", "no DMR PA key-up on this radio (docs/spec/pa-keyup.md)")
+     board = [int(x) for x in core["pa_keyup"].split("/")]
+-    assert len(board) == 7, core
+-    dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, ease_pm = board
++    assert len(board) == 8, core
++    dead_pm, knee_us, slope_us, window_us, settle_us, pa_us, ease_pm, lift_pm = board
+     ahead, max_drive = [int(x) for x in core["pa_keyup.limits"].split("/")]
+     assert window_us <= ahead and (settle_us < window_us or window_us == 0) and max_drive > 0, (board, core)
+     assert len(core["pa_keyup.last"].split("/")) == 7, core
+     window = max(window_us, 2)
+-    mine = [dead_pm, knee_us + 50, slope_us, window, window // 2, pa_us, ease_pm + 1]
++    mine = [dead_pm, knee_us + 50, slope_us, window, window // 2, pa_us, ease_pm + 1, lift_pm + 1]
+     try:
+         radio.link.pa_keyup(*mine)
+         assert [int(x) for x in radio.core()["pa_keyup"].split("/")] == mine
+         # a window ahead of the board's earliest point, a boost that ends before it starts
+-        for bad in (mine[:3] + [ahead + 1] + mine[4:], mine[:4] + [window, pa_us, 1], mine[:4] + [window + 1, pa_us, 1]):
++        for bad in (mine[:3] + [ahead + 1] + mine[4:], mine[:4] + [window, pa_us, 1, 1], mine[:4] + [window + 1, pa_us, 1, 1]):
+             if bad[3] > 0xFFFF:
+                 continue
+             with pytest.raises(DebugLinkError) as e:
+diff --git a/tests/host/baofengCalTest.c b/tests/host/baofengCalTest.c
+index d546144..723340d 100644
+--- a/tests/host/baofengCalTest.c
++++ b/tests/host/baofengCalTest.c
+@@ -111,6 +111,8 @@ static void test_values(void)
+ 	CHECK(bf_cal_power(426250000u, &p) && p.low == 184);	// halfway between points 1 and 2
+ 	CHECK(bf_cal_power(470000000u, &p) && p.low == 224);	// the last point
+ 	CHECK(bf_cal_power(480000000u, &p) && p.low == 233);	// past it: 2 v4 - v3, 10 of 17.5 MHz
++	CHECK(bf_cal_power_held(480000000u, &p) && p.low == 224);	// held at the last point
++	CHECK(bf_cal_power_held(426250000u, &p) && p.low == 184);	// under it: as bf_cal_power
+ 	CHECK(bf_cal_power(350000000u, &p) && p.low == 160);	// UHF below 400 MHz: the first point, not the last
+ 	CHECK(bf_cal_power(145500000u, &p) && p.low == 336 && p.high == 1936);
+ 	CHECK(bf_cal_power(130000000u, &p) && p.low == 320 && p.mid == 960);	// below 136 MHz: VHF point 0
+@@ -178,8 +180,28 @@ static void test_tx_byte(void)
+ 	CHECK(bf_cal_tx_byte(145500000u, BF_ROW_MOD) == 0);		// no calibration
+ }
+ 
++// A drive placed on the rows (bf_cal_drive_pos, hardware-dm32.md 11.4): a part of the low row, the rows themselves,
++// past the high row
++static void test_drive_pos(void)
++{
++	static const bf_cal_power_points_t p = { .low = 1000, .mid = 2000, .high = 2500 };
++	CHECK(bf_cal_drive_pos(&p, 0) == 0);
++	CHECK(bf_cal_drive_pos(&p, 500) == 500);
++	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_LOW) == 1000);
++	CHECK(bf_cal_drive_pos(&p, 1500) == 1500);
++	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_MID) == 2000);
++	CHECK(bf_cal_drive_pos(&p, 2500) == 2250);
++	CHECK(bf_cal_drive_pos(&p, BF_CAL_POS_HIGH) == 2500);
++	CHECK(bf_cal_drive_pos(&p, 4000) == 2500);
++	static const bf_cal_power_points_t hot = { .low = 3000, .mid = 4000, .high = 4080 };
++	CHECK(bf_cal_drive_pos(&hot, BF_CAL_POS_HIGH) == 4080);
++	static const bf_cal_power_points_t down = { .low = 1000, .mid = 900, .high = 800 };	// rounded either way
++	CHECK(bf_cal_drive_pos(&down, 1505) == 949);
++}
++
+ int main(void)
+ {
++	test_drive_pos();
+ 	// Nothing in flash: no calibration, fallbacks
+ 	CHECK(!bf_cal_load(&flash, COPY_ADDR));
+ 	CHECK(strcmp(bf_cal_source(), "none") == 0);
+diff --git a/tests/host/paKeyrunTest.c b/tests/host/paKeyrunTest.c
+index 0f06c93..8c2c574 100644
+--- a/tests/host/paKeyrunTest.c
++++ b/tests/host/paKeyrunTest.c
+@@ -115,8 +115,19 @@ int main(void)
+ 	CHECK(pa_keyrun_parse(b, len, &r) && r.reattach && !r.has_cfg);
+ 	b[4] = PA_KEYRUN_FLAG_RESTART;
+ 	CHECK(pa_keyrun_parse(b, len, &r) && r.restart && !r.reattach);
+-	b[4] = 8u;					// an unknown flag
++	b[4] = PA_KEYRUN_FLAG_LIFT;			// a lift without the constants
+ 	CHECK(!pa_keyrun_parse(b, len, &r));
++	b[4] = 16u;					// an unknown flag
++	CHECK(!pa_keyrun_parse(b, len, &r));
++	// The constants with a lift: two bytes more after the seven
++	len = req(b, 300, 350, true, d3, 3);
++	CHECK(pa_keyrun_parse(b, len, &r) && r.cfg.lift_pm == 0u);
++	memmove(b + 6 + 16, b + 6 + 14, 6);
++	b[6 + 14] = 0x66; b[6 + 15] = 0x08;		// 2150
++	b[4] |= PA_KEYRUN_FLAG_LIFT;
++	CHECK(pa_keyrun_parse(b, (uint16_t)(len + 2u), &r) && r.cfg.lift_pm == 2150u && r.cfg.ease_pm == 304 && r.n == 3 &&
++	      r.drives == b + 6 + 16);
++	CHECK(!pa_keyrun_parse(b, len, &r));		// the lift flag, its two bytes not counted
+ 	CHECK(!pa_keyrun_parse(b, req(b, 0, 350, false, d3, 3), &r));
+ 	CHECK(!pa_keyrun_parse(b, req(b, PA_KEYRUN_KEY_MS_MAX + 1, 350, false, d3, 3), &r));
+ 	CHECK(!pa_keyrun_parse(b, req(b, 300, PA_KEYRUN_GAP_MS_MIN - 1, false, d3, 3), &r));
+diff --git a/tests/host/paKeyupTest.c b/tests/host/paKeyupTest.c
+index 9631211..9f0fa93 100644
+--- a/tests/host/paKeyupTest.c
++++ b/tests/host/paKeyupTest.c
+@@ -211,6 +211,50 @@ static void test_ramp_from(void)
+ 	CHECK(apc_ramp_from(0, 0, 180, &base, &span) == 1 && span == 0);
+ }
+ 
++// No dead zone and no knee, a slope over the window's room: every level boosts to the same part of its own drive,
++// slope / (window - settle), rounded up, the top level at the cap. The drives are five levels of one radio at 440 MHz
++static void test_proportional(void)
++{
++	static const pa_keyup_cfg_t c = { .dead_pm = 0, .knee_us = 0, .slope_us = 1760, .window_us = 1500,
++					  .settle_us = 400, .pa_us = 900 };
++	static const uint16_t d[5] = { 904, 1117, 1419, 2102, 2912 };
++	static const uint16_t b[5] = { 1447, 1788, 2271, 3364, 3494 };	// 1.6 x d; the top at 1.2 x 2912
++	for (int i = 0; i < 5; i++) {
++		pa_keyup_t k = pa_keyup_drives(&c, d[i], 2912, 1389, 4095);
++		CHECK(k.boost == b[i] && k.drive == d[i] && k.boost_us == 1500 && k.pa_us == 900 && k.drive_us == 400);
++	}
++	CHECK(pa_keyup_valid(&c, 1580));
++}
++
++// A boost's least drive (lift_pm, a part of ref): a level just over the PA's turn-on whose own boost is too small to
++// bring the turn-on in the window gets the lift; the levels whose boost is over it, the top at its cap, a level fast
++// by itself and a board with no window keep theirs
++static void test_lift(void)
++{
++	pa_keyup_cfg_t c = { .dead_pm = 0, .knee_us = 0, .slope_us = 1760, .window_us = 1500, .settle_us = 400,
++			     .pa_us = 900, .lift_pm = 2150 };
++	static const uint16_t d[5] = { 951, 1122, 1511, 2024, 2684 };
++	static const uint16_t b[5] = { 2044, 2044, 2418, 3239, 3220 };	// the lift (2.15 x 951), then 1.6 x d; the top 1.2 x
++	for (int i = 0; i < 5; i++) {
++		pa_keyup_t k = pa_keyup_drives(&c, d[i], 2684, 951, 4095);
++		CHECK(k.boost == (b[i] > 3220 ? 3220 : b[i]) && k.drive == d[i] && k.boost_us == 1500 && k.pa_us == 900 &&
++		      k.drive_us == 400);
++	}
++	CHECK(pa_keyup_drives(&c, 951, 2684, 951, 1900).boost == 1900);	// the board's limit over the lift
++	CHECK(pa_keyup_drives(&c, 951, 2684, 0, 4095).boost == 1522);	// no anchor, no lift
++	c.ease_pm = 1000;						// an approach caps the lift as it caps a boost
++	CHECK(pa_keyup_drives(&c, 900, 2684, 951, 4095).boost == 951);
++	// A level fast by itself is keyed at its own time: no boost to lift
++	static const pa_keyup_cfg_t fast = { .dead_pm = 0, .knee_us = 0, .slope_us = 800, .window_us = 1500,
++					     .settle_us = 400, .pa_us = 900, .lift_pm = 2150 };
++	pa_keyup_t k = pa_keyup_drives(&fast, 951, 2684, 951, 4095);
++	CHECK(k.boost == 0u && k.pa_us == 800);
++	// A board keyed at one time (no room for a boost) is never lifted
++	pa_keyup_cfg_t fixed = PA_KEYUP_FIXED(1500);
++	fixed.lift_pm = 2150;
++	CHECK(pa_keyup_drives(&fixed, 951, 2684, 951, 4095).boost == 0);
++}
++
+ int main(void)
+ {
+ 	// Five levels of a table whose top drive is 1448: each keyed (knee * (top - dead) + slope * (d - dead)) / (d - dead)
+@@ -403,6 +447,8 @@ int main(void)
+ 	CHECK(pa_keyup_step_wait(2489, 500, 1959, 30) == 0 && pa_keyup_step_wait(2489, 500, 1958, 30) == 1989);
+ 	check_walks();
+ 	test_ramp_from();
++	test_proportional();
++	test_lift();
+ 
+ 	if (failures == 0) {
+ 		printf("paKeyupTest: all passed\n");
+diff --git a/tools/bench/pa_cal.py b/tools/bench/pa_cal.py
+index e8620ab..03b0392 100644
+--- a/tools/bench/pa_cal.py
++++ b/tools/bench/pa_cal.py
+@@ -73,7 +73,7 @@ ON_AIR_DB = "-20"           # on the air: the carrier within 20 dB of the burst'
+ OFF_HOLD_MS = 0.3           # off the air: under that level this long
+ END_MIN_DB = -3.0           # the carrier at the last symbol's end: lower, and the key-down cut the symbol
+ BOOST_MAX_PCT = 120     # PA_KEYUP_BOOST_MAX_PCT
+-NAMES = ("dead_pm", "knee_us", "slope_us", "window_us", "settle_us", "pa_us", "ease_pm")
++NAMES = ("dead_pm", "knee_us", "slope_us", "window_us", "settle_us", "pa_us", "ease_pm", "lift_pm")
+ EASE_START_PCT = 80     # the fastest approach to start from: this much of the lowest overshooting level's own drive
+ EASE_STEP_PCT = 85      # and of itself, each round an eased level still overshoots
+ FEATURES = ("bursts_raw", "bursts_ramp")
+@@ -86,7 +86,7 @@ class Stop(Exception):
+ # ---- the rule and the fit (pure) ---------------------------------------------------------------------------------
+ 
+ def plan(c, d, top, ref, max_drive, ahead=0):
+-    """pa_keyup_drives(): c the six constants (a dict), all integer math as the firmware's. Returns a dict with
++    """pa_keyup_drives(): c the constants (a dict, NAMES), all integer math as the firmware's. Returns a dict with
+     boost (0: none), drive, boost_us, pa_us, drive_us. ahead: the board's earliest point, which bounds an eased
+     level's start as pa_keyup_plan() does (0: unbounded, as pa_keyup_drives())."""
+     dead = ref * c["dead_pm"] // 1000
+@@ -104,7 +104,9 @@ def plan(c, d, top, ref, max_drive, ahead=0):
+     if lead > c["window_us"]:
+         lead = c["window_us"]
+         room = c["window_us"] - c["settle_us"]
+-        b = min(dead + (q + room - 1) // room, top * BOOST_MAX_PCT // 100, max_drive)
++        # no window, no boost; else at least the lift, a boost's least drive
++        b = max(dead + (q + room - 1) // room, ref * c.get("lift_pm", 0) // 1000) if room else d
++        b = min(b, top * BOOST_MAX_PCT // 100, max_drive)
+         if ease:
+             b = min(b, dead + ease)
+     pa = min(c["pa_us"], lead)
+@@ -624,8 +626,9 @@ class Radio:
+         i = 0
+         while i < len(specs):
+             c = specs[i][0]
++            most = self.keyrun_max - 1 if c and c.get("lift_pm") else self.keyrun_max    # a lift takes a key's room
+             j = i
+-            while j < len(specs) and specs[j][0] == c and j - i < self.keyrun_max:
++            while j < len(specs) and specs[j][0] == c and j - i < most:
+                 j += 1
+             drives = [d for _, d in specs[i:j]]
+             if c is None:
+@@ -772,7 +775,7 @@ class Cal:
+         self.bench.open([mhz])
+         radio.tune(mhz)
+         v = radio.view()
+-        eases = len(v.get("pa_keyup", "").split("/")) >= len(NAMES)    # the firmware has the fastest approach
++        eases = len(v.get("pa_keyup", "").split("/")) > NAMES.index("ease_pm")    # the firmware has the fastest approach
+         board = dict(zip(NAMES, radio.ints(v, "pa_keyup", len(NAMES), 6)))
+         ahead, max_drive = radio.ints(v, "pa_keyup.limits", 2)
+         drives = [int(x) for x in v.get("tx_drive", "").split("/") if x]
+@@ -833,7 +836,7 @@ class Cal:
+         # Open loop at the window the radio will use, not at the board's earliest point: the same points of its burst
+         # sequence as a real key-up, so whatever the sequence adds is in the times
+         fixed = lambda w: {"dead_pm": 0, "knee_us": 0, "slope_us": w, "window_us": w, "settle_us": 0, "pa_us": 0xFFFF,
+-                           "ease_pm": 0}
++                           "ease_pm": 0, "lift_pm": 0}
+         pts, top_rise, own_over = [], None, {}
+         limit = top * a.max_pct // 100
+         ds = grid([drives[l] for l in levels if drives[l] <= limit], limit, a.points)
+@@ -864,7 +867,8 @@ class Cal:
+         c = {"dead_pm": dead_pm, "knee_us": knee, "slope_us": slope, "window_us": window,
+              "settle_us": min(a.settle_us if a.settle_us is not None else board["settle_us"] or window // 5,
+                               max(window - 1, 0)),
+-             "pa_us": a.pa_us if a.pa_us is not None else board["pa_us"], "ease_pm": 0}
++             "pa_us": a.pa_us if a.pa_us is not None else board["pa_us"], "ease_pm": 0,
++             "lift_pm": board.get("lift_pm", 0)}     # not fitted here: the board's least boost stays
+         # A level that runs far past its power on its own drive came up too fast: the fastest approach starts under
+         # the lowest such level's drive, and every level over it comes up on that drive first (pa-keyup.md 2)
+         if a.ease_pm is not None:
+diff --git a/tools/rfoundry_debug.py b/tools/rfoundry_debug.py
+index 1a11595..463464f 100644
+--- a/tools/rfoundry_debug.py
++++ b/tools/rfoundry_debug.py
+@@ -1475,12 +1475,13 @@ class DebugLink:
+         self.radio(OP_TX_DRIVE, struct.pack("<H", int(drive)))
+ 
+     def pa_keyup(self, dead_pm=None, knee_us=None, slope_us=None, window_us=None, settle_us=None, pa_us=None,
+-                 ease_pm=0):
++                 ease_pm=0, lift_pm=0):
+         """The DMR PA key-up constants (RADIO op 37; docs/spec/pa-keyup.md), RAM only, from the next key-up: the dead
+         zone (1/1000 of the calibration's anchor drive), the knee and the slope (us), the window (the earliest start
+         before the first symbol), the boost's end before it (settle), the PA's point and the fastest approach (ease_pm,
+-        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six). No arguments: the board's
+-        again. The core view shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
++        1/1000 of the anchor over the dead zone; 0: no limit, and then not sent: an older firmware takes six) and a
++        boost's least drive (lift_pm, 1/1000 of the anchor; 0: none, and then not sent). No arguments: the board's
++        again. The core view section shows them (pa_keyup), the board's limits (pa_keyup.limits: the earliest point in us and
+         the highest drive) and the last key-up (pa_keyup.last: boost, drive, the boost's, PA's and drive's points in
+         us, then the top drive and the anchor it was planned against). Raises DebugLinkError out of range or on a
+         radio without it."""
+@@ -1490,7 +1491,7 @@ class DebugLink:
+             return
+         if any(x is None for x in v):
+             raise ValueError("pa_keyup: the six values, or none")
+-        v = v + (ease_pm,) if ease_pm else v
++        v = v + (ease_pm, lift_pm) if lift_pm else v + (ease_pm,) if ease_pm else v
+         self.radio(OP_PA_KEYUP, struct.pack(f"<{len(v)}H", *(int(x) for x in v)))
+ 
+     def pa_sweep(self, start, step, count, on_ms, off_ms, ceiling=100, mark_ms=0):
+@@ -1508,7 +1509,8 @@ class DebugLink:
+     def pa_keyrun(self, drives, key_ms, gap_ms, constants=None, reattach=False, restart=False):
+         """One PA key run (RADIO op 40; docs/spec/pa-keyup.md 7): the radio keys DMR on its channel once per drive, for
+         key_ms each with gap_ms between, by itself: the link is quiet until it is done, for a radio whose own RF upsets
+-        its USB link. constants: the seven key-up constants set first (as pa_keyup), or None to keep the ones it has.
++        its USB link. constants: the key-up constants set first (as pa_keyup: six to eight; an eighth, lift_pm, only
++        when not 0), or None to keep the ones it has.
+         reattach: after the reply the radio's USB port leaves the bus and comes back (what a replug does), for a host
+         that gave up on the port while the radio transmitted; the link is then closed here, and the caller opens it
+         again and reads pa_keyrun.last itself. restart: the radio restarts after the reply instead (a USB controller
+@@ -1518,11 +1520,14 @@ class DebugLink:
+         drives = [int(d) for d in drives]
+         if not drives or len(drives) > (PA_KEYRUN_MAX if constants is not None else 28):
+             raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX} drives with the constants, 28 without")
+-        flags = (1 if constants is not None else 0) | (2 if reattach else 0) | (4 if restart else 0)
++        c = [int(x) for x in constants] + [0] * (8 - len(constants)) if constants is not None else None
++        lift = c is not None and c[7] != 0
++        if lift and len(drives) > PA_KEYRUN_MAX - 1:
++            raise ValueError(f"pa_keyrun: 1..{PA_KEYRUN_MAX - 1} drives with a lift")
++        flags = (1 if c is not None else 0) | (2 if reattach else 0) | (4 if restart else 0) | (8 if lift else 0)
+         args = struct.pack("<HHBB", int(key_ms), int(gap_ms), flags, len(drives))
+-        if constants is not None:
+-            c = [int(x) for x in constants] + [0] * (7 - len(constants))
+-            args += struct.pack("<7H", *c[:7])
++        if c is not None:
++            args += struct.pack("<7H", *c[:7]) + (struct.pack("<H", c[7]) if lift else b"")
+         args += struct.pack(f"<{len(drives)}H", *drives)
+         run_s = len(drives) * (key_ms + gap_ms + 1000) / 1000.0
+         self.request(RADIO, bytes([OP_PA_KEYRUN]) + args, timeout=self.timeout + run_s)
+@@ -2080,8 +2085,8 @@ def cmd_radio(link, a):
+     elif op == "pa-sweep":            # pa-sweep START STEP COUNT ON_MS OFF_MS [CEILING_PCT] [MARK_MS] (keys FM itself)
+         runs = link.pa_sweep_grid(*[num(i) for i in range(len(args))])
+         print("points", sum(n for _, n in runs), "sweeps", " ".join(f"{d}:{n}" for d, n in runs))
+-    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM]|default (RAM only)
+-        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(7 if len(args) > 6 else 6)]))
++    elif op == "pa-keyup":            # pa-keyup DEAD_PM KNEE_US SLOPE_US WINDOW_US SETTLE_US PA_US [EASE_PM [LIFT_PM]]|default (RAM only)
++        link.pa_keyup(*([] if args[:1] in ([], ["default"]) else [num(i) for i in range(min(max(len(args), 6), 8))]))
+     elif op == "set":                 # set NAME VALUE
+         link.setting(args[0], num(1))
+     elif op == "usb":                 # usb network|serial

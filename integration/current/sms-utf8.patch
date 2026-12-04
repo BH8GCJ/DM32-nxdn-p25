@@ -1,6 +1,8 @@
+diff --git a/core/dmr/dmrData.c b/core/dmr/dmrData.c
+index 94c3a73..f08b5b5 100644
 --- a/core/dmr/dmrData.c
 +++ b/core/dmr/dmrData.c
-@@ -54,12 +54,99 @@
+@@ -54,12 +54,99 @@ static void putU32(uint8_t *p, uint32_t v)
  	putU16(&p[2], v & 0xFFFF);
  }
  
@@ -103,7 +105,7 @@
  {
  	return ((uint32_t)(group ? CAI_NETWORK_GROUP : CAI_NETWORK_INDIVIDUAL) << 24) | (id & 0xFFFFFF);
  }
-@@ -645,17 +732,13 @@
+@@ -645,17 +732,13 @@ int dmrDataBuildUDP(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, ui
  
  #if CONFIG_DMR_TMS
  // Motorola TMS simple text message: length, header (0xA0, or 0xE0 to request an ACK), no address,
@@ -125,7 +127,7 @@
  	putU16(&tms[0], length - 2);
  	tms[2] = ackRequested ? 0xE0 : 0xA0;
  	tms[3] = 0x00;
-@@ -667,11 +750,6 @@
+@@ -667,11 +750,6 @@ static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tm
  	tms[8] = '\n';
  	tms[9] = 0x00;
  
@@ -137,7 +139,7 @@
  	return length;
  }
  
-@@ -910,8 +988,16 @@
+@@ -910,8 +988,16 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
  {
  	const int blockLen = 12;
  	int length = (int)strlen(text);
@@ -155,7 +157,7 @@
  	{
  		length = DMR_ETSI_TEXT_MAX;
  	}
-@@ -942,12 +1028,12 @@
+@@ -942,12 +1028,12 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
  	buf[1] = (DMR_SAP_SHORT_DATA << 4) | (blocks & 0x0F);
  	putId(&buf[2], dst);
  	putId(&buf[5], src);
@@ -170,7 +172,7 @@
  	memset(&txPacket[length], 0, padOctets);
  	uint32_t crc = dmrDataCRC32(txPacket, length + padOctets);
  	uint8_t *crcPos = &txPacket[length + padOctets];
-@@ -964,18 +1050,14 @@
+@@ -964,18 +1050,14 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
  	return bursts;
  }
  
@@ -194,7 +196,7 @@
  	if (n == 0)
  	{
  		return 0;
-@@ -1029,7 +1111,37 @@
+@@ -1029,7 +1111,37 @@ static void textPut(char *text, int textSize, int *n, char c)
  	}
  }
  
@@ -233,7 +235,7 @@
  static void decodeUTF16(const uint8_t *d, int length, bool bigEndian, char *text, int textSize, int *n)
  {
  	for (int i = 0; (i + 1) < length; i += 2)
-@@ -1042,11 +1154,12 @@
+@@ -1042,11 +1154,12 @@ static void decodeUTF16(const uint8_t *d, int length, bool bigEndian, char *text
  		}
  		if ((u >= 0xD800) && (u <= 0xDBFF))
  		{
@@ -248,7 +250,7 @@
  	}
  }
  
-@@ -1062,16 +1175,23 @@
+@@ -1062,16 +1175,23 @@ static void decodeUTF8(const uint8_t *d, int length, char *text, int textSize, i
  		}
  		if (c < 0x80)
  		{
@@ -276,7 +278,7 @@
  			i += ((c & 0xF0) == 0xE0) ? 2 : 3;
  		}
  	}
-@@ -1728,9 +1848,10 @@
+@@ -1728,9 +1848,10 @@ bool dmrDataDecodeTMS(const uint8_t *payload, int length, dmrDataTMS_t *tms)
  	}
  
  	int n = 0;
@@ -288,7 +290,7 @@
  
  		if (c == 0)
  		{
-@@ -1743,10 +1864,21 @@
+@@ -1743,10 +1864,21 @@ bool dmrDataDecodeTMS(const uint8_t *payload, int length, dmrDataTMS_t *tms)
  			{
  				continue;// some radios start the text with CR LF
  			}
@@ -312,9 +314,11 @@
  	}
  	tms->text[n] = 0;
  
+diff --git a/core/dmr/dmrData.h b/core/dmr/dmrData.h
+index 5040440..c76eef8 100644
 --- a/core/dmr/dmrData.h
 +++ b/core/dmr/dmrData.h
-@@ -299,17 +299,18 @@
+@@ -299,17 +299,18 @@ int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDat
  #define DMR_UDT_FORMAT_ISO8				0x04
  #define DMR_UDT_FORMAT_UTF16BE			0x07
  #define DMR_ETSI_TEXT_MAX				140		// characters we send
@@ -338,7 +342,7 @@
  // in UDP from and to DMR_UDP_PORT_ETSI_TEXT, full IPv4 header (SAP 4). 0 if it doesn't fit or the text is empty
  // The same text as the UDP datagram (header, checksum left 0 for the IPv4 layer, then the payload) into l4: its
  // length, 0 if the text is empty. The data service sends an individual one as confirmed data with it
-@@ -317,8 +318,8 @@
+@@ -317,8 +318,8 @@ bool dmrDataDecodeUdtText(uint8_t format, const uint8_t *d, int bits, char *text
  int dmrDataIPTextUDP(const char *text, uint8_t l4[DMR_ETSI_TEXT_UDP_MAX]);
  int dmrDataBuildIPText(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t blockType, int preambles,
  						dmrBurst_t *out, int maxBursts);
@@ -349,7 +353,7 @@
  bool dmrDataDecodeIPText(const uint8_t *payload, int length, char *text, int textSize);
  
  // RX
-@@ -359,7 +360,7 @@
+@@ -359,7 +360,7 @@ typedef struct
  
  bool dmrDataGetIP(const dmrDataPacket_t *packet, dmrDataIP_t *ip);
  
@@ -358,9 +362,11 @@
  typedef struct
  {
  	bool    isAck;
+diff --git a/core/dmr/dmr_data_api.h b/core/dmr/dmr_data_api.h
+index c26a2d4..a28f1ae 100644
 --- a/core/dmr/dmr_data_api.h
 +++ b/core/dmr/dmr_data_api.h
-@@ -54,7 +54,8 @@
+@@ -54,7 +54,8 @@ void sms_inbox_mark_read(int i);
  // Delete message i (0 = newest): the older ones move up. False when there is none
  bool sms_inbox_delete(int i);
  // Queue a message (group: to a talkgroup, no ACK). False when the mailbox is full (one SMS at a time) or the text is
@@ -370,9 +376,24 @@
  // (refused when CONFIG_DMR_TMS is off), or DEFAULT for the radio's setting; a reply uses the message's own
  // dmrDataMessage_t.format
  bool sms_send(uint32_t dst, bool group, const char *text, bool ack_requested, dmr_sms_format_t format);
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index 7f74a1b..7c438ad 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -572,7 +572,7 @@ endian (24 bits used). BUSY: one of the kind is still queued; UNAVAILABLE: built
+ 
+ | Op | Name | Arguments | Effect |
+ |---|---|---|---|
+-| 1 | SMS | destination u32, flags u8 (bit 0 group, bit 1 ACK requested, bit 2 ETSI short data, bit 3 the radio's default format, bit 4 ETSI IP text; none of them: TMS, BUSY without `CONFIG_DMR_TMS`), text (Latin-1, the rest of the payload, up to 58) | send a text message |
++| 1 | SMS | destination u32, flags u8 (bit 0 group, bit 1 ACK requested, bit 2 ETSI short data, bit 3 the radio's default format, bit 4 ETSI IP text; none of them: TMS, BUSY without `CONFIG_DMR_TMS`), text (UTF-8, the rest of the payload, up to 58) | send a text message |
+ | 2 | CALL_ALERT | target u32 | send a call alert (3 tries) |
+ | 3 | RADIO_CHECK | target u32 | send a radio check (3 tries) |
+ | 4 | SETTINGS | ARS server u32 (0 off), flags u8 (bit 0 answer radio checks, bit 1 acknowledge call alerts, bit 2 answer LRRP, bit 3 text messages in ETSI short data by default, bit 4 radio checks in the ETSI form, bit 5 text messages in ETSI IP text by default; neither bit 3 nor 5: TMS) | the service's settings (the radio core saves them in the settings store) |
+diff --git a/docs/spec/dmr-data.md b/docs/spec/dmr-data.md
+index 0fee726..8dd8f4c 100644
 --- a/docs/spec/dmr-data.md
 +++ b/docs/spec/dmr-data.md
-@@ -125,20 +125,23 @@
+@@ -125,20 +125,23 @@ Three formats. Which one a message goes in: per message (`sms_send(..., DMR_SMS_
  `dmrDataServiceSendSMSFormat`) or the radio's default (`DMR_SMS_FORMAT_DEFAULT`: the setting `smsFormat`, used by
  the UI, Settings > Connections > Message format). A reply uses the received message's format
  (`dmrDataMessage_t.format`). A per-contact format is not stored yet (the codeplug's contact has no field for it).
@@ -400,7 +421,7 @@
    also accepts TMS text without the prefix. Header bits as seen on air: 0x80 a sequence octet follows, 0x40 ACK
    requested, 0x20 set in every TMS packet, the low 5 bits the type (0 text, 0x1F ACK).
  - The TMS ACK: header 0xBF, no address, the sequence number (00 03 BF 00 0A for s/n 10; past 31 a second octet with
-@@ -298,7 +301,8 @@
+@@ -298,7 +301,8 @@ with N(S) 0 within 20 s.
    first).
  - DD formats read (`dmrData.h`): 0x02 7-bit (ISO/IEC 646, packed, the bit padding gives the length), 0x03-0x11 ISO
    8859-x (all read as 8859-1), 0x12 UTF-8, 0x13 UTF-16 (with a byte order mark; big endian without one), 0x14
@@ -410,7 +431,7 @@
    The codes are TS 102 361-1 V2.7.1 Table 9.50 (9.3.38); the bit padding is 9.3.44. A host test holds one message
    computed from those clauses apart from this code (`dmrDataChainTest`, "ETSI TXT 541"); a commercial radio is still
    to be tried (open point). HIL 2026-10-10: the bench tool sent ISO 8859-1 text marked 0x02 (its bug, fixed), and the
-@@ -308,7 +312,9 @@
+@@ -308,7 +312,9 @@ with N(S) 0 within 20 s.
  - Received to us: into the inbox with format ETSI (`dmrDataMessage_t.format`); with the response bit set the ETSI
    response (ACK: class 0, type 1, SAP 10) goes back. Duplicates: the same source, format and text within the TMS
    window.
@@ -421,7 +442,7 @@
    response ACK from the destination arrives, waiting 4 s per try, 2 tries, then `SMS_FAILED` (a NACK response is not acted on: the message
    fails when the tries run out).
    To a group: `SMS_SENT` once on air.
-@@ -318,8 +324,9 @@
+@@ -318,8 +324,9 @@ with N(S) 0 within 20 s.
  TS 102 361-3 V1.3.1 5.7.1: text messaging over the IP bearer uses UTF-16BE (plane 0) on the default UDP port 5016.
  The compressed UDP/IPv4 header (5.6, 7.2.4) has a port index for it: SPID / DPID 1 = 5016 (Table 7.17 / 7.18).
  
@@ -433,20 +454,50 @@
    12.x.y.z / 225.x.y.z addresses of 5.1, SAP 4, rate 1/2, at most 140 characters. Always the full header, not the
    compressed one (SAP 3), whatever the compression setting (11): every receiver of the IP bearer reads SAP 4, the
    compression is an option a receiver may lack.
---- a/docs/spec/debuglink.md
-+++ b/docs/spec/debuglink.md
-@@ -569,7 +569,7 @@
+diff --git a/tests/host/dmrDataChainTest.c b/tests/host/dmrDataChainTest.c
+index 0f7d69d..cd06c05 100644
+--- a/tests/host/dmrDataChainTest.c
++++ b/tests/host/dmrDataChainTest.c
+@@ -654,14 +654,18 @@ static void test_etsi_text_formats(void)
+ 	// "Hi!" in 7 bits: 1001000 1101001 0100001 = 21 bits in 3 octets, 3 bits of padding
+ 	static const uint8_t seven[] = { 0x91, 0xA5, 0x08 };
+ 	CHECK(decode_bursts(b, build_dd(DMR_DD_7BIT, seven, 3, 3, false, b), text, sizeof(text)) && strcmp(text, "Hi!") == 0);
++	// U+20AC (the euro sign) has no Latin-1 octet: it is kept as UTF-8, as the UI draws it
+ 	static const uint8_t be[] = { 0x00, 'O', 0x00, 'K', 0x20, 0xAC };
+-	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16BE, be, 6, 0, false, b), text, sizeof(text)) && strcmp(text, "OK?") == 0);
++	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16BE, be, 6, 0, false, b), text, sizeof(text)) &&
++	      strcmp(text, "OK\xE2\x82\xAC") == 0);
+ 	static const uint8_t le[] = { 'O', 0x00, 'K', 0x00 };
+ 	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16LE, le, 4, 0, false, b), text, sizeof(text)) && strcmp(text, "OK") == 0);
+ 	static const uint8_t bom[] = { 0xFF, 0xFE, 'b', 0x00, 'o', 0x00, 'm', 0x00 };
+ 	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16, bom, 8, 0, false, b), text, sizeof(text)) && strcmp(text, "bom") == 0);
++	// UTF-8 in, UTF-8 out: "n" and the euro sign, and the two octet e-acute is one character, not two
+ 	static const uint8_t u8[] = { 'n', 0xC3, 0xA9, 0xE2, 0x82, 0xAC };
+-	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF8, u8, 6, 0, false, b), text, sizeof(text)) && strcmp(text, "n\xE9?") == 0);
++	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF8, u8, 6, 0, false, b), text, sizeof(text)) &&
++	      strcmp(text, "n\xC3\xA9\xE2\x82\xAC") == 0);
+ 	CHECK(!decode_bursts(b, build_dd(DMR_DD_BINARY, latin, 4, 0, false, b), text, sizeof(text)));
+ 	// Our own builder, read back
+ 	int n = dmrDataBuildEtsiText(false, OUR_ID, OTHER_ID, "Round trip \xC4", true, 0, b, 8);
+diff --git a/tests/host/dmrDataServiceTest.c b/tests/host/dmrDataServiceTest.c
+index c21180c..dfd9897 100644
+--- a/tests/host/dmrDataServiceTest.c
++++ b/tests/host/dmrDataServiceTest.c
+@@ -1698,7 +1698,8 @@ static void testIpText(void)
+ 	static const uint8_t bomBe[] = { 0xFE, 0xFF, 0x00, 'b', 0x04, 0x10 };
+ 	CHECK(dmrDataDecodeIPText(be, sizeof(be), text, sizeof(text)) && (strcmp(text, "OK") == 0));
+ 	CHECK(dmrDataDecodeIPText(bomLe, sizeof(bomLe), text, sizeof(text)) && (strcmp(text, "le") == 0));
+-	CHECK(dmrDataDecodeIPText(bomBe, sizeof(bomBe), text, sizeof(text)) && (strcmp(text, "b?") == 0));
++	// U+0410 is outside Latin-1: the decoder keeps it as UTF-8, the way the UI draws it
++	CHECK(dmrDataDecodeIPText(bomBe, sizeof(bomBe), text, sizeof(text)) && (strcmp(text, "b\xD0\x90") == 0));
+ 	CHECK(!dmrDataDecodeIPText(be, 1, text, sizeof(text)));
  
- | Op | Name | Arguments | Effect |
- |---|---|---|---|
--| 1 | SMS | destination u32, flags u8 (bit 0 group, bit 1 ACK requested, bit 2 ETSI short data, bit 3 the radio's default format, bit 4 ETSI IP text; none of them: TMS, BUSY without `CONFIG_DMR_TMS`), text (Latin-1, the rest of the payload, up to 58) | send a text message |
-+| 1 | SMS | destination u32, flags u8 (bit 0 group, bit 1 ACK requested, bit 2 ETSI short data, bit 3 the radio's default format, bit 4 ETSI IP text; none of them: TMS, BUSY without `CONFIG_DMR_TMS`), text (UTF-8, the rest of the payload, up to 58) | send a text message |
- | 2 | CALL_ALERT | target u32 | send a call alert (3 tries) |
- | 3 | RADIO_CHECK | target u32 | send a radio check (3 tries) |
- | 4 | SETTINGS | ARS server u32 (0 off), flags u8 (bit 0 answer radio checks, bit 1 acknowledge call alerts, bit 2 answer LRRP, bit 3 text messages in ETSI short data by default, bit 4 radio checks in the ETSI form, bit 5 text messages in ETSI IP text by default; neither bit 3 nor 5: TMS) | the service's settings (the radio core saves them in the settings store) |
+ 	// Ours, individual, in the default format: confirmed data (no ACK of its own), done when the ETSI response ACKs it
+diff --git a/tests/host/dmrDataTest.c b/tests/host/dmrDataTest.c
+index 510afe0..d42f2bf 100644
 --- a/tests/host/dmrDataTest.c
 +++ b/tests/host/dmrDataTest.c
-@@ -281,6 +281,72 @@
+@@ -281,6 +281,72 @@ static void testTMSTextUDP(void)
  	CHECK(strlen(tms.text) == 140 && memcmp(tms.text, text, 140) == 0);
  }
  
@@ -519,7 +570,7 @@
  static void testTMSAck(void)
  {
  	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
-@@ -1157,6 +1223,7 @@
+@@ -1157,6 +1223,7 @@ int main(void)
  	testIPPackets();
  	testRawPacket();
  	testTMSTextUDP();
@@ -527,38 +578,3 @@
  	testTMSAck();
  	testReferenceVectors();
  	testARS();
---- a/tests/host/dmrDataChainTest.c
-+++ b/tests/host/dmrDataChainTest.c
-@@ -654,14 +654,18 @@
- 	// "Hi!" in 7 bits: 1001000 1101001 0100001 = 21 bits in 3 octets, 3 bits of padding
- 	static const uint8_t seven[] = { 0x91, 0xA5, 0x08 };
- 	CHECK(decode_bursts(b, build_dd(DMR_DD_7BIT, seven, 3, 3, false, b), text, sizeof(text)) && strcmp(text, "Hi!") == 0);
-+	// U+20AC (the euro sign) has no Latin-1 octet: it is kept as UTF-8, as the UI draws it
- 	static const uint8_t be[] = { 0x00, 'O', 0x00, 'K', 0x20, 0xAC };
--	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16BE, be, 6, 0, false, b), text, sizeof(text)) && strcmp(text, "OK?") == 0);
-+	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16BE, be, 6, 0, false, b), text, sizeof(text)) &&
-+	      strcmp(text, "OK\xE2\x82\xAC") == 0);
- 	static const uint8_t le[] = { 'O', 0x00, 'K', 0x00 };
- 	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16LE, le, 4, 0, false, b), text, sizeof(text)) && strcmp(text, "OK") == 0);
- 	static const uint8_t bom[] = { 0xFF, 0xFE, 'b', 0x00, 'o', 0x00, 'm', 0x00 };
- 	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF16, bom, 8, 0, false, b), text, sizeof(text)) && strcmp(text, "bom") == 0);
-+	// UTF-8 in, UTF-8 out: "n" and the euro sign, and the two octet e-acute is one character, not two
- 	static const uint8_t u8[] = { 'n', 0xC3, 0xA9, 0xE2, 0x82, 0xAC };
--	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF8, u8, 6, 0, false, b), text, sizeof(text)) && strcmp(text, "n\xE9?") == 0);
-+	CHECK(decode_bursts(b, build_dd(DMR_DD_UTF8, u8, 6, 0, false, b), text, sizeof(text)) &&
-+	      strcmp(text, "n\xC3\xA9\xE2\x82\xAC") == 0);
- 	CHECK(!decode_bursts(b, build_dd(DMR_DD_BINARY, latin, 4, 0, false, b), text, sizeof(text)));
- 	// Our own builder, read back
- 	int n = dmrDataBuildEtsiText(false, OUR_ID, OTHER_ID, "Round trip \xC4", true, 0, b, 8);
---- a/tests/host/dmrDataServiceTest.c
-+++ b/tests/host/dmrDataServiceTest.c
-@@ -1698,7 +1698,8 @@
- 	static const uint8_t bomBe[] = { 0xFE, 0xFF, 0x00, 'b', 0x04, 0x10 };
- 	CHECK(dmrDataDecodeIPText(be, sizeof(be), text, sizeof(text)) && (strcmp(text, "OK") == 0));
- 	CHECK(dmrDataDecodeIPText(bomLe, sizeof(bomLe), text, sizeof(text)) && (strcmp(text, "le") == 0));
--	CHECK(dmrDataDecodeIPText(bomBe, sizeof(bomBe), text, sizeof(text)) && (strcmp(text, "b?") == 0));
-+	// U+0410 is outside Latin-1: the decoder keeps it as UTF-8, the way the UI draws it
-+	CHECK(dmrDataDecodeIPText(bomBe, sizeof(bomBe), text, sizeof(text)) && (strcmp(text, "b\xD0\x90") == 0));
- 	CHECK(!dmrDataDecodeIPText(be, 1, text, sizeof(text)));
- 
- 	// Ours, individual, in the default format: confirmed data (no ACK of its own), done when the ETSI response ACKs it

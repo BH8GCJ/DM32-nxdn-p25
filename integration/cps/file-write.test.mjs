@@ -44,6 +44,22 @@ test("same-radio concurrent list changes survive an unrelated edit; unknown targ
 	assert.throws(() => settingsForWrite(encode(foreign).bytes, radio.bytes, foreign, { fromRadio: false, stockAes: false }), RangeError);
 });
 
+test("a protected backup written to the unlocked radio preserves all installed AES-256 keys", () => {
+	const source = decode(imageWithList(64));
+	const radioModel = decode(imageWithList(32));
+	radioModel.keyring = Array.from({ length: 16 }, (_, i) => ({
+		alg: 0x25, id: i + 1, key: (i + 1).toString(16).padStart(2, "0").repeat(32), flags: 0,
+	}));
+	const radio = encode(radioModel);
+	const backup = encode(source);
+	backup.bytes.set(new TextEncoder().encode("PUB1"), KV_ADDR + 12);
+	const reopened = decode(backup);
+	assert.deepEqual(reopened.keyring, []);
+	const file = encode(reopened);
+	assert.equal(settingsForWrite(file.bytes, radio.bytes, reopened, { fromRadio: false, stockAes: false }), null);
+	assert.deepEqual(decode(file).keyring, decode(radio).keyring);
+});
+
 test("M17 service destinations survive CSV import and codeplug writes", () => {
 	const csv = (dest) => "Name,Mode,RX Frequency,TX Frequency,M17 Destination\nEcho,M17,433.475,433.475," + dest + "\n";
 	const model = empty();

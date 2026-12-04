@@ -1,6 +1,8 @@
+diff --git a/core/dmr/call/dmr_call.c b/core/dmr/call/dmr_call.c
+index 4df82fa..2d4264c 100644
 --- a/core/dmr/call/dmr_call.c
 +++ b/core/dmr/call/dmr_call.c
-@@ -131,6 +131,10 @@
+@@ -131,6 +131,10 @@ static struct {
  	uint32_t pi_pending_ms;
  	uint8_t pi_pending_alg, pi_pending_key, pi_pending_cc;
  	int8_t pi_pending_ts;
@@ -11,7 +13,7 @@
  
  	// repeater outbound
  	uint32_t rpt_last_ms;
-@@ -620,6 +624,8 @@
+@@ -623,6 +627,8 @@ static void rx_end(uint32_t now)
  	s.view.rx_decrypt = false;
  	s.view.rx_privacy_blocked = false;
  	s.have_index = false;
@@ -20,7 +22,7 @@
  	le_reset();
  #if DMR_AES_ON
  	s.aes_le = false;
-@@ -658,7 +664,6 @@
+@@ -661,7 +667,6 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
  	bool pending = s.pi_pending && !elapsed(now, s.pi_pending_ms, true, fade_ms()) &&
  		       (!b->ts || !s.pi_pending_ts || b->ts == s.pi_pending_ts) &&
  		       (!cc_known(b) || !b->crc_ok || b->cc == s.pi_pending_cc);
@@ -28,7 +30,7 @@
  	if (s.rx == RXC_PLAY) {
  		dual_flush();
  		if (s.sink && s.sink->end)
-@@ -673,6 +678,7 @@
+@@ -676,6 +681,7 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
  		s.view.rx_decrypt = false;
  		s.view.rx_privacy_blocked = false;
  		s.view.caller.gps_valid = false;
@@ -36,7 +38,7 @@
  	}
  
  	dmr_caller_t *c = &s.view.caller;
-@@ -682,13 +688,17 @@
+@@ -685,13 +691,17 @@ static void rx_lc(const uint8_t lc[DMR_LC_BYTES], const dmr_burst_t *b, bool lat
  	c->to_us = !c->group && l.dst == s.cfg.own_id;
  	c->fid = l.fid;
  	c->svc = l.svc;
@@ -55,7 +57,7 @@
  	if (new_talker) {
  		c->pi_header = false;
  		c->pi_alg = c->pi_key = 0;
-@@ -857,13 +867,32 @@
+@@ -860,13 +870,32 @@ static void rx_play(const dmr_burst_t *b, uint32_t now, uint32_t slot)
  	s.last_voice_ms = now;
  	s.last_voice_slot = slot;
  
@@ -94,9 +96,11 @@
  	bool aes = false;
  #if DMR_AES_ON
  	// Late entry: the fragments of this superframe decode to the NEXT superframe's MI, so this burst itself (of
+diff --git a/tests/host/dmrCallTest.c b/tests/host/dmrCallTest.c
+index f205187..15e0027 100644
 --- a/tests/host/dmrCallTest.c
 +++ b/tests/host/dmrCallTest.c
-@@ -2335,6 +2335,29 @@
+@@ -2377,6 +2377,29 @@ static void test_alias_and_privacy(void)
  	CHECK(sink_log.begins == 1 && sink_log.frames == 0 && sink_log.losts == 18 && V()->caller.encrypted);
  }
  
@@ -126,7 +130,7 @@
  static unsigned privacy_calls;
  static void privacy_xor(uint8_t v[27], uint8_t index, bool tx, void *ctx)
  {
-@@ -3778,6 +3801,7 @@
+@@ -3836,6 +3859,7 @@ int main(void)
  	test_rx_resumed_call();
  	test_late_entry();
  	test_alias_and_privacy();

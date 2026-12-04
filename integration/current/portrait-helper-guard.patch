@@ -1,7 +1,8 @@
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 40300aa..ae6c655 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -3403,7 +3403,8 @@
+@@ -3538,7 +3538,8 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
  }
  
  // Voice PTT uses the same heading, timer and rows for each mode. The target and air settings come from the view.

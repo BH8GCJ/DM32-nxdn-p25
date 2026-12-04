@@ -1,6 +1,8 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index a1a81cb..1f0c75b 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -3013,6 +3013,155 @@
+@@ -3139,6 +3139,155 @@ static bool draw_dstar_message(const radio_view_t *v, const font_t *f, int y, bo
  }
  #endif
  
@@ -156,7 +158,7 @@
  static void draw_activity(const radio_view_t *v, const ui_state_t *s)
  {
  	const ui_layout_t *L = &ui_layout;
-@@ -3764,8 +3913,23 @@
+@@ -4213,14 +4362,40 @@ static void draw_home(const radio_view_t *v, const ui_state_t *s)
  	}
  #if CONFIG_DMR
  	ui_st_dmr_off = s->dmr_off;
@@ -181,10 +183,10 @@
  		draw_dmr_call(v, s);
  		ui_draw_banner(s);
  		if (s->toast != NULL)
-@@ -3773,6 +3937,17 @@
+ 			ui_draw_hint(s->toast, true);
  		return;
  	}
- #endif
++#endif
 +#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
 +	if (page) {
 +		draw_call_page(v, s);
@@ -195,13 +197,14 @@
 +	}
 +#endif
 +	(void)page;
-+#endif
+ #endif
  	gfx_clear(ui_col.bg);
  	ui_draw_top(v, s, NULL, NULL);
- 	if (s->large_text) {
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index 1297cbc..be3c0c4 100644
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -84,8 +84,12 @@
+@@ -84,8 +84,12 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
  - While a VFO frequency is being typed in dual watch, its selected pane shows the digits and blanks for the remaining
    places in place of the old frequency, including on Large text Home. The other pane keeps its frequency. Back removes
    a digit; OK or # tunes the selected pane.
@@ -216,9 +219,11 @@
  - During voice PTT on single-channel Home, FM, DMR, P25, NXDN and YSF share the same screen. It shows the TX state,
    elapsed time and any timeout, the destination, the mode's details and the transmit power. A private DMR call
    keeps its contact name on the destination line and identifies the private call in the details. "ENC" indicates
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 7c1286d..351cf05 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -95,6 +95,13 @@
+@@ -90,6 +90,13 @@ static const flow_t flows[] = {
  	  "mode=ysf vfo=1 screen=home shows=YSF hides=FM", 0, false },
  	{ "YSF caller on Home", "dlmode:ysf ysfrx:K1ABC", "", "screen=home shows=K1ABC", 0, false },
  	{ "YSF call ended", "dlmode:ysf ysfrx:K1ABC", "ysfrxend", "screen=home", 0, false },
@@ -232,7 +237,7 @@
  	{ "YSF Quick: two-digit DG-ID 99", "dlmode:ysf", "quick 2 9 9 ok", "screen=quick shows=DG-ID aircode=99 temporary=1", 5, false },
  	{ "YSF Quick: DG-ID 00", "dlmode:ysf", "quick 2 0 0 ok", "screen=quick shows=00 aircode=0 temporary=1", 5, false },
  	{ "YSF WIRES-X: enter a five-digit room ID", "vfokey quick 4 4 back wait:4000", "quick 9 down ok 0 0 0 1 4 ok",
-@@ -141,10 +148,18 @@
+@@ -136,10 +143,18 @@ static const flow_t flows[] = {
  	  "screen=home shows=County", 0, false },
  	{ "P25 home: a unit call to a stored contact", "dlmode:p25", "p25rx:3101234,3105555,u airdst:Joe",
  	  "shows=Private_to_Joe hides=3105555", 0, false },

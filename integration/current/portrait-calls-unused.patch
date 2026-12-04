@@ -1,6 +1,8 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index c97a720..14d0e23 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -3403,13 +3425,9 @@
+@@ -3557,13 +3557,9 @@ static void draw_home_large(const radio_view_t *v, const ui_state_t *s)
  }
  
  // Voice PTT uses the same heading, timer and rows for each mode. The target and air settings come from the view.
@@ -15,4 +17,4 @@
 -
  static int digital_freq(const radio_view_t *v, int y, bool tx)
  {
- 	char buf[32];
+ 	int next = factory_frequency(tx ? radio_tx_frequency(v) : v->ch.rx_hz, y,

@@ -349,9 +349,21 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'm17-hash-address.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-dtmf-gnss-home-frequency.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-gps-bds-default.patch', cwd=tree)
+	# RadioFoundry 108d464b (Spencer Fowler N4NQV): admit fast simplex replies.
+	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-simplex-echo.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-rx-iq-readback.patch', cwd=tree)
+	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'dec04-dm32-issue-fixes.patch', cwd=tree)
+	if dstar:
+		run('git', 'apply', '--binary', PATCH_DIR / 'dec04-dstar-callsign.patch', cwd=tree)
+	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'compact-last-heard-callsigns.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'codeplug-general-identity.patch', cwd=tree)
+	# Key editor contributed by javibri in #241, adapted to the current settings layout.
+	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-key-types.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-monitor-default.patch', cwd=tree)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	# Chinese text: the four .po catalogs plus the pinyin index, rebased on this stack (the older per-feature patches
-	# were folded in when the author's WIRES-X and Classic UI work landed).
+	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-key-types-es.patch', cwd=tree)
+	# Pinyin text entry's index, rebased on this stack (the older per-feature patches were folded in when the
+	# author's WIRES-X and Classic UI work landed). The catalogs themselves are copied in further down.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'zh-data.patch', cwd=tree)
 	# The glyph table is generated (tools/cjkfont.py over the catalogs and tools/cjk_names_zh.txt) and kept as a file:
 	# rebuilding it needs the CJK font, which a release build should not depend on.
@@ -391,6 +403,10 @@ def prepare(tree, dstar=False):
 	# One unprotected bit in a voice burst's slot type used to mark a whole call encrypted and silence it, and the
 	# marking stuck after the next clear link control arrived: a clear talker was muted after a few words.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'dmr-privacy-noise.patch', cwd=tree)
+	# The four catalogs are a fork asset: upstream rewrites them as it adds keys, and a patch that carries them
+	# has to be rebased on every upstream catalog change. Ours go in whole, and the sync below adds whatever is new.
+	for _lang in ('es', 'fr', 'it', 'zh'):
+		shutil.copyfile(ROOT / 'integration/lang' / (_lang + '.po'), tree / 'core/ui/lang' / (_lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
