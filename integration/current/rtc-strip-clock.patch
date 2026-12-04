@@ -145,7 +145,15 @@
  #endif
 --- a/core/position/position.c
 +++ b/core/position/position.c
-@@ -248,6 +248,54 @@
+@@ -6,6 +6,7 @@
+ #include "position/position.h"
+ #include "position/nmea.h"
+ #include "board.h"
++#include "hal_time.h"	// hal_millis(), the timestamp position_utc_fields() asks for
+ 
+ typedef struct {
+ 	bool valid;
+@@ -248,6 +249,54 @@
  	return src;
  }
  
