@@ -1,0 +1,136 @@
+--- a/core/dmr/call/dmr_call.c
++++ b/core/dmr/call/dmr_call.c
+@@ -131,6 +131,10 @@
+ 	uint32_t pi_pending_ms;
+ 	uint8_t pi_pending_alg, pi_pending_key, pi_pending_cc;
+ 	int8_t pi_pending_ts;
++	// The PI bit rides in the slot type, which no check word covers, while a voice LC is RS and CRC protected: an LC
++	// heard for this call decides over it (rx_play), and a single bit of noise never mutes a clear call
++	bool lc_seen;
++	uint8_t pi_run;		// voice bursts in a row whose slot type says private, since the call's LC said clear
+ 
+ 	// repeater outbound
+ 	uint32_t rpt_last_ms;
+@@ -620,6 +624,8 @@
+ 	s.view.rx_decrypt = false;
+ 	s.view.rx_privacy_blocked = false;
+ 	s.have_index = false;
++	s.lc_seen = false;
++	s.pi_run = 0;
+ 	le_reset();
+ #if DMR_AES_ON
+ 	s.aes_le = false;
+@@ -658,7 +664,6 @@
+ 	bool pending = s.pi_pending && !elapsed(now, s.pi_pending_ms, true, fade_ms()) &&
+ 		       (!b->ts || !s.pi_pending_ts || b->ts == s.pi_pending_ts) &&
+ 		       (!cc_known(b) || !b->crc_ok || b->cc == s.pi_pending_cc);
+-
+ 	if (s.rx == RXC_PLAY) {
+ 		dual_flush();
+ 		if (s.sink && s.sink->end)
+@@ -673,6 +678,7 @@
+ 		s.view.rx_decrypt = false;
+ 		s.view.rx_privacy_blocked = false;
+ 		s.view.caller.gps_valid = false;
++		s.pi_run = 0;
+ 	}
+ 
+ 	dmr_caller_t *c = &s.view.caller;
+@@ -682,13 +688,17 @@
+ 	c->to_us = !c->group && l.dst == s.cfg.own_id;
+ 	c->fid = l.fid;
+ 	c->svc = l.svc;
+-	bool was_encrypted = (same_voice && c->encrypted) || (late && !continuing && s.le_private);
++	// The LC is the word to trust here: its service options are RS and CRC protected, while the PI bit rides in the
++	// slot type with no check word at all (rx_play). An LC that says clear is believed, so one burst's noise cannot
++	// hold the call encrypted; a PI header does hold it, since it starts a stream and its own CRC vouched for it
++	bool was_encrypted = (c->pi_header && same_voice) || (late && !continuing && s.le_private);
+ 
+ 	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || was_encrypted;
+ 	c->emergency = (l.svc & DMR_SVC_EMERGENCY) != 0;
+ 	c->late_entry = late;
+ 	memcpy(c->alias, s.ta.text, sizeof(c->alias));
+ 	c->alias_complete = s.ta.complete;
++	s.lc_seen = true;	// from here the call's own LC decides over the slot type's PI bit
+ 	if (new_talker) {
+ 		c->pi_header = false;
+ 		c->pi_alg = c->pi_key = 0;
+@@ -857,13 +867,32 @@
+ 	s.last_voice_ms = now;
+ 	s.last_voice_slot = slot;
+ 
+-	bool enc = (b->pi && b->crc_ok) || s.view.caller.encrypted;
+-
+-	if (enc && !s.view.caller.encrypted) {
+-		s.view.caller.encrypted = true;
+-		stats.rx_encrypted_calls++;
+-		s.dirty = true;
++	// The slot type's PI bit is not covered by any check word (the EMB checks the LC, not the slot type), so one bit
++	// of noise reads as privacy. A call whose LC says clear ignores it; with no LC to go by, two bursts in a row have
++	// to say private, which a real call does on every burst and noise does not
++	bool pi = b->pi && b->crc_ok;
++	// The call's own LC says whether it is protected (service options, RS and CRC coded); with no PI header named and
++	// that word saying clear, a run of bursts without the PI bit takes the flag back. A protected call says private
++	// on every burst, so this only ever undoes a bit of noise
++	bool lc_clear = s.lc_seen && !(s.view.caller.svc & DMR_SVC_PRIVACY) && !s.view.caller.pi_header;
++
++	if (pi) {
++		s.pi_run = 0;
++		if (!s.view.caller.encrypted) {
++			s.view.caller.encrypted = true;
++			stats.rx_encrypted_calls++;
++			s.dirty = true;
++		}
++	} else if (lc_clear && s.view.caller.encrypted) {
++		if (s.pi_run < 4)
++			s.pi_run++;
++		if (s.pi_run >= 4) {
++			s.view.caller.encrypted = false;
++			s.pi_run = 0;
++			s.dirty = true;
++		}
+ 	}
++	bool enc = s.view.caller.encrypted;
+ 	bool aes = false;
+ #if DMR_AES_ON
+ 	// Late entry: the fragments of this superframe decode to the NEXT superframe's MI, so this burst itself (of
+--- a/tests/host/dmrCallTest.c
++++ b/tests/host/dmrCallTest.c
+@@ -2335,6 +2335,29 @@
+ 	CHECK(sink_log.begins == 1 && sink_log.frames == 0 && sink_log.losts == 18 && V()->caller.encrypted);
+ }
+ 
++// The slot type's PI bit has no check word, so one bit of noise reads as privacy mid-call. It must not keep a clear
++// call muted: the call's own LC says otherwise, and the bursts after it stop saying private
++static void test_privacy_noise(void)
++{
++	dmr_call_config_t c = base_cfg();
++	uint8_t lc[9];
++	unsigned frame = 1;
++
++	setup(&c);
++	mk_lc(lc, 0, TG_TALK, 9997030);
++	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
++	run_ms(60);
++	for (int sf = 0; sf < 2; sf++)
++		for (int i = 0; i < 6; i++) {
++			rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, sf == 0 && i == 3);
++			run_ms(60);
++		}
++	// The burst the bit landed on is withheld (it may be the start of a protected call); the four bursts after it
++	// say otherwise and the call comes back, where before it stayed muted to the end
++	CHECK(!V()->caller.encrypted && !V()->rx_privacy_blocked);
++	CHECK(sink_log.frames + sink_log.losts == 36 && sink_log.frames >= 24 && sink_log.losts <= 12);
++}
++
+ static unsigned privacy_calls;
+ static void privacy_xor(uint8_t v[27], uint8_t index, bool tx, void *ctx)
+ {
+@@ -3778,6 +3801,7 @@
+ 	test_rx_resumed_call();
+ 	test_late_entry();
+ 	test_alias_and_privacy();
++	test_privacy_noise();
+ 	test_privacy_hook();
+ 	test_emergency_tx();
+ 	test_impolite_over_call();
