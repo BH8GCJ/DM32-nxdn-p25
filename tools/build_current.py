@@ -361,8 +361,8 @@ def prepare(tree, dstar=False):
 	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-key-types.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-monitor-default.patch', cwd=tree)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	# vfo-key-types-es.patch is not applied: its Spanish entries are in integration/lang/es.po, which replaces the
-	# catalog further down, and its context no longer matches after the i18n sync above (CI: es.po:450).
+	# vfo-key-types-es.patch is not applied: its context no longer matches after the i18n sync above (CI: es.po:450),
+	# and the fork keeps no Spanish catalog to carry its entries. The key types themselves come with vfo-key-types.patch.
 	# Pinyin text entry's index, rebased on this stack (the older per-feature patches were folded in when the
 	# author's WIRES-X and Classic UI work landed). The catalogs themselves are copied in further down.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'zh-data.patch', cwd=tree)
@@ -404,10 +404,11 @@ def prepare(tree, dstar=False):
 	# One unprotected bit in a voice burst's slot type used to mark a whole call encrypted and silence it, and the
 	# marking stuck after the next clear link control arrived: a clear talker was muted after a few words.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'dmr-privacy-noise.patch', cwd=tree)
-	# The four catalogs are a fork asset: upstream rewrites them as it adds keys, and a patch that carries them
-	# has to be rebased on every upstream catalog change. Ours go in whole, and the sync below adds whatever is new.
-	for _lang in ('es', 'fr', 'it', 'zh'):
-		shutil.copyfile(ROOT / 'integration/lang' / (_lang + '.po'), tree / 'core/ui/lang' / (_lang + '.po'))
+	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
+	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
+	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian
+	# table (LANG_ES is off below), so the fork does not keep them and their new keys stay in English.
+	shutil.copyfile(ROOT / 'integration/lang' / 'zh.po', tree / 'core/ui/lang' / 'zh.po')
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
