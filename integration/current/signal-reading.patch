@@ -377,18 +377,20 @@
  }
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -346,6 +346,10 @@
+@@ -346,6 +346,12 @@
  	{ "Encrypted DMR RX does not inherit the channel clear marker", "", "rx:9991234,201,e", "nomarkbefore=Joe shows=Encrypted:", 0, false },
  	{ "DMR encrypted RX without a usable cipher warns", "cipher:ready", "rx:9991234,201,e", "nomarkbefore=Joe shows=Encrypted:", 0, false },
  	{ "DMR clear RX ignores the transmit key", "cipher:ready", "rx:9991234,201,g", "nomarkbefore=Joe hides=Encrypted:", 0, false },
 +	// Settings > Display > Signal: the reading in dBm, and the S meter's own top
++#if CONFIG_RSSI_GRAPH
 +	{ "Call page signal in dBm", "dlmode:ysf sigstyle:dbm rssi:-84", "ysfrx:K1ABC", "shows=-84_dBm", 0, false },
 +	{ "Call page signal back on the S meter", "sigstyle:s", "", "", 0, false },
 +	{ "The S meter stops at S9+60", "dlmode:ysf sigstyle:s rssi:-20", "ysfrx:K1ABC", "shows=S9+60", 0, false },
++#endif
  #if CONFIG_TONE_SCAN
  	{ "11 tone search opens on FM", "down tone-search", TOOLS_LAST_EXISTING " ok", "screen=tonescan shows=Search_CTCSS", 4 + CONFIG_RSSI_GRAPH, false },
  	{ "11 tone search shows the detected DCS code", "down tone-search " TOOLS_LAST_EXISTING " ok", "down ok",
-@@ -2289,6 +2293,7 @@
+@@ -2289,6 +2295,7 @@
  	static const struct { const char *name, *script, *expect; } cases[] = {
  		{ "strip with a battery", "battstyle:icon", "hides=84%" },
  		{ "strip battery figure", "battstyle:pct", "shows=84%" },
