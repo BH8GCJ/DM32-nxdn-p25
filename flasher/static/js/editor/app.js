@@ -5,32 +5,35 @@
 // written back to the radio. Everything runs in the page; the codeplug never leaves it unless the user puts it in a
 // bug report (report.js). The working codeplug is kept in this browser (IndexedDB) so a reload doesn't lose edits.
 
-import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js?v=c16ffd9bbf";
-import { equal } from "../flasher/bytes.js?v=c16ffd9bbf";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey, knownRadioPort } from "../flasher/link.js?v=c16ffd9bbf";
-import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=c16ffd9bbf";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=1fd60e66a2";
-import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=4a6f63fa1c";
-import { BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite } from "../codeplug/bootimage.js?v=e2482525d8";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=c646c8ea83";
-import { FastError } from "../codeplug/fastlink.js?v=d7aaac3b33";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_STEPS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, recordValid, sameRecord } from "../codeplug/kv.js?v=ad0b2d983d";
-import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js?v=c16ffd9bbf";
-import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js?v=c16ffd9bbf";
-import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=57be309ad3";
-import { FakeCpsRadio } from "../codeplug/fakecps.js?v=f2317c7c75";
-import { Grid } from "./grid.js?v=c16ffd9bbf";
-import { History } from "./undo.js?v=c16ffd9bbf";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=023abcf07e";
-import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=121b47d6ea";
-import { drawBootPreview, BOOT_PREVIEW_WIDTH, BOOT_PREVIEW_HEIGHT } from "./bootpreview.js?v=e2482525d8";
-import { syncModes, withoutSecrets, MODE_KEY } from "../codeplug/channelmodes.js?v=dfce712279";
-import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=4cdafb8752";
-import { extensions } from "./extensions.js?v=c16ffd9bbf";
-import "./parts.js?v=3523d1f186";
-import * as diag from "../diag.js?v=c16ffd9bbf";
-import { initReporting, reportedLine } from "../report.js?v=c16ffd9bbf";
-import { updateFor } from "../flasher/version.js?v=c16ffd9bbf";
+import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js?v=b9c5f1491f";
+import { equal } from "../flasher/bytes.js?v=b13dcbcbc9";
+import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey, knownRadioPort } from "../flasher/link.js?v=577aa8a177";
+import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=2a70261a72";
+import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=9f3891f7e2";
+import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=38b9b4eb1c";
+import {
+	BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite,
+	BOOT_FULL_W, BOOT_FULL_H, packBootFull, bootFullForWrite,
+} from "../codeplug/bootimage.js?v=5bc081b434";
+import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=77c6d684e8";
+import { FastError } from "../codeplug/fastlink.js?v=ff159c8412";
+import { areaForWrite, KEYS, RECORD_KEYS, SIG_STEPS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, recordValid, sameRecord } from "../codeplug/kv.js?v=070917c82c";
+import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js?v=0efd865d15";
+import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js?v=bd5b99bcd4";
+import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=d5e327a4a4";
+import { FakeCpsRadio } from "../codeplug/fakecps.js?v=351a084ef7";
+import { Grid } from "./grid.js?v=39ce096a2a";
+import { History } from "./undo.js?v=ead3e34739";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=acd097ec14";
+import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=c2beb4660e";
+import { drawBootPreview, BOOT_PREVIEW_WIDTH, BOOT_PREVIEW_HEIGHT } from "./bootpreview.js?v=852bcb3b56";
+import { syncModes, withoutSecrets, MODE_KEY } from "../codeplug/channelmodes.js?v=b2d3ca5f9c";
+import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=805dcbf600";
+import { extensions } from "./extensions.js?v=f1b127df20";
+import "./parts.js?v=61ea63e1ed";
+import * as diag from "../diag.js?v=9d12d6e6c4";
+import { initReporting, reportedLine } from "../report.js?v=24c7185bf3";
+import { updateFor } from "../flasher/version.js?v=74058fdb2b";
 
 const CABLES = [0x0403, 0x1A86, 0x10C4, 0x067B].map((usbVendorId) => ({ usbVendorId }));
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
@@ -387,8 +390,8 @@ function openRecord(tab, r) {
 function bootImageField(g) {
 	const current = S.model;
 	const err = h("span", { class: "small ed-err", "aria-live": "polite" });
-	const setImage = (bootImage, bootColor) => change(t("editor.undo.edit"), () => {
-		S.model.general = { ...S.model.general, bootImage, bootColor };
+	const setImage = (bootImage, bootColor, bootFull) => change(t("editor.undo.edit"), () => {
+		S.model.general = { ...S.model.general, bootImage, bootColor, bootFull };
 	});
 	const input = h("input", { id: "g-boot-image", type: "file", accept: "image/png,image/jpeg,image/webp" });
 	input.addEventListener("change", async () => {
@@ -397,17 +400,20 @@ function bootImageField(g) {
 		try {
 			const image = await createImageBitmap(file);
 			try {
-				const fit = (edge) => {
-					const canvas = h("canvas", { width: edge, height: edge });
+				// The picture keeps its shape, centered on the panel it is for
+				const fitTo = (width, height) => {
+					const canvas = h("canvas", { width, height });
 					const ctx = canvas.getContext("2d");
-					const scale = edge / Math.max(image.width, image.height);
+					const scale = Math.min(width / image.width, height / image.height);
 					const w = Math.max(1, Math.round(image.width * scale));
 					const hgt = Math.max(1, Math.round(image.height * scale));
-					ctx.drawImage(image, Math.floor((edge - w) / 2), Math.floor((edge - hgt) / 2), w, hgt);
-					return ctx.getImageData(0, 0, edge, edge).data;
+					ctx.drawImage(image, Math.floor((width - w) / 2), Math.floor((height - hgt) / 2), w, hgt);
+					return ctx.getImageData(0, 0, width, height).data;
 				};
+				const fit = (edge) => fitTo(edge, edge);
 				if (S.model === current && input.files[0] === file)
-					setImage(packBootImage(fit(BOOT_IMAGE_EDGE)), packBootColor(fit(BOOT_COLOR_EDGE)));
+					setImage(packBootImage(fit(BOOT_IMAGE_EDGE)), packBootColor(fit(BOOT_COLOR_EDGE)),
+						packBootFull(fitTo(BOOT_FULL_W, BOOT_FULL_H)));
 			} finally {
 				image.close();
 			}
@@ -417,7 +423,7 @@ function bootImageField(g) {
 		}
 	});
 	return h("div", { class: "form-row" }, h("label", { for: "g-boot-image" }, t("editor.general.boot_image")),
-		input, g.bootImage ? button(t("editor.general.boot_image_reset"), () => setImage(null, null), { quiet: true }) : null,
+		input, g.bootImage ? button(t("editor.general.boot_image_reset"), () => setImage(null, null, null), { quiet: true }) : null,
 		h("span", { class: "small muted" }, t("editor.general.boot_image_help")), err);
 }
 
@@ -1154,6 +1160,7 @@ async function planWrite() {
 			areaForWrite(file.bytes, c.image.bytes, S.model.base?.bytes, { forceKeys });
 		}
 		if (c.transport.colorSplash) bootColorForWrite(file.bytes, c.image.bytes, S.model.base?.bytes, S.model.general, !S.fromRadio);
+		if (c.transport.colorSplash) bootFullForWrite(file, S.model.general);
 		const kept = keepIdentity(file, c.image);
 		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
 		const plans = { file: await c.transport.plan(file, c.image, { iddb }) };

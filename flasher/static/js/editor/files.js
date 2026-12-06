@@ -5,16 +5,17 @@
 // stock TYT-family codeplug, docs/spec/codeplug-stock-tyt.md, or a stock DM-32UV one, dm32-stock-codeplug.md) is
 // converted, or reported as foreign.
 
-import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js?v=c16ffd9bbf";
-import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js?v=c16ffd9bbf";
-import { openBundle, bundleFolder } from "../flasher/backup.js?v=c16ffd9bbf";
-import { unzip } from "../flasher/zip.js?v=c16ffd9bbf";
-import { equal, startsWith, toHex } from "../flasher/bytes.js?v=c16ffd9bbf";
-import { classify } from "../codeplug/detect.js?v=d2dd5fb3ba";
-import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js?v=a41dac85a2";
-import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js?v=1d550a61cb";
-import { empty, encode } from "../codeplug/model.js?v=1fd60e66a2";
-import { KEY_BASE, KEY_MAX, withoutSecrets } from "../codeplug/channelmodes.js?v=dfce712279";
+import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js?v=2a70261a72";
+import { BOOT_FULL_AREA, decodeBootFull } from "../codeplug/bootimage.js?v=5bc081b434";
+import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js?v=bd5b99bcd4";
+import { openBundle, bundleFolder } from "../flasher/backup.js?v=d002658dbe";
+import { unzip } from "../flasher/zip.js?v=1a8b14e683";
+import { equal, startsWith, toHex } from "../flasher/bytes.js?v=b13dcbcbc9";
+import { classify } from "../codeplug/detect.js?v=b6f5fd394c";
+import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js?v=3b45904cfa";
+import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js?v=dddf2c87de";
+import { empty, encode } from "../codeplug/model.js?v=9f3891f7e2";
+import { KEY_BASE, KEY_MAX, withoutSecrets } from "../codeplug/channelmodes.js?v=b2d3ca5f9c";
 import { areaForWrite, decodeArea, putArea, KV_ADDR, KV_SIZE } from "../codeplug/kv.js";
 
 // code: the editor.err.* text; params: what the file was, for the error report (never its contents)
@@ -192,7 +193,9 @@ export function tftpBytes(image, end = Infinity) {
 		img = image.clone();
 		convert(img, "N", { end });
 	}
-	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes)));
+	// the full-panel startup image sits past the span, so a file that carries one keeps it
+	const full = decodeBootFull(img.bytes) ? BOOT_FULL_AREA[1] : 0;
+	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes), full));
 }
 
 export { recordSize };

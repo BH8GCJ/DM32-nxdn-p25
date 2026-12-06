@@ -7,19 +7,19 @@
 // the image it came from and touches only records whose fields changed, so an unedited codeplug round-trips byte for
 // byte.
 
-import { CodeplugImage } from "./image.js?v=c16ffd9bbf";
+import { CodeplugImage } from "./image.js?v=2a70261a72";
 import {
 	LIMITS, CH_SIZE, DMR_PRIV, bankBitmap, channelAddr, decodeChannel, encodeChannel, zoneLayout, decodeZone, encodeZone,
 	ZONE_BITMAP, ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, LIST_COUNTS, LISTS,
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
-} from "./records.js?v=4a6f63fa1c";
-import { parseTone } from "./fields.js?v=c16ffd9bbf";
-import { readHeader } from "./iddb.js?v=c16ffd9bbf";
-import { decodeArea, keyValid, KEYS, RECORD_KEYS, recordValid } from "./kv.js?v=0b03c0496e";
-import { decodeModes, encodeModes, syncModes, setKind, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js?v=dfce712279";
+} from "./records.js?v=38b9b4eb1c";
+import { parseTone } from "./fields.js?v=eae21ce810";
+import { readHeader } from "./iddb.js?v=bd5b99bcd4";
+import { decodeArea, keyValid, KEYS, RECORD_KEYS, recordValid } from "./kv.js?v=070917c82c";
+import { decodeModes, encodeModes, syncModes, setKind, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js?v=b2d3ca5f9c";
 
-import { encodeBootColor } from "./bootimage.js?v=e2482525d8";
+import { BOOT_FULL_AREA, encodeBootColor, encodeBootFull } from "./bootimage.js?v=5bc081b434";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -161,6 +161,8 @@ function putChannel(r, c, memory = false) {
 export function encode(m) {
 	numberAll(m);
 	const img = m.base.clone();
+	// the full-panel splash sits past the codeplug's span, so grow the image before taking the view below
+	if (m.general.bootFull) img.ensure(BOOT_FULL_AREA[1]);
 	const b = img.bytes;
 
 	// Channels: records first, then the in-use bitmaps. A channel of a kind keeps its safe stand-in record
@@ -238,6 +240,7 @@ export function encode(m) {
 	// the modes' records after the records they name (channel-modes.md 2.4: the record first, then its tag)
 	encodeModes(m, b, () => channelNames(m.base.bytes));
 	encodeBootColor(b, m.general.bootColor, m.general.bootImage);
+	if (m.general.bootFull) encodeBootFull(b, m.general.bootFull);
 	fixLucz(b, m);
 	return img;
 }

@@ -15,28 +15,28 @@
 // it is written, and a second pass checks them all; a failed or interrupted install is resumed by running it again
 // (only what still differs is written).
 
-import { h, t, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames } from "./dom.js?v=c16ffd9bbf";
-import { hex, sha256, sleep } from "./bytes.js?v=c16ffd9bbf";
-import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts } from "./link.js?v=c16ffd9bbf";
-import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, ROM_REPEAT, hasRomFlag } from "./stub.js?v=c16ffd9bbf";
-import * as c7 from "./c7000.js?v=c16ffd9bbf";
-import { openVendorFile, describe as describeVendorFile, analysisCandidate, whyNot } from "./vendorfile.js?v=c16ffd9bbf";
-import { pickProblem } from "./explain.js?v=c16ffd9bbf";
-import { upgradeSlot } from "./c7000v1.js?v=c16ffd9bbf";
-import { radioTop, hasNoScreen } from "./radiotop.js?v=c16ffd9bbf";
-import { putBlob, getBlob } from "./codecsave.js?v=c16ffd9bbf";
-import { makeBundle, describeFirmware, bundleName } from "./backup.js?v=c16ffd9bbf";
-import { register } from "./backends.js?v=c16ffd9bbf";
-import { makeStockRoutes, variantVerdict, noCodecNotice } from "./iapui.js?v=c16ffd9bbf";
-import { confirmNoCodec } from "./nocodec.js?v=c16ffd9bbf";
-import { versionText, writable } from "./variant.js?v=c16ffd9bbf";
-import { Usmart, stockVersion, stockName } from "./usmart.js?v=c16ffd9bbf";
-import { Iap, checkInstallImage } from "./iap.js?v=c16ffd9bbf";
-import { BfLoader } from "./bfloader.js?v=c16ffd9bbf";
-import { errorNotice, reportLine, reportButton } from "../report.js?v=c16ffd9bbf";
-import * as diag from "../diag.js?v=c16ffd9bbf";
-import { fromSerialInfo, isCh340 } from "./adapter.js?v=c16ffd9bbf";
-import * as crumbs from "./trail.js?v=c16ffd9bbf";
+import { h, t, notice, button, panel, progressBar, logBox, download, filePicker, localTime, partNames } from "./dom.js?v=b9c5f1491f";
+import { hex, sha256, sleep } from "./bytes.js?v=b13dcbcbc9";
+import { SerialStream, Link, CableError, probe, serialSupported, serialApi, knownRadioPort, grantedPorts } from "./link.js?v=577aa8a177";
+import { Stub, stubImages, univForBoard, StubError, DONE_LED, MEM, ROM_REPEAT, hasRomFlag } from "./stub.js?v=302d175bcf";
+import * as c7 from "./c7000.js?v=f823788b67";
+import { openVendorFile, describe as describeVendorFile, analysisCandidate, whyNot } from "./vendorfile.js?v=02644fb576";
+import { pickProblem } from "./explain.js?v=e09d872692";
+import { upgradeSlot } from "./c7000v1.js?v=40728c215b";
+import { radioTop, hasNoScreen } from "./radiotop.js?v=3392e9fa95";
+import { putBlob, getBlob } from "./codecsave.js?v=83f320043b";
+import { makeBundle, describeFirmware, bundleName } from "./backup.js?v=d002658dbe";
+import { register } from "./backends.js?v=baeaadb17d";
+import { makeStockRoutes, variantVerdict, noCodecNotice } from "./iapui.js?v=9fc4b64fb2";
+import { confirmNoCodec } from "./nocodec.js?v=3563cf1466";
+import { versionText, writable } from "./variant.js?v=aaf5930a92";
+import { Usmart, stockVersion, stockName } from "./usmart.js?v=9bdeb1d49b";
+import { Iap, checkInstallImage } from "./iap.js?v=3490c3a77a";
+import { BfLoader } from "./bfloader.js?v=0bde858828";
+import { errorNotice, reportLine, reportButton } from "../report.js?v=24c7185bf3";
+import * as diag from "../diag.js?v=9d12d6e6c4";
+import { fromSerialInfo, isCh340 } from "./adapter.js?v=5b0c2db381";
+import * as crumbs from "./trail.js?v=886b7b9885";
 
 // USB-serial chips found in programming cables (tools/serial_loader.py USB_SERIAL), for the port chooser
 export const CABLES = [0x0403, 0x1A86, 0x10C4, 0x067B].map((usbVendorId) => ({ usbVendorId }));
@@ -1363,8 +1363,8 @@ async function bringChannels(c, status, left) {
 	let m, tr, conv;
 	const from = c.calArea ? "backup" : "radio";
 	try {
-		m = await import("./migrate.js?v=723d0ff51a");
-		const { CpsSerial } = await import("../codeplug/transport.js?v=c646c8ea83");
+		m = await import("./migrate.js?v=4a27b75338");
+		const { CpsSerial } = await import("../codeplug/transport.js?v=77c6d684e8");
 		tr = new CpsSerial(c.stream, { cable: true });
 		let stock = c.calArea;
 		if (!stock) {

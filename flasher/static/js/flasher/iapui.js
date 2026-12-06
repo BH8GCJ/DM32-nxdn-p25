@@ -15,17 +15,17 @@
 //
 // Neither ever writes the vendor loader, so update mode always remains.
 
-import { h, t, notice, button, panel, progressBar } from "./dom.js?v=c16ffd9bbf";
-import { sleep } from "./bytes.js?v=c16ffd9bbf";
-import * as c7 from "./c7000.js?v=c16ffd9bbf";
-import { Usmart, stockName, BUILDS, UNKNOWN_BUILD } from "./usmart.js?v=c16ffd9bbf";
-import { trimTail } from "./iap.js?v=c16ffd9bbf";
-import { variantCode, verdict, writable, groups } from "./variant.js?v=c16ffd9bbf";
-import * as diag from "../diag.js?v=c16ffd9bbf";
-import { CodecError } from "./c7000.js?v=c16ffd9bbf";
-import { errorNotice, reportLine } from "../report.js?v=c16ffd9bbf";
-import { radioPicture, holdKeys } from "./radiotop.js?v=c16ffd9bbf";
-import { confirmNoCodec } from "./nocodec.js?v=c16ffd9bbf";
+import { h, t, notice, button, panel, progressBar } from "./dom.js?v=b9c5f1491f";
+import { sleep } from "./bytes.js?v=b13dcbcbc9";
+import * as c7 from "./c7000.js?v=f823788b67";
+import { Usmart, stockName, BUILDS, UNKNOWN_BUILD } from "./usmart.js?v=9bdeb1d49b";
+import { trimTail } from "./iap.js?v=3490c3a77a";
+import { variantCode, verdict, writable, groups } from "./variant.js?v=aaf5930a92";
+import * as diag from "../diag.js?v=9d12d6e6c4";
+import { CodecError } from "./c7000.js?v=f823788b67";
+import { errorNotice, reportLine } from "../report.js?v=24c7185bf3";
+import { radioPicture, holdKeys } from "./radiotop.js?v=3392e9fa95";
+import { confirmNoCodec } from "./nocodec.js?v=3563cf1466";
 
 const LISTEN_MS = 180000;	// how long the page waits for update mode
 

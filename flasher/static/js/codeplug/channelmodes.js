@@ -17,11 +17,11 @@
 // m.modeSettings: {kind id: the module's fields}.
 
 import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS, getKey, keyValid, keyValue, RECORD_KEYS, getRecord, sameRecord, recordValid, recordValue } from "./kv.js";
-import { BOOT_IMAGE_KEY, bootImageValid } from "./bootimage.js?v=e2482525d8";
-import { getName, putName } from "./fields.js?v=c16ffd9bbf";
-import { redactDmrBasicKeys } from "./records.js?v=4a6f63fa1c";
-import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js?v=d0af9dc2fd";
-import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js?v=c16ffd9bbf";
+import { BOOT_IMAGE_KEY, bootImageValid } from "./bootimage.js?v=5bc081b434";
+import { getName, putName } from "./fields.js?v=eae21ce810";
+import { redactDmrBasicKeys } from "./records.js?v=38b9b4eb1c";
+import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js?v=2420584094";
+import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js?v=2cd8eab983";
 import { SCRAMBLER_ALG, SCRAMBLER_SEED_MAX } from "./mode_nxdn.js";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00 };
