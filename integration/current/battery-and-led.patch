@@ -156,10 +156,10 @@
 -		// Settings > Display > "Battery % in the icon" replaces the icon with the figure alone: the number is the
 -		// reading, and the drawing stays small enough for the smallest strip
 -		bool only_pct = s->batt_pct_icon && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
-+		// Settings > Display > Battery: the figure alone instead of the icon. The number is the reading, and the
-+		// drawing stays small enough for the smallest strip. The icon alone is the default, and the two never share
-+		// the strip: the reading is the figure or the icon, not both
-+		bool only_pct = s->batt_style == BATT_STYLE_PERCENT && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
++		// Settings > Display > Battery: the figure alone instead of the icon, in either skin. The number is the
++		// reading, and the drawing stays small enough for the smallest strip. The icon alone is the default, and the
++		// two never share the strip: the reading is the figure or the icon, not both
++		bool only_pct = s->batt_style == BATT_STYLE_PERCENT && !s->no_battery && pct[0] != '\0';
  		if (only_pct) {
  			gfx_text(f, rx - gfx_text_width(f, pct), ty, pct, bc);
  			rx -= gfx_text_width(f, pct) + f->w / 2;
