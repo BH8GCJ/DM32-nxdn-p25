@@ -420,6 +420,11 @@ def prepare(tree, dstar=False):
 	# board one brightness, and a board without hal_power_t.led_brightness keeps them at full.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'led-blink-brightness.patch',
 	    cwd=tree)
+	# The startup image covers the whole panel: 240x320 at 8 bits a pixel with 256 colors, past the codeplug's span
+	# in the open-firmware flash, read a band of rows at a time and written straight to the panel so the insets do
+	# not crop it. The 128x128 16-color record stays as the fallback.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'splash-full-256.patch',
+	    cwd=tree)
 	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
 	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
 	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian

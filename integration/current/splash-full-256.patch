@@ -1,0 +1,536 @@
+--- a/hal/hal_display.h
++++ b/hal/hal_display.h
+@@ -31,6 +31,10 @@
+ 	void (*flush)(const void *fb, uint16_t y0, uint16_t y1);
+ 	// bpp 4 instead of flush: the same with the palette, 16 RGB565 colors the indexes stand for
+ 	void (*flush_indexed)(const void *fb, const uint16_t *palette, uint16_t y0, uint16_t y1);
++	// Optional, and only for what cannot wait for a frame buffer: show rows y0 .. y1-1 of a picture of width x height
++	// RGB565 pixels, the insets included (the startup image, which covers the panel). The buffer is (y1 - y0) rows of
++	// width pixels. False: the rows did not go out
++	bool (*write_rgb565)(const uint16_t *rows, uint16_t y0, uint16_t y1);
+ 	void (*set_backlight)(uint8_t percent);
+ 	// Optional, for the backlight tests (Settings > Advanced > Backlight tests, CONFIG_BACKLIGHT_TEST): the PWM compare value straight, 0
+ 	// (off) .. backlight_raw_max (on through the whole period), and the one in force. A board without them has the
+--- a/boards/dm32/display_dm32.c
++++ b/boards/dm32/display_dm32.c
+@@ -130,6 +130,17 @@
+ 	st7789_write_rows_indexed(&panel, (const uint8_t *)fb, palette, y0, y1);
+ }
+ 
++// The startup image: no frame buffer is large enough for a whole panel of RGB565, so the rows come in a few at a
++// time and go straight out. The insets do not apply, the picture covers the panel
++static bool write_rgb565(const uint16_t *rows, uint16_t y0, uint16_t y1)
++{
++	if (!ready || rows == NULL || y0 >= y1 || y1 > PANEL_H) {
++		return false;
++	}
++	st7789_write_rows(&panel, rows, y0, y1);
++	return true;
++}
++
+ const hal_display_t dm32_display = {
+ 	.inset_top = CONFIG_DISPLAY_INSET_TOP, .inset_bottom = CONFIG_DISPLAY_INSET_BOTTOM,
+ 	.inset_left = CONFIG_DISPLAY_INSET_LEFT, .inset_right = CONFIG_DISPLAY_INSET_RIGHT,
+@@ -138,5 +149,6 @@
+ 	.bpp = 4,
+ 	.init = init,
+ 	.flush_indexed = flush,
++	.write_rgb565 = write_rgb565,
+ 	.set_backlight = set_backlight,
+ };
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -160,6 +160,9 @@
+ int gfx_width(void) { return vw; }
+ int gfx_height(void) { return vh; }
+ int gfx_bpp(void) { return bpp; }
++// The panel as a whole, insets and all: what a picture drawn without the frame buffer covers
++int gfx_panel_width(void) { return display ? display->width : 0; }
++int gfx_panel_height(void) { return display ? display->height : 0; }
+ const void *gfx_framebuffer(void) { return fb_words; }
+ 
+ void gfx_clip(int x, int y, int w, int h)
+--- a/core/ui/gfx.h
++++ b/core/ui/gfx.h
+@@ -37,6 +37,8 @@
+ int gfx_width(void);
+ int gfx_height(void);
+ int gfx_bpp(void);
++int gfx_panel_width(void);	// the whole panel, insets included
++int gfx_panel_height(void);
+ const void *gfx_framebuffer(void);
+ 
+ // Drawing is clipped to this rectangle (and always to the screen)
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1354,6 +1354,55 @@
+ 	return crc == splash_u32(header + 8);
+ }
+ 
++// The full-panel startup image: past the codeplug's span in the open-firmware flash, 240x320 at 8 bits a pixel and
++// a table of 256 colors, which neither the EEPROM image nor a frame buffer has room for. The rows go straight to
++// the panel a band at a time, the insets included, so the picture covers the whole of it.
++#define FULL_SPLASH_ADDR 0x100000u	// open-firmware flash, past the codeplug
++#define FULL_SPLASH_MAGIC 0x32424652u	// "RFB2"
++#define FULL_SPLASH_PALETTE 256u
++#define FULL_SPLASH_MAX 320u
++#define FULL_SPLASH_BAND 2u		// rows one read and one panel write carry
++#define FULL_SPLASH_BYTES (12u + FULL_SPLASH_PALETTE * 2u + FULL_SPLASH_MAX * FULL_SPLASH_MAX)
++
++// The UI task's stack has no room for these
++static uint16_t full_splash_pal[FULL_SPLASH_PALETTE];
++static uint8_t full_splash_idx[FULL_SPLASH_BAND * FULL_SPLASH_MAX];
++static uint16_t full_splash_px[FULL_SPLASH_BAND * FULL_SPLASH_MAX];
++static uint8_t full_splash_head[12];
++
++static bool draw_full_splash(uint32_t addr)
++{
++	const hal_display_t *disp = board.display;
++	if (disp == NULL || disp->write_rgb565 == NULL)
++		return false;
++
++	uint8_t *header = full_splash_head;
++	if (!board.flash->read(addr, header, sizeof(full_splash_head)) || splash_u32(header) != FULL_SPLASH_MAGIC)
++		return false;
++	unsigned w = (unsigned)header[4] | ((unsigned)header[5] << 8);
++	unsigned h = (unsigned)header[6] | ((unsigned)header[7] << 8);
++	if (w == 0 || h == 0 || w != disp->width || h != disp->height || w > FULL_SPLASH_MAX)
++		return false;
++
++	if (!board.flash->read(addr + 12u, full_splash_pal, sizeof(full_splash_pal)))
++		return false;
++	uint32_t crc = storage_crc32(0, full_splash_pal, sizeof(full_splash_pal));
++	uint32_t at = addr + 12u + sizeof(full_splash_pal);
++	for (unsigned y = 0; y < h; y += FULL_SPLASH_BAND) {
++		unsigned rows = h - y < FULL_SPLASH_BAND ? h - y : FULL_SPLASH_BAND;
++		unsigned n = rows * w;
++		if (!board.flash->read(at, full_splash_idx, n))
++			return false;
++		crc = storage_crc32(crc, full_splash_idx, n);
++		for (unsigned i = 0; i < n; i++)
++			full_splash_px[i] = full_splash_pal[full_splash_idx[i]];
++		if (!disp->write_rgb565(full_splash_px, (uint16_t)y, (uint16_t)(y + rows)))
++			return false;
++		at += n;
++	}
++	return crc == splash_u32(header + 8);
++}
++
+ static bool draw_user_image(void)
+ {
+ 	if (codeplug_kv_get(SPLASH_RECORD, ui_render_scratch, sizeof(ui_render_scratch)) != (int)sizeof(ui_render_scratch))
+@@ -1396,6 +1445,25 @@
+ 	ui_draw_splash(board_name, version, line1, line2);
+ }
+ 
++// The boot splash. True: the full-panel image is on the panel already, so the caller must not flush the frame
++// buffer over it (the picture is drawn past that buffer, the insets included)
++bool ui_draw_boot_splash(const char *board_name, const char *version, const char *line1, const char *line2)
++{
++#if CONFIG_SPLASH_IMAGE
++	const hal_flash_map_t *map = storage_map();
++	if (gfx_bpp() >= 4 && map && board.flash != NULL && board.display != NULL &&
++	    map->openfw_flash + FULL_SPLASH_ADDR + FULL_SPLASH_BYTES <= map->openfw_end) {
++		storage_lock();
++		bool full = draw_full_splash(map->openfw_flash + FULL_SPLASH_ADDR);
++		storage_unlock();
++		if (full)
++			return true;
++	}
++#endif
++	ui_draw_user_splash(board_name, version, line1, line2);
++	return false;
++}
++
+ void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
+ {
+ #if CONFIG_UI_KAWAII
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -297,6 +297,8 @@
+ // The boot screen: the mark, the name, the owner's two boot text lines (empty: left out), board and version
+ void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2);
+ void ui_draw_user_splash(const char *board_name, const char *version, const char *line1, const char *line2);
++// The boot splash: true when it went straight to the panel and the caller must not flush the frame buffer
++bool ui_draw_boot_splash(const char *board_name, const char *version, const char *line1, const char *line2);
+ void ui_draw_home(const radio_view_t *v, const ui_state_t *s);
+ void ui_classic_recent_reset(void);
+ void ui_classic_recent_update(const radio_view_t *v, uint32_t now);
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -127,8 +127,11 @@
+ 		ui_svc_boot_text(line1, line2);
+ 		// the release name when this is one (v26.11), else the commit
+ 		gfx_frame_begin();
+-		ui_draw_user_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+-		gfx_flush();
++		// A full-panel startup image is drawn straight to the panel, past the frame buffer, so a flush would paint
++		// over it
++		if (!ui_draw_boot_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2)) {
++			gfx_flush();
++		}
+ 	}
+ 	ui_app_init();
+ 	set_backlight(ui_app_brightness());
+--- a/site/static/js/codeplug/bootimage.js
++++ b/site/static/js/codeplug/bootimage.js
+@@ -68,6 +68,22 @@
+ 	return { colors, axis, weight, score: bounds[axis] * weight };
+ }
+ 
++// Weighted median cut down to `count` boxes, the widest and heaviest first. A palette that already fits the image
++// keeps every color exact.
++function medianCut(colors, count) {
++	const boxes = [colorBox(colors)];
++	while (boxes.length < count) {
++		boxes.sort((a, b) => b.score - a.score);
++		if (!boxes[0].score) break;
++		const { colors, axis, weight } = boxes.shift();
++		colors.sort((a, b) => a.rgb[axis] - b.rgb[axis]);
++		let split = 1, subtotal = colors[0].count;
++		while (split < colors.length - 1 && subtotal < weight / 2) subtotal += colors[split++].count;
++		boxes.push(colorBox(colors.slice(0, split)), colorBox(colors.slice(split)));
++	}
++	return boxes;
++}
++
+ // Weighted median cut in RGB space, after binning to the panel's RGB565 values.
+ // Every distinct source color stays exact when it already fits the palette.
+ export function packBootColor(rgba) {
+@@ -83,16 +99,7 @@
+ 		histogram.set(color, (histogram.get(color) || 0) + 1);
+ 	}
+ 	const colors = Array.from(histogram, ([color, count]) => ({ rgb: bootColorRgb(color), count }));
+-	const boxes = [colorBox(colors)];
+-	while (boxes.length < 16) {
+-		boxes.sort((a, b) => b.score - a.score);
+-		if (!boxes[0].score) break;
+-		const { colors, axis, weight } = boxes.shift();
+-		colors.sort((a, b) => a.rgb[axis] - b.rgb[axis]);
+-		let split = 1, subtotal = colors[0].count;
+-		while (split < colors.length - 1 && subtotal < weight / 2) subtotal += colors[split++].count;
+-		boxes.push(colorBox(colors.slice(0, split)), colorBox(colors.slice(split)));
+-	}
++	const boxes = medianCut(colors, 16);
+ 	const result = new Uint8Array(COLOR_BYTES);
+ 	const view = new DataView(result.buffer);
+ 	const indexes = new Map();
+@@ -176,3 +183,90 @@
+ 		encodeBootColor(file, null);
+ 	}
+ }
++
++// DM-32UV full-panel splash: the whole 240x320 panel at 8 bits a pixel with 256 colors, past the codeplug's span in
++// the open-firmware flash image (CPS offset 0x120000, flash + 0x100000), where the radio's own writes reach it.
++// RFB2, width, height, CRC32 of the payload, 256 little-endian RGB565 colors, then one index a pixel, row by row.
++export const BOOT_FULL_W = 240;
++export const BOOT_FULL_H = 320;
++export const BOOT_FULL_COLORS = 256;
++const FULL_HEADER_SIZE = 12;
++const FULL_PALETTE_SIZE = BOOT_FULL_COLORS * 2;
++export const BOOT_FULL_PAYLOAD = FULL_PALETTE_SIZE + BOOT_FULL_W * BOOT_FULL_H;
++const FULL_MAGIC = 0x32424652;
++export const BOOT_FULL_AREA = [0x120000, 0x120000 + FULL_HEADER_SIZE + BOOT_FULL_PAYLOAD];
++
++export function bootFullValid(pixels) {
++	return pixels instanceof Uint8Array && pixels.length === BOOT_FULL_PAYLOAD;
++}
++
++export function packBootFull(rgba) {
++	const size = BOOT_FULL_W * BOOT_FULL_H;
++	if (rgba.length !== size * 4) throw new RangeError("Invalid image dimensions");
++	const histogram = new Map();
++	const source = new Uint16Array(size);
++	for (let p = 0; p < size; p++) {
++		const i = p * 4;
++		const alpha = rgba[i + 3] / 255;
++		const color = rgb565(rgba[i] * alpha, rgba[i + 1] * alpha, rgba[i + 2] * alpha);
++		source[p] = color;
++		histogram.set(color, (histogram.get(color) || 0) + 1);
++	}
++	const colors = Array.from(histogram, ([color, count]) => ({ rgb: bootColorRgb(color), count }));
++	const boxes = medianCut(colors, BOOT_FULL_COLORS);
++	const result = new Uint8Array(BOOT_FULL_PAYLOAD);
++	const view = new DataView(result.buffer);
++	const indexes = new Map();
++	boxes.sort((a, b) => b.weight - a.weight);
++	boxes.forEach(({ colors, weight }, index) => {
++		const sums = [0, 0, 0];
++		for (const { rgb, count } of colors) {
++			indexes.set(rgb565(...rgb), index);
++			for (let axis = 0; axis < 3; axis++) sums[axis] += rgb[axis] * count;
++		}
++		view.setUint16(index * 2, rgb565(...sums.map((sum) => sum / weight)), true);
++	});
++	for (let p = 0; p < size; p++) result[FULL_PALETTE_SIZE + p] = indexes.get(source[p]);
++	return result;
++}
++
++function fullRecord(bytes) {
++	return bytes.subarray(...BOOT_FULL_AREA);
++}
++
++export function decodeBootFull(bytes) {
++	const record = fullRecord(bytes);
++	if (record.length !== FULL_HEADER_SIZE + BOOT_FULL_PAYLOAD) return undefined;
++	const header = new DataView(record.buffer, record.byteOffset, FULL_HEADER_SIZE);
++	const payload = record.subarray(FULL_HEADER_SIZE);
++	if (header.getUint32(0, true) !== FULL_MAGIC || header.getUint16(4, true) !== BOOT_FULL_W
++			|| header.getUint16(6, true) !== BOOT_FULL_H || header.getUint32(8, true) !== crc32(payload))
++		return undefined;
++	return payload.slice();
++}
++
++export function encodeBootFull(bytes, full) {
++	const record = fullRecord(bytes);
++	if (record.length !== FULL_HEADER_SIZE + BOOT_FULL_PAYLOAD) return;
++	if (bootFullValid(full)) {
++		const header = new DataView(record.buffer, record.byteOffset, FULL_HEADER_SIZE);
++		header.setUint32(0, FULL_MAGIC, true);
++		header.setUint16(4, BOOT_FULL_W, true);
++		header.setUint16(6, BOOT_FULL_H, true);
++		header.setUint32(8, crc32(full), true);
++		record.set(full, FULL_HEADER_SIZE);
++	} else if (full === null) {
++		const header = new DataView(record.buffer, record.byteOffset, FULL_HEADER_SIZE);
++		if (header.getUint32(0, true) === FULL_MAGIC) record.fill(0xFF);
++	}
++}
++
++// Grow the image to reach the area before writing, and leave the radio's own asset alone when this file has none.
++export function bootFullForWrite(file, { bootFull }) {
++	if (bootFullValid(bootFull)) {
++		file.ensure(BOOT_FULL_AREA[1]);
++		encodeBootFull(file.bytes, bootFull);
++	} else if (bootFull === null && file.bytes.length >= BOOT_FULL_AREA[1]) {
++		encodeBootFull(file.bytes, null);
++	}
++}
+--- a/site/static/js/codeplug/transport.js
++++ b/site/static/js/codeplug/transport.js
+@@ -19,7 +19,7 @@
+ import { FastLink, FastError, BLOCK, REASON } from "./fastlink.js";
+ import { note } from "../diag.js";
+ 
+-import { BOOT_COLOR_AREA } from "./bootimage.js";
++import { BOOT_COLOR_AREA, BOOT_FULL_AREA } from "./bootimage.js";
+ 
+ export class TransportError extends Error {
+ 	constructor(code, params = {}) {
+@@ -194,7 +194,7 @@
+ 	}
+ 
+ 	get regions() {
+-		return this.colorSplash ? [...EDITOR_REGIONS, BOOT_COLOR_AREA] : EDITOR_REGIONS;
++		return this.colorSplash ? [...EDITOR_REGIONS, BOOT_COLOR_AREA, BOOT_FULL_AREA] : EDITOR_REGIONS;
+ 	}
+ 
+ 	// The codeplug's regions read into a fresh image (the rest erased); with iddb, the whole ID database too. cache: an
+--- a/site/static/js/codeplug/records.js
++++ b/site/static/js/codeplug/records.js
+@@ -10,7 +10,7 @@
+ 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
+ } from "./fields.js";
+ import { decodeArea, getKey, getValue, KEYS } from "./kv.js";
+-import { BOOT_IMAGE_KEY, bootImageValid, decodeBootColor } from "./bootimage.js";
++import { BOOT_IMAGE_KEY, bootImageValid, decodeBootColor, decodeBootFull } from "./bootimage.js";
+ 
+ export const LIMITS = {
+ 	channels: 1024, zones: 68, zoneChannels: 80, contacts: 1024, rxLists: 76, rxListContacts: 64, baseListContacts: 32,
+@@ -383,6 +383,7 @@
+ 	const kv = decodeArea(b).entries;
+ 	const bootImage = getValue(kv, BOOT_IMAGE_KEY);
+ 	const bootColor = decodeBootColor(b, bootImage);
++	const bootFull = decodeBootFull(b);
+ 	return {
+ 		radioName: getName(g, 0, 8),
+ 		dmrId: getBcdId(g, 8),
+@@ -392,6 +393,7 @@
+ 		bootLine2: getName(b, BOOT_TEXT + 16, 16),
+ 		...(bootImageValid(bootImage) ? { bootImage } : {}),
+ 		...(bootColor ? { bootColor } : {}),
++		...(bootFull ? { bootFull } : {}),
+ 		...Object.fromEntries(KEYS.map((row) => [row.name, getKey(kv, row)])),
+ 	};
+ }
+--- a/site/static/js/codeplug/model.js
++++ b/site/static/js/codeplug/model.js
+@@ -19,7 +19,7 @@
+ import { decodeArea, keyValid, KEYS } from "./kv.js";
+ import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js";
+ 
+-import { encodeBootColor } from "./bootimage.js";
++import { BOOT_FULL_AREA, encodeBootColor, encodeBootFull } from "./bootimage.js";
+ 
+ const REFS = ["contact", "rxList", "aprs"];
+ 
+@@ -239,6 +239,11 @@
+ 	// the modes' records after the records they name (channel-modes.md 2.4: the record first, then its tag)
+ 	encodeModes(m, b, () => channelNames(m.base.bytes));
+ 	encodeBootColor(b, m.general.bootColor, m.general.bootImage);
++	// the full-panel splash sits past the codeplug's span, so the image grows to hold it
++	if (m.general.bootFull) {
++		img.ensure(BOOT_FULL_AREA[1]);
++		encodeBootFull(img.bytes, m.general.bootFull);
++	}
+ 	fixLucz(b, m);
+ 	return img;
+ }
+--- a/site/static/js/editor/app.js
++++ b/site/static/js/editor/app.js
+@@ -11,7 +11,10 @@
+ import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js";
+ import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js";
+ import { LIMITS, decodeGeneral } from "../codeplug/records.js";
+-import { BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite } from "../codeplug/bootimage.js";
++import {
++	BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite,
++	BOOT_FULL_W, BOOT_FULL_H, packBootFull, bootFullForWrite,
++} from "../codeplug/bootimage.js";
+ import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js";
+ import { FastError } from "../codeplug/fastlink.js";
+ import { areaForWrite, KEYS } from "../codeplug/kv.js";
+@@ -387,8 +390,8 @@
+ function bootImageField(g) {
+ 	const current = S.model;
+ 	const err = h("span", { class: "small ed-err", "aria-live": "polite" });
+-	const setImage = (bootImage, bootColor) => change(t("editor.undo.edit"), () => {
+-		S.model.general = { ...S.model.general, bootImage, bootColor };
++	const setImage = (bootImage, bootColor, bootFull) => change(t("editor.undo.edit"), () => {
++		S.model.general = { ...S.model.general, bootImage, bootColor, bootFull };
+ 	});
+ 	const input = h("input", { id: "g-boot-image", type: "file", accept: "image/png,image/jpeg,image/webp" });
+ 	input.addEventListener("change", async () => {
+@@ -397,17 +400,20 @@
+ 		try {
+ 			const image = await createImageBitmap(file);
+ 			try {
+-				const fit = (edge) => {
+-					const canvas = h("canvas", { width: edge, height: edge });
++				// The picture keeps its shape, centered on the panel it is for
++				const fitTo = (width, height) => {
++					const canvas = h("canvas", { width, height });
+ 					const ctx = canvas.getContext("2d");
+-					const scale = edge / Math.max(image.width, image.height);
++					const scale = Math.min(width / image.width, height / image.height);
+ 					const w = Math.max(1, Math.round(image.width * scale));
+ 					const hgt = Math.max(1, Math.round(image.height * scale));
+-					ctx.drawImage(image, Math.floor((edge - w) / 2), Math.floor((edge - hgt) / 2), w, hgt);
+-					return ctx.getImageData(0, 0, edge, edge).data;
++					ctx.drawImage(image, Math.floor((width - w) / 2), Math.floor((height - hgt) / 2), w, hgt);
++					return ctx.getImageData(0, 0, width, height).data;
+ 				};
++				const fit = (edge) => fitTo(edge, edge);
+ 				if (S.model === current && input.files[0] === file)
+-					setImage(packBootImage(fit(BOOT_IMAGE_EDGE)), packBootColor(fit(BOOT_COLOR_EDGE)));
++					setImage(packBootImage(fit(BOOT_IMAGE_EDGE)), packBootColor(fit(BOOT_COLOR_EDGE)),
++						packBootFull(fitTo(BOOT_FULL_W, BOOT_FULL_H)));
+ 			} finally {
+ 				image.close();
+ 			}
+@@ -417,7 +423,7 @@
+ 		}
+ 	});
+ 	return h("div", { class: "form-row" }, h("label", { for: "g-boot-image" }, t("editor.general.boot_image")),
+-		input, g.bootImage ? button(t("editor.general.boot_image_reset"), () => setImage(null, null), { quiet: true }) : null,
++		input, g.bootImage ? button(t("editor.general.boot_image_reset"), () => setImage(null, null, null), { quiet: true }) : null,
+ 		h("span", { class: "small muted" }, t("editor.general.boot_image_help")), err);
+ }
+ 
+@@ -964,6 +970,7 @@
+ 			areaForWrite(file.bytes, c.image.bytes, S.model.base?.bytes);
+ 		}
+ 		if (c.transport.colorSplash) bootColorForWrite(file.bytes, c.image.bytes, S.model.base?.bytes, S.model.general, !S.fromRadio);
++		if (c.transport.colorSplash) bootFullForWrite(file, S.model.general);
+ 		const kept = keepIdentity(file, c.image);
+ 		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
+ 		const plans = { file: await c.transport.plan(file, c.image, { iddb }) };
+--- a/site/static/js/editor/files.js
++++ b/site/static/js/editor/files.js
+@@ -6,6 +6,7 @@
+ // converted, or reported as foreign.
+ 
+ import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js";
++import { BOOT_FULL_AREA, decodeBootFull } from "../codeplug/bootimage.js";
+ import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js";
+ import { openBundle, bundleFolder } from "../flasher/backup.js";
+ import { unzip } from "../flasher/zip.js";
+@@ -177,7 +178,9 @@
+ 		img = image.clone();
+ 		convert(img, "N", { end });
+ 	}
+-	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes)));
++	// the full-panel startup image sits past the span, so a file that carries one keeps it
++	const full = decodeBootFull(img.bytes) ? BOOT_FULL_AREA[1] : 0;
++	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes), full));
+ }
+ 
+ export { recordSize };
+--- a/site/tests/bootimage.test.mjs
++++ b/site/tests/bootimage.test.mjs
+@@ -3,6 +3,7 @@
+ import assert from "node:assert/strict";
+ import { test } from "node:test";
+ import { BOOT_IMAGE_EDGE, BOOT_IMAGE_KEY, packBootImage, BOOT_COLOR_EDGE, BOOT_COLOR_AREA, packBootColor, bootColorPalette, bootColorIndex, bootColorForWrite } from "../static/js/codeplug/bootimage.js";
++import { BOOT_FULL_AREA, BOOT_FULL_PAYLOAD, packBootFull, decodeBootFull, bootFullForWrite } from "../static/js/codeplug/bootimage.js";
+ import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
+ import { CpsSerial } from "../static/js/codeplug/transport.js";
+ import { decode, empty, encode } from "../static/js/codeplug/model.js";
+@@ -127,3 +128,38 @@
+ 	assert.equal(decode(reset).general.bootColor, undefined);
+ 	assert.ok(reset.bytes.subarray(...BOOT_COLOR_AREA).every((v) => v === 0xFF));
+ });
++
++function testFull() {
++	const pixels = new Uint8ClampedArray(240 * 320 * 4);
++	const colors = Array.from({ length: 256 }, (_, i) => [i & 3 ? 255 : 0, i & 12 ? 255 : 0, (i >> 4) * 17]);
++	for (let i = 0; i < 240 * 320; i++) pixels.set([...colors[i & 255], 255], i * 4);
++	return packBootFull(pixels);
++}
++
++test("the full-panel image carries 256 colors past the codeplug span", () => {
++	const model = empty();
++	model.general.bootFull = testFull();
++	assert.equal(model.general.bootFull.length, BOOT_FULL_PAYLOAD);
++	const image = encode(model);
++	assert.ok(image.bytes.length >= BOOT_FULL_AREA[1]);
++	assert.deepEqual(decodeBootFull(image.bytes), model.general.bootFull);
++	assert.deepEqual(decode(image).general.bootFull, model.general.bootFull);
++	// one flipped byte in the payload fails the CRC and the record is ignored
++	image.bytes[BOOT_FULL_AREA[1] - 1] ^= 1;
++	assert.equal(decodeBootFull(image.bytes), undefined);
++});
++
++test("the full-panel image writes through and an explicit reset clears it", () => {
++	const radio = empty();
++	radio.general.bootFull = testFull();
++	const file = empty().base;
++	bootFullForWrite(file, { bootFull: radio.general.bootFull });
++	assert.deepEqual(decodeBootFull(file.bytes), radio.general.bootFull);
++	bootFullForWrite(file, { bootFull: null });
++	assert.equal(decodeBootFull(file.bytes), undefined);
++	assert.ok(file.bytes.subarray(...BOOT_FULL_AREA).every((v) => v === 0xFF));
++	// a file that never carried one keeps the radio's asset untouched
++	const plain = empty().base;
++	bootFullForWrite(plain, { bootFull: undefined });
++	assert.equal(decodeBootFull(plain.bytes), undefined);
++});
+--- a/docs/spec/codeplug-settings.md
++++ b/docs/spec/codeplug-settings.md
+@@ -381,3 +381,16 @@
+ The radio uses the legacy image if either CRC fails, including after a partial
+ write or a legacy CPS change. The CPS transfers the color record only when the
+ radio advertises `SPLASH_COLOR`. Full CPS file exports include both records.
++
++The same radios carry a full-panel splash for the whole display: 240 × 320 at
++8 bits a pixel, past the codeplug's span in the open-firmware flash image, at
++flash + `0x100000` (CPS offset `0x120000`). It does not fit the EEPROM image,
++which is 64 KB and already holds the codeplug. The record starts with `RFB2`,
++the width and height (little-endian 16-bit), and the CRC-32 of the payload. The
++payload is 256 little-endian RGB565 palette entries and one index byte a pixel,
++in row order: 77,324 bytes in all. The radio reads it a band of rows at a time
++and writes each band straight to the panel, insets included, so the picture
++covers the whole display. It uses the picture only when the magic, the panel's
++own width and height, and the CRC all match, and otherwise falls back to the
++`RFB1` record and then to the legacy image. The CPS sends this record only to a
++radio that advertises `SPLASH_COLOR`, and a file keeps it when it carries one.
