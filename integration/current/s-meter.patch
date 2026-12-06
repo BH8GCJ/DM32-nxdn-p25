@@ -1,0 +1,224 @@
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -538,6 +538,30 @@
+ 	return 0;
+ }
+ 
++// The reading as an S meter, the scale every operator's S report is on: S9 is -93 dBm, the IARU's reference for
++// VHF and UHF, a unit 6 dB below it (S1 -141), and above S9 the reading in 10 dB steps (S9+20). A radio with no
++// reading is S0, as many do. The bar beside it stays a relative strength: its scale predates the S reading.
++static const char *s_meter(int16_t dbm, char *buf, size_t len)
++{
++	sbuf_t b;
++	sb_init(&b, buf, len);
++	sb_chr(&b, 'S');
++	if (dbm >= 0) {		// no reading: the receiver has not measured anything
++		sb_u32(&b, 0, 1);
++	} else if (dbm >= -93) {
++		int over = dbm + 93;
++		sb_u32(&b, 9, 1);
++		if (over >= 10) {
++			sb_chr(&b, '+');
++			sb_u32(&b, (uint32_t)(over / 10 * 10), 1);
++		}
++	} else {
++		int unit = (-93 - dbm) / 6;
++		sb_u32(&b, (uint32_t)(unit >= 9 ? 0 : 9 - unit), 1);
++	}
++	return buf;
++}
++
+ /* Factory-inspired antenna and rising bars: existing footprint and thresholds.
+  * Zero denotes unavailable RSSI in the graph. */
+ static __attribute__((noinline)) void factory_signal(int x, int y, int w, int h,
+@@ -2964,11 +2988,9 @@
+ 	}
+ 	if (y + L->small->h <= L->hint_y) {
+ 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
+-		sb_init(&b, buf, sizeof buf);
+-		sb_i32(&b, dbm);
+-		sb_str(&b, " dBm");
+-		int tw = gfx_text_width(L->small, buf);
+-		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
++		const char *sig = s_meter(dbm, buf, sizeof buf);
++		int tw = gfx_text_width(L->small, sig);
++		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
+ 		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm);
+ 
+ 		y += L->small->h + 2;
+@@ -3314,11 +3336,9 @@
+ 	if (t->extra[0] != '\0' && y + L->small->h <= L->hint_y)
+ 		y = call_line(L->small, y, t->extra, ui_col.fg);
+ 	if (y + L->small->h <= L->hint_y) {
+-		sb_init(&b, buf, sizeof buf);
+-		sb_i32(&b, v->rssi_dbm);
+-		sb_str(&b, " dBm");
+-		int tw = gfx_text_width(L->small, buf);
+-		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
++		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
++		int tw = gfx_text_width(L->small, sig);
++		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
+ 		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, v->rssi_dbm);
+ 		y += L->small->h + 2;
+ 	}
+@@ -3392,10 +3412,9 @@
+ 				break;
+ 		}
+ #endif
+-		sb_i32(&b, v->rssi_dbm);
+-		sb_str(&b, " dBm");
+-		int tw = gfx_text_width(big, buf);
+-		gfx_text(big, w - tw, y, buf, ui_col.fg);
++		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
++		int tw = gfx_text_width(big, sig);
++		gfx_text(big, w - tw, y, sig, ui_col.fg);
+ 		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
+ 		if (!two)
+ 			break;
+@@ -3838,11 +3857,9 @@
+ 	sb_str(&b, (v->ysf.flags & RADIO_YSF_NARROW) ? " 6.25k" : " 12.5k");
+ 	y = call_line(L->small, y, buf, ui_col.dim) + 2;
+ 	if (rx && y + L->small->h <= L->hint_y) {
+-		sb_init(&b, buf, sizeof buf);
+-		sb_i32(&b, v->rssi_dbm);
+-		sb_str(&b, " dBm");
+-		int tw = gfx_text_width(L->small, buf);
+-		gfx_text(L->small, w - tw, y, buf, ui_col.fg);
++		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
++		int tw = gfx_text_width(L->small, sig);
++		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
+ 		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, v->rssi_dbm);
+ 		y += L->small->h + 2;
+ 		if (v->ysf.dest[0]) {
+@@ -4301,12 +4318,10 @@
+     }
+     y = next;
+     // Always reserve signal and power/air fields, not just after a decoded frame.
+-    sb_init(&b, buf, sizeof buf);
+     int16_t dbm = receiving ? v->rssi_dbm : 0;
+-    if (dbm) { sb_i32(&b, dbm); sb_str(&b, " dBm"); }
+-    else sb_str(&b, "S0");
++    const char *sig = s_meter(dbm, buf, sizeof buf);
+     int tw = gfx_text_width(sm, buf);
+-    gfx_text(sm, w - tw, y, buf, ui_col.fg);
++    gfx_text(sm, w - tw, y, sig, ui_col.fg);
+     draw_meter(0, y + sm->h / 4, w - tw - sm->w, sm->h / 2, dbm ? dbm : -140);
+     y += sm->h + 3;
+     sb_init(&b, buf, sizeof buf); sb_str(&b, mode_word(v)); sb_str(&b, "  ");
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -92,7 +92,7 @@
+ 	{ "YSF call ended", "dlmode:ysf ysfrx:K1ABC", "ysfrxend", "screen=home", 0, false },
+ 	// Every digital mode opens the call page DMR has: who calls, where it goes, the signal
+ 	{ "YSF call page: the caller, the DG-ID and the signal", "dlmode:ysf", "ysfrx:K1ABC",
+-	  "screen=home shows=K1ABC shows=DG-ID shows=dBm", 0, false },
++	  "screen=home shows=K1ABC shows=DG-ID shows=S9", 0, false },
+ #if CONFIG_DSTAR
+ 	{ "D-STAR call page: the caller and the text it carries", "dstar dlmode:dstar",
+ 	  "dstarmessage:HELLO_THERE", "screen=home shows=N0CALL shows=HELLO_THERE", 0, false },
+@@ -150,7 +150,7 @@
+ 	  false },
+ 	{ "P25 home: another talk group", "dlmode:p25", "p25rx:3101234,7,o", "shows=Other_TG:_not_played", 0, false },
+ 	{ "NXDN call page: the caller and the target", "dlmode:nxdn", "nxdnrx:15,3100",
+-	  "screen=home shows=ID_15 shows=TG_3100 shows=dBm", 0, false },
++	  "screen=home shows=ID_15 shows=TG_3100 shows=S9", 0, false },
+ #if CONFIG_M17
+ 	{ "M17 call page: the caller, the CAN and the target", "dlmode:m17", "m17rx:N0CALL,M17TEST,5",
+ 	  "screen=home shows=N0CALL shows=CAN_5 shows=M17TEST", 0, false },
+@@ -782,7 +782,7 @@
+ 	// The ID heard on an FM channel that decodes MDC-1200, as a P25 channel's last caller
+ 	{ "1 MDC-1200: the last ID heard and how long ago", "mdc:idle", "", "shows=Last_ID_0644 shows=s_ago", 0, false },
+ 	// (under the meter where the activity area has two lines; the smallest displays show the meter alone)
+-	{ "1 MDC-1200: receiving, the last ID line gives way", "mdc:rx", "", "shows=-82_dBm hides=Last_ID", 0, false },
++	{ "1 MDC-1200: receiving, the last ID line gives way", "mdc:rx", "", "shows=S9+10 hides=Last_ID", 0, false },
+ 	{ "1 MDC-1200: nothing heard yet", "mdc:quiet", "", "hides=Last_ID hides=0644", 0, false },
+ #endif
+ 	{ "E time-out in steps of 15", "ok 5 ok down down down down down down down down down down down down down down down "
+@@ -2691,7 +2691,7 @@
+             if (m != 0) {
+                 const char *ends[] = {"", "p25rxend", "fmrxend", "ysfrxend", "m17rxend", "dstarrxend"};
+                 const char *callers[] = {"", "3101234", "15", "K1ABC", "N0CALL", "N0CALL"};
+-                snprintf(cmd, sizeof cmd, "rssi:-84 expect:shows=-84 expect:shows=dBm %s expect:shows=Last_heard expect:shows=%s", ends[m], callers[m]);
++                snprintf(cmd, sizeof cmd, "rssi:-84 expect:shows=S9 %s expect:shows=Last_heard expect:shows=%s", ends[m], callers[m]);
+                 if (!sim_run(cmd, err, sizeof err) || sim_layout_issues(issues, 1)) { printf("FAIL Classic signal/history %s %s: %s\n", sizes[g], modes[m].mode, err); fails++; }
+                 else printf("# PASS Classic signal/history %s %s\n", sizes[g], modes[m].mode);
+             }
+@@ -2785,6 +2785,7 @@
+                 } else {
+                     printf("# Factory Classic hub navigation/layout passed [%s]\n", sizes[i]);
+                     static const char *const samples[] = { "rssi:-125", "rssi:-118", "rssi:-108", "rssi:-98", "rssi:-88", "rssi:-60", "rssi:0" };
++                    static const char *const readings[] = { "S4", "S5", "S7", "S9", "S9", "S9+30", "S0" };	// the same samples as the S meter reads them
+                     if (!sim_run("rx:9991234,201,g", err, sizeof err)) { fails++; continue; }
+                     for (unsigned j = 0; j < sizeof samples / sizeof samples[0]; ++j) {
+                         if (!sim_run(samples[j], err, sizeof err) || sim_layout_issues(issues, 1) != 0) {
+@@ -2795,7 +2796,7 @@
+                     if (!sim_run("rxend dlmode:fm expect:shows=S0 expect:shows=TX expect:shows=RX expect:shows=SQ fmrx wait:500", err, sizeof err)) { fails++; continue; }
+                     for (unsigned j = 0; j < sizeof samples / sizeof samples[0]; ++j) {
+                         char cmd[96];
+-                        snprintf(cmd, sizeof cmd, "wait:100 expect:shows=%s", j == 6 ? "S0" : samples[j]+5);
++                        snprintf(cmd, sizeof cmd, "wait:100 expect:shows=%s", readings[j]);
+                         if (!sim_run(samples[j], err, sizeof err)) { fails++; continue; }
+                         ui_dirty();
+                         if (!sim_run(cmd, err, sizeof err) || sim_layout_issues(issues, 1) != 0) {
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -86,7 +86,10 @@
+   a digit; OK or # tunes the selected pane.
+ - A call being heard opens the call page on every digital mode, DMR, P25, NXDN, YSF, M17 and D-STAR: the caller
+   large, the destination as its title (for example, "TG 91", "Private to you" or "Private to Joe Smith"), the
+-  destination and the mode's own detail, then the signal. A talker alias takes two lines when it needs them. DMR
++  destination and the mode's own detail, then the signal as an S reading, `S9` or `S9+20`, and `S0` when the
++  receiver has no reading. S9 is −93 dBm, the IARU's reference for VHF and UHF, a unit 6 dB below it (S1 −141),
++  and above S9 the reading in 10 dB steps. The bar beside it is the relative strength the meter always drew, not
++  a second scale: its segments stay at −120 through −60 dBm. A talker alias takes two lines when it needs them. DMR
+   adds its receive frequency and the calls heard on the channel; the others show what their mode carries, as the
+   DG-ID of a YSF call, the CAN of an M17 call and the text of a D-STAR call. Digital monitor keeps the strip
+   instead, because it shows every call that passes and the access code it heard.
+--- a/docs/user/06-home-screen.md
++++ b/docs/user/06-home-screen.md
+@@ -60,7 +60,11 @@
+ - the DMR ID and the timeslot;
+ - the talker alias as it arrives, unless **Settings > Talk & listen > Show talker alias** is off;
+ - the talkgroup, or "Private to you";
+-- the signal strength (in DMR, the peak of the last 120 ms, so the empty timeslot doesn't show as a drop).
++- the signal as an S reading, `S7`, `S9+20`, or `S0` when the receiver has no reading, with the bar beside it;
++  in DMR the reading is the peak of the last 120 ms, so the empty timeslot doesn't show as a drop.
++
++S9 is −93 dBm, each unit below it is 6 dB, and above S9 the reading is in 10 dB steps. The radio's own
++calibration is rough, so a strong station can read higher than your handheld's meter for the same signal.
+ 
+ <img src="../ux/screens/160x120i5/rx_group.png" width="200" alt="Receiving a group call">
+ <img src="../ux/screens/160x120i5/rx_private.png" width="200" alt="Receiving a private call">
+--- a/docs/user/22-glossary.md
++++ b/docs/user/22-glossary.md
+@@ -43,8 +43,9 @@
+ | <a id="t-led"></a>LED | Light-emitting diode: the radio's status light. |
+ | <a id="t-nmea"></a>NMEA | The text format GPS receivers use to report position and time. |
+ | <a id="t-rf"></a>RF | Radio frequency: the signal in the air, as opposed to audio or data inside the radio. |
+-| <a id="t-rssi"></a>RSSI | Received signal strength indicator: how strong the received signal is, in dBm. |
++| <a id="t-rssi"></a>RSSI | Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading. |
+ | <a id="t-rx"></a>RX | Receive. |
++| <a id="t-s-meter"></a>S meter | The strength scale radios report a signal on: S9 is −93 dBm on VHF and UHF, each unit below it 6 dB, and above S9 the reading in 10 dB steps, as S9+20. The bar beside the reading is a relative strength, not a second scale. |
+ | <a id="t-sfr"></a>SFR | Single frequency repeater. It repeats a call from one timeslot on the other timeslot of the same frequency. In MMDVM SFR the hotspot repeats, turned on by its host. In standalone SFR a channel set up in the codeplug repeats on its own, or talks through one. [More](../spec/sfr.md) |
+ | <a id="t-split-duplex"></a>Split duplex | Transmitting on one frequency and receiving on another at the same time. Repeaters do, and so does the duplex hotspot setup. [More](../spec/split-duplex.md) |
+ | <a id="t-squelch"></a>Squelch | The level a received signal must exceed before the radio plays it. |
+--- a/docs/glossary.json
++++ b/docs/glossary.json
+@@ -430,7 +430,16 @@
+    "aliases": [],
+    "category": "RF and hardware",
+    "scope": "user",
+-   "definition": "Received signal strength indicator: how strong the received signal is, in dBm.",
++   "definition": "Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading.",
++   "link": "",
++   "preview": true
++  },
++  {
++   "term": "S meter",
++   "aliases": [],
++   "category": "RF and hardware",
++   "scope": "user",
++   "definition": "The strength scale radios report a signal on: S9 is −93 dBm on VHF and UHF, each unit below it 6 dB, and above S9 the reading in 10 dB steps, as S9+20. The bar beside the reading is a relative strength, not a second scale.",
+    "link": "",
+    "preview": true
+   },

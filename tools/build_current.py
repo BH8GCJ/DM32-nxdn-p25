@@ -408,6 +408,10 @@ def prepare(tree, dstar=False):
 	# icon), and Status LEDs gains Blink, both LEDs for 100 ms every 3 s, the update mode's yellow-green, so an idle
 	# radio is found in the dark. Its uiFlowTest flows and the core's LED check.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'battery-and-led.patch', cwd=tree)
+	# The received signal reads on the S meter's scale on Home and the call page (S9 -93 dBm, 6 dB a unit below, 10 dB
+	# steps above, S0 for no reading), the bar beside it the relative strength it always was; the tools that measure,
+	# the RSSI graph and the lists in the menus, keep dBm.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 's-meter.patch', cwd=tree)
 	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
 	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
 	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian
