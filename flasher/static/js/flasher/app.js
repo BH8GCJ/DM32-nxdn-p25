@@ -391,7 +391,10 @@ const backend = () => backendOf(S.radio);
 // A radio without a display: what the page tells the user to look at can't be its screen
 const noScreen = () => hasNoScreen(S.radio);
 
-const SYNCED_RELEASE_ROOT = "https://raw.githubusercontent.com/donttellmeimcute/dm32-web-cps-flasher/main/";
+// This fork publishes its own firmware, so the branch read ahead of the deployment is this repository's gh-pages, not
+// the upstream flasher's: that catalog's newer git_time won the choice below and offered upstream images, which carry
+// none of the fork's features.
+const SYNCED_RELEASE_ROOT = "https://raw.githubusercontent.com/BH8GCJ/DM32-nxdn-p25/gh-pages/flasher/";
 
 async function loadReleaseCatalog(fresh = false) {
 	// The sync workflow updates the Git branch before a Pages deployment can serve the same firmware files.
