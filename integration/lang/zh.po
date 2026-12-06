@@ -404,6 +404,36 @@ msgctxt "QUICK_TOAST_CANT_TX_THERE"
 msgid "Can't transmit there"
 msgstr "此处不可发射"
 
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_SEED_BAD"
+msgid "Seed: a number 1-32767"
+msgstr "种子：1-32767 的数字"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_HEX10"
+msgid "Key: 10 hex digits"
+msgstr "密钥：10 位十六进制"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_HEX32"
+msgid "Key: 32 hex digits"
+msgstr "密钥：32 位十六进制"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_HEX64"
+msgid "Key: 64 hex digits"
+msgstr "密钥：64 位十六进制"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_BUSY"
+msgid "Busy: try again"
+msgstr "忙：请重试"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_SAVED"
+msgid "Key saved: OK uses it"
+msgstr "密钥已保存：OK 使用"
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_NOT_IN_BUILD"
 msgid "Not in this build"
@@ -418,6 +448,11 @@ msgstr "色码：本版本无"
 msgctxt "CHAN_TOAST_NAC_REPEATER"
 msgid "F7F is for repeaters"
 msgstr "F7F 仅用于中继台"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_NEW"
+msgid "No key for it: * types one"
+msgstr "无密钥：* 输入一个"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_WHY_DSTAR_WIDTH_FIXED"
@@ -479,10 +514,10 @@ msgctxt "DENY_WHY_RX_ONLY"
 msgid "This channel is RX only"
 msgstr "本信道仅接收"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "CHAN_TOAST_NO_AES_KEY"
-msgid "Load AES-256 keys with the CPS"
-msgstr "请用 CPS 载入 AES-256 密钥"
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_KEY_EDIT"
+msgid "# type  0-9 ID  * key"
+msgstr "# 输入  0-9 ID  * 密钥"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_VFO_AUTO_MODE"
@@ -989,7 +1024,7 @@ msgctxt "APRS_TOAST_SENDING_POSITION"
 msgid "Sending position"
 msgstr "正在发送位置"
 
-#: core/ui/ui_aprs.c core/ui/ui_screens.c
+#: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_SET_CALLSIGN_FIRST"
 msgid "Set your callsign first"
 msgstr "请先设置呼号"
@@ -1249,7 +1284,7 @@ msgctxt "DSTAR_RX_DISTANCE"
 msgid "Distance"
 msgstr "距离"
 
-#: core/ui/ui_dstar.c core/ui/ui_menus.c
+#: core/ui/ui_dstar.c core/ui/ui_screens.c
 msgctxt "DSTAR_RX_TITLE"
 msgid "D-STAR RX"
 msgstr "D-STAR 接收"
@@ -2365,6 +2400,11 @@ msgid "Satellite"
 msgstr "卫星"
 
 #: core/ui/ui_menus.c
+msgctxt "LABEL_KEY"
+msgid "Key"
+msgstr "密钥"
+
+#: core/ui/ui_menus.c
 msgctxt "SATELLITE_TLE_TITLE_LINE1_UPPER"
 msgid "1 ABC"
 msgstr "1 ABC"
@@ -2773,6 +2813,11 @@ msgstr "先保存：长按 OK"
 msgctxt "WHY_BROADCAST_RX_ONLY"
 msgid "Broadcast: receive only"
 msgstr "广播：仅接收"
+
+#: core/ui/ui_menus.c
+msgctxt "CHAN_TOAST_NO_AES_KEY"
+msgid "Load AES-256 keys with the CPS"
+msgstr "请用 CPS 载入 AES-256 密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_TONES_NOT_IN_BUILD"
@@ -4610,6 +4655,11 @@ msgid "Digital RX level"
 msgstr "数字接收音量"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SCAN_AMBER"
+msgid "Scan amber"
+msgstr "扫描提示"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BATTERY_ICON"
 msgid "Icon"
 msgstr "图标"
@@ -4620,14 +4670,19 @@ msgid "Percentage"
 msgstr "百分比"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_VALUE_LED_BLINK"
-msgid "Blink"
-msgstr "闪灯"
+msgctxt "SET_VALUE_BATTERY_BOTH"
+msgid "Icon and percentage"
+msgstr "图标和百分比"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_VALUE_SCAN_AMBER"
-msgid "Scan amber"
-msgstr "扫描提示"
+msgctxt "SET_VALUE_SIG_S"
+msgid "S meter"
+msgstr "S 表"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SIG_DBM"
+msgid "dBm"
+msgstr "dBm"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BRIGHTNESS"
@@ -4705,9 +4760,24 @@ msgid "Battery"
 msgstr "电池"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SIG_READING"
+msgid "Signal"
+msgstr "信号"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_STATUS_LEDS"
 msgid "Status LEDs"
 msgstr "状态 LED"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_LED_BLINK"
+msgid "Idle blink"
+msgstr "空闲闪灯"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_LED_BRIGHTNESS"
+msgid "LED brightness"
+msgstr "LED 亮度"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOME_ZONE"
@@ -5965,6 +6035,11 @@ msgid "Pick a user channel to talk"
 msgstr "请选用户信道通话"
 
 #: core/ui/ui_screens.c
+msgctxt "DENY_FIX_CALLSIGN_RADIO_NAME"
+msgid "{Settings > My radio > Radio name|Set Radio name}"
+msgstr "{设置 > 我的电台 > 电台名称|设置电台名称}"
+
+#: core/ui/ui_screens.c
 msgctxt "DENY_FIX_END_BENCH_ON_PC"
 msgid "End the bench on the PC"
 msgstr "在电脑上结束测试台"
@@ -6468,6 +6543,11 @@ msgstr "发射亚音"
 msgctxt "QUICK_LABEL_TONE_RX"
 msgid "Tone RX"
 msgstr "接收亚音"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_VALUE_KEY_NEW"
+msgid "{ new: *| *}"
+msgstr "{ 新建: *| *}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_VALUE_COPY"

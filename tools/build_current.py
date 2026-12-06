@@ -412,6 +412,14 @@ def prepare(tree, dstar=False):
 	# steps above, S0 for no reading), the bar beside it the relative strength it always was; the tools that measure,
 	# the RSSI graph and the lists in the menus, keep dBm.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 's-meter.patch', cwd=tree)
+	# The reading is a setting of its own (S meter or dBm), the battery shows the icon, the figure or both, and the
+	# meter's nine segments leave the reading its room: the S report tops out at S9+40 whatever the receiver pins at.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'signal-reading.patch', cwd=tree)
+	# The idle heartbeat is a switch of its own, not a fourth Status LEDs value, and the LEDs dim to Low, Medium, High
+	# or Maximum through a software duty cycle in the platform (their pins have no PWM channel): the core hands the
+	# board one brightness, and a board without hal_power_t.led_brightness keeps them at full.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'led-blink-brightness.patch',
+	    cwd=tree)
 	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
 	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
 	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian
