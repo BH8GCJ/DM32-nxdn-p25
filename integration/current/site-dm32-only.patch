@@ -1,0 +1,120 @@
+--- a/site/build.py
++++ b/site/build.py
+@@ -33,6 +33,8 @@
+ 	ap.add_argument("--ref", default=None, help="branch or tag those links point at (default: main)")
+ 	ap.add_argument("--firmware", help="a directory of release images and manifests (tools/release.py --out)")
+ 	ap.add_argument("--beta", default="", help="a pre-release newer than those images, offered as an opt-in version link")
++	ap.add_argument("--board", action="append", default=None,
++			help="only these board ids (default: every board in the registry)")
+ 	ap.add_argument("--strict", action="store_true", help="exit 1 when the build warns")
+ 	ap.add_argument("--serve", action="store_true", help="serve the result on localhost")
+ 	ap.add_argument("--port", type=int, default=8000)
+@@ -44,7 +46,8 @@
+ 		      "  uv run --no-project --with-requirements site/requirements.txt python3 site/build.py", file=sys.stderr)
+ 		return 2
+ 	from rfoundrysite.build import Site
+-	site = Site(args.out, args.repo_url, args.ref or "main", firmware=args.firmware, beta=args.beta)
++	site = Site(args.out, args.repo_url, args.ref or "main", firmware=args.firmware, beta=args.beta,
++		    boards=args.board)
+ 	try:
+ 		warnings = site.build()
+ 	except repo.SourceError as e:
+--- a/site/rfoundrysite/build.py
++++ b/site/rfoundrysite/build.py
+@@ -47,8 +47,9 @@
+ 
+ # feature-matrix.md groups of developer tools that never ship in a release: not on the visitor pages
+ BENCH_ONLY = {"Bench"}
+-# the production address: link previews need absolute URLs (og:url, og:image)
+-SITE_URL = "https://radiofoundry.org/"
++# the production address: link previews need absolute URLs (og:url, og:image). A fork publishes under its own
++# address, so RFOUNDRY_SITE_URL overrides it
++SITE_URL = os.environ.get("RFOUNDRY_SITE_URL", "https://radiofoundry.org/").rstrip("/") + "/"
+ # where users help each other: the footer and every failure message link it, next to the GitHub issues
+ COMMUNITY_URL = "https://www.facebook.com/groups/radiofoundry/"
+ BOARD_ORDER = {"supported": 0, "testing": 1, "in_progress": 2, "planned": 3}
+@@ -57,8 +58,11 @@
+ 
+ 
+ class Site:
+-	def __init__(self, out, repo_url, ref, firmware=None, strict=False, log=print, beta="", i18n_dir=None):
++	def __init__(self, out, repo_url, ref, firmware=None, strict=False, log=print, beta="", i18n_dir=None,
++		     boards=None):
+ 		self.out = out
++		# a site for one radio: the boards it lists, or None for every board
++		self.only_boards = set(boards) if boards else None
+ 		self.repo_url = repo_url.rstrip("/")
+ 		self.ref = ref
+ 		self.firmware = firmware
+@@ -107,11 +111,17 @@
+ 	# data
+ 
+ 	def load(self):
+-		self.features = repo.features()
+-		self.fmap = {f["name"]: f for f in self.features}
+ 		self.variants = repo.variants()
+ 		vids = [v["id"] for v in self.variants]
+-		self.boards, self.planned = repo.boards(list(self.fmap), vids)
++		self.boards, self.planned = repo.boards(repo.feature_names(), vids)
++		columns = None
++		if self.only_boards is not None:
++			self.boards = [b for b in self.boards if b["id"] in self.only_boards]
++			self.planned = [p for p in self.planned if p.get("id") in self.only_boards]
++			# the feature matrix's columns are radio names, not board ids
++			columns = {b["model"] for b in self.boards}
++		self.features = repo.features(columns)
++		self.fmap = {f["name"]: f for f in self.features}
+ 		# board.toml order: the first is the home page's radio
+ 		self.boards.sort(key=lambda b: (BOARD_ORDER[b["status"]], b["order"]))
+ 		self.flash = repo.flash_boards()
+--- a/site/rfoundrysite/repo.py
++++ b/site/rfoundrysite/repo.py
+@@ -95,10 +95,16 @@
+ 	m = re.search(r"^FEATURES\s*:=\s*((?:.*\\\n)*.*)$", text, re.M)
+ 	if not m:
+ 		raise SourceError("config/features.mk: no FEATURES list")
+-	return m.group(1).replace("\\\n", " ").split()
++	names = m.group(1).replace("\\\n", " ").split()
++	# A fork's later switches arrive as FEATURES += lines; they belong to the list too
++	for extra in re.findall(r"^FEATURES\s*\+=\s*((?:.*\\\n)*.*)$", text, re.M):
++		for name in extra.replace("\\\n", " ").split():
++			if name not in names:
++				names.append(name)
++	return names
+ 
+ 
+-def features():
++def features(only=None):
+ 	"""Every switch in config/features.mk, in its order: name, help text (the comment above it), default expression,
+ 	what it needs (from the dependency checks), and the feature matrix's group, title, sizes and notes."""
+ 	text = read("config/features.mk")
+@@ -121,7 +127,7 @@
+ 	for name, needs in dependencies(text).items():
+ 		if name in out:
+ 			out[name]["needs"] = needs
+-	matrix = feature_matrix()
++	matrix = feature_matrix(only)
+ 	for name, f in out.items():
+ 		f.setdefault("needs", {"all": [], "any": []})
+ 		f.update(matrix.get(name, {}))
+@@ -149,15 +155,17 @@
+ 	return deps
+ 
+ 
+-def feature_matrix():
+-	"""{switch: {group, title, bytes: {radio column: text}, notes}} from docs/feature-matrix.md."""
++def feature_matrix(only=None):
++	"""{switch: {group, title, bytes: {radio column: text}, notes}} from docs/feature-matrix.md. only: the radio
++	columns a one-radio site keeps, or None for every column."""
+ 	out = {}
+ 	for heading, head, rows in md_tables(read("docs/feature-matrix.md")):
+ 		if "Switch" not in head:
+ 			continue
+ 		si, ti = head.index("Switch"), head.index("Feature")
+ 		ni = head.index("Notes") if "Notes" in head else None
+-		size_cols = [(i, h[len("Bytes "):]) for i, h in enumerate(head) if h.startswith("Bytes ")]
++		size_cols = [(i, h[len("Bytes "):]) for i, h in enumerate(head)
++			     if h.startswith("Bytes ") and (only is None or h[len("Bytes "):] in only)]
+ 		for r in rows:
+ 			if len(r) != len(head):
+ 				continue

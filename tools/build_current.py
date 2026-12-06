@@ -425,6 +425,10 @@ def prepare(tree, dstar=False):
 	# not crop it. The 128x128 16-color record stays as the fallback.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'splash-full-256.patch',
 	    cwd=tree)
+	# The site is published for the one radio this fork ships: site/build.py --board leaves the others out of the
+	# radio list, and RFOUNDRY_SITE_URL puts the fork's address in og:url and the hreflang links.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'site-dm32-only.patch',
+	    cwd=tree)
 	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
 	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
 	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian
