@@ -122,7 +122,7 @@
  "editor.general.section_modes": "各模式设置",
  "editor.general.boot_image": "开机图像",
  "editor.general.boot_image_reset": "还原默认开机图像",
- "editor.general.boot_image_help": "支持 PNG、JPEG 或 WebP。新固件支持 128×128、最多 16 色；旧固件仅支持四阶灰度。",
+ "editor.general.boot_image_help": "支持 PNG、JPEG 或 WebP。本固件把整块 240×320 屏幕画成 256 色；较早的固件退回 128×128、16 色，再早只有四阶灰度。",
  "editor.general.boot_image_error": "无法打开此图像。",
  "editor.general.boot_preview": "开机画面预览",
  "editor.general.boot_preview_photo": "出厂图片",
