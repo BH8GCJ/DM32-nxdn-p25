@@ -12,14 +12,14 @@
 
 import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER, CODEPLUG_SPAN } from "./image.js?v=2a70261a72";
 import { readHeader, extent, AREA1, AREA1_SIZE, AREA2 } from "./iddb.js?v=bd5b99bcd4";
-import { GENERAL, BOOT_TEXT } from "./records.js?v=38b9b4eb1c";
+import { GENERAL, BOOT_TEXT } from "./records.js?v=6c9e709f18";
 import { Link, probe, whyNoAnswer } from "../flasher/link.js?v=577aa8a177";
 import { crc32, sleep } from "../flasher/bytes.js?v=b13dcbcbc9";
 import { encodeBlock } from "../flasher/lz4.js?v=047bf2e6c1";
 import { FastLink, FastError, BLOCK, REASON } from "./fastlink.js?v=ff159c8412";
 import { note } from "../diag.js?v=9d12d6e6c4";
 
-import { BOOT_COLOR_AREA, BOOT_FULL_AREA } from "./bootimage.js?v=5bc081b434";
+import { BOOT_COLOR_AREA, BOOT_FULL_AREA } from "./bootimage.js?v=e7888a3895";
 
 export class TransportError extends Error {
 	constructor(code, params = {}) {

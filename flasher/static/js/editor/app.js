@@ -9,28 +9,28 @@ import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum,
 import { equal } from "../flasher/bytes.js?v=b13dcbcbc9";
 import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey, knownRadioPort } from "../flasher/link.js?v=577aa8a177";
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=2a70261a72";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=9f3891f7e2";
-import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=38b9b4eb1c";
+import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=a784746386";
+import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=6c9e709f18";
 import {
 	BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite,
 	BOOT_FULL_W, BOOT_FULL_H, packBootFull, bootFullForWrite,
-} from "../codeplug/bootimage.js?v=5bc081b434";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=77c6d684e8";
+} from "../codeplug/bootimage.js?v=e7888a3895";
+import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=360d58a8c9";
 import { FastError } from "../codeplug/fastlink.js?v=ff159c8412";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_STEPS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, recordValid, sameRecord } from "../codeplug/kv.js?v=070917c82c";
 import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js?v=0efd865d15";
 import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js?v=bd5b99bcd4";
-import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=d5e327a4a4";
+import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=400f839208";
 import { FakeCpsRadio } from "../codeplug/fakecps.js?v=351a084ef7";
 import { Grid } from "./grid.js?v=39ce096a2a";
 import { History } from "./undo.js?v=ead3e34739";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=acd097ec14";
-import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=c2beb4660e";
-import { drawBootPreview, BOOT_PREVIEW_WIDTH, BOOT_PREVIEW_HEIGHT } from "./bootpreview.js?v=852bcb3b56";
-import { syncModes, withoutSecrets, MODE_KEY } from "../codeplug/channelmodes.js?v=b2d3ca5f9c";
-import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=805dcbf600";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=3de6203717";
+import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=e26642d431";
+import { drawBootPreview, BOOT_PREVIEW_WIDTH, BOOT_PREVIEW_HEIGHT } from "./bootpreview.js?v=d2aeb049bb";
+import { syncModes, withoutSecrets, MODE_KEY } from "../codeplug/channelmodes.js?v=d127f6b21d";
+import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=04a9946d0b";
 import { extensions } from "./extensions.js?v=f1b127df20";
-import "./parts.js?v=61ea63e1ed";
+import "./parts.js?v=5d7f5d6f97";
 import * as diag from "../diag.js?v=9d12d6e6c4";
 import { initReporting, reportedLine } from "../report.js?v=24c7185bf3";
 import { updateFor } from "../flasher/version.js?v=74058fdb2b";
@@ -474,7 +474,8 @@ function radioTab() {
 	if (pctx) {
 		drawBootPreview(pctx, { line1: g.bootLine1 ?? "", line2: g.bootLine2 ?? "",
 			model: S.conn?.radio?.name ?? "DM-32UV", version: S.conn?.probe?.git ?? "",
-			photoLabel: t("editor.general.boot_preview_photo"), bootImage: g.bootImage, bootColor: g.bootColor });
+			photoLabel: t("editor.general.boot_preview_photo"), bootImage: g.bootImage, bootColor: g.bootColor,
+			bootFull: g.bootFull });
 	}
 	const modeRows = modeSettingsPart(api(), features());
 	const keyRows = keyringPart(api(), features());

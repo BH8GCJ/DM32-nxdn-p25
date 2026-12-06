@@ -20,7 +20,7 @@ import { overlapping as protectOverlap } from "./protect.js?v=1c1112e912";
 import { stockApplication } from "./stockfw.js?v=754a903463";
 import { CODEPLUG_SPAN } from "./backup.js?v=d002658dbe";
 import { TFTP_SIZE } from "../codeplug/image.js?v=2a70261a72";
-import { classify } from "../codeplug/detect.js?v=b6f5fd394c";
+import { classify } from "../codeplug/detect.js?v=4ecb254e91";
 
 export class RestoreError extends Error {}
 

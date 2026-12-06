@@ -13,13 +13,13 @@ import {
 	ZONE_BITMAP, ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, LIST_COUNTS, LISTS,
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
-} from "./records.js?v=38b9b4eb1c";
+} from "./records.js?v=6c9e709f18";
 import { parseTone } from "./fields.js?v=eae21ce810";
 import { readHeader } from "./iddb.js?v=bd5b99bcd4";
 import { decodeArea, keyValid, KEYS, RECORD_KEYS, recordValid } from "./kv.js?v=070917c82c";
-import { decodeModes, encodeModes, syncModes, setKind, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js?v=b2d3ca5f9c";
+import { decodeModes, encodeModes, syncModes, setKind, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js?v=d127f6b21d";
 
-import { BOOT_FULL_AREA, encodeBootColor, encodeBootFull } from "./bootimage.js?v=5bc081b434";
+import { BOOT_FULL_AREA, encodeBootColor, encodeBootFull } from "./bootimage.js?v=e7888a3895";
 
 const REFS = ["contact", "rxList", "aprs"];
 

@@ -200,6 +200,16 @@ export function bootFullValid(pixels) {
 	return pixels instanceof Uint8Array && pixels.length === BOOT_FULL_PAYLOAD;
 }
 
+// The palette of a packed full-panel image, one [r, g, b] per entry
+export function bootFullPalette(full) {
+	const view = new DataView(full.buffer, full.byteOffset, FULL_PALETTE_SIZE);
+	return Array.from({ length: BOOT_FULL_COLORS }, (_, i) => bootColorRgb(view.getUint16(i * 2, true)));
+}
+
+export function bootFullIndex(full, pixel) {
+	return full[FULL_PALETTE_SIZE + pixel];
+}
+
 export function packBootFull(rgba) {
 	const size = BOOT_FULL_W * BOOT_FULL_H;
 	if (rgba.length !== size * 4) throw new RangeError("Invalid image dimensions");

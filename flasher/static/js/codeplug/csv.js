@@ -7,9 +7,9 @@
 // {row, column, code, params}, and the page words them.
 
 import { parseFreq, parseTone, mhz } from "./fields.js?v=eae21ce810";
-import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf, FM_SQUELCH_OPEN } from "./records.js?v=38b9b4eb1c";
-import { newChannel, newContact, remove, assignNumbers, applyLowFm } from "./model.js?v=9f3891f7e2";
-import { setKind } from "./channelmodes.js?v=b2d3ca5f9c";
+import { LIMITS, POWER_NAMES, CALL_TYPES, validDtmf, FM_SQUELCH_OPEN } from "./records.js?v=6c9e709f18";
+import { newChannel, newContact, remove, assignNumbers, applyLowFm } from "./model.js?v=a784746386";
+import { setKind } from "./channelmodes.js?v=d127f6b21d";
 import { dstarCallValid } from "./mode_dstar.js";
 import { kindName } from "./modes.js?v=2420584094";
 import { callOk } from "./mode_m17.js?v=e54b64a875";

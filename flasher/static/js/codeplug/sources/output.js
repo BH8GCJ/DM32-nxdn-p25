@@ -5,8 +5,8 @@
 // the old one back.
 
 import * as iddb from "../iddb.js?v=bd5b99bcd4";
-import { LIMITS } from "../records.js?v=38b9b4eb1c";
-import { newContact } from "../model.js?v=9f3891f7e2";
+import { LIMITS } from "../records.js?v=6c9e709f18";
+import { newContact } from "../model.js?v=a784746386";
 import { format } from "./radioid.js?v=2aded2eb07";
 import { foldLetters } from "../fields.js?v=eae21ce810";
 

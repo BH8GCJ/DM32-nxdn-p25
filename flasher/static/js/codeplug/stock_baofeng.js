@@ -5,7 +5,7 @@
 // reads its records, and fills the editing model (model.js) from it as stock_tyt.js does, with the same note codes.
 
 import { getFreq } from "./fields.js?v=eae21ce810";
-import { DMR_PRIV, LIMITS, POWER_NAMES } from "./records.js?v=38b9b4eb1c";
+import { DMR_PRIV, LIMITS, POWER_NAMES } from "./records.js?v=6c9e709f18";
 
 export const DM32_STOCK = "baofeng-dm32";
 

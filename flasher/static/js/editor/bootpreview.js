@@ -7,10 +7,31 @@
 // photo card 192x192 at (14, 35), the boot lines centred from y = 35 + 192 + 12, and the board and version in
 // tiny type along the bottom. Colours are the same rose paper/card/ink family, as shown on the panel.
 
-import { BOOT_IMAGE_EDGE, bootImageValid, BOOT_COLOR_EDGE, bootColorValid, bootColorPalette, bootColorIndex } from "../codeplug/bootimage.js?v=5bc081b434";
+import { BOOT_IMAGE_EDGE, bootImageValid, BOOT_COLOR_EDGE, bootColorValid, bootColorPalette, bootColorIndex,
+	BOOT_FULL_W, BOOT_FULL_H, bootFullValid, bootFullPalette, bootFullIndex } from "../codeplug/bootimage.js?v=e7888a3895";
 
 export const BOOT_PREVIEW_WIDTH = 220;
 export const BOOT_PREVIEW_HEIGHT = 310;
+
+// The panel's own pixels, scaled to the preview and kept square-edged so it reads as a small screen
+function drawFullPanel(ctx, full) {
+	const off = document.createElement("canvas");
+	off.width = BOOT_FULL_W;
+	off.height = BOOT_FULL_H;
+	const ictx = off.getContext("2d");
+	const image = ictx.createImageData(BOOT_FULL_W, BOOT_FULL_H);
+	const palette = bootFullPalette(full);
+	for (let p = 0; p < BOOT_FULL_W * BOOT_FULL_H; p++) {
+		const rgb = palette[bootFullIndex(full, p)];
+		image.data[p * 4] = rgb[0];
+		image.data[p * 4 + 1] = rgb[1];
+		image.data[p * 4 + 2] = rgb[2];
+		image.data[p * 4 + 3] = 255;
+	}
+	ictx.putImageData(image, 0, 0);
+	ctx.imageSmoothingEnabled = false;
+	ctx.drawImage(off, 0, 0, BOOT_PREVIEW_WIDTH, BOOT_PREVIEW_HEIGHT);
+}
 
 const PAPER = "#fbeeee";	// the screen's rose paper
 const CARD = "#f6dbe2";		// the card behind the photo
@@ -19,8 +40,13 @@ const PHOTO_EDGE = "#c9a3ad";
 const INK = "#33252a";
 const MUTED = "#7a5560";
 
-export function drawBootPreview(ctx, { line1 = "", line2 = "", model = "DM-32UV", version = "", photoLabel = "Factory photo", bootImage = null, bootColor = null } = {}) {
+export function drawBootPreview(ctx, { line1 = "", line2 = "", model = "DM-32UV", version = "", photoLabel = "Factory photo", bootImage = null, bootColor = null, bootFull = null } = {}) {
 	const W = BOOT_PREVIEW_WIDTH, H = BOOT_PREVIEW_HEIGHT;
+	// A full-panel image is drawn over the whole screen and nothing else, so it is all there is to show
+	if (bootFullValid(bootFull)) {
+		drawFullPanel(ctx, bootFull);
+		return;
+	}
 	const side = 192, x = (W - side) / 2, y = 35;
 	const color = bootColorValid(bootColor);
 	const palette = color ? bootColorPalette(bootColor).map((rgb) => `rgb(${rgb.join(",")})`)
