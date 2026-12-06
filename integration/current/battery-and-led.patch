@@ -1,0 +1,403 @@
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -87,7 +87,13 @@
+ #define RADIO_ZONE_SCAN_DWELL_MS	RADIO_ZONE_SCAN_DWELL_MIN_MS
+ #define RADIO_ZONE_SCAN_DWELL_MAX_MS	500u
+ 
+-typedef enum { RADIO_LED_NORMAL, RADIO_LED_SCAN_AMBER, RADIO_LED_OFF } radio_led_mode_t;
++// The values are stored in the settings record (rs_led_mode): append, never reorder
++typedef enum {
++	RADIO_LED_NORMAL,
++	RADIO_LED_SCAN_AMBER,
++	RADIO_LED_OFF,
++	RADIO_LED_BLINK,	// Settings > Display > Status LEDs > Blink: both LEDs for a moment every few seconds
++} radio_led_mode_t;
+ typedef enum { RADIO_PERMIT_DEFAULT, RADIO_PERMIT_CHIRP, RADIO_PERMIT_TRIPLE } radio_permit_style_t;
+ enum { RADIO_FM_ROGER_OFF, RADIO_FM_ROGER_CLASSIC, RADIO_FM_ROGER_MDC };
+ 
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -681,7 +681,7 @@
+ // The LEDs' timed signals over what the state shows (RADIO_LED_*_MS). A stuck PTT line flashes red and green fast.
+ // A deny flashes red, green, ... once: a radio without a screen has no other way to say PTT was refused. While the
+ // radio waits for a repeater to wake, red shows each wake-up burst going out, not the whole wait, which is mostly
+-// listening
++// listening. Status LEDs > Blink makes an idle radio flash both, its heartbeat
+ static void led_signals(radio_sm_t *sm, bool *red, bool *green)
+ {
+ 	uint32_t now = sm->led_now;
+@@ -726,6 +726,14 @@
+ 		timed = true;
+ 	}
+ #endif
++	// Settings > Display > Status LEDs > Blink: the radio shows the update mode's yellow-green for a moment every few
++	// seconds. Only while nothing else lights the LEDs, so a call, a transmission or a scan keeps its own signal; the
++	// tick calls outputs() through the pulse and once past it, and stays quiet in between
++	if (sm->set.led_mode == RADIO_LED_BLINK && !*red && !*green) {
++		uint32_t phase = now % RADIO_LED_BLINK_PERIOD_MS;
++		*red = *green = phase < RADIO_LED_BLINK_MS;
++		timed = phase < RADIO_LED_BLINK_MS + RADIO_TICK_MS;
++	}
+ 	sm->led_timed = timed;
+ }
+ 
+@@ -9019,7 +9027,7 @@
+ 		s->bcast_step = (uint8_t)(st->rs_bcast_step - 1u);
+ 		clamp_settings(s);
+ 	}
+-	s->led_mode = st->rs_led_mode <= RADIO_LED_OFF ? st->rs_led_mode : RADIO_LED_NORMAL;
++	s->led_mode = st->rs_led_mode <= RADIO_LED_BLINK ? st->rs_led_mode : RADIO_LED_NORMAL;
+ 	s->scan_lo_hz = st->rs_scan_lo_hz;
+ 	s->scan_hi_hz = st->rs_scan_hi_hz;
+ 	s->permit_style = st->rs_permit_style <= RADIO_PERMIT_TRIPLE ? st->rs_permit_style : RADIO_PERMIT_DEFAULT;
+@@ -9121,7 +9129,7 @@
+ #endif
+ 	sm->set = *s;
+ 	clamp_settings(&sm->set);
+-	if (sm->set.led_mode > RADIO_LED_OFF)
++	if (sm->set.led_mode > RADIO_LED_BLINK)
+ 		sm->set.led_mode = RADIO_LED_NORMAL;
+ 	if (sm->set.permit_style > RADIO_PERMIT_TRIPLE)
+ 		sm->set.permit_style = RADIO_PERMIT_DEFAULT;
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -49,6 +49,10 @@
+ #define RADIO_LED_STUCK_STEP_MS	125	// a stuck PTT line: red and green in turn, to ask for a power cycle
+ #define RADIO_LED_DENY_STEP_MS	100
+ #define RADIO_LED_DENY_STEPS	6
++// Settings > Display > Status LEDs > Blink: an idle radio lights red and green together (the update mode's yellow-green)
++// for RADIO_LED_BLINK_MS every RADIO_LED_BLINK_PERIOD_MS, so the radio is found in the dark without a screen
++#define RADIO_LED_BLINK_PERIOD_MS	3000
++#define RADIO_LED_BLINK_MS	100
+ #define RADIO_TOT_DEFAULT_S	180	// TX time-out
+ #define RADIO_SQUELCH_DEFAULT	5
+ #define RADIO_SQUELCH_MAX	9
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -277,7 +277,7 @@
+ 	// The status strip's clock and figure (appended; was reserved_fm_mdc)
+ 	uint8_t clock_on;		// 1: the time in the strip, from the RTC (0 in an older record: no clock)
+ 	uint8_t clock_24h;		// 1: 24-hour, 0: 12-hour with A/P where the strip has the room
+-	uint8_t batt_pct_icon;	// 1: the percentage inside the battery icon when it fits
++	uint8_t batt_style;	// the strip's battery: 0 the icon alone, 1 the figure alone
+ 	int8_t utc_offset;		// hours the clock runs ahead of UTC, -12..+14 (0 in an older record: UTC)
+ 	uint8_t reserved_clock[1];	// keeps the record a multiple of four bytes
+ 	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2596,7 +2596,7 @@
+ 					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
+ 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
+ 					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE, UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR,
+-					  UI_SET_CLOCK_MIN, UI_SET_BATT_PCT_ICON, UI_SET_TZ,
++					  UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_TZ,
+ #if CONFIG_SCAN
+ 					  UI_SET_SCAN_CHANNEL_NUMBER,
+ #endif
+@@ -2725,7 +2725,7 @@
+ 	case UI_SET_TZ:
+ 		ui_st.utc_offset = (int8_t)(v < -12 ? -12 : (v > 14 ? 14 : v));
+ 		break;
+-	case UI_SET_BATT_PCT_ICON: ui_st.batt_pct_icon = v != 0; break;
++	case UI_SET_BATT_STYLE: ui_st.batt_style = v == BATT_STYLE_PERCENT ? BATT_STYLE_PERCENT : BATT_STYLE_ICON; break;
+ 	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
+ 	case UI_SET_ALIAS_SHOW: ui_st.alias_show = v != 0; break;
+ 	case UI_SET_HEAR_ALL_DEFAULT:
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9225,13 +9225,20 @@
+ #if CONFIG_SCAN
+ 	RADIO_LED_SCAN_AMBER,
+ #endif
++	RADIO_LED_BLINK,
+ 	RADIO_LED_OFF };
+ static const tr_id_t n_led_mode[] = { TRN(VALUE_DEFAULT, "Default"),
+ #if CONFIG_SCAN
+ 	TRN(SET_VALUE_SCAN_AMBER, "Scan amber"),
+ #endif
++	TRN(SET_VALUE_LED_BLINK, "Blink"),
+ 	TRN(VALUE_OFF, "Off") };
+ 
++// Settings > Display > Battery: the reading is the icon or the figure, never both
++static const int16_t v_batt_style[] = { BATT_STYLE_ICON, BATT_STYLE_PERCENT };
++static const tr_id_t n_batt_style[] = { TRN(SET_VALUE_BATTERY_ICON, "Icon"),
++					TRN(SET_VALUE_BATTERY_PERCENT, "Percentage") };
++
+ static const set_item_t s_display[] = {
+ 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
+ 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
+@@ -9262,7 +9269,8 @@
+ 	// carries a time, and what the manual setting above is expressed in
+ 	NUMBER(TRN(SET_LABEL_TZ, "UTC offset"), "time zone gps", UI_SET_TZ, -12, 14, 1, NULL),
+ #endif
+-	TOGGLE(TRN(SET_LABEL_BATT_PCT_ICON, "Battery % in the icon"), "percentage gauge power", UI_SET_BATT_PCT_ICON),
++	LIST(TRN(SET_LABEL_BATTERY, "Battery"), "icon percentage gauge power", UI_SET_BATT_STYLE, v_batt_style,
++	     n_batt_style),
+ 	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber blink scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
+ 	TOGGLE(TRN(SET_LABEL_HOME_ZONE, "Zone name on Home"), "display current zone name", UI_SET_HOME_ZONE),
+ #if CONFIG_UI_COLOR
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -731,8 +731,8 @@
+ 	}
+ 	int ty = (ph - f->h + 1) / 2;
+ 
+-	// Right side, right to left: the battery against the right edge (its figure inside the icon when Settings >
+-	// Display > Battery % in the icon says so and the room is there), the clock, signal bars, unread messages, lock
++	// Right side, right to left: the battery against the right edge (the icon alone, or the figure alone, as Settings >
++	// Display > Battery says and the room is there), the clock, signal bars, unread messages, lock
+ 	sbuf_t b;
+ 	int rx = w;
+ 	if (!merged) {
+@@ -757,9 +757,10 @@
+ 			bh += 3;
+ 		int by = bigger ? (ph - bh) / 2 : ty + f->ascent - bh;
+ 		int bw = bh * 2;
+-		// Settings > Display > "Battery % in the icon" replaces the icon with the figure alone: the number is the
+-		// reading, and the drawing stays small enough for the smallest strip
+-		bool only_pct = s->batt_pct_icon && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
++		// Settings > Display > Battery: the figure alone instead of the icon. The number is the reading, and the
++		// drawing stays small enough for the smallest strip. The icon alone is the default, and the two never share
++		// the strip: the reading is the figure or the icon, not both
++		bool only_pct = s->batt_style == BATT_STYLE_PERCENT && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
+ 		if (only_pct) {
+ 			gfx_text(f, rx - gfx_text_width(f, pct), ty, pct, bc);
+ 			rx -= gfx_text_width(f, pct) + f->w / 2;
+@@ -769,8 +770,6 @@
+                 factory_battery(rx, by, bw, bh, s->battery_pct, sfg, !filled && bc == sfg ? ui_col.rx : bc);
+             else
+                 gfx_icon_battery(rx, by, bw, bh, s->battery_pct, sfg, bc);
+-			rx -= gfx_text_width(f, pct) + 1;	// the figure sits left of the icon
+-			gfx_text(f, rx, ty, pct, bc);
+ 		}
+ 		bool clock_shown = false;
+ #if CONFIG_RTC
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -117,7 +117,7 @@
+ 	bool clock_valid;	// the RTC answered and holds a valid time
+ 	uint8_t clock_h, clock_m;
+ 	int8_t utc_offset;	// hours the clock runs ahead of UTC (Settings > Display > UTC offset)
+-	bool batt_pct_icon;	// the percentage inside the battery icon when it fits
++	uint8_t batt_style;	// BATT_STYLE_*: the icon alone, or the figure alone, in the strip
+ 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+ 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
+ 	bool entry;			// VFO frequency entry in progress
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -417,6 +417,9 @@
+ 
+ #define UI_KEY_ROLES	9	// KEYASSIGN_ROLES (core/input/keyassign.h)
+ 
++// Settings > Display > Battery: the strip's battery is the icon alone or the figure alone
++enum { BATT_STYLE_ICON, BATT_STYLE_PERCENT };
++
+ // --- Settings persistence (storage-cps). The stub keeps them in RAM (lost at power off) ---
+ typedef enum {
+ 	UI_SET_KEY_TONES, UI_SET_TONE_VOLUME, UI_SET_TALK_PERMIT, UI_SET_VOICE_PROMPTS, UI_SET_MESSAGE_TONE,
+@@ -502,7 +505,7 @@
+ 	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
+ 	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
+ 	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
+-	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_PCT_ICON, UI_SET_TZ,	// the strip (CONFIG_RTC)
++	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_TZ,	// the strip (CONFIG_RTC)
+ 	UI_SET_DIGITAL_RX_TRIM,	// decoded digital voice level (Settings > Sound), in dB
+ 	UI_SET_DMR_REPLAY,	// session-only recording opt-in
+ 	UI_SET_SCAN_DELAY_MS,	// Tools > Zone scan speed: wait after a received call
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -331,9 +331,9 @@
+ 	case UI_SET_CLOCK_24H:
+ 		settings_read(&st);
+ 		return st.clock_24h != 0;	// 0 or an older record: 24-hour
+-	case UI_SET_BATT_PCT_ICON:
++	case UI_SET_BATT_STYLE:
+ 		settings_read(&st);
+-		return st.batt_pct_icon == 1;
++		return st.batt_style == BATT_STYLE_PERCENT ? 1 : 0;	// an older record's 0: the icon alone
+ 	case UI_SET_TZ:
+ 		settings_read(&st);
+ 		return (int16_t)st.utc_offset;
+@@ -635,9 +635,9 @@
+ 		st->clock_24h = value != 0;
+ 		settings_end(hal_millis());
+ 		return true;
+-	case UI_SET_BATT_PCT_ICON:
++	case UI_SET_BATT_STYLE:
+ 		st = settings_begin();
+-		st->batt_pct_icon = value != 0;
++		st->batt_style = value > 0 ? BATT_STYLE_PERCENT : BATT_STYLE_ICON;
+ 		settings_end(hal_millis());
+ 		return true;
+ 	case UI_SET_TZ:
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -746,7 +746,7 @@
+ ### 5.7 LEDs
+ 
+ The radio core drives the board's red and green LEDs (`board.power->led`); `view.leds` (debug link `leds`) is what it
+-drives. Red: transmitting. Green: a reception that plays (FM squelch open, a DMR call played), but not a broadcast station. Two timed signals go
++drives. Red: transmitting. Green: a reception that plays (FM squelch open, a DMR call played), but not a broadcast station. Three timed signals go
+ over that (`radio_sm.c` `led_signals`, the times in `radio_sm.h`), for radios without a screen above all:
+ 
+ | Signal | LEDs |
+@@ -754,9 +754,11 @@
+ | Waking a repeater (DMR, PTT through a repeater that isn't up) | red once per wake-up burst sent, `RADIO_LED_WAKE_MS` (100 ms) each, dark while the radio listens for the answer. The call stack counts the bursts (`dmr_call_view_t.wake_sent`) |
+ | A TX deny, every reason (`RS_TX_DENIED`), and a repeater that didn't wake after a short press was let go | red, green, red, green, red, green, `RADIO_LED_DENY_STEP_MS` (100 ms) each, once, with the deny tone (none for a busy channel, 3.1); then what the state shows. A transmission that starts during it ends it |
+ | The PTT line stuck low, which only a power cycle releases ([gotchas.md](gotchas.md) 16.5) | red and green in turn, 125 ms each, until the power cycle |
++| Settings > Display > Status LEDs > Blink, on an idle radio | red and green together, the update mode's yellow-green, `RADIO_LED_BLINK_MS` (100 ms) every `RADIO_LED_BLINK_PERIOD_MS` (3 s): the radio is found in the dark without a screen. A call, a transmission or a scan keeps its own light |
+ 
+-Settings > Display > Status LEDs can disable both indicators. Scan amber lights red and green together for 125 ms
+-per second while a zone or VFO scan searches, yielding to receive, transmit and timed PTT indications.
++Settings > Display > Status LEDs: Default, Scan amber, Blink (the idle heartbeat above) or Off, which disables both
++indicators. Scan amber lights red and green together for 125 ms per second while a zone or VFO scan searches,
++yielding to receive, transmit and timed PTT indications.
+ 
+ Once the repeater answers and the voice goes out, red is solid as for any transmission. The tick and the poll keep
+ calling `outputs()` while a signal runs, so it keeps time when nothing else changes.
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -172,7 +172,7 @@
+ | FM MDC-1200 PTT ID | Page 1: `rs_fm_roger_mdc_id` is the radio-wide unit ID. `rs_fm_mdc_when` at the end of the record selects the start (bit 0), end (bit 1) or both. Older records keep their roger ID with the new timing option off. |
+ | Tier III kill | Page 1, appended after `t3_stun`: `t3_kill`, bit 0 (`SETTINGS_T3_KILLED`) a kill taken ([dmr-trunking.md](dmr-trunking.md) 7.9): no DMR at all, in any build, until a factory reset clears it; bits 1-7 reserved (0). Then `air_epoch` (16 bits, was `reserved10[2]`): the start's number for the air modes' encryption ([air-encryption.md](air-encryption.md) 1), raised by one at every boot. 0 (an older record) = not killed |
+ | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
+-| scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, off) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
++| scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, blink, off; the values only grow) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
+ | VFO DMR privacy | Page 1 appends the Basic/Enhanced type for each VFO. Older saves use the legacy selection. |
+ | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
+ | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -468,10 +468,10 @@
+ stays for a call being played.
+ 
+ Small displays (under 200 px tall) merge a screen's title into the status strip: the state pill shows only when not
+-idle, the bars and the battery (icon and percent) give way, so the title is centered across the whole row; the lock
++idle, the bars and the battery give way, so the title is centered across the whole row; the lock
+ and the unread count stay. Home shows the battery, and the low battery banner warns on any screen. With Settings > Display > Clock on, a radio
+-with a clock chip (`board.rtc`) draws the time where the battery icon was (the icon sits at the right edge, the
+-percentage text to its left, or inside it with Battery % in the icon) and the signal bars give way to it: a strip
++with a clock chip (`board.rtc`) draws the time where the battery icon was (the battery is the icon at the right edge,
++or the percentage in figures, as Settings > Display > Battery says) and the signal bars give way to it: a strip
+ cell is taken in the order unread, lock, clock, bars, battery. The clock is read once a second, shown as `hh:mm`
+ (`h:mm` and an `A` or `P` only from 200 px wide), and takes its time from the chip; `position_utc_clock()` turns a
+ fresh GPS fix's UTC into the owner's zone (Settings > Display > UTC offset, -12..14 hours) as days since
+--- a/docs/user/06-home-screen.md
++++ b/docs/user/06-home-screen.md
+@@ -12,7 +12,7 @@
+ 
+ | Region | Shows |
+ |---|---|
+-| Status line | Left: the state (IDLE, RX, TX, or NO TX when a transmission is refused; RX whenever the squelch is open, monitor included), the mode (DMR or FM), SCAN or MON when scan or monitor is on, and IP while USB is a network adapter, with an up and a down arrow after it once the computer has connected to it. Right: "L" when the keys are locked, "M" and a number for unread messages, the signal bars, the battery icon and the battery percentage. On a color screen the line is filled with the highlight color, its text black (Settings > Display > Filled status bar) |
++| Status line | Left: the state (IDLE, RX, TX, or NO TX when a transmission is refused; RX whenever the squelch is open, monitor included), the mode (DMR or FM), SCAN or MON when scan or monitor is on, and IP while USB is a network adapter, with an up and a down arrow after it once the computer has connected to it. Right: "L" when the keys are locked, "M" and a number for unread messages, the signal bars, and the battery as an icon or as its percentage (Settings > Display > Battery). On a color screen the line is filled with the highlight color, its text black (Settings > Display > Filled status bar) |
+ | Place | The zone name and the channel's position in the zone ("3/16"). In the VFO: "VFO" |
+ | Channel | The channel number and name, as large as they fit. In the VFO: the frequency |
+ | Talk target | An arrow and where **PTT** goes. DMR: a talkgroup or person, as "TG 91 World"; a name too long to fit is cut ("TG 201 Main O…") before it is dropped. FM: the receive frequency while listening or idle. During the reply window: a return arrow in a filled box, and a countdown. To read the talkgroup's name first ("World TG 91"), turn on **Settings > Display > Talkgroup name first**, or give a side key **TG name / number** (Settings > Keys) |
+@@ -25,7 +25,7 @@
+ 
+ <img src="../ux/screens/160x120i5/home_temporary.png" width="200" alt="Home with a temporary power change">
+ 
+-The battery percentage turns to the warning color at the low battery warning level (15 % by default) and below.
++The battery, icon or figures, turns to the warning color at the low battery warning level (15 % by default) and below.
+ 
+ When GPS is on, a satellite dish blinks while searching and stays visible after a position fix. It gives way to other status icons on narrow screens.
+ 
+--- a/docs/user/17-settings.md
++++ b/docs/user/17-settings.md
+@@ -75,8 +75,8 @@
+ | 24-hour clock | On, Off | On | 24-hour time, or 12-hour with A or P on a screen wide enough for it | As Clock |
+ | Clock hour, Clock minute | Clock hour 0 to 23, Clock minute 0 to 59 | 0:00 | Sets the clock by hand. A GPS fix sets it too, in the zone below. | As Clock |
+ | UTC offset | -12 to 14 | 0 | The hours your local time is ahead of UTC. A GPS fix carries UTC, so this turns it into the time the clock keeps. | As Clock |
+-| Battery % in the icon | On, Off | Off | The battery percentage replaces the battery icon; the icon is drawn at the right edge either way | Works |
+-| Status LEDs | Default, Scan amber, Off | Default | Gives an amber blink while a zone or VFO scan is searching, or turns the indicators off | Works |
++| Battery | Icon, Percentage | Icon | The status line shows the battery as an icon, or as its percentage in figures. The two never share the strip | Works |
++| Status LEDs | Default, Scan amber, Blink, Off | Default | Gives an amber blink while a zone or VFO scan is searching, flashes both LEDs (the yellow-green of update mode) for a moment every few seconds so the radio is found in the dark, or turns the indicators off | Works |
+ | Hint row | On, Off | On | The bottom line with key hints | Works |
+ | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
+ | Language | English, Español, Italiano | English, or the Radio language picked in the web installer | The language of the menus and messages. A factory reset goes back to that default. The list shows every language RadioFoundry has; one that isn't in your firmware is dimmed. Pick it when you install with the web flasher to get it ([Installing](02-installing.md)). Names, callsigns and the standard radio abbreviations (TG, CC, VFO) stay as they are | Works |
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -1672,6 +1672,38 @@
+ 	req(RREQ_SCAN, RSCAN_STOP);
+ }
+ 
++// Settings > Display > Status LEDs > Blink: an idle radio lights both LEDs (the update mode's yellow-green) for a
++// moment every few seconds, and a transmission keeps its own red
++static void test_led_heartbeat(void)
++{
++	start();
++	radio_settings_t s = sm.set;
++	s.led_mode = RADIO_LED_BLINK;
++	radio_sm_set_settings(&sm, &s, now);
++	bool lit = false, dark = false;
++	uint32_t lit_ms = 0;
++	for (unsigned i = 0; i < 320; i++) {	// a little over one period
++		run(RADIO_TICK_MS);
++		CHECK(hw.led[LED_RED] == hw.led[LED_GREEN]);
++		lit |= hw.led[LED_RED];
++		dark |= !hw.led[LED_RED];
++		lit_ms += hw.led[LED_RED] ? RADIO_TICK_MS : 0;
++	}
++	CHECK(lit && dark);
++	CHECK(lit_ms >= RADIO_LED_BLINK_MS - RADIO_TICK_MS && lit_ms <= RADIO_LED_BLINK_MS);
++	// The transmission's own light, not the heartbeat's: red, and no green
++	req(RREQ_PTT, 1);
++	run(RADIO_LED_BLINK_PERIOD_MS);	// a whole period: a pulse would fall inside it
++	CHECK(sm.view.state == RS_TX && hw.led[LED_RED] && !hw.led[LED_GREEN]);
++	req(RREQ_PTT, 0);
++	run(500);
++	// Off is off, with no heartbeat behind it
++	s.led_mode = RADIO_LED_OFF;
++	radio_sm_set_settings(&sm, &s, now);
++	run(RADIO_LED_BLINK_PERIOD_MS);
++	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN]);
++}
++
+ #if CONFIG_FM && CONFIG_BEEP
+ static void test_fm_permit(void)
+ {
+@@ -5220,6 +5252,7 @@
+ #endif
+ 	test_vfo_scan();
+ 	test_scan_boundaries_and_leds();
++	test_led_heartbeat();
+ #if CONFIG_FM && CONFIG_BEEP
+ 	test_fm_permit();
+ #endif
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4556,9 +4556,10 @@
+ 		advance(100);
+ 		return true;
+ 	}
+-	if (strcmp(t, "battpct") == 0 && arg != NULL) {	// "battpct:icon": the figure inside the icon
+-		ui_svc_setting_set(UI_SET_BATT_PCT_ICON, strcmp(arg, "icon") == 0);
+-		ui_apply_setting(UI_SET_BATT_PCT_ICON, strcmp(arg, "icon") == 0);
++	if (strcmp(t, "battstyle") == 0 && arg != NULL) {	// "battstyle:pct": the figure alone, not the icon
++		int32_t v = strcmp(arg, "pct") == 0 ? BATT_STYLE_PERCENT : BATT_STYLE_ICON;
++		ui_svc_setting_set(UI_SET_BATT_STYLE, v);
++		ui_apply_setting(UI_SET_BATT_STYLE, v);
+ 		changed();
+ 		advance(100);
+ 		return true;
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2287,7 +2287,8 @@
+ static void no_battery_checks(void)
+ {
+ 	static const struct { const char *name, *script, *expect; } cases[] = {
+-		{ "strip with a battery", "", "shows=84%" },
++		{ "strip with a battery", "battstyle:icon", "hides=84%" },
++		{ "strip battery figure", "battstyle:pct", "shows=84%" },
+ 		{ "strip", "nobattery", "hides=%" },
+ 		{ "no warning", "nobattery battery:14", "banner=none" },
+ 		{ "Tools with a battery", "ok 6 " SIM_TOOLS_BATTERY, "screen=info shows=Battery" },
+@@ -2745,7 +2746,7 @@
+         if (!sim_run("ok 7 2 down down down down down down down down expect:shows=Visual_style ok ok ok "
+                      "expect:shows=Factory_Classic long:back wait:2000", err, sizeof err) ||
+             ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != UI_STYLE_FACTORY ||
+-            !sim_run("reboot battery:100 expect:shows=100%", err, sizeof err) ||
++            !sim_run("battstyle:pct reboot battery:100 expect:shows=100%", err, sizeof err) ||
+             ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != UI_STYLE_FACTORY) {
+             printf("FAIL Factory Classic selection/reboot [%s]: %s\n", sizes[i], err);
+             fails++;

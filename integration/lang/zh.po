@@ -4610,6 +4610,21 @@ msgid "Digital RX level"
 msgstr "数字接收音量"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_BATTERY_ICON"
+msgid "Icon"
+msgstr "图标"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_BATTERY_PERCENT"
+msgid "Percentage"
+msgstr "百分比"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_LED_BLINK"
+msgid "Blink"
+msgstr "闪灯"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SCAN_AMBER"
 msgid "Scan amber"
 msgstr "扫描提示"
@@ -4685,9 +4700,9 @@ msgid "UTC offset"
 msgstr "UTC 偏移"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_BATT_PCT_ICON"
-msgid "Battery % in the icon"
-msgstr "电池百分比入图标"
+msgctxt "SET_LABEL_BATTERY"
+msgid "Battery"
+msgstr "电池"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_STATUS_LEDS"

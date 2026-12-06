@@ -404,6 +404,10 @@ def prepare(tree, dstar=False):
 	# One unprotected bit in a voice burst's slot type used to mark a whole call encrypted and silence it, and the
 	# marking stuck after the next clear link control arrived: a clear talker was muted after a few words.
 	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'dmr-privacy-noise.patch', cwd=tree)
+	# Settings > Display: the strip's battery is the icon alone or the figure alone (an older record's 0 keeps the
+	# icon), and Status LEDs gains Blink, both LEDs for 100 ms every 3 s, the update mode's yellow-green, so an idle
+	# radio is found in the dark. Its uiFlowTest flows and the core's LED check.
+	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'battery-and-led.patch', cwd=tree)
 	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
 	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
 	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian
