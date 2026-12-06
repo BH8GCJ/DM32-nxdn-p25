@@ -5,15 +5,15 @@
 // field covers survive an edit. Addresses are image addresses (image.js). References between records (a channel's
 // contact, a zone's channels) are 1-based numbers here; model.js turns them into objects.
 
-import { EE, FL } from "./image.js?v=403bb52e77";
+import { EE, FL } from "./image.js?v=3e7e80b169";
 import {
 	getFreq, putFreq, getBcdId, putBcdId, getTone, putTone, getName, putName, getCoord, coordBytes, u16, put16,
-} from "./fields.js?v=403bb52e77";
-import { decodeArea, getKey, getValue, KEYS } from "./kv.js?v=403bb52e77";
-import { BOOT_IMAGE_KEY, bootImageValid, decodeBootColor } from "./bootimage.js?v=403bb52e77";
+} from "./fields.js?v=3e7e80b169";
+import { decodeArea, getKey, getValue, KEYS } from "./kv.js?v=3e7e80b169";
+import { BOOT_IMAGE_KEY, bootImageValid, decodeBootColor, decodeBootFull } from "./bootimage.js?v=3e7e80b169";
 
 export const LIMITS = {
-	channels: 1024, zones: 68, zoneChannels: 80, contacts: 1024, rxLists: 76, rxListContacts: 32,
+	channels: 1024, zones: 68, zoneChannels: 80, contacts: 1024, rxLists: 76, rxListContacts: 64, baseListContacts: 32,
 	dtmfContacts: 63, aprs: 8, name: 16, radioName: 8, bootText: 16, aprsName: 8, aprsComment: 23, dtmfCode: 16,
 };
 
@@ -119,6 +119,7 @@ export function decodeChannel(r, memory = false) {
 		sfr: (l1 & 0x02) !== 0,
 		sfrA: r[0x25],
 		sfrB: r[0x2A] & ~0x40,
+		...(memory && r[0x18] === 1 ? { crcRejects: [0, 1, 2, 0][(r[0x32] >> 3) & 3] } : {}),
 		acceptBadCrc: (r[0x2A] & 0x30) === 0x20,
 		toneBurst: r[0x2A] !== 0xFF && (r[0x2A] & 0x40) !== 0,	// FM: SFR byte B bit 6, read without the SFR flag (7.3.3); 0xFF = not set
 	};
@@ -132,6 +133,13 @@ export function encodeChannel(c, r, memory = false) {
 	putFreq(r, 0x14, c.txHz);
 	r[0x18] = c.mode === "dmr" ? 1 : 0;
 	// Named DMR memory extension used by the DM32 firmware; the VFO uses these bytes for offset/step.
+	if (memory && !c.kind && c.mode === "dmr" && c.crcRejects !== undefined) {
+		const stored = (r[0x32] >> 3) & 3;
+		if ((stored === 3 ? 0 : stored) !== c.crcRejects)
+			r[0x32] = (r[0x32] & ~0x18) | ((c.crcRejects & 3) << 3);
+	} else if (memory && (c.kind || c.mode !== "dmr") && (r[0x32] & 0x18) !== 0x18) {
+		r[0x32] &= ~0x18;
+	}
 	const priv = c.dmrPrivacy ?? (c.dmrAesKid ? DMR_PRIV.aes : DMR_PRIV.default);
 	const aes128 = memory && !c.kind && c.mode === "dmr" && priv === DMR_PRIV.aes128;
 	if (memory && !c.kind && c.mode === "dmr" && priv > DMR_PRIV.default && priv <= DMR_PRIV.aes128) {
@@ -375,6 +383,7 @@ export function decodeGeneral(b) {
 	const kv = decodeArea(b).entries;
 	const bootImage = getValue(kv, BOOT_IMAGE_KEY);
 	const bootColor = decodeBootColor(b, bootImage);
+	const bootFull = decodeBootFull(b);
 	return {
 		radioName: getName(g, 0, 8),
 		dmrId: getBcdId(g, 8),
@@ -384,6 +393,7 @@ export function decodeGeneral(b) {
 		bootLine2: getName(b, BOOT_TEXT + 16, 16),
 		...(bootImageValid(bootImage) ? { bootImage } : {}),
 		...(bootColor ? { bootColor } : {}),
+		...(bootFull ? { bootFull } : {}),
 		...Object.fromEntries(KEYS.map((row) => [row.name, getKey(kv, row)])),
 	};
 }

@@ -5,32 +5,36 @@
 // written back to the radio. Everything runs in the page; the codeplug never leaves it unless the user puts it in a
 // bug report (report.js). The working codeplug is kept in this browser (IndexedDB) so a reload doesn't lose edits.
 
-import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js?v=403bb52e77";
-import { equal } from "../flasher/bytes.js?v=403bb52e77";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey, knownRadioPort } from "../flasher/link.js?v=403bb52e77";
-import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=403bb52e77";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=403bb52e77";
-import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=403bb52e77";
-import { BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite } from "../codeplug/bootimage.js?v=403bb52e77";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=403bb52e77";
-import { FastError } from "../codeplug/fastlink.js?v=403bb52e77";
-import { areaForWrite, KEYS } from "../codeplug/kv.js?v=403bb52e77";
-import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js?v=403bb52e77";
-import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js?v=403bb52e77";
-import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=403bb52e77";
-import { FakeCpsRadio } from "../codeplug/fakecps.js?v=403bb52e77";
-import { Grid } from "./grid.js?v=403bb52e77";
-import { History } from "./undo.js?v=403bb52e77";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=403bb52e77";
-import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=403bb52e77";
-import { syncModes, withoutSecrets } from "../codeplug/channelmodes.js?v=403bb52e77";
-import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=403bb52e77";
-import { extensions } from "./extensions.js?v=403bb52e77";
-import "./parts.js?v=403bb52e77";
-import * as diag from "../diag.js?v=403bb52e77";
-import { initReporting, reportedLine } from "../report.js?v=403bb52e77";
-import { updateFor } from "../flasher/version.js?v=403bb52e77";
+import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js?v=3e7e80b169";
+import { equal } from "../flasher/bytes.js?v=3e7e80b169";
+import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey, knownRadioPort } from "../flasher/link.js?v=3e7e80b169";
+import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=3e7e80b169";
+import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=3e7e80b169";
+import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=3e7e80b169";
+import {
+	BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite,
+	BOOT_FULL_W, BOOT_FULL_H, packBootFull, bootFullForWrite,
+} from "../codeplug/bootimage.js?v=3e7e80b169";
+import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=3e7e80b169";
+import { FastError } from "../codeplug/fastlink.js?v=3e7e80b169";
+import { areaForWrite, KEYS } from "../codeplug/kv.js?v=3e7e80b169";
+import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js?v=3e7e80b169";
+import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js?v=3e7e80b169";
+import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=3e7e80b169";
+import { FakeCpsRadio } from "../codeplug/fakecps.js?v=3e7e80b169";
+import { Grid } from "./grid.js?v=3e7e80b169";
+import { History } from "./undo.js?v=3e7e80b169";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=3e7e80b169";
+import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=3e7e80b169";
+import { syncModes, withoutSecrets } from "../codeplug/channelmodes.js?v=3e7e80b169";
+import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=3e7e80b169";
+import { extensions } from "./extensions.js?v=3e7e80b169";
+import "./parts.js?v=3e7e80b169";
+import * as diag from "../diag.js?v=3e7e80b169";
+import { initReporting, reportedLine } from "../report.js?v=3e7e80b169";
+import { updateFor } from "../flasher/version.js?v=3e7e80b169";
 
+// Keep common adapters for reconnect, and let the user select any vendor on first connection.
 const CABLES = [0x0403, 0x1A86, 0x10C4, 0x067B].map((usbVendorId) => ({ usbVendorId }));
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
@@ -376,7 +380,7 @@ function openRecord(tab, r) {
 		membersDialog(t("editor.zone_title", { name: r.name }), r.channels, [...S.model.channels].sort((a, b) => a.number - b.number), LIMITS.zoneChannels, t,
 			(c) => `${c.number} · ${c.name}`, (list) => change(t("editor.undo.edit"), () => (r.channels = list)));
 	} else if (tab === "rxLists") {
-		membersDialog(t("editor.rx_list_title", { name: r.name }), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
+		membersDialog(t("editor.rx_list_title", { name: r.name }) + " · " + t("editor.p25.list_scope"), r.contacts, S.model.contacts.filter((c) => c.type === "group"), LIMITS.rxListContacts, t,
 			(c) => `${c.name} (${c.id})`, (list) => change(t("editor.undo.edit"), () => (r.contacts = list)));
 	}
 }
@@ -386,8 +390,8 @@ function openRecord(tab, r) {
 function bootImageField(g) {
 	const current = S.model;
 	const err = h("span", { class: "small ed-err", "aria-live": "polite" });
-	const setImage = (bootImage, bootColor) => change(t("editor.undo.edit"), () => {
-		S.model.general = { ...S.model.general, bootImage, bootColor };
+	const setImage = (bootImage, bootColor, bootFull) => change(t("editor.undo.edit"), () => {
+		S.model.general = { ...S.model.general, bootImage, bootColor, bootFull };
 	});
 	const input = h("input", { id: "g-boot-image", type: "file", accept: "image/png,image/jpeg,image/webp" });
 	input.addEventListener("change", async () => {
@@ -396,17 +400,20 @@ function bootImageField(g) {
 		try {
 			const image = await createImageBitmap(file);
 			try {
-				const fit = (edge) => {
-					const canvas = h("canvas", { width: edge, height: edge });
+				// The picture keeps its shape, centered on the panel it is for
+				const fitTo = (width, height) => {
+					const canvas = h("canvas", { width, height });
 					const ctx = canvas.getContext("2d");
-					const scale = edge / Math.max(image.width, image.height);
+					const scale = Math.min(width / image.width, height / image.height);
 					const w = Math.max(1, Math.round(image.width * scale));
 					const hgt = Math.max(1, Math.round(image.height * scale));
-					ctx.drawImage(image, Math.floor((edge - w) / 2), Math.floor((edge - hgt) / 2), w, hgt);
-					return ctx.getImageData(0, 0, edge, edge).data;
+					ctx.drawImage(image, Math.floor((width - w) / 2), Math.floor((height - hgt) / 2), w, hgt);
+					return ctx.getImageData(0, 0, width, height).data;
 				};
+				const fit = (edge) => fitTo(edge, edge);
 				if (S.model === current && input.files[0] === file)
-					setImage(packBootImage(fit(BOOT_IMAGE_EDGE)), packBootColor(fit(BOOT_COLOR_EDGE)));
+					setImage(packBootImage(fit(BOOT_IMAGE_EDGE)), packBootColor(fit(BOOT_COLOR_EDGE)),
+						packBootFull(fitTo(BOOT_FULL_W, BOOT_FULL_H)));
 			} finally {
 				image.close();
 			}
@@ -416,7 +423,7 @@ function bootImageField(g) {
 		}
 	});
 	return h("div", { class: "form-row" }, h("label", { for: "g-boot-image" }, t("editor.general.boot_image")),
-		input, g.bootImage ? button(t("editor.general.boot_image_reset"), () => setImage(null, null), { quiet: true }) : null,
+		input, g.bootImage ? button(t("editor.general.boot_image_reset"), () => setImage(null, null, null), { quiet: true }) : null,
 		h("span", { class: "small muted" }, t("editor.general.boot_image_help")), err);
 }
 
@@ -620,7 +627,7 @@ async function connect() {
 		let port = known?.port;
 		if (!port) {
 			try {
-				port = await serialApi().requestPort({ filters: [RFOUNDRY_USB, ...CABLES] });
+				port = await serialApi().requestPort({});
 			} catch (e) {
 				if (e?.name !== "NotFoundError") throw e;
 				say(t("editor.connect.none"), "warn");
@@ -963,6 +970,7 @@ async function planWrite() {
 			areaForWrite(file.bytes, c.image.bytes, S.model.base?.bytes);
 		}
 		if (c.transport.colorSplash) bootColorForWrite(file.bytes, c.image.bytes, S.model.base?.bytes, S.model.general, !S.fromRadio);
+		if (c.transport.colorSplash) bootFullForWrite(file, S.model.general);
 		const kept = keepIdentity(file, c.image);
 		const differs = IDENTITY.some(([a, b]) => kept.bytes.subarray(a, b).some((x, i) => x !== file.bytes[a + i]));
 		const plans = { file: await c.transport.plan(file, c.image, { iddb }) };

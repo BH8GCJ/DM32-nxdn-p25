@@ -8,8 +8,8 @@
 //
 // Once RadioFoundry runs, the radio is reached the way the other HR_C7000 radios are (stub.js, c7000.js).
 
-import { sleep } from "./bytes.js?v=403bb52e77";
-import { univFits } from "./stub.js?v=403bb52e77";
+import { sleep } from "./bytes.js?v=3e7e80b169";
+import { univFits } from "./stub.js?v=3e7e80b169";
 
 export class UsmartError extends Error {}
 

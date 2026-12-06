@@ -5,9 +5,9 @@
 // form qdmr 0.15 writes for this codeplug. Both return notes: what the other side can't hold, so the page can say what
 // was left out. The mapping was learned from qdmr's manual and from files qdmr writes and reads, never its source.
 
-import { parse, stringify, flow, Tag } from "./yaml.js?v=403bb52e77";
-import { LIMITS, SQUELCH_OPEN } from "./records.js?v=403bb52e77";
-import { parseTone } from "./fields.js?v=403bb52e77";
+import { parse, stringify, flow, Tag } from "./yaml.js?v=3e7e80b169";
+import { LIMITS, SQUELCH_OPEN } from "./records.js?v=3e7e80b169";
+import { parseTone } from "./fields.js?v=3e7e80b169";
 
 export class QdmrError extends Error {
 	constructor(code, params = {}) {

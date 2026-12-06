@@ -8,10 +8,10 @@
 import {
 	LIMITS, CH_SIZE, bankBitmap, channelAddr, decodeChannel, zoneLayout, ZONE_BITMAP, ZONE_DATA, CONTACTS,
 	CONTACT_SIZE, decodeContact, LIST_COUNTS, LISTS, LIST_SIZE, GENERAL,
-} from "./records.js?v=403bb52e77";
-import { getBcdId } from "./fields.js?v=403bb52e77";
-import { STOCK, stockBytes, stockEvidence, stockDmrId, RDT_MD380, RDT_UV380 } from "./stock_tyt.js?v=403bb52e77";
-import { DM32_STOCK, stockEvidence as dm32Evidence } from "./stock_baofeng.js?v=403bb52e77";
+} from "./records.js?v=3e7e80b169";
+import { getBcdId } from "./fields.js?v=3e7e80b169";
+import { STOCK, stockBytes, stockEvidence, stockDmrId, RDT_MD380, RDT_UV380 } from "./stock_tyt.js?v=3e7e80b169";
+import { DM32_STOCK, stockEvidence as dm32Evidence } from "./stock_baofeng.js?v=3e7e80b169";
 
 // A name field: {text, ok}; Latin-1 or UTF-8, with only 0x00 or 0xFF after it. UTF-8 lets the radio draw
 // Chinese channel names; Latin-1 names written by older tools still read
@@ -74,7 +74,7 @@ export function openfwEvidence(b) {
 		if (!has(a, LIST_SIZE)) break;
 		const count = b[LIST_COUNTS + n - 1];
 		if (count === 0 || count === 0xFF) continue;
-		if (count > LIMITS.rxListContacts + 1) bad++;
+		if (count > LIMITS.baseListContacts + 1) bad++;
 		else named(latinName(b, a, 16));
 	}
 	return { good, bad };

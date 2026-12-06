@@ -21,10 +21,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "644",
-    "MD-380": "696"
-   },
+   "bytes": {},
    "notes": "The web flasher and editor take a radio in USB network mode back to serial mode, with no key press on the radio (endpoint 0 request, /api/usb, TCP at 12.255.255.254). Follows USB_NETWORK"
   },
   {
@@ -36,10 +33,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "29,296",
-    "MD-380": "28,056"
-   },
+   "bytes": {},
    "notes": "Includes its children (tones, VOX, APRS, FM VFO)"
   },
   {
@@ -53,10 +47,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "904",
-    "MD-380": "3,292*"
-   },
+   "bytes": {},
    "notes": "MD-380: software decode (ADC) and PWM encode; CTCSS 100.0 Hz works on air both ways (2026-10-19), DCS not yet checked"
   },
   {
@@ -80,11 +71,22 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "175,856",
-    "MD-380": "134,308"
-   },
+   "bytes": {},
    "notes": "Includes every DMR feature and everything on IP over DMR"
+  },
+  {
+   "name": "DMR_CRC_DIAG",
+   "title": "DMR_CRC_DIAG",
+   "group": "Other",
+   "help": "Optional per-channel count of rejected DMR checksums on modems that report it.",
+   "needs": {
+    "all": [
+     "DMR"
+    ],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
   },
   {
    "name": "DMR_PRIVACY",
@@ -97,10 +99,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,936",
-    "MD-380": "1,992"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -114,10 +113,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "984",
-    "MD-380": "1,300"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -131,10 +127,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "2,208",
-    "MD-380": "2,152"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -148,10 +141,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "2,640",
-    "MD-380": "5,072"
-   },
+   "bytes": {},
    "notes": "Includes the TMS format. Individual ETSI IP texts go confirmed (\"Delivered to\")"
   },
   {
@@ -165,10 +155,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "784",
-    "MD-380": "740"
-   },
+   "bytes": {},
    "notes": "Optional format next to ETSI IP text"
   },
   {
@@ -182,10 +169,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,112",
-    "MD-380": "1,324"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -199,10 +183,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "8,548",
-    "MD-380": "2,048"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -216,10 +197,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "592",
-    "MD-380": "752"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -233,10 +211,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "3,296",
-    "MD-380": "3,188"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -250,10 +225,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "11,952",
-    "MD-380": "12,380"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -267,10 +239,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "37,540",
-    "MD-380": "38,176"
-   },
+   "bytes": {},
    "notes": "Includes its children. Off, a trunked channel is shown as a mode not in this build (dmr-trunking). The four trunking figures are from the default builds they were added to"
   },
   {
@@ -284,10 +253,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "11,548",
-    "MD-380": "11,876"
-   },
+   "bytes": {},
    "notes": "Needs DMR_TRUNK. Includes its children. Off, the radio follows a system and never transmits there"
   },
   {
@@ -301,10 +267,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "724",
-    "MD-380": "684"
-   },
+   "bytes": {},
    "notes": "Needs DMR_TRUNK_TX"
   },
   {
@@ -318,10 +281,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,552",
-    "MD-380": "1,732"
-   },
+   "bytes": {},
    "notes": "Needs DMR_TRUNK_TX"
   },
   {
@@ -335,10 +295,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "256*",
-    "MD-380": "344*"
-   },
+   "bytes": {},
    "notes": "Bench only, never in a release (debuglink)"
   },
   {
@@ -369,10 +326,7 @@
      "NET_PPP"
     ]
    },
-   "bytes": {
-    "DM-1701": "44,128",
-    "MD-380": "43,220"
-   },
+   "bytes": {},
    "notes": "Includes the radio's own services below"
   },
   {
@@ -386,10 +340,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "12,240",
-    "MD-380": "12,388"
-   },
+   "bytes": {},
    "notes": "Includes its screens and the import; about 4 KB of RAM. Received shares are offered by default, imported only when the user says so (zone-share.md). Measured 2026-10-24 with LTO, on the zone share branch"
   },
   {
@@ -403,10 +354,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "408",
-    "MD-380": "356"
-   },
+   "bytes": {},
    "notes": "Auto: not for ports 4000-4099 or ETSI IP text"
   },
   {
@@ -421,10 +369,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "16,240",
-    "MD-380": "15,656"
-   },
+   "bytes": {},
    "notes": "Includes KISS, HTTP, rigctld, APRS-IS. About 4.5 KB RAM"
   },
   {
@@ -440,10 +385,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "700",
-    "MD-380": "752"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -458,10 +400,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "4,796",
-    "MD-380": "4,860"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -476,10 +415,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "-19,456",
-    "MD-380": "-18,572"
-   },
+   "bytes": {},
    "notes": "Negative: saves flash, nearly all of it on web control's files. MD-380: web control follows this switch (hardware-md380.md 19)"
   },
   {
@@ -493,10 +429,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "9,620",
-    "MD-380": "9,332"
-   },
+   "bytes": {},
    "notes": "The page and the radio's drawing included (about 6 KB gzip compressed); 1 KB RAM (tcp-services.md 5.1)"
   },
   {
@@ -511,10 +444,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "3,852",
-    "MD-380": "3,728"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -530,10 +460,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "2,856",
-    "MD-380": "2,720"
-   },
+   "bytes": {},
    "notes": "Needs NAT on the host"
   },
   {
@@ -548,10 +475,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "4,552",
-    "MD-380": "4,888"
-   },
+   "bytes": {},
    "notes": "DM-1701: DMR and FM both ways. MD-380: DMR only (FM audio doesn't reach the processor yet). DM-32UV: DMR only until its board code has the FM audio paths"
   },
   {
@@ -566,10 +490,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "6,744",
-    "MD-380": "6,504"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -584,10 +505,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "6,356",
-    "MD-380": "6,412"
-   },
+   "bytes": {},
    "notes": "Without the ID database below"
   },
   {
@@ -601,10 +519,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "2,184",
-    "MD-380": "2,264"
-   },
+   "bytes": {},
    "notes": "Follows TFTP"
   },
   {
@@ -618,10 +533,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "988",
-    "MD-380": "992"
-   },
+   "bytes": {},
    "notes": "Follows DMR (iddb-compact.md)"
   },
   {
@@ -635,10 +547,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "288",
-    "MD-380": "484"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -652,10 +561,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "8,460",
-    "MD-380": "8,036"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -669,9 +575,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "6,884"
-   },
+   "bytes": {},
    "notes": "MD-380: HR_C5000 lacks what the SFR glue uses"
   },
   {
@@ -685,9 +589,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "696"
-   },
+   "bytes": {},
    "notes": "Needs SFR. DM-1701 figure with LTO (2026-10-22)"
   },
   {
@@ -701,9 +603,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "900"
-   },
+   "bytes": {},
    "notes": "Needs SFR. DM-1701 figure with LTO (2026-10-22)"
   },
   {
@@ -717,10 +617,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "536",
-    "MD-380": "560"
-   },
+   "bytes": {},
    "notes": "Each task's least free stack, the tasks view section (debuglink 3.7)"
   },
   {
@@ -732,10 +629,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "127,300",
-    "MD-380": "87,848"
-   },
+   "bytes": {},
    "notes": "DM-32 has no USB (host link on the programming cable's UART). Includes everything on USB"
   },
   {
@@ -747,10 +641,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "115,640",
-    "MD-380": "77,644"
-   },
+   "bytes": {},
    "notes": "Includes its children"
   },
   {
@@ -765,10 +656,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "48,344",
-    "MD-380": "47,468"
-   },
+   "bytes": {},
    "notes": "Includes everything below"
   },
   {
@@ -783,10 +671,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "4,368*",
-    "MD-380": "3,816*"
-   },
+   "bytes": {},
    "notes": "Interop tested with pppd; checked on the DB25-D PRO and the DM-1801 Pro (docs/spec/ppp.md 8). Fits neither default image as it is when measured (DM-1701 688 B short, MD-380 1,588 B short of its 275 KB then; DM-1701 with LTO: +3,948, fits). DM-32: its only IP link, on by default with the gateway and every service (Whole images, DM-32UV)"
   },
   {
@@ -801,10 +686,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "34,196",
-    "MD-380": "~12,400"
-   },
+   "bytes": {},
    "notes": "Includes split duplex and MMDVM SFR where built. MD-380: size estimated"
   },
   {
@@ -818,9 +700,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "12,584"
-   },
+   "bytes": {},
    "notes": "MD-380: HR_C6000-only glue. DM-1701, DM-32UV, DM-1801 Pro: each half checked alone on the SDR bench; one pair (DM-1801 Pro TX, DM-32UV RX) with a subscriber: 29 of 31 calls on the right slot"
   },
   {
@@ -834,10 +714,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "32,376",
-    "MD-380": "29,084"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -851,10 +728,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "3,064",
-    "MD-380": "3,008"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -871,10 +745,7 @@
      "STUB_ENTRY"
     ]
    },
-   "bytes": {
-    "DM-1701": "3,732",
-    "MD-380": "3,948*"
-   },
+   "bytes": {},
    "notes": "Changed 4 KB blocks only, LZ4 both ways, staged commit (cps-fast.md). DM-1701 figure with LTO (2026-10-18)"
   },
   {
@@ -886,10 +757,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "656",
-    "MD-380": "516"
-   },
+   "bytes": {},
    "notes": "Includes the DMR VFO; VFO and VFO_DMR re-measured 2026-10-17 (DM-1701 plain build, MD-380 with LTO). Copy to VFO (dmr-voice.md 2.2) is on top of that figure, behind the same switch: about 630 B on the DM-1701 and 730 B on the MD-380 (default builds, LTO as each has it), 750 B on the C-SKY radios"
   },
   {
@@ -904,10 +772,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "504",
-    "MD-380": "452"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -922,10 +787,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "144",
-    "MD-380": "104"
-   },
+   "bytes": {},
    "notes": "The VFO's mode, color code, slot and talk target are settings of the VFO, kept across power cycles (dmr-voice.md 2.1)"
   },
   {
@@ -937,10 +799,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "3,752",
-    "MD-380": "3,532"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -952,10 +811,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,536",
-    "MD-380": "1,552"
-   },
+   "bytes": {},
    "notes": "Off by default; bench work (backlight-curve.md)"
   },
   {
@@ -967,9 +823,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "6,352*"
-   },
+   "bytes": {},
    "notes": "Only useful at 240 px and wider (MD-380 is 160 px). Anti-aliased on the DM-32 (7.4 KB of glyphs)"
   },
   {
@@ -981,9 +835,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "3,004*"
-   },
+   "bytes": {},
    "notes": "Smooth text on color panels (measured 2026-10-17); the DM-32's image grew 9.5 KB with it and FONT_XL"
   },
   {
@@ -1009,10 +861,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "28,456",
-    "MD-380": "28,348"
-   },
+   "bytes": {},
    "notes": "The first language brings the lookup and the accented letters of every font (about 7.5 KB); the rest is its text. Measured 2026-10-31"
   },
   {
@@ -1024,10 +873,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "17,304",
-    "MD-380": "17,304"
-   },
+   "bytes": {},
    "notes": "Off by default; measured with Spanish on (its text, and the hashes of strings Spanish leaves untranslated). Alone it costs about as much as Spanish"
   },
   {
@@ -1039,10 +885,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "15,540",
-    "MD-380": "15,528"
-   },
+   "bytes": {},
    "notes": "Off by default; measured with Spanish on, as Italian"
   },
   {
@@ -1054,10 +897,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "32,856",
-    "MD-380": "32,856"
-   },
+   "bytes": {},
    "notes": "Off by default. Not the text alone: 15,360 B of 16x16 glyphs (480 characters, core/ui/cjk_font_data.c) and about 17 KB of UTF-8 text, with the text layer's decoder. Needs a 16 px line height: a 240 px color radio draws its words in 8x16 and shows Chinese on every screen, while a layout whose words use the 5x8 or 6x12 font (128x64, 160x128) has no room for it and must not build it. Measured with Spanish on, 2026-11-04"
   },
   {
@@ -1071,10 +911,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "0",
-    "MD-380": "0"
-   },
+   "bytes": {},
    "notes": "The language the radio starts in until the user picks one (needs LANG_ES); the web flasher sets it from its Radio language choice"
   },
   {
@@ -1088,10 +925,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "0",
-    "MD-380": "0"
-   },
+   "bytes": {},
    "notes": "As LANG_DEFAULT_ES (needs LANG_IT)"
   },
   {
@@ -1105,10 +939,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "0",
-    "MD-380": "0"
-   },
+   "bytes": {},
    "notes": "As LANG_DEFAULT_ES (needs LANG_FR)"
   },
   {
@@ -1122,10 +953,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "0",
-    "MD-380": "0"
-   },
+   "bytes": {},
    "notes": "As LANG_DEFAULT_ES (needs LANG_ZH)"
   },
   {
@@ -1137,10 +965,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "672",
-    "MD-380": "608"
-   },
+   "bytes": {},
    "notes": "Off on the DM-1801 Pro (monochrome screen; 628 B there). Measured 2026-10-17; DM-1701 with LTO 612 B"
   },
   {
@@ -1152,10 +977,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "5,304",
-    "MD-380": "5,640"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -1179,10 +1001,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "2,576",
-    "MD-380": "3,032"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -1196,10 +1015,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "10,864",
-    "MD-380": "11,456"
-   },
+   "bytes": {},
    "notes": "Needs SCAN. Without it, only the debug link's dual watch (two channels of one zone). Measured 2026-10-21 on the dual watch branch, default builds"
   },
   {
@@ -1211,10 +1027,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,552",
-    "MD-380": "1,800"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -1240,9 +1053,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "568"
-   },
+   "bytes": {},
    "notes": "MD-380: TX tone path not written"
   },
   {
@@ -1256,9 +1067,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "920"
-   },
+   "bytes": {},
    "notes": "MD-380: TX tone path not written"
   },
   {
@@ -1270,9 +1079,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "484"
-   },
+   "bytes": {},
    "notes": "Receive only, FM, off by default; ranges from each receiver chip's documents. MD-380: no receiver range in its chip documents"
   },
   {
@@ -1314,10 +1121,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "496",
-    "MD-380": "1,064"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -1329,10 +1133,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "2,156",
-    "MD-380": "2,232"
-   },
+   "bytes": {},
    "notes": "Figures from tools/ci.sh (2026-10-30); the hook on each radio, the page and the setting"
   },
   {
@@ -1346,10 +1147,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "296",
-    "MD-380": "740"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -1361,9 +1159,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "520*"
-   },
+   "bytes": {},
    "notes": "Needs a vibration motor (hal_power_t.vibrate): none of these radios has one RadioFoundry drives. On for the DM-1801 Pro. Measured 2026-10-16 with CONFIG_SNMP=n; 236 B with LTO"
   },
   {
@@ -1375,9 +1171,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "MD-380": "1,196"
-   },
+   "bytes": {},
    "notes": "Needs a GPS receiver. Off, DMR GPS Info, LRRP and APRS send the fixed position when one is set (position). MD-380 measured 2026-10-22 (LTO, 58f2cebe). The DM-1701 has none from the factory but listens for an owner-fitted one (1,308 B, LTO)"
   },
   {
@@ -1392,9 +1186,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,176*"
-   },
+   "bytes": {},
    "notes": "Bench only, never in a release"
   },
   {
@@ -1408,9 +1200,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "768*"
-   },
+   "bytes": {},
    "notes": "Updates and backups over the radio's own link without the bootloader key press: the web flasher and stub/stubtool.py. On by default on every radio, with or without the debug link (stub-entry.md); on the STM32 radios a RAM flash stub that also takes 8 KB of RAM (stub-stm32f4.md) (the DM-1701's RAM is 95 % used with it on)"
   },
   {
@@ -1434,10 +1224,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,572",
-    "MD-380": "1,756"
-   },
+   "bytes": {},
    "notes": "A fault, stack overflow, heap exhaustion or failed assertion keeps a record across the restart; the debug link shows it (crash-log.md)"
   },
   {
@@ -1451,10 +1238,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,024",
-    "MD-380": "1,408*"
-   },
+   "bytes": {},
    "notes": "Settings > Advanced > Crash log: the record's summary and Clear"
   },
   {
@@ -1469,10 +1253,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,440",
-    "MD-380": "1,712*"
-   },
+   "bytes": {},
    "notes": "Sends the crash record as one UDP datagram to a codeplug contact, from the menu or after the restart (Off, Ask, Auto) (crash-log.md 5). Needs the screen"
   },
   {
@@ -1484,10 +1265,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "932",
-    "MD-380": "856"
-   },
+   "bytes": {},
    "notes": "Fed by the idle task; a hang or a starved system resets the radio. Timeout about 5 s on the STM32 radios, 4 s on the HR_C7000 radios (watchdog.md)"
   },
   {
@@ -1513,9 +1291,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "408*"
-   },
+   "bytes": {},
    "notes": "Needs a receiver that does AM; DM-32 board glue not written yet, so nothing runs"
   },
   {
@@ -1527,9 +1303,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "~0*"
-   },
+   "bytes": {},
    "notes": "Needs a second receiver chip (DM-32's RDA5807M); glue not written yet"
   },
   {
@@ -1555,10 +1329,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "26,568",
-    "MD-380": "26,628"
-   },
+   "bytes": {},
    "notes": "Includes APRS receive, KISS over TCP and APRS-IS where built. MD-380: AFSK TX needs the tone path (not written), DMR positions work"
   },
   {
@@ -1573,10 +1344,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "21,876",
-    "MD-380": "11,872"
-   },
+   "bytes": {},
    "notes": "Needs APRS and FM. Includes APRS receive, KISS over TCP and APRS-IS where built. Off, APRS sends positions over DMR only. Measured with LTO"
   },
   {
@@ -1591,10 +1359,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "692",
-    "MD-380": "1,380"
-   },
+   "bytes": {},
    "notes": "Needs APRS and DMR. Off, APRS is FM only. Measured with LTO"
   },
   {
@@ -1608,9 +1373,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "8,892"
-   },
+   "bytes": {},
    "notes": "DM-1701: FM receive audio on the I2S stream, squelch gated (aprs 5.3). MD-380: not written"
   },
   {
@@ -1625,9 +1388,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,820*"
-   },
+   "bytes": {},
    "notes": "Needs APRS receive. DM-1701: off by default"
   },
   {
@@ -1641,9 +1402,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "MD-380": "5,244"
-   },
+   "bytes": {},
    "notes": "Needs GPS. 176 B of RAM. MD-380 measured 2026-10-29 (LTO)"
   },
   {
@@ -1669,10 +1428,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "2,120",
-    "MD-380": "2,188"
-   },
+   "bytes": {},
    "notes": "Up to 9 keys. Measured 2026-10-24"
   },
   {
@@ -1684,10 +1440,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,536",
-    "MD-380": "2,140"
-   },
+   "bytes": {},
    "notes": ""
   },
   {
@@ -1701,10 +1454,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "4,656",
-    "MD-380": "4,252"
-   },
+   "bytes": {},
    "notes": "Needs CHANNEL_LIST. Without it a channel's settings are read only. Measured 2026-10-17"
   },
   {
@@ -1718,10 +1468,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "6,580",
-    "MD-380": "6,928"
-   },
+   "bytes": {},
    "notes": "Needs CHANNEL_EDIT. Measured 2026-10-24 on the default builds, LTO as each has it; also about 1.3 KB of RAM"
   },
   {
@@ -1736,10 +1483,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "1,580",
-    "MD-380": "1,580"
-   },
+   "bytes": {},
    "notes": "Needs CHANNEL_EDIT and DMR. Measured 2026-10-30 on the default builds"
   },
   {
@@ -1751,10 +1495,7 @@
     "all": [],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "496",
-    "MD-380": "428"
-   },
+   "bytes": {},
    "notes": "Measured 2026-11-08 on the default builds; shows only on a radio with such a knob. Off, the volume screen keeps the segment drawing it now shares (about 90 bytes)"
   },
   {
@@ -1768,9 +1509,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "56"
-   },
+   "bytes": {},
    "notes": "The codec only: a P25 channel is shown as a mode not in this build (p25-codeplug.md). A stored P25 channel runs on its own parameters (p25.md 7)"
   },
   {
@@ -1784,9 +1523,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "13,300*"
-   },
+   "bytes": {},
    "notes": "Needs P25; on top of it. MD-380: no air interface, nothing runs. A trunked channel hunts its system's control channel and follows voice grants for its talk group; where the system allows transmit it registers, affiliates, asks for a voice channel on PTT and transmits on the grant (p25-trunking.md). Run on the DM-1701 and the DM-32UV against a control channel the SDR bench plays, not on a live system. RAM: 1,232 B on the DM-1701"
   },
   {
@@ -1815,9 +1552,7 @@
     ],
     "any": []
    },
-   "bytes": {
-    "DM-1701": "27,300*"
-   },
+   "bytes": {},
    "notes": "Needs DMR (its voice goes through the DMR vocoder path) and a board with an air interface provider (board.air); where the provider only receives a rate, PTT is refused at that rate. The VFO's mode tile, the debug link or a stored NXDN channel sets it (nxdn.md 6, nxdn-codeplug.md). On the DM-1701 and the DM-32UV transmit is checked off air at both rates and receive with a bench transmitter, speech frames through the vocoder included (DM-1701); the sound at the speaker is untested (modem-hrc6000.md 10.6). RAM: 2,184 B on the DM-1701; with P25 also on it shares P25's engine memory (9,464 B flash, 256 B RAM on top of P25)"
   },
   {
@@ -1852,7 +1587,7 @@
    "name": "M17",
    "title": "M17 stream mode voice: the frames, the engine, the M17 channel mode in the radio core, Codec 2 at 3200 bit/s",
    "group": "Radio and voice",
-   "help": "M17 stream mode voice (core/m17, docs/spec/m17.md): 4FSK 4800 symbols/s frames, their FEC and the engine on the air interface, the M17 channel mode (core/radio/radio_m17.c), and its voice codec, Codec 2 at 3200 bit/s (core/codec2, LGPL-2.1: about 31 KB of state and 20 KB of stack, in the vocoder's lent code window where it has one). Off unless asked for (CONFIG_M17=y): Codec 2 is floating point, and whether it runs in real time on a core without an FPU is not measured. Needs an air-framed mode (P25, NXDN or YSF), whose air interface it runs on",
+   "help": "M17 stream mode voice (core/m17, docs/spec/m17.md): 4FSK 4800 symbols/s frames, their FEC and the engine on the air interface, the M17 channel mode (core/radio/radio_m17.c), and its voice codec, Codec 2 at 3200 bit/s (core/codec2, LGPL-2.1, fixed-point encode and decode). The codec and stack use the lent vocoder window where present. Needs an air-framed mode (P25, NXDN or YSF), whose air interface it runs on",
    "needs": {
     "all": [],
     "any": [
@@ -1893,9 +1628,7 @@
      "YSF"
     ]
    },
-   "bytes": {
-    "DM-1701": "2,780*"
-   },
+   "bytes": {},
    "notes": "Bench only, never in a release (debuglink.md 3.28)"
   },
   {
@@ -1921,6 +1654,132 @@
    },
    "bytes": {},
    "notes": "Needs APRS on FM (APRS_AFSK; decoding also APRS_RX). Off by default. Not measured on the ARM radios"
+  },
+  {
+   "name": "RTC",
+   "title": "RTC",
+   "group": "Other",
+   "help": "the clock chip on the SoC's own I2C2 with its backup cell (docs/spec/hardware-dm32.md 3.3): the status strip's hh:mm and its settings (hal_rtc.h, platform/*/rtc.c). Off, the radio has no clock rows. Off where there is none",
+   "needs": {
+    "all": [],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
+  },
+  {
+   "name": "SIG_TONES",
+   "title": "SIG_TONES",
+   "group": "Other",
+   "help": "signaling tones configured through the CPS: a chain of up to ten tones for the start of a transmission, its end and a reception's end, on the speaker, on air or both, in DMR and FM (docs/spec/radio-features.md 4.3; needs BEEP)",
+   "needs": {
+    "all": [
+     "BEEP"
+    ],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
+  },
+  {
+   "name": "TALKAROUND",
+   "title": "TALKAROUND",
+   "group": "Other",
+   "help": "Temporary simplex operation on a conventional FM or DMR channel.",
+   "needs": {
+    "all": [],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
+  },
+  {
+   "name": "M17_HIFI_DEC",
+   "title": "M17 receive through the high-fidelity Codec 2 decoder instead of the fixed-point spectral synthesis",
+   "group": "Radio and voice",
+   "help": "M17 receive through the high-fidelity Codec 2 decoder (core/codec2/codec2_hifi_3200_dec.c, docs/spec/m17.md 6): the reference decoder's steps in integers, close to its output, instead of the smaller and faster fixed-point spectral synthesis of core/codec2/codec2_fixed_3200.c. About 18 KB more flash and 11 KB more of the codec's arena (lookup tables copied to RAM), within the arena M17 already reserves. Needs M17; on with it",
+   "needs": {
+    "all": [
+     "M17"
+    ],
+    "any": []
+   },
+   "bytes": {},
+   "notes": "Needs M17; on by default with it. About 18.8 KB more flash and 11 KB more of the codec arena on the HR_C7000 platform; close to the floating-point reference decoder's output, about twice the decode time (m17.md 6.1)"
+  },
+  {
+   "name": "RSSI_GRAPH",
+   "title": "RSSI_GRAPH",
+   "group": "Other",
+   "help": "Tools > RSSI graph: a time history for the tuned receive frequency.",
+   "needs": {
+    "all": [],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
+  },
+  {
+   "name": "MONITOR_SCAN",
+   "title": "MONITOR_SCAN",
+   "group": "Other",
+   "help": "Experimental RX-only frequency sweep using DM32's FD6818.",
+   "needs": {
+    "all": [
+     "FM",
+     "VFO"
+    ],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
+  },
+  {
+   "name": "CW",
+   "title": "CW",
+   "group": "Other",
+   "help": "Experimental carrier-envelope Morse reception and local practice.",
+   "needs": {
+    "all": [
+     "FM",
+     "VFO",
+     "BEEP"
+    ],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
+  },
+  {
+   "name": "SATELLITE_TLE",
+   "title": "SATELLITE_TLE",
+   "group": "Other",
+   "help": "Optional TLE storage and tracking (docs/spec/satellite.md); requires DEBUGLINK.",
+   "needs": {
+    "all": [
+     "DEBUGLINK"
+    ],
+    "any": []
+   },
+   "bytes": {},
+   "notes": ""
+  },
+  {
+   "name": "HOTSPOT_M17",
+   "title": "MMDVM hotspot as an M17 modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio",
+   "group": "Host link and USB",
+   "help": "the MMDVM hotspot as an M17 modem for an M17-capable host: the host's coded frames to the air interface and what is heard back as raw frames, no FEC or Codec 2 in the radio (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md). Needs HOTSPOT and an air-framed mode (P25, NXDN or YSF); on by default where the M17 channel mode is",
+   "needs": {
+    "all": [],
+    "any": [
+     "HOTSPOT",
+     "P25",
+     "NXDN",
+     "YSF"
+    ]
+   },
+   "bytes": {},
+   "notes": "Needs HOTSPOT and a board with an air interface provider that fits M17; on by default with M17. About 5 KB of code and 180 B of RAM on the HR_C7000 platform: its buffers borrow the DMR hotspot's data list while it holds the radio (hotspot-m17.md). Tested on air on the DM-32UV with MMDVMHost and M17Gateway (parrot, reflector echo and info, a reflector link)"
   }
  ],
  "reported": []

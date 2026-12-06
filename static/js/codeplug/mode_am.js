@@ -4,7 +4,7 @@
 // receives in AM wherever it is tuned (the receiver's AM path, not only the air band). It has no parameter block and no
 // target: the base record stands in as DMR, receive only, and the tag says AM.
 
-import { grow } from "./modebytes.js?v=403bb52e77";
+import { grow } from "./modebytes.js?v=3e7e80b169";
 
 export const amKind = {
 	id: 5,

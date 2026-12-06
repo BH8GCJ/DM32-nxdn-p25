@@ -6,13 +6,13 @@
 // their references cleared. A file may hold only some columns: the others keep their values. Problems come back as
 // {row, column, code, params}, and the page words them.
 
-import { parseFreq, parseTone, mhz } from "./fields.js?v=403bb52e77";
-import { LIMITS, POWER_NAMES, CALL_TYPES, SQUELCH_OPEN, validDtmf } from "./records.js?v=403bb52e77";
-import { newChannel, newContact, remove, assignNumbers } from "./model.js?v=403bb52e77";
-import { setKind } from "./channelmodes.js?v=403bb52e77";
-import { CALLSIGN_LEN, DGID_MAX, DT_DATA_FR, DT_VD1, DT_VD2, DT_VW } from "./mode_ysf.js?v=403bb52e77";
-import { SCRAMBLER_KIND } from "./mode_nxdn.js?v=403bb52e77";
-import { dstarKind, dstarCallValid } from "./mode_dstar.js?v=403bb52e77";
+import { parseFreq, parseTone, mhz } from "./fields.js?v=3e7e80b169";
+import { LIMITS, POWER_NAMES, CALL_TYPES, SQUELCH_OPEN, validDtmf } from "./records.js?v=3e7e80b169";
+import { newChannel, newContact, remove, assignNumbers } from "./model.js?v=3e7e80b169";
+import { setKind } from "./channelmodes.js?v=3e7e80b169";
+import { CALLSIGN_LEN, DGID_MAX, DT_DATA_FR, DT_VD1, DT_VD2, DT_VW } from "./mode_ysf.js?v=3e7e80b169";
+import { SCRAMBLER_KIND } from "./mode_nxdn.js?v=3e7e80b169";
+import { dstarKind, dstarCallValid } from "./mode_dstar.js?v=3e7e80b169";
 
 // --- RFC 4180 ---
 
@@ -167,6 +167,7 @@ const asWord = (words, dflt, lo, hi) => (s) => {
 };
 
 const POWER = { ...POWER_NAMES };
+const CRC_REJECTS = ["Off", "On", "Unchecked"];
 const powerText = (n) => POWER_NAMES[n] || String(n);
 const MODES = { fm: "FM", dmr: "DMR" };
 const TYPES = Object.fromEntries(CALL_TYPES.map((k) => [k, k[0].toUpperCase() + k.slice(1)]));
@@ -179,6 +180,7 @@ const YSF_DEVIATIONS = { wide: "Wide", narrow: "Narrow" };
 const YSF_FORMATS = { [DT_VD1]: "V/D-1", [DT_DATA_FR]: "Data FR", [DT_VD2]: "DN", [DT_VW]: "VW" };
 const asChannelMode = (s) => {
 	const v = s.trim().toLowerCase().replace(/[_-]/g, " ").replace(/\s+/g, " ");
+	if (v === "dpmr") return { kind: 10 };
 	if (v === "dmr tier iii" || v === "dmr tier 3" || v === "t3") return { kind: T3_KIND };
 	if (["ysf", "c4fm", "fusion", "system fusion", "yaesu system fusion"].includes(v)) return { kind: YSF_KIND };
 	if (v === "d star" || v === "dstar") return { kind: dstarKind.id };
@@ -190,6 +192,7 @@ const asChannelMode = (s) => {
 	throw new Bad("bad_value", { value: s.trim(), allowed: "FM, DMR, NXDN 4800, NXDN 9600, NXDN Scrambler, YSF, D-STAR" });
 };
 const channelModeText = (r) => {
+	if (r.kind === 10) return "dPMR";
 	if (r.kind === T3_KIND) return "DMR Tier III";
 	if (r.kind === YSF_KIND) return "YSF";
 	if (r.kind === dstarKind.id) return "D-STAR";
@@ -216,6 +219,10 @@ const setRxOnly = (r, s) => {
 	if ((r.kind === YSF_KIND || r.kind === SCRAMBLER_KIND || r.kind === dstarKind.id) && !s.trim()) return;
 	const v = asBool(s);
 	if (r.kind === T3_KIND && !s.trim()) return;
+	if (r.kind === 10) {
+		r.rxOnly = true;
+		return;
+	}
 	if (r.kind === T3_KIND || usesTagTx(r)) r.tagTx = !v;
 	else r.rxOnly = v;
 };
@@ -471,6 +478,11 @@ export const TABLES = {
 				set: (r, s) => {
 					r.sfrB = asInt(0, 255, 0)(s);
 					r.acceptBadCrc = (r.sfrB & 0x30) === 0x20;
+				} },
+			{ header: "CRC Rejects", key: "crcRejects", aliases: [],
+				get: (r) => r.mode === "dmr" && !r.kind ? CRC_REJECTS[r.crcRejects ?? 0] : "",
+				set: (r, s) => {
+					if (s.trim()) r.crcRejects = asWord(CRC_REJECTS, 0, 0, 2)(s);
 				} },
 			{ header: "Accept Invalid CRC", key: "acceptBadCrc", aliases: [],
 				get: (r) => yesNo(r.acceptBadCrc),

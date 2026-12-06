@@ -1,9 +1,1850 @@
 {
  "format": "rfoundry-flash-boards/1",
  "manifest_format": "rfoundry-release/1",
- "boards": [
-  "dm32"
- ],
+ "boards": {
+  "db25d": {
+   "id": "db25d",
+   "name": "Radioddity DB25-D PRO",
+   "family": "serial-iap",
+   "app_base": 50380800,
+   "flash_end": 51380224,
+   "sectors": [
+    {
+     "index": 0,
+     "addr": 50380800,
+     "size": 901120
+    },
+    {
+     "index": 1,
+     "addr": 51281920,
+     "size": 98304
+    }
+   ],
+   "codec": {
+    "id": "db25d-018",
+    "windows": [
+     [
+      51281920,
+      98304
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "DB25-D PRO 909E.Dx.EARSAB.018 stock files",
+     "a program flash read of the radio"
+    ],
+    "former": []
+   },
+   "debuglink_names": [
+    "DB25-D",
+    "DB25-D PRO",
+    "db25d"
+   ],
+   "releasable": true,
+   "keep_codec_supported": false,
+   "key_sha256": null,
+   "codec_tagged": true,
+   "dfu_ids": null,
+   "dfu_string1": null,
+   "dfu_product": null,
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     50331648,
+     50380800
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "progmem",
+     "start": 2088960,
+     "end": 2093056,
+     "what": "factory calibration, the program flash copy (hardware-db25d.md 6, 6.1)"
+    },
+    {
+     "mem": "nand",
+     "start": 0,
+     "end": 131072,
+     "what": "the stock firmware's bad-block table in physical block 0 (hardware-db25d.md 6.5; its place inferred from the shared stock NAND driver)"
+    },
+    {
+     "mem": "nand",
+     "start": 2621440,
+     "end": 3014656,
+     "what": "factory calibration, the NAND copy (logical 0x280000): blocks 20-22, block 21 with no bad block below it, one up for each (hardware-db25d.md 6, 6.5; remapped by the stock bad-block table, inferred from the shared driver)"
+    },
+    {
+     "mem": "nand",
+     "start": 261881856,
+     "end": 268435456,
+     "what": "the stock firmware's reserve pool, the top 10 good blocks: blocks 1998-2047 hold them with up to 40 bad blocks (hardware-db25d.md 6.6)"
+    }
+   ],
+   "rom_base": 50331648,
+   "cps_radio_types": [
+    6
+   ]
+  },
+  "dm1701": {
+   "id": "dm1701",
+   "name": "Baofeng DM-1701",
+   "family": "usb-dfu",
+   "app_base": 134266880,
+   "flash_end": 135266304,
+   "sectors": [
+    {
+     "index": 3,
+     "addr": 134266880,
+     "size": 16384
+    },
+    {
+     "index": 4,
+     "addr": 134283264,
+     "size": 65536
+    },
+    {
+     "index": 5,
+     "addr": 134348800,
+     "size": 131072
+    },
+    {
+     "index": 6,
+     "addr": 134479872,
+     "size": 131072
+    },
+    {
+     "index": 7,
+     "addr": 134610944,
+     "size": 131072
+    },
+    {
+     "index": 8,
+     "addr": 134742016,
+     "size": 131072
+    },
+    {
+     "index": 9,
+     "addr": 134873088,
+     "size": 131072
+    },
+    {
+     "index": 10,
+     "addr": 135004160,
+     "size": 131072
+    },
+    {
+     "index": 11,
+     "addr": 135135232,
+     "size": 131072
+    }
+   ],
+   "codec": {
+    "id": "dm1701-v0206-csv-s11",
+    "windows": [
+     [
+      135150196,
+      66076
+     ],
+     [
+      135076336,
+      73858
+     ],
+     [
+      135266176,
+      128
+     ],
+     [
+      135150132,
+      66076
+     ],
+     [
+      135076272,
+      73858
+     ],
+     [
+      135161896,
+      66048
+     ],
+     [
+      135088020,
+      73874
+     ],
+     [
+      135161832,
+      66048
+     ],
+     [
+      135087956,
+      73874
+     ],
+     [
+      135146648,
+      61972
+     ],
+     [
+      135070396,
+      69686
+     ],
+     [
+      135144500,
+      62008
+     ],
+     [
+      135072380,
+      69814
+     ],
+     [
+      135147064,
+      62004
+     ],
+     [
+      135071776,
+      69702
+     ],
+     [
+      135149104,
+      61948
+     ],
+     [
+      135073760,
+      69830
+     ],
+     [
+      135146264,
+      61972
+     ],
+     [
+      135070012,
+      69606
+     ],
+     [
+      135143608,
+      62004
+     ],
+     [
+      135071484,
+      69734
+     ],
+     [
+      135146652,
+      61968
+     ],
+     [
+      135071328,
+      69622
+     ],
+     [
+      135144064,
+      61996
+     ],
+     [
+      135072864,
+      69750
+     ],
+     [
+      135146616,
+      62002
+     ],
+     [
+      135070396,
+      69606
+     ],
+     [
+      135144396,
+      61982
+     ],
+     [
+      135072252,
+      69734
+     ],
+     [
+      135144852,
+      61974
+     ],
+     [
+      135073632,
+      69750
+     ],
+     [
+      135147004,
+      61998
+     ],
+     [
+      135071712,
+      69622
+     ],
+     [
+      135147440,
+      62010
+     ],
+     [
+      135071228,
+      69606
+     ],
+     [
+      135145220,
+      61990
+     ],
+     [
+      135073084,
+      69734
+     ],
+     [
+      135145676,
+      61982
+     ],
+     [
+      135070368,
+      69750
+     ],
+     [
+      135143732,
+      62006
+     ],
+     [
+      135072544,
+      69622
+     ],
+     [
+      135146264,
+      61970
+     ],
+     [
+      135070012,
+      69814
+     ],
+     [
+      135146772,
+      61974
+     ],
+     [
+      135071456,
+      69830
+     ],
+     [
+      135144732,
+      61966
+     ],
+     [
+      135073504,
+      69702
+     ],
+     [
+      135146556,
+      61934
+     ],
+     [
+      135071200,
+      69682
+     ],
+     [
+      135144316,
+      61998
+     ],
+     [
+      135072188,
+      69686
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "DM-1701(CSV)-V02.06.bin",
+     "Firmware-DM-1701(CSV)-V02.01.bin",
+     "DM-1701(CSV)-V02.02.bin",
+     "DM-1701(CSV)-V02.03 Only for Radioddity.bin",
+     "DM-1701(noCSV)-V02.06.bin",
+     "DM-1701-V02.03 Only for Radioddity.bin",
+     "MD9600-CSV(V4)-V16.45.bin",
+     "MD9600-CSV-GPS(V4)-P16.45.bin",
+     "MD9600-REC(V4)-D16.45.bin",
+     "MD9600-GPS-REC(V4)-S16.45.bin",
+     "MD9600-CSV-V06.09.bin",
+     "MD9600-CSV-GPS-P06.09.bin",
+     "MD9600-REC-D06.09.bin",
+     "MD9600-GPS-REC-S06.09.bin",
+     "MD9600-CSV-V06.24.bin",
+     "MD9600-CSV-GPS-P06.24.bin",
+     "MD9600-GPS-REC-S06.24.bin",
+     "MD9600-REC-D06.24.bin",
+     "MD9600-CSV(V4)-V16.24.bin",
+     "MD9600-CSV-GPS(V4)-P16.24.bin",
+     "MD9600-GPS-REC(V4)-S16.24.bin",
+     "MD9600-REC(V4)-D16.24.bin",
+     "MD9600-CSV-GPS(2571V5)-P26.45.bin",
+     "MD9600-GPS-REC(2571V5)-S26.45.bin",
+     "MD9600-REC(2571V5)-D26.45.bin",
+     "MD9600-REC(2571V4)-D26.57.bin",
+     "MD9600-CSV(2571V5)-V26.45.bin"
+    ],
+    "former": []
+   },
+   "debuglink_names": [
+    "DM-1701",
+    "dm1701"
+   ],
+   "releasable": true,
+   "keep_codec_supported": true,
+   "key_sha256": "d983ce95fbc19fc78b913d9afc0381e3ba4ffedb480798865292d05a2fb3deff",
+   "codec_tagged": false,
+   "dfu_ids": [
+    1155,
+    57105
+   ],
+   "dfu_string1": "AnyRoad Technology",
+   "dfu_product": "Digital Radio in USB mode",
+   "dfu_layout": "@Internal Flash   /0x0800C000/01*016Kg,01*064Kg,07*128Kg",
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     134217728,
+     134266880
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "secreg",
+     "start": 0,
+     "end": 512,
+     "what": "factory calibration in security registers 1 and 2 (hardware-dm1701.md 12.1, 13.2)"
+    },
+    {
+     "mem": "secreg",
+     "start": 512,
+     "end": 768,
+     "what": "factory flags in security register 3: power class, panel type, band limits (hardware-dm1701.md 13.2)"
+    }
+   ],
+   "rom_base": 134217728,
+   "cps_radio_types": [
+    8,
+    10
+   ]
+  },
+  "dm1801pro": {
+   "id": "dm1801pro",
+   "name": "Baofeng DM-1801 Pro",
+   "family": "serial-loader",
+   "app_base": 50380800,
+   "flash_end": 51380224,
+   "sectors": [
+    {
+     "index": 0,
+     "addr": 50380800,
+     "size": 901120
+    },
+    {
+     "index": 1,
+     "addr": 51281920,
+     "size": 98304
+    }
+   ],
+   "codec": {
+    "id": "dm1801pro-049",
+    "windows": [
+     [
+      51281920,
+      98304
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "a program flash read of the radio"
+    ],
+    "former": []
+   },
+   "debuglink_names": [
+    "DM-1801 Pro",
+    "DM-1801Pro",
+    "dm1801pro"
+   ],
+   "releasable": true,
+   "keep_codec_supported": false,
+   "key_sha256": null,
+   "codec_tagged": true,
+   "dfu_ids": null,
+   "dfu_string1": null,
+   "dfu_product": null,
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     50331648,
+     50380800
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "data",
+     "start": 4096,
+     "end": 823296,
+     "what": "factory calibration: the stock codeplug area's 4 KB page tagged 2, which can be any page of it (hardware-dm1801pro.md 6.4)"
+    }
+   ],
+   "rom_base": 50331648,
+   "cps_radio_types": []
+  },
+  "dm32": {
+   "id": "dm32",
+   "name": "Baofeng DM-32UV",
+   "family": "serial-loader",
+   "app_base": 50380800,
+   "flash_end": 51380224,
+   "sectors": [
+    {
+     "index": 0,
+     "addr": 50380800,
+     "size": 901120
+    },
+    {
+     "index": 1,
+     "addr": 51281920,
+     "size": 98304
+    }
+   ],
+   "codec": {
+    "id": "dm32-049",
+    "windows": [
+     [
+      51281920,
+      98304
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "DM32.01.01.049.bin",
+     "DM32.00.01.046HRVocoder.bin"
+    ],
+    "former": []
+   },
+   "debuglink_names": [
+    "DM-32UV",
+    "DM-32",
+    "dm32"
+   ],
+   "releasable": true,
+   "keep_codec_supported": false,
+   "key_sha256": null,
+   "codec_tagged": true,
+   "dfu_ids": null,
+   "dfu_string1": null,
+   "dfu_product": null,
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     50331648,
+     50380800
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "data",
+     "start": 4096,
+     "end": 823296,
+     "what": "factory calibration: the stock codeplug area's 4 KB page tagged 2, which can be any page of it (hardware-dm32.md 10.1, 11.1)"
+    },
+    {
+     "mem": "data",
+     "start": 7405568,
+     "end": 7409664,
+     "what": "a decoded calibration copy an earlier firmware left, the fallback when no factory page is found (hardware-dm32.md 10.1, 17)"
+    }
+   ],
+   "rom_base": 50331648,
+   "cps_radio_types": []
+  },
+  "md380": {
+   "id": "md380",
+   "name": "TYT MD-380",
+   "family": "usb-dfu",
+   "app_base": 134266880,
+   "flash_end": 135266304,
+   "sectors": [
+    {
+     "index": 3,
+     "addr": 134266880,
+     "size": 16384
+    },
+    {
+     "index": 4,
+     "addr": 134283264,
+     "size": 65536
+    },
+    {
+     "index": 5,
+     "addr": 134348800,
+     "size": 131072
+    },
+    {
+     "index": 6,
+     "addr": 134479872,
+     "size": 131072
+    },
+    {
+     "index": 7,
+     "addr": 134610944,
+     "size": 131072
+    },
+    {
+     "index": 8,
+     "addr": 134742016,
+     "size": 131072
+    },
+    {
+     "index": 9,
+     "addr": 134873088,
+     "size": 131072
+    },
+    {
+     "index": 10,
+     "addr": 135004160,
+     "size": 131072
+    },
+    {
+     "index": 11,
+     "addr": 135135232,
+     "size": 131072
+    }
+   ],
+   "codec": {
+    "id": "md380-d2032-s11v2",
+    "windows": [
+     [
+      135135236,
+      67716
+     ],
+     [
+      135202964,
+      45048
+     ],
+     [
+      135248024,
+      36
+     ],
+     [
+      135248072,
+      24
+     ],
+     [
+      135248100,
+      20
+     ],
+     [
+      135248128,
+      32
+     ],
+     [
+      135266176,
+      128
+     ],
+     [
+      135135232,
+      66406
+     ],
+     [
+      135201640,
+      52584
+     ],
+     [
+      135254232,
+      2172
+     ],
+     [
+      135256404,
+      14
+     ],
+     [
+      135135236,
+      66418
+     ],
+     [
+      135201656,
+      52712
+     ],
+     [
+      135254376,
+      2172
+     ],
+     [
+      135256548,
+      14
+     ],
+     [
+      135135232,
+      66390
+     ],
+     [
+      135201632,
+      37076
+     ],
+     [
+      135238718,
+      78
+     ],
+     [
+      135238804,
+      2152
+     ],
+     [
+      135240960,
+      14
+     ],
+     [
+      135135236,
+      66402
+     ],
+     [
+      135201648,
+      38116
+     ],
+     [
+      135239774,
+      78
+     ],
+     [
+      135239852,
+      2152
+     ],
+     [
+      135242016,
+      14
+     ],
+     [
+      135135240,
+      66382
+     ],
+     [
+      135201632,
+      38116
+     ],
+     [
+      135239758,
+      78
+     ],
+     [
+      135239836,
+      2152
+     ],
+     [
+      135242000,
+      14
+     ],
+     [
+      135135236,
+      66370
+     ],
+     [
+      135201616,
+      37076
+     ],
+     [
+      135238702,
+      78
+     ],
+     [
+      135238788,
+      2152
+     ],
+     [
+      135240944,
+      14
+     ],
+     [
+      135201648,
+      37154
+     ],
+     [
+      135238814,
+      78
+     ],
+     [
+      135238900,
+      2152
+     ],
+     [
+      135241056,
+      14
+     ],
+     [
+      135135240,
+      67742
+     ],
+     [
+      135202996,
+      45048
+     ],
+     [
+      135248056,
+      36
+     ],
+     [
+      135248096,
+      24
+     ],
+     [
+      135248124,
+      20
+     ],
+     [
+      135248144,
+      32
+     ],
+     [
+      135135244,
+      67706
+     ],
+     [
+      135248064,
+      24
+     ],
+     [
+      135248092,
+      20
+     ],
+     [
+      135248112,
+      32
+     ],
+     [
+      135135232,
+      67686
+     ],
+     [
+      135202932,
+      45048
+     ],
+     [
+      135247992,
+      36
+     ],
+     [
+      135248032,
+      24
+     ],
+     [
+      135248060,
+      20
+     ],
+     [
+      135248080,
+      32
+     ],
+     [
+      135135244,
+      67690
+     ],
+     [
+      135202948,
+      45048
+     ],
+     [
+      135248008,
+      36
+     ],
+     [
+      135248056,
+      24
+     ],
+     [
+      135248084,
+      20
+     ],
+     [
+      135135236,
+      67730
+     ],
+     [
+      135202980,
+      45048
+     ],
+     [
+      135248040,
+      36
+     ],
+     [
+      135248088,
+      24
+     ],
+     [
+      135248116,
+      20
+     ],
+     [
+      135135232,
+      67734
+     ],
+     [
+      135202976,
+      45048
+     ],
+     [
+      135248032,
+      36
+     ],
+     [
+      135248080,
+      24
+     ],
+     [
+      135248140,
+      32
+     ],
+     [
+      135135236,
+      67714
+     ],
+     [
+      135202960,
+      45048
+     ],
+     [
+      135248016,
+      36
+     ],
+     [
+      135248124,
+      32
+     ],
+     [
+      135135232,
+      66374
+     ],
+     [
+      135201616,
+      37524
+     ],
+     [
+      135239150,
+      78
+     ],
+     [
+      135239228,
+      2152
+     ],
+     [
+      135241392,
+      14
+     ],
+     [
+      135201632,
+      38244
+     ],
+     [
+      135239886,
+      78
+     ],
+     [
+      135239964,
+      2152
+     ],
+     [
+      135242128,
+      14
+     ],
+     [
+      135135240,
+      66366
+     ],
+     [
+      135201616,
+      37204
+     ],
+     [
+      135238830,
+      78
+     ],
+     [
+      135238916,
+      2152
+     ],
+     [
+      135241072,
+      14
+     ],
+     [
+      135201664,
+      37076
+     ],
+     [
+      135238750,
+      78
+     ],
+     [
+      135238836,
+      2152
+     ],
+     [
+      135240988,
+      14
+     ],
+     [
+      135202928,
+      45048
+     ],
+     [
+      135247984,
+      36
+     ],
+     [
+      135248024,
+      24
+     ],
+     [
+      135248088,
+      32
+     ],
+     [
+      135201616,
+      37628
+     ],
+     [
+      135239246,
+      78
+     ],
+     [
+      135239332,
+      2152
+     ],
+     [
+      135241488,
+      14
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "MD-380-D2.32(AD).bin",
+     "TYT-72310-11-MD380-D35.14.bin",
+     "TYT-72310-11-MD390-S35.14.bin",
+     "D013.034.bin",
+     "TYT-Vocoder-MD380-D13.14.bin",
+     "TYT-Vocoder-MD380-D13.20.bin",
+     "D014.004.bin",
+     "TYT-Vocoder-MD380-D14.07.bin",
+     "Upgraded software for newest version.bin",
+     "MD-380-D2.25.bin",
+     "MD-380-D2.26.bin",
+     "MD-380-D2.27.bin",
+     "MD-380-D2.30.bin",
+     "MD-380-D2.34.bin",
+     "D003.008.bin",
+     "TYT-TFT-MD380-D3.20.bin",
+     "TYT-Vocoder-MD390-S13.12.bin",
+     "TYT-Vocoder-MD390-S13.20.bin",
+     "TYT-Vocoder-MD390-S14.07.bin",
+     "TYT-GPS-MD390-MD380-S003.012.bin",
+     "TYT-Vocoder-MD446-D13.20.bin",
+     "TYT-TFT-MD446-D3.20.bin",
+     "TYT-TFT-MD380-D3.32.bin",
+     "RETEVIS-Vocoder-RT3-with GPS-S14.04.bin"
+    ],
+    "former": [
+     "md380-d2032-s11"
+    ]
+   },
+   "debuglink_names": [
+    "MD-380",
+    "MD-380 VHF",
+    "md380"
+   ],
+   "releasable": true,
+   "keep_codec_supported": true,
+   "key_sha256": "5254139c6b596d9413d106e6b7c0685ec245d69555cb28df98f061d6b879c4cd",
+   "codec_tagged": false,
+   "dfu_ids": [
+    1155,
+    57105
+   ],
+   "dfu_string1": "AnyRoad Technology",
+   "dfu_product": "Digital Radio in USB mode",
+   "dfu_layout": "@Internal Flash   /0x0800C000/01*016Kg,01*064Kg,07*128Kg",
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     134217728,
+     134266880
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "secreg",
+     "start": 0,
+     "end": 512,
+     "what": "factory calibration in security registers 1 and 2 (hardware-md380.md 11.1)"
+    }
+   ],
+   "rom_base": 134217728,
+   "cps_radio_types": [
+    7
+   ]
+  },
+  "md9600": {
+   "id": "md9600",
+   "name": "TYT MD-9600",
+   "family": "usb-dfu",
+   "app_base": 134266880,
+   "flash_end": 135266304,
+   "sectors": [
+    {
+     "index": 3,
+     "addr": 134266880,
+     "size": 16384
+    },
+    {
+     "index": 4,
+     "addr": 134283264,
+     "size": 65536
+    },
+    {
+     "index": 5,
+     "addr": 134348800,
+     "size": 131072
+    },
+    {
+     "index": 6,
+     "addr": 134479872,
+     "size": 131072
+    },
+    {
+     "index": 7,
+     "addr": 134610944,
+     "size": 131072
+    },
+    {
+     "index": 8,
+     "addr": 134742016,
+     "size": 131072
+    },
+    {
+     "index": 9,
+     "addr": 134873088,
+     "size": 131072
+    },
+    {
+     "index": 10,
+     "addr": 135004160,
+     "size": 131072
+    },
+    {
+     "index": 11,
+     "addr": 135135232,
+     "size": 131072
+    }
+   ],
+   "codec": {
+    "id": "md9600-s11v2",
+    "windows": [
+     [
+      135135232,
+      61972
+     ],
+     [
+      135004172,
+      69606
+     ],
+     [
+      135266176,
+      128
+     ],
+     [
+      135004172,
+      69686
+     ],
+     [
+      135135232,
+      62004
+     ],
+     [
+      135004172,
+      69734
+     ],
+     [
+      135135232,
+      61968
+     ],
+     [
+      135004160,
+      69622
+     ],
+     [
+      135135232,
+      61996
+     ],
+     [
+      135004160,
+      69750
+     ],
+     [
+      135135232,
+      62002
+     ],
+     [
+      135135232,
+      61982
+     ],
+     [
+      135135232,
+      61998
+     ],
+     [
+      135135232,
+      61974
+     ],
+     [
+      135135232,
+      62008
+     ],
+     [
+      135004172,
+      69814
+     ],
+     [
+      135004160,
+      69702
+     ],
+     [
+      135135232,
+      61948
+     ],
+     [
+      135004160,
+      69830
+     ],
+     [
+      135135232,
+      62010
+     ],
+     [
+      135135232,
+      61990
+     ],
+     [
+      135135232,
+      62006
+     ],
+     [
+      135135232,
+      61970
+     ],
+     [
+      135135232,
+      61966
+     ],
+     [
+      135135232,
+      61934
+     ],
+     [
+      135004160,
+      69682
+     ],
+     [
+      135135232,
+      66294
+     ],
+     [
+      135004172,
+      68750
+     ],
+     [
+      135135232,
+      66282
+     ],
+     [
+      135135232,
+      66270
+     ],
+     [
+      135004172,
+      68734
+     ],
+     [
+      135004160,
+      69646
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "MD9600-CSV-V06.09.bin",
+     "MD9600-CSV(V4)-V16.45.bin",
+     "MD9600-CSV-GPS-P06.09.bin",
+     "MD9600-REC-D06.09.bin",
+     "MD9600-GPS-REC-S06.09.bin",
+     "MD9600-CSV-V06.24.bin",
+     "MD9600-CSV-GPS-P06.24.bin",
+     "MD9600-REC-D06.24.bin",
+     "MD9600-GPS-REC-S06.24.bin",
+     "MD9600-CSV-GPS(V4)-P16.45.bin",
+     "MD9600-REC(V4)-D16.45.bin",
+     "MD9600-GPS-REC(V4)-S16.45.bin",
+     "MD9600-CSV(V4)-V16.24.bin",
+     "MD9600-CSV-GPS(V4)-P16.24.bin",
+     "MD9600-REC(V4)-D16.24.bin",
+     "MD9600-GPS-REC(V4)-S16.24.bin",
+     "MD9600-CSV(2571V5)-V26.45.bin",
+     "MD9600-CSV-GPS(2571V5)-P26.45.bin",
+     "MD9600-REC(2571V5)-D26.45.bin",
+     "MD9600-GPS-REC(2571V5)-S26.45.bin",
+     "MD9600-REC(2571V4)-D26.57.bin",
+     "MD9600-CSV-V06.03.bin",
+     "MD9600-CSV-GPS-P06.03.bin",
+     "MD9600-REC-D06.03.bin",
+     "MD9600-GPS-REC-S06.03.bin",
+     "MD9600-REC-D03.28.bin",
+     "MD9600-REC-D03.29.bin",
+     "MD9600-REC-D04.03.bin",
+     "RT90-CSV(2571V5)-V26.41.bin",
+     "RT90-CSV-GPS(2571V5)-P26.41.bin",
+     "RT90-REC(2571V5)-D26.38.bin",
+     "RT90-GPS-REC(2571V5)-S26.42.bin"
+    ],
+    "former": [
+     "md9600-s11"
+    ]
+   },
+   "debuglink_names": [
+    "MD-9600",
+    "MD9600",
+    "RT90",
+    "md9600"
+   ],
+   "releasable": true,
+   "keep_codec_supported": true,
+   "key_sha256": "c3d665b297651b52310ec098e87440b147136241359c1154d474e517b048c9ae",
+   "codec_tagged": false,
+   "dfu_ids": [
+    1155,
+    57105
+   ],
+   "dfu_string1": "AnyRoad Technology",
+   "dfu_product": "Digital Radio in USB mode",
+   "dfu_layout": "@Internal Flash   /0x0800C000/01*016Kg,01*064Kg,07*128Kg",
+   "original_version": {
+    "read": "dfu-info",
+    "interface": "@Internal Flash   /0x08000000/03*016Kg",
+    "hwopt": "Board revision",
+    "major": {
+     "06": "V1-V3",
+     "16": "V4",
+     "26": "V4A/V5"
+    }
+   },
+   "original_backup": {
+    "info": [
+     "02",
+     "01",
+     "03",
+     "04",
+     "05",
+     "07",
+     "08",
+     "32",
+     "33",
+     "50"
+    ],
+    "mirror": 65535,
+    "spi": 16777216,
+    "quick": 2097152,
+    "loader_interface": "@Internal Flash   /0x0800C000/01*016Kg,01*064Kg,07*128Kg",
+    "loader_spi": 1048576
+   },
+   "protected": [
+    [
+     134217728,
+     134266880
+    ]
+   ],
+   "protect": [],
+   "rom_base": 134217728,
+   "cps_radio_types": [
+    5
+   ]
+  },
+  "mduv380": {
+   "id": "mduv380",
+   "name": "TYT MD-UV380",
+   "family": "usb-dfu",
+   "app_base": 134266880,
+   "flash_end": 135266304,
+   "sectors": [
+    {
+     "index": 3,
+     "addr": 134266880,
+     "size": 16384
+    },
+    {
+     "index": 4,
+     "addr": 134283264,
+     "size": 65536
+    },
+    {
+     "index": 5,
+     "addr": 134348800,
+     "size": 131072
+    },
+    {
+     "index": 6,
+     "addr": 134479872,
+     "size": 131072
+    },
+    {
+     "index": 7,
+     "addr": 134610944,
+     "size": 131072
+    },
+    {
+     "index": 8,
+     "addr": 134742016,
+     "size": 131072
+    },
+    {
+     "index": 9,
+     "addr": 134873088,
+     "size": 131072
+    },
+    {
+     "index": 10,
+     "addr": 135004160,
+     "size": 131072
+    },
+    {
+     "index": 11,
+     "addr": 135135232,
+     "size": 131072
+    }
+   ],
+   "codec": {
+    "id": "mduv380-1926-s11",
+    "windows": [
+     [
+      135181056,
+      62650
+     ],
+     [
+      135105684,
+      75370
+     ],
+     [
+      135266176,
+      128
+     ],
+     [
+      135193232,
+      62634
+     ],
+     [
+      135117852,
+      75378
+     ],
+     [
+      135190368,
+      62650
+     ],
+     [
+      135114836,
+      75530
+     ],
+     [
+      135202608,
+      62646
+     ],
+     [
+      135127068,
+      75538
+     ],
+     [
+      135167268,
+      63198
+     ],
+     [
+      135093044,
+      74222
+     ],
+     [
+      135179152,
+      63186
+     ],
+     [
+      135104920,
+      74230
+     ],
+     [
+      135174404,
+      63202
+     ],
+     [
+      135100020,
+      74382
+     ],
+     [
+      135186288,
+      63170
+     ],
+     [
+      135111896,
+      74390
+     ],
+     [
+      135178884,
+      63222
+     ],
+     [
+      135104500,
+      74382
+     ],
+     [
+      135190704,
+      63186
+     ],
+     [
+      135116312,
+      74390
+     ],
+     [
+      135162664,
+      63198
+     ],
+     [
+      135088628,
+      74034
+     ],
+     [
+      135174548,
+      63166
+     ],
+     [
+      135100504,
+      74042
+     ],
+     [
+      135169800,
+      63242
+     ],
+     [
+      135095604,
+      74194
+     ],
+     [
+      135181700,
+      63182
+     ],
+     [
+      135107480,
+      74218
+     ],
+     [
+      135173228,
+      63190
+     ],
+     [
+      135098612,
+      74614
+     ],
+     [
+      135182540,
+      63198
+     ],
+     [
+      135107764,
+      74774
+     ],
+     [
+      135192956,
+      62626
+     ],
+     [
+      135117396,
+      75558
+     ],
+     [
+      135187100,
+      62630
+     ],
+     [
+      135111532,
+      75566
+     ],
+     [
+      135199352,
+      62650
+     ],
+     [
+      135123760,
+      75590
+     ],
+     [
+      135196860,
+      62618
+     ],
+     [
+      135121132,
+      75726
+     ],
+     [
+      135004160,
+      62606
+     ],
+     [
+      135133360,
+      75734
+     ],
+     [
+      135186908,
+      62610
+     ],
+     [
+      135111340,
+      75566
+     ],
+     [
+      135199160,
+      62650
+     ],
+     [
+      135123568,
+      75590
+     ],
+     [
+      135196732,
+      62638
+     ],
+     [
+      135121004,
+      75726
+     ],
+     [
+      135004160,
+      62658
+     ],
+     [
+      135133296,
+      75734
+     ],
+     [
+      135004160,
+      62398
+     ],
+     [
+      135148076,
+      75562
+     ],
+     [
+      135004160,
+      62362
+     ],
+     [
+      135157676,
+      75722
+     ],
+     [
+      135004160,
+      62386
+     ],
+     [
+      135149932,
+      75658
+     ],
+     [
+      135004160,
+      62374
+     ],
+     [
+      135161716,
+      75682
+     ],
+     [
+      135159532,
+      75818
+     ],
+     [
+      135004160,
+      62354
+     ],
+     [
+      135171380,
+      75826
+     ],
+     [
+      135149740,
+      75658
+     ],
+     [
+      135004160,
+      62378
+     ],
+     [
+      135161524,
+      75682
+     ],
+     [
+      135004160,
+      62394
+     ],
+     [
+      135159404,
+      75818
+     ],
+     [
+      135004160,
+      62350
+     ],
+     [
+      135171252,
+      75826
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "MD-UV380(CSV)-V19.26.bin",
+     "MD-UV380(REC)-D19.26.bin",
+     "MD-UV390(CSV-GPS)-P19.26.bin",
+     "MD-UV390(GPS-REC)-S19.26.bin",
+     "MD-UV380(CSV)-V18.11.bin",
+     "MD-UV380(REC)-D18.11.bin",
+     "MD-UV390(CSV-GPS)-P18.11.bin",
+     "MD-UV390(GPS-REC)-S18.11.bin",
+     "MD-UV390(CSV-GPS)-P18.16.bin",
+     "MD-UV390(GPS-REC)-S18.16.bin",
+     "MD-UV380(CSV)-V18.03.bin",
+     "MD-UV380(REC)-D18.03.bin",
+     "MD-UV390(CSV-GPS)-P18.03.bin",
+     "MD-UV390(GPS-REC)-S18.03.bin",
+     "RT3S(CSV)-V19.06.bin",
+     "RT3S(CSV-GPS)-P19.06.bin",
+     "MD-UV390(CSV-GPS)-P19.33.bin",
+     "MD-UV380(CSV)-V19.74.bin",
+     "MD-UV380(REC)-D19.74.bin",
+     "MD-UV390(CSV-GPS)-P19.74.bin",
+     "MD-UV390(GPS-REC)-S19.74.bin",
+     "MD-UV380-10W(CSV)-V19.74.bin",
+     "MD-UV380-10W(REC)-D19.74.bin",
+     "MD-UV390-10W(CSV-GPS)-P19.74.bin",
+     "MD-UV390-10W(GPS-REC)-S19.74.bin",
+     "RT3S-Firmware-AES255(CSV)-V219.60.bin",
+     "RT3S-Firmware-AES255(CSV-GPS)-P219.60.bin",
+     "MD-UV380-AES255(CSV)-V219.74.bin",
+     "MD-UV380-AES255(REC)-D219.74.bin",
+     "MD-UV390-AES255(CSV-GPS)-P219.74.bin",
+     "MD-UV390-AES255(GPS-REC)-S219.74.bin",
+     "MD-UV380-10W-AES255(CSV)-V219.74.bin",
+     "MD-UV380-10W-AES255(REC)-D219.74.bin",
+     "MD-UV390-10W-AES255(CSV-GPS)-P219.74.bin",
+     "MD-UV390-10W-AES255(GPS-REC)-S219.74.bin"
+    ],
+    "former": []
+   },
+   "debuglink_names": [
+    "MD-UV380",
+    "MD-UV380 10W",
+    "mduv380"
+   ],
+   "releasable": true,
+   "keep_codec_supported": true,
+   "key_sha256": "739ce35cc8db6e72f95598effac1a01ae71dbe2a5792c1a69acaee5dbf634991",
+   "codec_tagged": false,
+   "dfu_ids": [
+    1155,
+    57105
+   ],
+   "dfu_string1": "AnyRoad Technology",
+   "dfu_product": "Digital Radio in USB mode",
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     134217728,
+     134266880
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "secreg",
+     "start": 0,
+     "end": 512,
+     "what": "factory calibration in security registers 1 and 2 (hardware-mduv380.md 8)"
+    },
+    {
+     "mem": "secreg",
+     "start": 512,
+     "end": 768,
+     "what": "factory flags in security register 3: power class, panel type, band limits (hardware-mduv380.md 4, 11)"
+    }
+   ],
+   "rom_base": 134217728,
+   "cps_radio_types": [
+    6
+   ]
+  },
+  "rt10": {
+   "id": "rt10",
+   "name": "Retevis RT10",
+   "family": "boot-rom",
+   "app_base": 50380800,
+   "flash_end": 51380224,
+   "sectors": [
+    {
+     "index": 0,
+     "addr": 50380800,
+     "size": 901120
+    },
+    {
+     "index": 1,
+     "addr": 51281920,
+     "size": 98304
+    }
+   ],
+   "codec": {
+    "id": "rt10-112",
+    "windows": [
+     [
+      51281920,
+      98304
+     ]
+    ],
+    "installed": [],
+    "sources": [
+     "a program flash read of the radio"
+    ],
+    "former": []
+   },
+   "debuglink_names": [
+    "RT10",
+    "rt10"
+   ],
+   "releasable": true,
+   "keep_codec_supported": true,
+   "key_sha256": null,
+   "codec_tagged": true,
+   "dfu_ids": null,
+   "dfu_string1": null,
+   "dfu_product": null,
+   "dfu_layout": null,
+   "original_version": null,
+   "original_backup": null,
+   "protected": [
+    [
+     50331648,
+     50380800
+    ]
+   ],
+   "protect": [
+    {
+     "mem": "data",
+     "start": 2088960,
+     "end": 2097152,
+     "what": "the activation block (0x1FE000) and the factory calibration (0x1FF000) (hardware-rt10.md 4)"
+    }
+   ],
+   "rom_base": 50331648,
+   "cps_radio_types": []
+  }
+ },
  "profiles": {
   "0314efd4c62625661a2d693261ae682dff8a1b075a30620f3dbda4be065de32d": {
    "name": "DM-1701(CSV)-V02.06.bin",

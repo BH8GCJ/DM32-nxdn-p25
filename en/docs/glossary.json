@@ -430,7 +430,16 @@
    "aliases": [],
    "category": "RF and hardware",
    "scope": "user",
-   "definition": "Received signal strength indicator: how strong the received signal is, in dBm.",
+   "definition": "Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading.",
+   "link": "",
+   "preview": true
+  },
+  {
+   "term": "S meter",
+   "aliases": [],
+   "category": "RF and hardware",
+   "scope": "user",
+   "definition": "The strength scale radios report a signal on: S9 is −93 dBm on VHF and UHF, each unit below it 6 dB, and above S9 the reading in 10 dB steps, as S9+20. The bar beside the reading is a relative strength, not a second scale.",
    "link": "",
    "preview": true
   },

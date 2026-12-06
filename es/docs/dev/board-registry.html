@@ -12,7 +12,7 @@
 <meta property="og:description" content="Firmware multimodo de código abierto para radios digitales.">
 <meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/es/docs/dev/board-registry.html">
 <meta property="og:locale" content="es_ES">
-<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=403bb52e77">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=3e7e80b169">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="Las radios en las que funciona RadioFoundry, cada una con una pantalla distinta.">
@@ -23,11 +23,11 @@
 <link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/dev/board-registry.html">
 <link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/dev/board-registry.html">
 <link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/dev/board-registry.html">
-<link rel="icon" href="../../../static/img/icon.svg?v=403bb52e77" type="image/svg+xml">
-<link rel="icon" href="../../../static/img/icon-32.png?v=403bb52e77" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/tokens.css?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/site.css?v=403bb52e77">
+<link rel="icon" href="../../../static/img/icon.svg?v=3e7e80b169" type="image/svg+xml">
+<link rel="icon" href="../../../static/img/icon-32.png?v=3e7e80b169" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/tokens.css?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/site.css?v=3e7e80b169">
 <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body class="page-doc" data-root="../../../" data-home="../../../es/" data-gl-more="Más">
@@ -35,7 +35,7 @@
 <header class="site-header">
 	<div class="wrap header-row">
 		<a class="brand" href="../../../es/index.html">
-			<img src="../../../static/img/icon.svg?v=403bb52e77" alt="" width="28" height="28">
+			<img src="../../../static/img/icon.svg?v=3e7e80b169" alt="" width="28" height="28">
 			<span>Radio<b>Foundry</b></span>
 		</a>
 		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menú</button>
@@ -547,7 +547,7 @@ original firmware's or the bootloader's DFU device before an install (<code>orig
 <tr>
 <td><code>stubtool</code> (HR_C7000)</td>
 <td><code>hold_power</code> (the stub drives the power latch), <code>progmem</code> (program flash size), <code>calibration</code></td>
-<td><code>stock_console</code> (the original firmware answers a console the web flasher reads), <code>read_rate</code>, <code>write_test</code> (the data flash offset of the 16 KB <code>--write-test</code> erases and programs; the check refuses one that overlaps the flash map, a protected region or the chip's end, or a <abbr class="gl" tabindex="0" title="The flash chip type that holds large data, such as the codeplug and contacts, in some radios." data-more="glossary.html#t-nand">NAND</abbr>. Without it the tool writes no data flash), <code>rom_entry</code> (the boot <abbr class="gl" tabindex="0" title="Read-only memory: code fixed in the chip." data-more="glossary.html#t-rom">ROM</abbr> starts the application itself: the flag sector at program flash 0 names this entry)</td>
+<td><code>stock_console</code> (the original firmware answers a console the web flasher reads), <code>read_rate</code>, <code>write_test</code> (the data flash offset that <code>--write-test</code> erases and programs; the size defaults to 16 KB and can be set with <code>write_test_size</code>; the check refuses one that overlaps the flash map, a protected region or the chip's end, or a <abbr class="gl" tabindex="0" title="The flash chip type that holds large data, such as the codeplug and contacts, in some radios." data-more="glossary.html#t-nand">NAND</abbr>. Without it the tool writes no data flash), <code>rom_entry</code> (the boot <abbr class="gl" tabindex="0" title="Read-only memory: code fixed in the chip." data-more="glossary.html#t-rom">ROM</abbr> starts the application itself: the flag sector at program flash 0 names this entry)</td>
 </tr>
 <tr>
 <td><code>f4stub</code> (STM32F4)</td>
@@ -980,10 +980,10 @@ derive it instead.</li>
 	
 	<div class="wrap footer-row">
 		<p>RadioFoundry tiene licencia MIT · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">Código fuente</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">Comunidad</a> · <a href="../../../es/docs/index.html">Documentación</a></p>
-		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Registro de cambios</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-11-29T18:55Z">2026-11-29 18:55 UTC</time></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Registro de cambios</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-12-06T23:35Z">2026-12-06 23:35 UTC</time></p>
 	</div>
 </footer>
-<script type="module" src="../../../static/js/site.js?v=403bb52e77"></script>
+<script type="module" src="../../../static/js/site.js?v=3e7e80b169"></script>
 
 </body>
 </html>

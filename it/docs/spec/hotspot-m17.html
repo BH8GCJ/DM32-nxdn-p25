@@ -1,0 +1,493 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="it" dir="ltr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The hotspot as an M17 modem · RadioFoundry</title>
+<meta name="description" content="Firmware multimodo open source per radio digitali.">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="RadioFoundry">
+<meta property="og:title" content="The hotspot as an M17 modem · RadioFoundry">
+<meta property="og:description" content="Firmware multimodo open source per radio digitali.">
+<meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/spec/hotspot-m17.html">
+<meta property="og:locale" content="it_IT">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=3e7e80b169">
+<meta property="og:image:width" content="2400">
+<meta property="og:image:height" content="1260">
+<meta property="og:image:alt" content="Le radio su cui gira RadioFoundry, ognuna con una schermata diversa.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="generator" content="site/build.py e89121e9">
+<link rel="alternate" hreflang="en" href="https://bh8gcj.github.io/DM32-nxdn-p25/en/docs/spec/hotspot-m17.html">
+<link rel="alternate" hreflang="es" href="https://bh8gcj.github.io/DM32-nxdn-p25/es/docs/spec/hotspot-m17.html">
+<link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/spec/hotspot-m17.html">
+<link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/spec/hotspot-m17.html">
+<link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/spec/hotspot-m17.html">
+<link rel="icon" href="../../../static/img/icon.svg?v=3e7e80b169" type="image/svg+xml">
+<link rel="icon" href="../../../static/img/icon-32.png?v=3e7e80b169" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/tokens.css?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/site.css?v=3e7e80b169">
+<script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
+</head>
+<body class="page-doc" data-root="../../../" data-home="../../../it/" data-gl-more="Altro">
+<a class="skip" href="#main">Vai al contenuto</a>
+<header class="site-header">
+	<div class="wrap header-row">
+		<a class="brand" href="../../../it/index.html">
+			<img src="../../../static/img/icon.svg?v=3e7e80b169" alt="" width="28" height="28">
+			<span>Radio<b>Foundry</b></span>
+		</a>
+		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
+		<nav id="site-nav" class="site-nav" aria-label="Principale"><a href="../../../it/radios/index.html">Radio</a><a href="../../../it/features/index.html">Funzioni</a><a href="../../../it/flash/index.html">Installa</a><a href="../../../it/codeplug/index.html">Codeplug</a><a href="../../../it/docs/index.html" aria-current="page">Documenti</a><a href="../../../it/screenshots/index.html">Schermate</a><a href="../../../it/tools/index.html">Strumenti</a></nav>
+		<div class="header-tools">
+			<details class="lang-switch"><summary aria-label="Lingua" title="Lingua">IT</summary><nav aria-label="Lingua"><a href="../../../en/docs/spec/hotspot-m17.html" lang="en" hreflang="en" data-hint="This site is also in English." data-go="View in English" data-no="No, thanks">English</a><a href="../../../es/docs/spec/hotspot-m17.html" lang="es" hreflang="es" data-hint="Este sitio también está en español." data-go="Ver en español" data-no="No, gracias">Español</a><a href="../../../it/docs/spec/hotspot-m17.html" aria-current="true" lang="it" hreflang="it" data-hint="Questo sito è disponibile anche in italiano." data-go="Leggi in italiano" data-no="No, grazie">Italiano</a><a href="../../../docs/spec/hotspot-m17.html" lang="zh" hreflang="zh" data-hint="本站也提供简体中文版。" data-go="查看简体中文版" data-no="不用了，谢谢">简体中文</a></nav></details>
+			<button class="theme-toggle" type="button" aria-label="Passa da chiaro a scuro" title="Passa da chiaro a scuro">◐</button>
+		</div>
+	</div>
+</header>
+<main id="main">
+<div class="wrap doc-layout">
+	<aside class="doc-side" aria-label="Specifiche">
+		<p class="eyebrow"><a href="../../../it/docs/index.html">Documentazione</a> / Specifiche</p>
+		<ul><li><a href="index.html">Specifications</a></li><li><a href="air-encryption.html">Voice encryption of the air modes (`CONFIG_AIR_AES`)</a></li><li><a href="air-interface.html">Air interface</a></li><li><a href="airband-and-broadcast.html">Air band AM receive and broadcast FM receive</a></li><li><a href="aprs.html">APRS</a></li><li><a href="capabilities.html">Capabilities</a></li><li><a href="channel-modes.html">Channel modes</a></li><li><a href="codec-dm1701.html">DM-1701: hosting the AMBE+2 codec</a></li><li><a href="codec-dm1801pro.html">DM-1801 Pro: the AMBE+2 codec and how it is called</a></li><li><a href="codec-dm32.html">DM-32UV: hosting the AMBE+2 codec</a></li><li><a href="codec-md380.html">MD-380: hosting the AMBE+2 codec</a></li><li><a href="codec-md9600.html">MD-9600: hosting the AMBE+2 codec</a></li><li><a href="codec-mduv380.html">MD-UV380 / MD-UV390: hosting the AMBE+2 codec</a></li><li><a href="codec-placement.html">Codec placement: moving the stock codec to where RadioFoundry wants it</a></li><li><a href="codeplug-native.html">Native codeplug (draft)</a></li><li><a href="codeplug-port.html">Codeplug port: vendor codeplug to RadioFoundry</a></li><li><a href="codeplug-settings.html">Codeplug settings area</a></li><li><a href="codeplug-stock-tyt.html">Stock TYT-family codeplugs</a></li><li><a href="cps-fast.html">Fast codeplug protocol</a></li><li><a href="cps-protocol.html">CPS protocol</a></li><li><a href="crash-log.html">Crash log</a></li><li><a href="debuglink.html">USB debug link</a></li><li><a href="dm32-migration.html">DM-32UV flashing and migration from the vendor firmware</a></li><li><a href="dm32-stock-codeplug.html">DM-32UV stock codeplug</a></li><li><a href="dm32-stock-cps.html">DM-32UV vendor programming protocol (interop facts)</a></li><li><a href="dmr-data.html">DMR data services</a></li><li><a href="dmr-emergency.html">DMR emergency</a></li><li><a href="dmr-modem.html">DMR modem behavior and the `dmr_modem` HAL contract</a></li><li><a href="dmr-roaming.html">DMR repeater roaming</a></li><li><a href="dmr-trunking-codeplug.html">DMR Tier III in the codeplug</a></li><li><a href="dmr-trunking.html">DMR Tier III trunking (mobile station)</a></li><li><a href="dmr-voice.html">DMR voice calls</a></li><li><a href="gotchas.html">Gotchas: DMR modem and radio bring-up</a></li><li><a href="hardware-anytone.html">Anytone AT-D868UV / AT-D878UV / AT-D578UV hardware</a></li><li><a href="hardware-db25d.html">Radioddity DB25-D PRO hardware</a></li><li><a href="hardware-dm1701.html">Baofeng DM-1701 hardware (and its STM32 siblings)</a></li><li><a href="hardware-dm1801pro.html">Baofeng DM-1801 Pro hardware</a></li><li><a href="hardware-dm32.html">Baofeng DM-32UV hardware</a></li><li><a href="hardware-gd88.html">Radioddity GD-88 (Kydera DR-880UV) hardware</a></li><li><a href="hardware-md380.html">TYT MD-380 hardware (MD-390, Retevis RT3, and the &quot;G&quot; GPS models)</a></li><li><a href="hardware-md9600.html">TYT MD-9600 / Retevis RT90 hardware (mobile)</a></li><li><a href="hardware-mduv380.html">TYT MD-UV380 hardware (MD-UV390, Retevis RT3S, MD-UV390 Plus 10 W)</a></li><li><a href="hardware-rt10.html">Retevis RT10 hardware</a></li><li><a href="hotspot-m17.html" aria-current="page">The hotspot as an M17 modem</a></li><li><a href="hrc6000-registers.html">HR_C6000 register reference</a></li><li><a href="iddb-compact.html">Compact DMR ID database (format C)</a></li><li><a href="m17.html">M17</a></li><li><a href="md380-migration.html">MD-380 migration from stock firmware</a></li><li><a href="mdns.html">mDNS and DNS-SD on the USB network link</a></li><li><a href="mmdvm-protocol.html">The MMDVM modem protocol, as a DMR-only radio must speak it</a></li><li><a href="modem-hrc6000.html">HR_C6000 as a DMR modem</a></li><li><a href="modem-hrc7000.html">HR_C7000 as a DMR modem</a></li><li><a href="nand-sectors.html">NOR-like sectors over NAND</a></li><li><a href="nxdn-codeplug.html">NXDN in the codeplug</a></li><li><a href="nxdn-trunking.html">NXDN Type-C trunking</a></li><li><a href="nxdn.html">NXDN</a></li><li><a href="open-firmware-cps.html">Open-firmware CPS interoperability</a></li><li><a href="p25-codeplug.html">P25 in the codeplug</a></li><li><a href="p25-trunking.html">P25 trunking</a></li><li><a href="p25.html">P25</a></li><li><a href="pa-keyup.html">DMR PA key-up</a></li><li><a href="position.html">Position</a></li><li><a href="ppp.html">PPP on the serial host link</a></li><li><a href="qdmr-yaml.html">qdmr YAML codeplug</a></li><li><a href="radio-features.html">Everyday radio features</a></li><li><a href="radios.html">Radios: hardware survey and port plan</a></li><li><a href="rx2-link.html">The second receiver&#x27;s link</a></li><li><a href="satellite.html">Satellite Tracking</a></li><li><a href="settings-store.html">Settings store and safe flash writes</a></li><li><a href="sfr.html">Single frequency repeater (SFR)</a></li><li><a href="snmp.html">SNMP agent</a></li><li><a href="split-duplex.html">Split duplex repeater (two radios as one duplex MMDVM modem)</a></li><li><a href="stub-entry.html">Stub entry</a></li><li><a href="stub-stm32f4.html">STM32F4 flash stub</a></li><li><a href="tcp-services.html">TCP services on the USB network link</a></li><li><a href="tftp.html">TFTP codeplug access on the USB network link</a></li><li><a href="ui.html">The user interface</a></li><li><a href="usb-audio.html">Analog and DMR voice over USB: feasibility and design</a></li><li><a href="usb-network.html">USB network personality and the IP gateway</a></li><li><a href="watchdog.html">Hardware watchdog</a></li><li><a href="ysf-codeplug.html">YSF in the codeplug</a></li><li><a href="ysf.html">YSF (Yaesu System Fusion) / C4FM</a></li><li><a href="zone-share.html">Zone sharing over DMR data</a></li></ul>
+	</aside>
+	<article class="prose doc-body">
+		<p class="notice">Questa pagina non è ancora tradotta; è mostrata in inglese.</p>
+		<div lang="zh"><!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL -->
+<h1 id="the-hotspot-as-an-m17-modem">The hotspot as an M17 modem</h1>
+<p>In <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> mode the radio can also be an M17 modem for an M17-capable <abbr class="gl" tabindex="0" title="Multi-Mode Digital Voice Modem: the modem protocol MMDVMHost speaks." data-more="mmdvm-protocol.html">MMDVM</abbr> host: the host's coded M17 frames go
+out as 4FSK symbols, and what the receiver hears goes up as raw frames. The radio does no <abbr class="gl" tabindex="0" title="Forward error correction: extra bits that let the receiver repair errors without a resend." data-more="../dev/glossary.html#t-fec">FEC</abbr> and runs no voice codec;
+the host codes and decodes everything. Built with <code>CONFIG_HOTSPOT_M17</code> (<a href="../build-config.html">build-config.md</a>):
+<code>core/hotspot/hotspotM17.c</code>, with M17 additions in <code>core/hotspot/mmdvm.c</code> and <code>core/hotspot/hotspot.c</code>.</p>
+<p>This page adds to <a href="mmdvm-protocol.html">mmdvm-protocol.md</a>, which still holds for everything not named here. It was
+written from the M17 additions to the MMDVM modem protocol as the clean-room spec side described them (prose and
+black-box hex traces of an M17-capable host against a fake modem), from <a href="m17.html">m17.md</a> and from the M17 Protocol
+Specification. The host meant is the M17 Project's MMDVMHost; hosts without M17 never send any of this.</p>
+<p>State: host tested only (section 9). Nothing has been sent to or received from another M17 station by the hotspot.</p>
+<h2 id="1-what-changes-for-a-host">1. What changes for a host</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Protocol</td>
+<td>1, as before (<a href="mmdvm-protocol.html">mmdvm-protocol.md</a> 2.3.1). No protocol 2 layouts</td>
+</tr>
+<tr>
+<td>GET_VERSION</td>
+<td>The description carries the marker <code> M17 v1.6.0</code> (section 2)</td>
+</tr>
+<tr>
+<td>SET_CONFIG</td>
+<td>Modes bit 40 = M17, next to 02 <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> and 20 POCSAG. Payload 21 (M17 <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> level) and 22 (M17 TX hang) are accepted and not used. State byte 07 accepted with M17 enabled</td>
+</tr>
+<tr>
+<td>GET_STATUS</td>
+<td>14 bytes while M17 is enabled: frame offset 13 is the M17 space. Offset 3 reports 40 for M17, offset 4 state 07</td>
+</tr>
+<tr>
+<td>SET_MODE</td>
+<td>07 enters M17 (<abbr class="gl" tabindex="0" title="Acknowledgment: the reply that says a message arrived." data-more="../dev/glossary.html#t-ack">ACK</abbr>) once M17 is enabled; NAK 4 otherwise</td>
+</tr>
+<tr>
+<td>Commands</td>
+<td>45 M17_LINK_SETUP, 46 M17_STREAM, 47 M17_PACKET, 49 M17_EOT both ways; 48 M17_LOST from the modem</td>
+</tr>
+</tbody>
+</table></div>
+<p>Everything above appears only where the board's air interface provider can <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">receive</abbr> and transmit M17's profile
+(<code>hal_air_t.fit</code> gives <code>AIR_FIT_RX</code> and <code>AIR_FIT_TX</code>, <a href="air-interface.html">air-interface.md</a>). Elsewhere the build
+answers as before: no marker, bit 40 dropped, the M17 commands NAKed with 2. A host that never enables M17 sees
+nothing new but the marker: the DMR <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> is unchanged.</p>
+<h2 id="2-the-version-marker">2. The version marker</h2>
+<p>A protocol 1 description says nothing about modes, so the M17 host looks for the five characters <code>v1.6.</code> in it
+(case sensitive, anywhere before a NUL) and turns M17 off for the session without them. It is the version text of
+the reference <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> firmware, which the host takes as &quot;has M17&quot;. RadioFoundry sends no version of that firmware;
+the suffix is there only for that test:</p>
+<pre><code>RadioFoundry &lt;board&gt; &lt;build&gt;[ SFR TS1&gt;TS2 TS] M17 v1.6.0[ SPLIT1]
+</code></pre>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Rule</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Where</td>
+<td>After the <abbr class="gl" tabindex="0" title="Single frequency repeater. It repeats a call from one timeslot on the other timeslot of the same frequency. In MMDVM SFR the hotspot repeats, turned on by its host. In standalone SFR a channel set up in the codeplug repeats on its own, or talks through one." data-more="sfr.html">SFR</abbr> suffix, before the <abbr class="gl" tabindex="0" title="Transmitting on one frequency and receiving on another at the same time. Repeaters do, and so does the duplex hotspot setup." data-more="split-duplex.html">split duplex</abbr> one (<a href="mmdvm-protocol.html">mmdvm-protocol.md</a> 2.3.2)</td>
+</tr>
+<tr>
+<td>Length</td>
+<td>11 characters. The description is built in 96 bytes (base text at most 63, SFR 15, marker 11, split 7), inside the 120-byte rule</td>
+</tr>
+<tr>
+<td>Sent</td>
+<td>Whenever the build has the M17 mode and the board's provider fits, M17 enabled or not</td>
+</tr>
+<tr>
+<td>Kept out</td>
+<td><code> ModeOffsets</code> and <code> Lights</code>: either word makes the host send commands 0E and 0F, which this modem doesn't have</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="3-configuration-status-and-the-sfr">3. Configuration, status and the SFR</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SET_CONFIG modes, bit 40</td>
+<td>Kept where the provider fits (section 1); with it the host may write M17 frames</td>
+</tr>
+<tr>
+<td>Payload 21, M17 TX level</td>
+<td>Not used: M17's deviation is its profile's (2.4 kHz outer, <a href="m17.html">m17.md</a> 2)</td>
+</tr>
+<tr>
+<td>Payload 22, M17 TX hang</td>
+<td>Not used: a hang keeps a duplex transmitter keyed after the last frame; a simplex modem unkeys</td>
+</tr>
+<tr>
+<td>Payload 6, DMR color code</td>
+<td>Sent with <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> off too: the host's <code>[DMR] ColorCode</code> (1 in an M17-only set-up). Kept for DMR; the <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> screen doesn't show it while M17 holds the radio (section 7)</td>
+</tr>
+<tr>
+<td>GET_STATUS offset 3</td>
+<td>40 for M17 (the bit SET_CONFIG uses; the reference firmware reports 80; the host ignores the byte in protocol 1)</td>
+</tr>
+<tr>
+<td>GET_STATUS offset 8</td>
+<td>0 while M17 holds the radio (no DMR frames then)</td>
+</tr>
+<tr>
+<td>GET_STATUS offset 13</td>
+<td>M17 space (section 5) while the host has M17 enabled, in states 00 and 07; 0 in states 02 and 06</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>The <abbr class="gl" tabindex="0" title="Single frequency repeater. It repeats a call from one timeslot on the other timeslot of the same frequency. In MMDVM SFR the hotspot repeats, turned on by its host. In standalone SFR a channel set up in the codeplug repeats on its own, or talks through one." data-more="sfr.html">SFR</abbr> and M17 exclude each other.</strong> The host reads offset 13 as M17 space in any status of 14 bytes or more, and
+offset 13 is where the SFR debug bytes start (<a href="mmdvm-protocol.html">mmdvm-protocol.md</a> 6.3). So while SET_CONFIG has
+bit 40, the SFR trigger (simplex flag clear and <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> = <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr>) is evaluated as if the flag were set: the SFR stays off and
+its bytes never appear. Our bench tools never enable M17, so they see the SFR as before. A host with <code>Duplex=1</code>,
+RX = TX and M17 enabled gets a simplex M17 and DMR hotspot instead of the SFR.</p>
+<h2 id="4-who-holds-the-radio">4. Who holds the radio</h2>
+<p>The air interface session and the <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> modem can't run together on one chip, and this version has one at a time:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Host's modes</th>
+<th>Idle (00)</th>
+<th>DMR (02)</th>
+<th>M17 (07)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>02 (DMR)</td>
+<td>DMR</td>
+<td>DMR</td>
+<td><abbr class="gl" tabindex="0" title="Acknowledgment: the reply that says a message arrived." data-more="../dev/glossary.html#t-ack">NAK</abbr> 4</td>
+</tr>
+<tr>
+<td>40 (M17)</td>
+<td>M17</td>
+<td>NAK 2</td>
+<td>M17</td>
+</tr>
+<tr>
+<td>42 (DMR and M17)</td>
+<td>DMR</td>
+<td>DMR</td>
+<td>M17</td>
+</tr>
+</tbody>
+</table></div>
+<p>With both enabled the <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> listens for DMR while idle. SET_MODE 07, or M17 data written in idle (which switches to
+state 07, as the reference modems do), hands the radio to M17: a network call goes out, and <abbr class="gl" tabindex="0" title="Radio frequency: the signal in the air, as opposed to audio or data inside the radio." data-more="../user/22-glossary.html#t-rf">RF</abbr> M17 is heard for as long
+as the host stays in 07 (its mode hang: 3 s after a network call). SET_MODE 00 or 02 gives the radio back to DMR once
+the M17 transmission has ended. An M17 call that starts on RF while the hotspot is idle on DMR is not heard: no dwell
+cycling between the modes. For an RF M17 hotspot, enable M17 alone.</p>
+<p>Taking the radio (<code>hotspot_dmr_release</code>): what the simplex DMR engine holds for the host goes out first (asked again
+on each poll); then an uplink call open gets its DMR_LOST2, the <abbr class="gl" tabindex="0" title="Single frequency repeater. It repeats a call from one timeslot on the other timeslot of the same frequency. In MMDVM SFR the hotspot repeats, turned on by its host. In standalone SFR a channel set up in the codeplug repeats on its own, or talks through one." data-more="sfr.html">SFR</abbr> and the DMR modem stop, and the air session opens
+on M17's profile. Giving it back closes the session and starts the DMR modem as at the hotspot's start. While M17
+holds the radio, DMR_DATA1 and DMR_DATA2 get NAK 2.</p>
+<p>The radio core does nothing new: in hotspot mode it keeps the board in its digital mode, tuned to the host's
+frequencies, with the keying armed on the <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> frequency as for DMR (radio_sm.c <code>hotspot_arm</code>); the provider keys inside
+that, as <code>hal_air.h</code> rule 3 asks. SET_FREQ closes and reopens the session around the retune; an uplink call open gets
+M17_LOST before the ACK.</p>
+<h2 id="5-host-to-air">5. Host to air</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Frames</td>
+<td>45, 46, 47 and 49, each 00 and 48 bytes (frame length 34 hex): one 384-bit frame as it goes on air, sync word first, the payload already coded, interleaved and randomized. All four are queued alike; the sync word inside says what a frame is, the command byte is not looked at</td>
+</tr>
+<tr>
+<td>Replies</td>
+<td>Nothing on success. <abbr class="gl" tabindex="0" title="Acknowledgment: the reply that says a message arrived." data-more="../dev/glossary.html#t-ack">NAK</abbr> 4: payload not 49 bytes. NAK 2: M17 not enabled, the <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> not running, or state 02 or 06. NAK 5: the queue is full (and status flag 08 once)</td>
+</tr>
+<tr>
+<td>Queue</td>
+<td>16 frames, 640 ms (<code>HOTSPOT_M17_RING</code>)</td>
+</tr>
+<tr>
+<td>Space (offset 13)</td>
+<td>Free frames less 2, the margin for frames already on their way when the status left: 14 when empty</td>
+</tr>
+<tr>
+<td>Symbols</td>
+<td>Each byte four dibits, the first in bits 7-6; +3 01, +1 00, -1 10, -3 11 (<a href="m17.html">m17.md</a> 2)</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Key-up.</strong> A transmission starts once 5 frames are queued (<code>HOTSPOT_M17_PREBUFFER</code>, 200 ms of air), its EoT frame
+is queued, or its first frame has waited 160 ms. Then a 40 ms preamble (one frame of +3 -3, the M17 specification's
+minimum before an LSF), behind whatever idle the provider sends while the transmitter comes up, then the frames back
+to back. The host has no jitter buffer: it writes each network frame as it arrives. The reference modems' preamble
+of 500 ms plus the <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> delay doubles as one (about 13 frames come in meanwhile, which is why a host needs an initial
+space of about 15 there). Here the prebuffer does that job in 200 ms, and the queue's 14 free frames cover it: at
+key-up about 5 frames are queued, and at network pace the space stays near 9.</p>
+<p><strong>Running dry.</strong> With the queue empty mid-transmission, the hotspot sends preamble frames while the provider's queue
+runs low, up to 5 (<code>HOTSPOT_M17_HANG_FRAMES</code>, 200 ms), then ends the transmission: a network frame that comes late
+carries on in the same transmission, and a call the network drops (no EoT: the host's network watchdog, or its time-out)
+unkeys 200 ms after its last frame. A receiver loses its lock after its flywheel (two frames) and re-enters the call
+late. The EoT frame with nothing behind it ends the transmission at once: off within one frame of it.</p>
+<p><strong>Back to back.</strong> An LSF that doesn't follow a preamble frame (a call queued behind another's EoT while still keyed)
+gets a preamble frame of ours ahead of it, so receivers that look for an LSF behind a preamble find it. A packet
+transmission from the host already starts with a 46 of all 77 (a preamble frame), so it goes out verbatim.</p>
+<p><strong>TX flag</strong> (status bit 01): from the first frame queued, through the prebuffer and the preamble, until the
+transmission has left the air.</p>
+<p><strong>SET_MODE 00 and DMR_ABORT</strong> in M17: nothing queued goes out any more, a transmission ends after the frame on air.</p>
+<h2 id="6-air-to-host">6. Air to host</h2>
+<p>The receiver runs in states 00 and 07: the host switches to 07 only after it has taken the first frame, so uplink
+frames go up in idle too. State 06 (POCSAG) <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">receives</abbr> without passing anything up.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Rule</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Patterns</td>
+<td>Stream FF5D, packet 75FF, EoT 555D (8 symbols each, one symbol error allowed while locked), and the LSF 55F7 behind the preamble's last 8 symbols (16 symbols, START_ONLY: an LSF only ever follows a preamble)</td>
+</tr>
+<tr>
+<td>Search</td>
+<td>The LSF pattern (one symbol error allowed in its 16) starts a lock. A stream pattern without error starts a late entry, held back (below). The packet and EoT patterns never start one: a packet transmission starts with an LSF</td>
+</tr>
+<tr>
+<td>Late entry</td>
+<td>The frame from a stream pattern found in search waits until the next frame, one frame (192 symbols) on, also starts with a stream pattern without error; then both go up, 40 ms late. Anything else there drops the first frame: nothing goes up, no M17_LOST (counted as <code>hs.m17_rx_unconfirmed</code>)</td>
+</tr>
+<tr>
+<td>Packet frames</td>
+<td>Go up as 47 only in a lock that began with an LSF; a packet pattern in a late-entered stream counts as no sync</td>
+</tr>
+<tr>
+<td>Frame</td>
+<td>384 hard-decided bits from the sync word, as received, sync errors included</td>
+</tr>
+<tr>
+<td>Command</td>
+<td>By the pattern that started the frame: 45 LSF, 46 stream, 47 packet</td>
+</tr>
+<tr>
+<td>Payload</td>
+<td>01 (a sync was matched where the frame starts) or 00 (flywheel), the 48 bytes, then the <abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr> as two bytes, 00 and the raw byte of <a href="mmdvm-protocol.html">mmdvm-protocol.md</a> 5.4, when the radio knows it (payload 51)</td>
+</tr>
+<tr>
+<td>Locked</td>
+<td>The next sync is looked for one frame (192 symbols) on. A frame without one still goes up, with byte 0 = 00 and the last command (46 after an LSF). At the third frame time without a sync: M17_LOST (<code>E0 03 48</code>) instead, and searching again</td>
+</tr>
+<tr>
+<td>EoT</td>
+<td>The EoT pattern where a sync is due: M17_EOT (<code>E0 03 49</code>), no frame, no M17_LOST after it</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Noise.</strong> All four patterns are outer symbols only, and clipped receiver noise slices mostly to outer symbols, so an
+8-symbol pattern turns up in noise many times a minute. A search that locked on any of them sent noise up as 47 (or
+46) with two flywheel frames and M17_LOST, and the host logged &quot;ignoring packet frame without a link setup frame&quot; each
+time. The rules above keep noise from the host: in the host test, two minutes of uniform random symbols send nothing
+up (265 frames before), and a minute of random outer symbols, the worst case, a handful of chance calls (1,005 frames
+before). No carrier or RSSI gate is applied: whether the radio's carrier indication holds while the air interface
+receives is not verified.</p>
+<p><strong>Timing.</strong> Frames go up as the provider's receive chunks complete them (30 ms of symbols on some providers), so two
+frames can reach the host 30 ms apart and the next 60 ms: never ahead of their air time, 40 ms on average.</p>
+<p>The receiver's timing is the soft modem's; the patterns are found by the framer
+(<a href="air-interface.html">air-interface.md</a> 5). A sync found one or more symbols away from where it was due, after a missed
+one, realigns the receiver: that sends M17_LOST and then the frames from the new sync (the host enters the call again
+late). Frames wait in a queue of 4 (160 ms) for the host link task, which empties it every 5 ms; a full queue drops
+the frame and sets status flag 04 once.</p>
+<h2 id="7-the-hotspot-screen">7. The hotspot screen</h2>
+<p>While M17 holds the radio the <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> screen (<a href="../user/14-hotspot.html">14-hotspot.md</a>) shows M17, not the <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> session:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Item</th>
+<th>DMR</th>
+<th>M17</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Mode word in the status strip (tall screens)</td>
+<td>DMR</td>
+<td>M17</td>
+</tr>
+<tr>
+<td>Third line</td>
+<td><code>CC&lt;color code&gt;</code> and the power</td>
+<td><code>CAN &lt;n&gt;</code> and the power; the CAN only once a call was noted</td>
+</tr>
+<tr>
+<td>Last call</td>
+<td><abbr class="gl" tabindex="0" title="Radio frequency: the signal in the air, as opposed to audio or data inside the radio." data-more="../user/22-glossary.html#t-rf">RF</abbr> or Net, source ID, talk group or ID</td>
+<td>RF or Net, source call sign → destination call sign (<code>ALL</code> for broadcast)</td>
+</tr>
+<tr>
+<td>State</td>
+<td>READY, <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> RF, <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> NET</td>
+<td>the same; RX RF while the receiver holds a lock on an M17 call</td>
+</tr>
+</tbody>
+</table></div>
+<p>The radio decodes one thing for this: each call's LSF, once, with core/m17's <code>m17_lsf_decode</code> (derandomize,
+deinterleave, Viterbi, <abbr class="gl" tabindex="0" title="Cyclic redundancy check: a checksum that detects damaged data." data-more="../dev/glossary.html#t-crc">CRC</abbr>) and <code>m17_addr_decode</code>. It runs in the host link task's poll, never in the provider's
+task:</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Direction</th>
+<th>LSF decoded</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RF to network</td>
+<td>The 45 with a sync flag, after it went up; once per call (until its 49 or 48)</td>
+</tr>
+<tr>
+<td>Network to RF</td>
+<td>The 45 the host wrote, copied when queued and decoded at the next poll (5 ms)</td>
+</tr>
+</tbody>
+</table></div>
+<p>The host never sends its CAN to the modem; the CAN shown is the last call's, from its LSF's TYPE field. A network
+call carries the host's own CAN; an RF call the transmitting radio's (which the host may reject). A late-entered call
+(LSF missed) and an LSF whose CRC fails leave the last call as it was. The last call stays from boot; the DMR call and
+<abbr class="gl" tabindex="0" title="A number from 0 to 15 a DMR channel uses. Radios only hear calls with their color code." data-more="../user/22-glossary.html#t-color-code">color code</abbr> stay in the view for when DMR holds the radio again.</p>
+<h2 id="8-memory-contexts-and-diagnostics">8. Memory, contexts and diagnostics</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Resource</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RAM</td>
+<td>Its own: about 180 bytes, the last call and the screen view's M17 fields included. Its session, framer buffer, <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">transmit</abbr> queue, uplink queue, the held late-entry frame and the host's last LSF (1.4 <abbr class="gl" tabindex="0" title="Kilobytes (1024 bytes)." data-more="../dev/glossary.html#t-kb">KB</abbr> on a 32-bit core) live in the simplex <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> engine's data list memory (1,728 bytes), lent while M17 holds the radio, when that engine is idle. The LSF decode's work area (1 KB) is on the host link task's stack for the call only</td>
+</tr>
+<tr>
+<td>Contexts</td>
+<td>The host link task opens and closes the session, keys and clears; the provider's task runs the <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">receive</abbr> hooks and, once keyed, feeds the transmit queue. The queues between them have one producer and one consumer each</td>
+</tr>
+<tr>
+<td>Debug link</td>
+<td>View section <code>m17</code> (<a href="debuglink.html">debuglink.md</a> 3.7): <code>hsm17.built avail on tx rx space</code> and the counters <code>hsm17.net_frames net_refused tx_keyups tx_frames tx_fill tx_preambles rx_frames rx_flywheel rx_eot rx_lost rx_dropped opens open_fails takes gives</code> (since boot). Section <code>hotspot_m17</code>: the screen's <code>hs.m17</code> (M17 holds the radio) <code>hs.m17_call m17_from_net m17_can m17_src m17_dst</code>, the counters <code>hs.m17_lsf_ok m17_lsf_bad m17_rx_unconfirmed</code> (since boot)</td>
+</tr>
+</tbody>
+</table></div>
+<h2 id="9-tests-and-what-is-not-verified">9. Tests and what is not verified</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Test</th>
+<th>Covers</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>tests/host/hotspotM17Test.c</code></td>
+<td>Through mmdvm.c and hotspot.c on a made-up provider, with core/m17's engine on a second one as the far radio: the marker, SET_CONFIG with modes 40 and 42 and any <abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> hang, the 14-byte status and its space, SET_MODE 07 and 00, a network call (no reply to any frame, the preamble then the frames back to back as written, off within a frame of the EoT, the TX flag throughout, the far radio decoding the call), <abbr class="gl" tabindex="0" title="Acknowledgment: the reply that says a message arrived." data-more="../dev/glossary.html#t-ack">NAK</abbr> 4 and NAK 5 with nothing queued lost, the queue running dry with and without a late frame, a packet sent verbatim, back-to-back calls, an <abbr class="gl" tabindex="0" title="Radio frequency: the signal in the air, as opposed to audio or data inside the radio." data-more="../user/22-glossary.html#t-rf">RF</abbr> call in state 00 (45, 46 per frame, 49, no 48, the frames as the far radio coded them), the carrier cut (two flywheel frames, then 48), SET_FREQ during an RF call, <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr> and M17 together, the host going away. Also frames recorded from an M17 host, decoded by core/m17 (sync first, <abbr class="gl" tabindex="0" title="Most significant bit (or byte): the first, highest-value one." data-more="../dev/glossary.html#t-msb">MSB</abbr> first) and sent on air verbatim. The receiver on noise (uniform: nothing up in 120 s; outer symbols only: a handful of chance calls in 60 s, never a 47), packet patterns without an LSF and a lone stream pattern (nothing up, no 48), a late entry (46 from the first frame heard, frame numbers in a row, no 45 or 48). The screen's view: no call before an LSF, a network call from the host's LSF at the next poll, an RF call from the LSF going up with its CAN, <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> while a call is heard, a damaged LSF leaving the last call, DMR's view back after M17</td>
+</tr>
+<tr>
+<td><code>tests/host/uiFlowTest.c</code></td>
+<td>The <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> screen in DMR (<abbr class="gl" tabindex="0" title="A number from 0 to 15 a DMR channel uses. Radios only hear calls with their color code." data-more="../user/22-glossary.html#t-color-code">CC</abbr>, DMR call) and in M17 (CAN, call signs, nothing of DMR's); on 240x320 the strip's mode word M17 or DMR. <code>uiFlowTestClassic</code>: the M17 screen in every visual style</td>
+</tr>
+<tr>
+<td><code>mmdvmTestM17</code></td>
+<td>The DMR suite (<code>tests/host/mmdvmTest.c</code>) with the M17 mode built in: a host that doesn't enable M17 sees no change</td>
+</tr>
+<tr>
+<td><code>tests/hil/test_hotspot_m17.py</code></td>
+<td>On the radio, without transmitting: the marker, SET_CONFIG with M17, the 14-byte status with the space once M17 holds the radio, back to DMR</td>
+</tr>
+</tbody>
+</table></div>
+<p>Verified on air, on one radio with the M17 Project's MMDVMHost and M17Gateway (M17 only, CAN 0): the startup, calls
+from an M17 radio through the hotspot to the host and back from it (a local parrot, a reflector's echo and info
+services), and a link to a reflector module.</p>
+<p>Not verified:</p>
+<ul>
+<li>The transmit pulse and receive margins of the provider (<a href="m17.html">m17.md</a> 8).</li>
+<li>The prebuffer against real network jitter, and how long a dropped network call keys (200 ms of preamble).</li>
+<li>DMR and M17 enabled together on a real host: the switch to M17 at SET_MODE 07 and back at SET_MODE 00.</li>
+<li>The noise rules on the radio's own receiver noise: how often a chance late entry or LSF pattern still gets through
+(<code>hs.m17_rx_unconfirmed</code> counts the late entries dropped), and how much a carrier or <abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr> gate would add.</li>
+<li>The screen on the radio: the call signs and CAN from real LSFs in both directions.</li>
+</ul>
+</div>
+		<nav class="prev-next"></nav>
+		<p class="muted small"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/blob/main/docs/spec/hotspot-m17.md">Vedi il sorgente di questa pagina</a></p>
+	</article>
+	<aside class="doc-toc" aria-label="In questa pagina">
+		<p class="eyebrow">In questa pagina</p>
+		<ul><li class="l2"><a href="#1-what-changes-for-a-host">1. What changes for a host</a></li><li class="l2"><a href="#2-the-version-marker">2. The version marker</a></li><li class="l2"><a href="#3-configuration-status-and-the-sfr">3. Configuration, status and the SFR</a></li><li class="l2"><a href="#4-who-holds-the-radio">4. Who holds the radio</a></li><li class="l2"><a href="#5-host-to-air">5. Host to air</a></li><li class="l2"><a href="#6-air-to-host">6. Air to host</a></li><li class="l2"><a href="#7-the-hotspot-screen">7. The hotspot screen</a></li><li class="l2"><a href="#8-memory-contexts-and-diagnostics">8. Memory, contexts and diagnostics</a></li><li class="l2"><a href="#9-tests-and-what-is-not-verified">9. Tests and what is not verified</a></li></ul>
+	</aside>
+</div>
+
+</main>
+<footer class="site-footer">
+	<div class="wrap footer-help">
+		<a class="help-card" href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">
+			<span class="icon icon-facebook help-card-icon" aria-hidden="true"></span>
+			<span><strong>Unisciti alla comunità RadioFoundry</strong><span class="small muted">Domande, aiuto con la tua radio e novità, su Facebook.</span></span>
+		</a>
+		<a class="help-card" href="https://github.com/BH8GCJ/DM32-nxdn-p25/issues/new/choose" target="_blank" rel="noopener">
+			<span class="icon icon-github help-card-icon" aria-hidden="true"></span>
+			<span><strong>Hai trovato un bug? Vuoi che la tua radio sia supportata?</strong><span class="small muted">Apri una segnalazione su GitHub.</span></span>
+		</a>
+	</div>
+	
+	<div class="wrap footer-row">
+		<p>RadioFoundry ha licenza MIT · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">Codice sorgente</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">Comunità</a> · <a href="../../../it/docs/index.html">Documenti</a></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-12-06T23:35Z">2026-12-06 23:35 UTC</time></p>
+	</div>
+</footer>
+<script type="module" src="../../../static/js/site.js?v=3e7e80b169"></script>
+
+</body>
+</html>

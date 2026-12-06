@@ -5,17 +5,18 @@
 // stock TYT-family codeplug, docs/spec/codeplug-stock-tyt.md, or a stock DM-32UV one, dm32-stock-codeplug.md) is
 // converted, or reported as foreign.
 
-import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js?v=403bb52e77";
-import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js?v=403bb52e77";
-import { openBundle, bundleFolder } from "../flasher/backup.js?v=403bb52e77";
-import { unzip } from "../flasher/zip.js?v=403bb52e77";
-import { equal, startsWith, toHex } from "../flasher/bytes.js?v=403bb52e77";
-import { classify } from "../codeplug/detect.js?v=403bb52e77";
-import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js?v=403bb52e77";
-import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js?v=403bb52e77";
-import { empty, encode } from "../codeplug/model.js?v=403bb52e77";
-import { KEY_BASE, KEY_MAX, withoutSecrets } from "../codeplug/channelmodes.js?v=403bb52e77";
-import { areaForWrite, decodeArea, putArea, KV_ADDR, KV_SIZE } from "../codeplug/kv.js?v=403bb52e77";
+import { CodeplugImage, CODEPLUG_SPAN, TFTP_SIZE } from "../codeplug/image.js?v=3e7e80b169";
+import { BOOT_FULL_AREA, decodeBootFull } from "../codeplug/bootimage.js?v=3e7e80b169";
+import { recordSize, extent, convert, readHeader } from "../codeplug/iddb.js?v=3e7e80b169";
+import { openBundle, bundleFolder } from "../flasher/backup.js?v=3e7e80b169";
+import { unzip } from "../flasher/zip.js?v=3e7e80b169";
+import { equal, startsWith, toHex } from "../flasher/bytes.js?v=3e7e80b169";
+import { classify } from "../codeplug/detect.js?v=3e7e80b169";
+import { importStock, STOCK, RDT_MD380 } from "../codeplug/stock_tyt.js?v=3e7e80b169";
+import { DM32_STOCK, importStock as importDm32 } from "../codeplug/stock_baofeng.js?v=3e7e80b169";
+import { empty, encode } from "../codeplug/model.js?v=3e7e80b169";
+import { KEY_BASE, KEY_MAX, withoutSecrets } from "../codeplug/channelmodes.js?v=3e7e80b169";
+import { areaForWrite, decodeArea, putArea, KV_ADDR, KV_SIZE } from "../codeplug/kv.js?v=3e7e80b169";
 
 // code: the editor.err.* text; params: what the file was, for the error report (never its contents)
 export class FileError extends Error {
@@ -177,7 +178,9 @@ export function tftpBytes(image, end = Infinity) {
 		img = image.clone();
 		convert(img, "N", { end });
 	}
-	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes)));
+	// the full-panel startup image sits past the span, so a file that carries one keeps it
+	const full = decodeBootFull(img.bytes) ? BOOT_FULL_AREA[1] : 0;
+	return img.bytes.slice(0, Math.max(TFTP_SIZE, idDbTop(img.bytes), full));
 }
 
 export { recordSize };

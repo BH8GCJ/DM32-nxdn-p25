@@ -12,7 +12,7 @@
 <meta property="og:description" content="Firmware multimodo open source per radio digitali.">
 <meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/feature-matrix.html">
 <meta property="og:locale" content="it_IT">
-<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=403bb52e77">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=3e7e80b169">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="Le radio su cui gira RadioFoundry, ognuna con una schermata diversa.">
@@ -23,11 +23,11 @@
 <link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/feature-matrix.html">
 <link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/feature-matrix.html">
 <link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/feature-matrix.html">
-<link rel="icon" href="../../static/img/icon.svg?v=403bb52e77" type="image/svg+xml">
-<link rel="icon" href="../../static/img/icon-32.png?v=403bb52e77" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../../static/img/apple-touch-icon.png?v=403bb52e77">
-<link rel="stylesheet" href="../../static/css/tokens.css?v=403bb52e77">
-<link rel="stylesheet" href="../../static/css/site.css?v=403bb52e77">
+<link rel="icon" href="../../static/img/icon.svg?v=3e7e80b169" type="image/svg+xml">
+<link rel="icon" href="../../static/img/icon-32.png?v=3e7e80b169" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../static/img/apple-touch-icon.png?v=3e7e80b169">
+<link rel="stylesheet" href="../../static/css/tokens.css?v=3e7e80b169">
+<link rel="stylesheet" href="../../static/css/site.css?v=3e7e80b169">
 <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body class="page-doc" data-root="../../" data-home="../../it/" data-gl-more="Altro">
@@ -35,7 +35,7 @@
 <header class="site-header">
 	<div class="wrap header-row">
 		<a class="brand" href="../../it/index.html">
-			<img src="../../static/img/icon.svg?v=403bb52e77" alt="" width="28" height="28">
+			<img src="../../static/img/icon.svg?v=3e7e80b169" alt="" width="28" height="28">
 			<span>Radio<b>Foundry</b></span>
 		</a>
 		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
@@ -55,6 +55,7 @@
 	<article class="prose doc-body">
 		<p class="notice">Questa pagina non è ancora tradotta; è mostrata in inglese.</p>
 		<div lang="zh"><!-- SPDX-License-Identifier: MIT -->
+<!-- Copyright (c) 2026 Henri Lavikainen OH6HL (changes) -->
 <h1 id="feature-matrix">Feature matrix</h1>
 <p>Every feature, the <abbr class="gl" tabindex="0" title="A CONFIG_ option that turns a feature&#x27;s code in or out of the build." data-more="build-config.html">build switch</abbr> it sits behind (<code>CONFIG_&lt;switch&gt;</code> in <code>config/features.mk</code>,
 <a href="build-config.html">build-config.md</a>), what it costs in flash on the ARM radios, and where it's built by default.</p>
@@ -173,7 +174,7 @@ is <code>tools/bringup.py list --radio &lt;id&gt;</code>.</p>
 </tr>
 <tr>
 <td><code>vox</code></td>
-<td style="text-align:center">not written</td>
+<td style="text-align:center">not recorded</td>
 <td style="text-align:center">not recorded</td>
 <td style="text-align:center">not recorded</td>
 <td style="text-align:center">not written</td>
@@ -2064,6 +2065,17 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 <td style="text-align:center">…</td>
 </tr>
 <tr>
+<td><code>HOTSPOT_M17</code></td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+</tr>
+<tr>
 <td><code>DEBUGLINK</code></td>
 <td style="text-align:center">●</td>
 <td style="text-align:center">●</td>
@@ -2384,14 +2396,25 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 </tr>
 <tr>
 <td><code>VOX</code></td>
-<td style="text-align:center">…</td>
-<td style="text-align:center">●</td>
-<td style="text-align:center">●</td>
-<td style="text-align:center">…</td>
 <td style="text-align:center">●</td>
 <td style="text-align:center">●</td>
 <td style="text-align:center">●</td>
 <td style="text-align:center">…</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">…</td>
+</tr>
+<tr>
+<td><code>TALKAROUND</code></td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
+<td style="text-align:center">●</td>
 </tr>
 <tr>
 <td><code>REF_TRIM</code></td>
@@ -2779,6 +2802,17 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 <td style="text-align:center">○</td>
 </tr>
 <tr>
+<td><code>M17_HIFI_DEC</code></td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+<td style="text-align:center">○</td>
+</tr>
+<tr>
 <td><code>AIR_RAW</code></td>
 <td style="text-align:center">○</td>
 <td style="text-align:center">○</td>
@@ -2952,6 +2986,13 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 <td style="text-align:right">—</td>
 <td style="text-align:right">—</td>
 <td>Needs an air-framed mode (<code>P25</code>, <code>NXDN</code> or <code>YSF</code>) and a board with an air interface provider. Off by default: Codec 2 needs about 31 <abbr class="gl" tabindex="0" title="Kilobytes (1024 bytes)." data-more="dev/glossary.html#t-kb">KB</abbr> of RAM and 20 KB of stack (the codec window lends them on the <abbr class="gl" tabindex="0" title="The HRC7000 family: the baseband chip of the C-SKY class radios. The radios that use it are in the radio survey." data-more="dev/glossary.html#t-hr-c7000">HR_C7000</abbr> radios), and real time of its floating point on a core without an FPU is not measured (<a href="spec/m17.html">m17.md</a>). Host tested only</td>
+</tr>
+<tr>
+<td>M17 receive through the high-fidelity Codec 2 decoder instead of the fixed-point spectral synthesis</td>
+<td><code>M17_HIFI_DEC</code></td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">—</td>
+<td>Needs <code>M17</code>; on by default with it. About 18.8 KB more flash and 11 KB more of the codec arena on the HR_C7000 platform; close to the floating-point reference decoder's output, about twice the decode time (<a href="spec/m17.html">m17.md</a> 6.1)</td>
 </tr>
 <tr>
 <td>Basic privacy (Motorola / Anytone BP)</td>
@@ -3297,6 +3338,13 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 <td>Includes <abbr class="gl" tabindex="0" title="Transmitting on one frequency and receiving on another at the same time. Repeaters do, and so does the duplex hotspot setup." data-more="spec/split-duplex.html">split duplex</abbr> and <abbr class="gl" tabindex="0" title="Multi-Mode Digital Voice Modem: the modem protocol MMDVMHost speaks." data-more="spec/mmdvm-protocol.html">MMDVM</abbr> <abbr class="gl" tabindex="0" title="Single frequency repeater. It repeats a call from one timeslot on the other timeslot of the same frequency. In MMDVM SFR the hotspot repeats, turned on by its host. In standalone SFR a channel set up in the codeplug repeats on its own, or talks through one." data-more="spec/sfr.html">SFR</abbr> where built. MD-380: size estimated</td>
 </tr>
 <tr>
+<td>MMDVM hotspot as an M17 modem: the host's coded frames on air, raw frames up, no FEC or codec in the radio</td>
+<td><code>HOTSPOT_M17</code></td>
+<td style="text-align:right">—</td>
+<td style="text-align:right">—</td>
+<td>Needs <code>HOTSPOT</code> and a board with an air interface provider that fits M17; on by default with <code>M17</code>. About 5 <abbr class="gl" tabindex="0" title="Kilobytes (1024 bytes)." data-more="dev/glossary.html#t-kb">KB</abbr> of code and 180 B of <abbr class="gl" tabindex="0" title="Random access memory: working memory that loses its content at power off." data-more="dev/glossary.html#t-ram">RAM</abbr> on the <abbr class="gl" tabindex="0" title="The HRC7000 family: the baseband chip of the C-SKY class radios. The radios that use it are in the radio survey." data-more="dev/glossary.html#t-hr-c7000">HR_C7000</abbr> platform: its buffers borrow the <abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="user/22-glossary.html#t-dmr">DMR</abbr> <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="user/14-hotspot.html">hotspot</abbr>'s data list while it holds the radio (<a href="spec/hotspot-m17.html">hotspot-m17.md</a>). Tested on air on the DM-32UV with MMDVMHost and M17Gateway (parrot, reflector echo and info, a reflector link)</td>
+</tr>
+<tr>
 <td>Split duplex repeater (two radios, one duplex modem)</td>
 <td><code>HOTSPOT_SPLIT</code></td>
 <td style="text-align:right">12,584</td>
@@ -3329,14 +3377,14 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 <td><code>CPS_FAST</code></td>
 <td style="text-align:right">3,732</td>
 <td style="text-align:right">3,948*</td>
-<td>Changed 4 <abbr class="gl" tabindex="0" title="Kilobytes (1024 bytes)." data-more="dev/glossary.html#t-kb">KB</abbr> blocks only, LZ4 both ways, staged commit (<a href="spec/cps-fast.html">cps-fast.md</a>). DM-1701 figure with <abbr class="gl" tabindex="0" title="Link-time optimization: the compiler optimizes across files. It shrinks the firmware." data-more="dev/glossary.html#t-lto">LTO</abbr> (2026-10-18)</td>
+<td>Changed 4 KB blocks only, LZ4 both ways, staged commit (<a href="spec/cps-fast.html">cps-fast.md</a>). DM-1701 figure with <abbr class="gl" tabindex="0" title="Link-time optimization: the compiler optimizes across files. It shrinks the firmware." data-more="dev/glossary.html#t-lto">LTO</abbr> (2026-10-18)</td>
 </tr>
 <tr>
 <td>Loader hand-over (stub entry, command 0x1A)</td>
 <td><code>STUB_ENTRY</code></td>
 <td style="text-align:right">768*</td>
 <td style="text-align:right">—</td>
-<td>Updates and backups over the radio's own link without the bootloader key press: the web flasher and <code>stub/stubtool.py</code>. On by default on every radio, with or without the <abbr class="gl" tabindex="0" title="RadioFoundry&#x27;s USB serial protocol for reading state and driving the radio from a computer." data-more="dev/debug-link.html">debug link</abbr> (<a href="spec/stub-entry.html">stub-entry.md</a>); on the <abbr class="gl" tabindex="0" title="STMicroelectronics&#x27; family of ARM microcontrollers. The radios that use it are in the radio survey." data-more="dev/glossary.html#t-stm32">STM32</abbr> radios a <abbr class="gl" tabindex="0" title="Random access memory: working memory that loses its content at power off." data-more="dev/glossary.html#t-ram">RAM</abbr> flash <abbr class="gl" tabindex="0" title="A small program that runs on the radio in place of the firmware so the computer can read or write flash without the stock bootloader." data-more="dev/glossary.html#t-stub">stub</abbr> that also takes 8 KB of RAM (<a href="spec/stub-stm32f4.html">stub-stm32f4.md</a>) (the DM-1701's RAM is 95 % used with it on)</td>
+<td>Updates and backups over the radio's own link without the bootloader key press: the web flasher and <code>stub/stubtool.py</code>. On by default on every radio, with or without the <abbr class="gl" tabindex="0" title="RadioFoundry&#x27;s USB serial protocol for reading state and driving the radio from a computer." data-more="dev/debug-link.html">debug link</abbr> (<a href="spec/stub-entry.html">stub-entry.md</a>); on the <abbr class="gl" tabindex="0" title="STMicroelectronics&#x27; family of ARM microcontrollers. The radios that use it are in the radio survey." data-more="dev/glossary.html#t-stm32">STM32</abbr> radios a RAM flash <abbr class="gl" tabindex="0" title="A small program that runs on the radio in place of the firmware so the computer can read or write flash without the stock bootloader." data-more="dev/glossary.html#t-stub">stub</abbr> that also takes 8 KB of RAM (<a href="spec/stub-stm32f4.html">stub-stm32f4.md</a>) (the DM-1701's RAM is 95 % used with it on)</td>
 </tr>
 <tr>
 <td>Crash log</td>
@@ -3350,7 +3398,7 @@ switches. Voltage reading: what the radio measures, its battery, its DC input (S
 <td><code>WATCHDOG</code></td>
 <td style="text-align:right">932</td>
 <td style="text-align:right">856</td>
-<td>Fed by the idle task; a hang or a starved system resets the radio. Timeout about 5 s on the STM32 radios, 4 s on the <abbr class="gl" tabindex="0" title="The HRC7000 family: the baseband chip of the C-SKY class radios. The radios that use it are in the radio survey." data-more="dev/glossary.html#t-hr-c7000">HR_C7000</abbr> radios (<a href="spec/watchdog.html">watchdog.md</a>)</td>
+<td>Fed by the idle task; a hang or a starved system resets the radio. Timeout about 5 s on the STM32 radios, 4 s on the HR_C7000 radios (<a href="spec/watchdog.html">watchdog.md</a>)</td>
 </tr>
 <tr>
 <td>Fault trace on the host UART</td>
@@ -3852,10 +3900,10 @@ of RAM (TCP, HTTP, rigctld).</p>
 	
 	<div class="wrap footer-row">
 		<p>RadioFoundry ha licenza MIT · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">Codice sorgente</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">Comunità</a> · <a href="../../it/docs/index.html">Documenti</a></p>
-		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-11-29T18:55Z">2026-11-29 18:55 UTC</time></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-12-06T23:35Z">2026-12-06 23:35 UTC</time></p>
 	</div>
 </footer>
-<script type="module" src="../../static/js/site.js?v=403bb52e77"></script>
+<script type="module" src="../../static/js/site.js?v=3e7e80b169"></script>
 
 </body>
 </html>

@@ -4,14 +4,14 @@
 // membership editor for zones and RX group lists. Setters parse what was typed and return an error text, or
 // nothing when the value was taken.
 
-import { h, button } from "../flasher/dom.js?v=403bb52e77";
-import { parseFreq, parseTone, mhz } from "../codeplug/fields.js?v=403bb52e77";
-import { LIMITS, POWER_NAMES, DMR_PRIV, SQUELCH_OPEN } from "../codeplug/records.js?v=403bb52e77";
-import { refNumber, listenBand } from "../codeplug/model.js?v=403bb52e77";
-import { keyValid } from "../codeplug/kv.js?v=403bb52e77";
-import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js?v=403bb52e77";
-import { KEY_ALGS, validKeyHex, setKind } from "../codeplug/channelmodes.js?v=403bb52e77";
-import { specField } from "./modefields.js?v=403bb52e77";
+import { h, button } from "../flasher/dom.js?v=3e7e80b169";
+import { parseFreq, parseTone, mhz } from "../codeplug/fields.js?v=3e7e80b169";
+import { LIMITS, POWER_NAMES, DMR_PRIV, SQUELCH_OPEN } from "../codeplug/records.js?v=3e7e80b169";
+import { refNumber, listenBand } from "../codeplug/model.js?v=3e7e80b169";
+import { keyValid } from "../codeplug/kv.js?v=3e7e80b169";
+import { kindRow, kindName, offeredKinds } from "../codeplug/modes.js?v=3e7e80b169";
+import { KEY_ALGS, validKeyHex, setKind } from "../codeplug/channelmodes.js?v=3e7e80b169";
+import { specField } from "./modefields.js?v=3e7e80b169";
 
 // --- Parsers shared by the columns and the forms ---
 
@@ -93,10 +93,11 @@ const recordField = (r, key) => !r.kind || !!kindMod(r)?.recordFields?.includes(
 // Frequencies of its own: a trunked kind's are its system's
 const ownFreqs = (r) => !r.kind || kindMod(r)?.ownFreqs !== false;
 // Receive only: for a channel of a kind, its tag's transmit allowed turned round (the record is receive only)
-const rxOnlyGet = (r) => (r.kind ? !r.tagTx : r.rxOnly);
+const keyedRxOnly = (r) => kindMod(r)?.rxKeyOnly && (r.params?.aes || r.params?.des);
+const rxOnlyGet = (r) => (r.kind ? !r.tagTx || Boolean(keyedRxOnly(r)) : r.rxOnly);
 const rxOnlySet = (r, v) => {
 	// Column setters return an error string or nothing, never the assigned Boolean: Bulk Edit treats truthy as an error.
-	if (r.kind) r.tagTx = !v;
+	if (r.kind) r.tagTx = !v && !keyedRxOnly(r);
 	else r.rxOnly = !!v;
 };
 
@@ -390,6 +391,7 @@ export function channelForm(m, t, { features = null } = {}) {
 						const [selected, id] = (v ?? "").split(":");
 						r.params = { ...r.params, keyId: id == null ? 0 : Number(id) };
 						for (const { flag } of ciphers) r.params[flag] = flag === selected;
+						if (spec.rxOnly && v != null) r.tagTx = false;
 					},
 				}));
 			} else if (alg && spec.key === "aes") {
@@ -429,7 +431,7 @@ export function channelForm(m, t, { features = null } = {}) {
 		} },
 		txt("tot", "editor.col.tot", tot(t), (v) => (v ? String(v) : t("editor.tot.default"))),
 		// a receive-only band makes the channel RX only on save (rxFreq): the box shows it as the RX frequency is typed
-		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, get: rxOnlyGet, set: rxOnlySet },
+		{ ...chk("rxOnly", "editor.col.rx_only"), implied: listening, disabled: (r) => keyedRxOnly(r), get: rxOnlyGet, set: rxOnlySet },
 		{ group: t("editor.form.mode_params"), show: (r) => !!r.kind },
 		...kindFields,
 		fm({ group: t("editor.form.analog") }),
@@ -454,6 +456,8 @@ export function channelForm(m, t, { features = null } = {}) {
 		dmr(sel("rxList", "editor.col.rx_list", () => refOptions(m.rxLists, t))),
 		dmr(txt("dmrId", "editor.col.channel_id", dmrId(t), (v) => (v ? String(v) : ""))),
 		{ ...chk("acceptBadCrc", "editor.col.t3_crc_recheck"), show: (r) => r.kind === 1 },
+		sel("crcRejects", "editor.col.crc_rejects", () => [[0, t("editor.general.off")], [1, t("editor.general.on")], [2, t("editor.crc.unchecked")]],
+			{ show: plainDmr, get: (r) => r.crcRejects || 0 }),
 		dmr(chk("dmo", "editor.col.dmo")),
 		sel("dmrPrivacy", "editor.col.dmr_privacy", () => [
 			[DMR_PRIV.default, t("editor.tot.default")], [DMR_PRIV.off, t("editor.none")],

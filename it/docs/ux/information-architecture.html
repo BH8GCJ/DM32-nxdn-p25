@@ -12,7 +12,7 @@
 <meta property="og:description" content="Firmware multimodo open source per radio digitali.">
 <meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/ux/information-architecture.html">
 <meta property="og:locale" content="it_IT">
-<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=403bb52e77">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=3e7e80b169">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="Le radio su cui gira RadioFoundry, ognuna con una schermata diversa.">
@@ -23,11 +23,11 @@
 <link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/ux/information-architecture.html">
 <link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/ux/information-architecture.html">
 <link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/ux/information-architecture.html">
-<link rel="icon" href="../../../static/img/icon.svg?v=403bb52e77" type="image/svg+xml">
-<link rel="icon" href="../../../static/img/icon-32.png?v=403bb52e77" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/tokens.css?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/site.css?v=403bb52e77">
+<link rel="icon" href="../../../static/img/icon.svg?v=3e7e80b169" type="image/svg+xml">
+<link rel="icon" href="../../../static/img/icon-32.png?v=3e7e80b169" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/tokens.css?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/site.css?v=3e7e80b169">
 <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body class="page-doc" data-root="../../../" data-home="../../../it/" data-gl-more="Altro">
@@ -35,7 +35,7 @@
 <header class="site-header">
 	<div class="wrap header-row">
 		<a class="brand" href="../../../it/index.html">
-			<img src="../../../static/img/icon.svg?v=403bb52e77" alt="" width="28" height="28">
+			<img src="../../../static/img/icon.svg?v=3e7e80b169" alt="" width="28" height="28">
 			<span>Radio<b>Foundry</b></span>
 		</a>
 		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
@@ -220,7 +220,7 @@
 <p>Home answers four questions at a glance (P2, P5): <strong>Where am I</strong> (zone, channel), <strong>What will PTT do</strong> (<abbr class="gl" tabindex="0" title="Where PTT goes: a talkgroup, a person or all call." data-more="../user/22-glossary.html#t-talk-target">talk target</abbr>, mode, <abbr class="gl" tabindex="0" title="One of the two time slots of a DMR channel, TS1 and TS2." data-more="../user/22-glossary.html#t-timeslot">TS</abbr>/CC or tone, power, privacy), <strong>What is happening</strong> (<abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr>/RX, caller), <strong>Is the radio OK</strong> (battery, signal, GPS, messages, lock).</p>
 <p>Regions, top to bottom, the same on every display class (sizes differ):</p>
 <ol>
-<li><strong>Status strip</strong>: state pill (TX red / <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> green / scan / <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> / idle), USB network word (IP, with link arrows once the computer has it up), <abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is, in dBm." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr>, battery %, GPS fix, unread messages, lock, privacy. Drawn on every screen; on small displays a page's title takes the strip's place and the battery is left to Home.</li>
+<li><strong>Status strip</strong>: state pill (TX red / <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> green / scan / <abbr class="gl" tabindex="0" title="A small DMR modem that connects radios nearby to a DMR network over the internet." data-more="../user/14-hotspot.html">hotspot</abbr> / idle), USB network word (IP, with link arrows once the computer has it up), <abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr>, battery %, GPS fix, unread messages, lock, privacy. Drawn on every screen; on small displays a page's title takes the strip's place and the battery is left to Home.</li>
 <li><strong>Place</strong>: zone name (small) and channel number + name (large). In <abbr class="gl" tabindex="0" title="Variable frequency oscillator: tuning any frequency by hand instead of a stored channel." data-more="../user/22-glossary.html#t-vfo">VFO</abbr>: the frequency (large) and &quot;VFO&quot;.</li>
 <li><strong>Talk target</strong>: &quot;PTT →&quot; + <abbr class="gl" tabindex="0" title="A DMR group number. Everyone listening to it hears calls to it." data-more="../user/22-glossary.html#t-talkgroup">TG</abbr> or contact name and number (large), with chips: mode, TS, <abbr class="gl" tabindex="0" title="A number from 0 to 15 a DMR channel uses. Radios only hear calls with their color code." data-more="../user/22-glossary.html#t-color-code">CC</abbr> (<abbr class="gl" tabindex="0" title="Digital Mobile Radio, the ETSI digital radio standard (TS 102 361)." data-more="../user/22-glossary.html#t-dmr">DMR</abbr>) or tone and bandwidth (FM), power. Temporary fields have a dot; <abbr class="gl" tabindex="0" title="The time after a call during which PTT answers it." data-more="../user/22-glossary.html#t-reply-window">reply window</abbr> shows a countdown.</li>
 <li><strong>Activity</strong>: idle = the last heard station (name, callsign, TG, time ago). RX = the current caller big (name, callsign, ID, TG, <abbr class="gl" tabindex="0" title="A short text, usually a callsign and name, sent along with DMR voice." data-more="../user/22-glossary.html#t-talker-alias">talker alias</abbr>, RSSI bar, distance if a position is known). TX = timer and target.</li>
@@ -434,7 +434,7 @@ gaps.</p>
 <li>Every change is temporary on a channel (dot on Home). Long <code>SELECT</code> on a tile makes it permanent. In VFO, changes apply to the VFO directly. A digital selector changes only what it says: the NAC/RAN/DG-ID in both directions, the talk group or destination only what PTT calls (the receive filter is the channel's own). A talk group that is no stored contact stays temporary when made permanent (&quot;Not a stored contact: for now only&quot;) rather than silently becoming <abbr class="gl" tabindex="0" title="A DMR group number. Everyone listening to it hears calls to it." data-more="../user/22-glossary.html#t-talkgroup">TG</abbr> 1.</li>
 <li>Tile 4 depends on where you are. On a channel it is &quot;To VFO&quot;: the channel's settings in effect now (<abbr class="gl" tabindex="0" title="A change that lasts until the channel changes or you press Back on Home. Hold OK to keep it." data-more="../user/22-glossary.html#t-temporary-change">temporary changes</abbr> included) become the VFO's own and the VFO opens (&quot;Copied to VFO&quot;); the channel is unchanged, and a channel the VFO can't hold is refused with a toast. In the VFO, tile 4 is Mode (FM / DMR), kept like the VFO's other settings. A channel has no temporary mode change.</li>
 <li>In the VFO, the tile that is Monitor on FM (5) and Privacy on DMR (6) is TX freq (&quot;TXFreq&quot; on a tile): the VFO's split, its TX frequency against RX (&quot;Off&quot;, &quot;+600k&quot;, &quot;-5M&quot;). Up / Down walk a line out from Off at once, Up +, Down -, through the band's usual offsets most common first and stopping at the ends (2 m 600 kHz, then 1 MHz; 1.25 m 1.6 MHz; 70 cm 5, 7.6, then 1.6 MHz, from the ARRL, IARU Region 1, RSGB and WIA band plans), skipping a TX outside RX's transmit band; a typed split goes to the first offset its way. While it edits, the hint row says what Up / Down and the digits do, and while digits are typed shows the whole TX frequency so far (&quot;TX 147.02___&quot;; the tile says &quot;TX&quot;). Any other split is typed: digits type a TX frequency, OK sets it (refused outside the transmit bands: &quot;Can't transmit there&quot;), BACK takes a digit back. Monitor stays on its key; privacy is for channels.</li>
-<li>Home shows a split VFO's TX frequency: on FM after PTT→; on DMR in the top row (&quot;VFO  TX 147.120&quot;), or as the offset among the chips on displays without that row. While transmitting, the large frequency is the TX frequency, in the TX color; the DMR call screen has a &quot;TX 147.120 MHz&quot; line under the target.</li>
+<li>Home shows the FM receive frequency while idle or receiving. For a split DMR VFO, the top row shows the TX frequency (&quot;VFO  TX 147.120&quot;), or the chips show the offset on displays without that row. While transmitting, the large frequency is the TX frequency, in the TX color.</li>
 <li>Each tile shows its current value. The voice prompt reads &quot;Power, high&quot; etc.</li>
 <li><code>BACK</code> or <code>QUICK</code> again closes and returns to where the user was.</li>
 </ul>
@@ -954,10 +954,10 @@ text entry), offers canned messages only, and enlarges Home. Voice prompts are o
 	
 	<div class="wrap footer-row">
 		<p>RadioFoundry ha licenza MIT · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">Codice sorgente</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">Comunità</a> · <a href="../../../it/docs/index.html">Documenti</a></p>
-		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-11-29T18:55Z">2026-11-29 18:55 UTC</time></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-12-06T23:35Z">2026-12-06 23:35 UTC</time></p>
 	</div>
 </footer>
-<script type="module" src="../../../static/js/site.js?v=403bb52e77"></script>
+<script type="module" src="../../../static/js/site.js?v=3e7e80b169"></script>
 
 </body>
 </html>

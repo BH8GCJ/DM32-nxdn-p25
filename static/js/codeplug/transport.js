@@ -10,16 +10,16 @@
 // 0x700000 on the DM-32UV) on the wire. Writes send only changed bytes inside the codeplug's regions, never whole
 // sectors: a sector the codeplug shares with the radio's own settings (0x6000) keeps them.
 
-import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER, CODEPLUG_SPAN } from "./image.js?v=403bb52e77";
-import { readHeader, extent, AREA1, AREA1_SIZE, AREA2 } from "./iddb.js?v=403bb52e77";
-import { GENERAL, BOOT_TEXT } from "./records.js?v=403bb52e77";
-import { Link, probe, whyNoAnswer } from "../flasher/link.js?v=403bb52e77";
-import { crc32, sleep } from "../flasher/bytes.js?v=403bb52e77";
-import { encodeBlock } from "../flasher/lz4.js?v=403bb52e77";
-import { FastLink, FastError, BLOCK, REASON } from "./fastlink.js?v=403bb52e77";
-import { note } from "../diag.js?v=403bb52e77";
+import { CodeplugImage, EDITOR_REGIONS, IDDB_HEADER, CODEPLUG_SPAN } from "./image.js?v=3e7e80b169";
+import { readHeader, extent, AREA1, AREA1_SIZE, AREA2 } from "./iddb.js?v=3e7e80b169";
+import { GENERAL, BOOT_TEXT } from "./records.js?v=3e7e80b169";
+import { Link, probe, whyNoAnswer } from "../flasher/link.js?v=3e7e80b169";
+import { crc32, sleep } from "../flasher/bytes.js?v=3e7e80b169";
+import { encodeBlock } from "../flasher/lz4.js?v=3e7e80b169";
+import { FastLink, FastError, BLOCK, REASON } from "./fastlink.js?v=3e7e80b169";
+import { note } from "../diag.js?v=3e7e80b169";
 
-import { BOOT_COLOR_AREA } from "./bootimage.js?v=403bb52e77";
+import { BOOT_COLOR_AREA, BOOT_FULL_AREA } from "./bootimage.js?v=3e7e80b169";
 
 export class TransportError extends Error {
 	constructor(code, params = {}) {
@@ -194,7 +194,7 @@ export class CpsSerial {
 	}
 
 	get regions() {
-		return this.colorSplash ? [...EDITOR_REGIONS, BOOT_COLOR_AREA] : EDITOR_REGIONS;
+		return this.colorSplash ? [...EDITOR_REGIONS, BOOT_COLOR_AREA, BOOT_FULL_AREA] : EDITOR_REGIONS;
 	}
 
 	// The codeplug's regions read into a fresh image (the rest erased); with iddb, the whole ID database too. cache: an

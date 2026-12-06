@@ -7,19 +7,19 @@
 // the image it came from and touches only records whose fields changed, so an unedited codeplug round-trips byte for
 // byte.
 
-import { CodeplugImage } from "./image.js?v=403bb52e77";
+import { CodeplugImage } from "./image.js?v=3e7e80b169";
 import {
 	LIMITS, CH_SIZE, DMR_PRIV, bankBitmap, channelAddr, decodeChannel, encodeChannel, zoneLayout, decodeZone, encodeZone,
 	ZONE_BITMAP, ZONE_DATA, ZONE_RECORD, CONTACTS, CONTACT_SIZE, decodeContact, encodeContact, LIST_COUNTS, LISTS,
 	LIST_SIZE, decodeList, encodeList, DTMF_CONTACTS, decodeDtmf, encodeDtmf, validDtmf, APRS_BASE, APRS_SIZE,
 	decodeAprs, encodeAprs, decodeGeneral, encodeGeneral, VFO, LUCZ,
-} from "./records.js?v=403bb52e77";
-import { parseTone, FREQ_MAX } from "./fields.js?v=403bb52e77";
-import { readHeader } from "./iddb.js?v=403bb52e77";
-import { decodeArea, keyValid, KEYS } from "./kv.js?v=403bb52e77";
-import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js?v=403bb52e77";
+} from "./records.js?v=3e7e80b169";
+import { parseTone, FREQ_MAX } from "./fields.js?v=3e7e80b169";
+import { readHeader } from "./iddb.js?v=3e7e80b169";
+import { decodeArea, keyValid, KEYS } from "./kv.js?v=3e7e80b169";
+import { decodeModes, encodeModes, syncModes, removeModes, validateModes, MODE_LIMITS } from "./channelmodes.js?v=3e7e80b169";
 
-import { encodeBootColor } from "./bootimage.js?v=403bb52e77";
+import { BOOT_FULL_AREA, encodeBootColor, encodeBootFull } from "./bootimage.js?v=3e7e80b169";
 
 const REFS = ["contact", "rxList", "aprs"];
 
@@ -140,7 +140,7 @@ function same(a, b, keys) {
 const CHANNEL_KEYS = [
 	"name", "rxHz", "txHz", "mode", "power", "tot", "rxTone", "txTone", "bw", "rxOnly", "allSkip", "zoneSkip", "vox",
 	"squelch", "colorCode", "timeslot", "contact", "rxList", "aprs", "dmrId", "dmrPrivacy", "dmrPrivacyKey", "noBeep", "noEco", "dmo", "roam",
-	"aliasTs1", "aliasTs2", "useLocation", "lat", "lon", "sfr", "sfrA", "sfrB", "toneBurst", "acceptBadCrc",
+	"aliasTs1", "aliasTs2", "useLocation", "lat", "lon", "sfr", "sfrA", "sfrB", "toneBurst", "acceptBadCrc", "crcRejects",
 	"aniType", "aniSend", "aniDecode", "aniId",
 ];
 
@@ -162,6 +162,8 @@ function putChannel(r, c, memory = false) {
 export function encode(m) {
 	numberAll(m);
 	const img = m.base.clone();
+	// the full-panel splash sits past the codeplug's span, so grow the image before taking the view below
+	if (m.general.bootFull) img.ensure(BOOT_FULL_AREA[1]);
 	const b = img.bytes;
 
 	// Channels: records first, then the in-use bitmaps. A channel of a kind keeps its safe stand-in record
@@ -209,7 +211,7 @@ export function encode(m) {
 			if (count !== 0 && count !== 0xFF) b[LIST_COUNTS + n - 1] = 0;
 			continue;
 		}
-		const want = { name: l.name, contacts: l.contacts.map(refNumber).filter((x) => x).slice(0, 32) };
+		const want = { name: l.name, contacts: l.contacts.map(refNumber).filter((x) => x).slice(0, LIMITS.baseListContacts) };
 		const have = count !== 0 && count !== 0xFF ? decodeList(r, count) : null;
 		if (!have || have.name !== want.name || have.contacts.join() !== want.contacts.join()) {
 			encodeList(want, r);
@@ -239,6 +241,7 @@ export function encode(m) {
 	// the modes' records after the records they name (channel-modes.md 2.4: the record first, then its tag)
 	encodeModes(m, b, () => channelNames(m.base.bytes));
 	encodeBootColor(b, m.general.bootColor, m.general.bootImage);
+	if (m.general.bootFull) encodeBootFull(b, m.general.bootFull);
 	fixLucz(b, m);
 	return img;
 }

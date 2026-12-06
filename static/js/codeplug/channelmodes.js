@@ -16,13 +16,13 @@
 // fields, raw}], secret (the module's fields, {raw} for a type without, null for none), flagsRaw, raw}.
 // m.modeSettings: {kind id: the module's fields}.
 
-import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS, getKey, keyValid, keyValue } from "./kv.js?v=403bb52e77";
-import { BOOT_IMAGE_KEY, bootImageValid } from "./bootimage.js?v=403bb52e77";
-import { getName, putName } from "./fields.js?v=403bb52e77";
-import { redactDmrBasicKeys, aniByte } from "./records.js?v=403bb52e77";
-import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js?v=403bb52e77";
-import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js?v=403bb52e77";
-import { SCRAMBLER_ALG, SCRAMBLER_SEED_MAX } from "./mode_nxdn.js?v=403bb52e77";
+import { decodeArea, getValue, setValue, deleteValue, dedupe, putArea, KV_ADDR, KV_SIZE, KV_HDR, KEYS, getKey, keyValid, keyValue } from "./kv.js?v=3e7e80b169";
+import { BOOT_IMAGE_KEY, bootImageValid } from "./bootimage.js?v=3e7e80b169";
+import { getName, putName } from "./fields.js?v=3e7e80b169";
+import { redactDmrBasicKeys, aniByte, LIMITS } from "./records.js?v=3e7e80b169";
+import { KINDS, kindRow, typeRow, radioRuns } from "./modes.js?v=3e7e80b169";
+import { u16, u32, put16, put32, sameBytes, sameValue, nameCheck } from "./modebytes.js?v=3e7e80b169";
+import { SCRAMBLER_ALG, SCRAMBLER_SEED_MAX } from "./mode_nxdn.js?v=3e7e80b169";
 
 export const MODE_KEY = { system: 0x0100, entry: 0x0200, secret: 0x0300, tag: 0x0400, setting: 0x0A00 };
 export const MODE_LIMITS = { systems: 255, entries: 256, tags: 1024, name: 16 };
@@ -30,6 +30,12 @@ export const TAG = { tx: 0x01, baseOwn: 0x02, fallback: 0x04, reserved: 0x08 };
 export const SYS = { needsKey: 0x01, tx: 0x02 };
 export const SHARE = { off: 0, identity: 1, whole: 2 };
 const TAG_HDR = 5, TAG_FB = 4, SYS_HDR = 28, ENTRY_HDR = 4;
+
+const P25_LIST_BASE = 0x1F00;
+const contactNumber = (contact) => typeof contact === "object" ? contact?.number : contact;
+function listCheck(name, numbers) {
+	return numbers.slice(0, LIMITS.baseListContacts).reduce((h, n) => (31 * h + n) & 0xFFFF, nameCheck(name));
+}
 
 const inFamily = (key, base, count) => key >= base && key < base + count;
 const find = (list, n) => list.find((x) => x.number === n) || n;
@@ -110,6 +116,13 @@ const entryFields = (e) => {
 export function decodeModes(m, b) {
 	const area = decodeArea(b);
 	const entries = area.state === "valid" ? dedupe(area.entries) : [];
+	for (const l of m.rxLists ?? []) {
+		if (l.contacts.length !== LIMITS.baseListContacts) continue;
+		const v = getValue(entries, P25_LIST_BASE + l.number - 1);
+		if (!v || v.length < 4 || v.length > 66 || v.length % 2 ||
+			u16(v, 0) !== listCheck(l.name, l.contacts.map(contactNumber))) continue;
+		for (let i = 2; i < v.length; i += 2) l.contacts.push(find(m.contacts, u16(v, i)));
+	}
 	m.systems = [];
 	m.orphanEntries = [];
 	m.modeSettings = {};
@@ -285,6 +298,20 @@ export function modeEntries(m, entries, baseNames = () => new Map()) {
 	const del = (key) => {
 		if (getValue(out, key)) out = deleteValue(out, key);
 	};
+	const lists = new Map((m.rxLists ?? []).map((l) => [l.number, l]));
+	for (let n = 1; n <= LIMITS.rxLists; n++) {
+		const key = P25_LIST_BASE + n - 1, list = lists.get(n);
+		const members = list?.contacts.map(contactNumber).filter(Boolean) ?? [];
+		const extra = members.slice(LIMITS.baseListContacts, LIMITS.rxListContacts);
+		if (!extra.length) {
+			del(key);
+			continue;
+		}
+		const v = new Uint8Array(2 + extra.length * 2);
+		put16(v, 0, listCheck(list.name, members));
+		extra.forEach((id, i) => put16(v, 2 + i * 2, id));
+		set(key, v);
+	}
 	const systems = (m.systems ?? []).filter((s) => s.number >= 1 && s.number <= MODE_LIMITS.systems);
 
 	for (let n = 0; n < MODE_LIMITS.systems; n++) {
@@ -362,7 +389,8 @@ export function modeEntries(m, entries, baseNames = () => new Map()) {
 		const mod = kindRow(c.kind)?.module;
 		let params = src ? src.params : new Uint8Array(0);
 		if (mod && !(src && sameValue(mod.decode(src.params), c.params))) params = mod.encode(c.params, src?.params ?? null);
-		let flags = (src ? src.flags & (0xF0 | TAG.reserved) : 0) | (c.tagTx ? TAG.tx : 0) | (c.baseOwn ? TAG.baseOwn : 0);
+		const tx = c.tagTx && !(mod?.rxKeyOnly && (c.params?.aes || c.params?.des));
+		let flags = (src ? src.flags & (0xF0 | TAG.reserved) : 0) | (tx ? TAG.tx : 0) | (c.baseOwn ? TAG.baseOwn : 0);
 		for (const [k, bit] of Object.entries(mod?.flags ?? {})) flags = c[k] ? flags | bit : flags & ~bit;
 		const fb = fallbackOut(c.fallback, src?.fbChan, src?.fbCheck);
 		if (fb.chan) flags |= TAG.fallback;
@@ -500,10 +528,12 @@ export function validateModes(m, err, warn, { features = null, baseNames } = {})
 	}
 	if (!m.base) return;
 	const state = decodeArea(m.base.bytes).state;
-	const any = systems.length || m.channels.some((c) => c.kind);
+	const extendedLists = (m.rxLists ?? []).some((l) => l.contacts.length > LIMITS.baseListContacts);
+	const any = extendedLists || systems.length || m.channels.some((c) => c.kind);
 	if (state === "newer") {
 		if (any) warn(S, null, null, "mode_area_newer");
 		if (m.general?.bootImage) err("general", null, "bootImage", "mode_area_newer");
+		if (extendedLists) err("rxLists", null, "contacts", "mode_area_newer");
 		return;
 	}
 	if (!any && !m.general?.bootImage) return;

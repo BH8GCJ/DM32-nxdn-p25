@@ -5,12 +5,12 @@
 // each record shows. The choices and the user's own RadioID API key are kept in this browser (localStorage), never
 // sent anywhere but RadioID itself.
 
-import { register } from "./extensions.js?v=403bb52e77";
-import * as diag from "../diag.js?v=403bb52e77";
-import { h, button, progressBar, num as fmtNum } from "../flasher/dom.js?v=403bb52e77";
-import * as radioid from "../codeplug/sources/radioid.js?v=403bb52e77";
-import { writeIddb, eraseIddb, convertIddb, addContacts, iddbEnd, iddbSize, iddbRecords } from "../codeplug/sources/output.js?v=403bb52e77";
-import { TEXT_LENGTHS } from "../codeplug/iddb.js?v=403bb52e77";
+import { register } from "./extensions.js?v=3e7e80b169";
+import * as diag from "../diag.js?v=3e7e80b169";
+import { h, button, progressBar, num as fmtNum } from "../flasher/dom.js?v=3e7e80b169";
+import * as radioid from "../codeplug/sources/radioid.js?v=3e7e80b169";
+import { writeIddb, eraseIddb, convertIddb, addContacts, iddbEnd, iddbSize, iddbRecords } from "../codeplug/sources/output.js?v=3e7e80b169";
+import { TEXT_LENGTHS } from "../codeplug/iddb.js?v=3e7e80b169";
 
 const PREFS = "rfoundry-editor-radioid";
 const KEY = "rfoundry-radioid-api-key";

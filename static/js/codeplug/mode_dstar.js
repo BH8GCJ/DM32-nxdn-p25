@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 lyra XE1POC
-import { grow } from "./modebytes.js?v=403bb52e77";
+import { grow } from "./modebytes.js?v=3e7e80b169";
 
 const CALL_LEN = 8;
 const KEYS = ["ur", "rpt1", "rpt2"];

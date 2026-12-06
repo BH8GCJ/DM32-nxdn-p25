@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 lyra XE1POC
 // RadioFoundry startup image assets in the codeplug.
-import { crc32 } from "../flasher/bytes.js?v=403bb52e77";
-import { decodeArea, deleteValue, getValue, putArea, setValue } from "./kv.js?v=403bb52e77";
+import { crc32 } from "../flasher/bytes.js?v=3e7e80b169";
+import { decodeArea, deleteValue, getValue, putArea, setValue } from "./kv.js?v=3e7e80b169";
 export const BOOT_IMAGE_KEY = 0x2000;
 export const BOOT_IMAGE_EDGE = 64;
 export const BOOT_IMAGE_BYTES = BOOT_IMAGE_EDGE ** 2 / 4;
@@ -68,6 +68,22 @@ function colorBox(colors) {
 	return { colors, axis, weight, score: bounds[axis] * weight };
 }
 
+// Weighted median cut down to `count` boxes, the widest and heaviest first. A palette that already fits the image
+// keeps every color exact.
+function medianCut(colors, count) {
+	const boxes = [colorBox(colors)];
+	while (boxes.length < count) {
+		boxes.sort((a, b) => b.score - a.score);
+		if (!boxes[0].score) break;
+		const { colors, axis, weight } = boxes.shift();
+		colors.sort((a, b) => a.rgb[axis] - b.rgb[axis]);
+		let split = 1, subtotal = colors[0].count;
+		while (split < colors.length - 1 && subtotal < weight / 2) subtotal += colors[split++].count;
+		boxes.push(colorBox(colors.slice(0, split)), colorBox(colors.slice(split)));
+	}
+	return boxes;
+}
+
 // Weighted median cut in RGB space, after binning to the panel's RGB565 values.
 // Every distinct source color stays exact when it already fits the palette.
 export function packBootColor(rgba) {
@@ -83,16 +99,7 @@ export function packBootColor(rgba) {
 		histogram.set(color, (histogram.get(color) || 0) + 1);
 	}
 	const colors = Array.from(histogram, ([color, count]) => ({ rgb: bootColorRgb(color), count }));
-	const boxes = [colorBox(colors)];
-	while (boxes.length < 16) {
-		boxes.sort((a, b) => b.score - a.score);
-		if (!boxes[0].score) break;
-		const { colors, axis, weight } = boxes.shift();
-		colors.sort((a, b) => a.rgb[axis] - b.rgb[axis]);
-		let split = 1, subtotal = colors[0].count;
-		while (split < colors.length - 1 && subtotal < weight / 2) subtotal += colors[split++].count;
-		boxes.push(colorBox(colors.slice(0, split)), colorBox(colors.slice(split)));
-	}
+	const boxes = medianCut(colors, 16);
 	const result = new Uint8Array(COLOR_BYTES);
 	const view = new DataView(result.buffer);
 	const indexes = new Map();
@@ -174,5 +181,92 @@ export function bootColorForWrite(file, radio, base, { bootColor, bootImage }, f
 			throw new RangeError("Cannot reset startup image");
 		record.set(current);
 		encodeBootColor(file, null);
+	}
+}
+
+// DM-32UV full-panel splash: the whole 240x320 panel at 8 bits a pixel with 256 colors, past the codeplug's span in
+// the open-firmware flash image (CPS offset 0x120000, flash + 0x100000), where the radio's own writes reach it.
+// RFB2, width, height, CRC32 of the payload, 256 little-endian RGB565 colors, then one index a pixel, row by row.
+export const BOOT_FULL_W = 240;
+export const BOOT_FULL_H = 320;
+export const BOOT_FULL_COLORS = 256;
+const FULL_HEADER_SIZE = 12;
+const FULL_PALETTE_SIZE = BOOT_FULL_COLORS * 2;
+export const BOOT_FULL_PAYLOAD = FULL_PALETTE_SIZE + BOOT_FULL_W * BOOT_FULL_H;
+const FULL_MAGIC = 0x32424652;
+export const BOOT_FULL_AREA = [0x120000, 0x120000 + FULL_HEADER_SIZE + BOOT_FULL_PAYLOAD];
+
+export function bootFullValid(pixels) {
+	return pixels instanceof Uint8Array && pixels.length === BOOT_FULL_PAYLOAD;
+}
+
+export function packBootFull(rgba) {
+	const size = BOOT_FULL_W * BOOT_FULL_H;
+	if (rgba.length !== size * 4) throw new RangeError("Invalid image dimensions");
+	const histogram = new Map();
+	const source = new Uint16Array(size);
+	for (let p = 0; p < size; p++) {
+		const i = p * 4;
+		const alpha = rgba[i + 3] / 255;
+		const color = rgb565(rgba[i] * alpha, rgba[i + 1] * alpha, rgba[i + 2] * alpha);
+		source[p] = color;
+		histogram.set(color, (histogram.get(color) || 0) + 1);
+	}
+	const colors = Array.from(histogram, ([color, count]) => ({ rgb: bootColorRgb(color), count }));
+	const boxes = medianCut(colors, BOOT_FULL_COLORS);
+	const result = new Uint8Array(BOOT_FULL_PAYLOAD);
+	const view = new DataView(result.buffer);
+	const indexes = new Map();
+	boxes.sort((a, b) => b.weight - a.weight);
+	boxes.forEach(({ colors, weight }, index) => {
+		const sums = [0, 0, 0];
+		for (const { rgb, count } of colors) {
+			indexes.set(rgb565(...rgb), index);
+			for (let axis = 0; axis < 3; axis++) sums[axis] += rgb[axis] * count;
+		}
+		view.setUint16(index * 2, rgb565(...sums.map((sum) => sum / weight)), true);
+	});
+	for (let p = 0; p < size; p++) result[FULL_PALETTE_SIZE + p] = indexes.get(source[p]);
+	return result;
+}
+
+function fullRecord(bytes) {
+	return bytes.subarray(...BOOT_FULL_AREA);
+}
+
+export function decodeBootFull(bytes) {
+	const record = fullRecord(bytes);
+	if (record.length !== FULL_HEADER_SIZE + BOOT_FULL_PAYLOAD) return undefined;
+	const header = new DataView(record.buffer, record.byteOffset, FULL_HEADER_SIZE);
+	const payload = record.subarray(FULL_HEADER_SIZE);
+	if (header.getUint32(0, true) !== FULL_MAGIC || header.getUint16(4, true) !== BOOT_FULL_W
+			|| header.getUint16(6, true) !== BOOT_FULL_H || header.getUint32(8, true) !== crc32(payload))
+		return undefined;
+	return payload.slice();
+}
+
+export function encodeBootFull(bytes, full) {
+	const record = fullRecord(bytes);
+	if (record.length !== FULL_HEADER_SIZE + BOOT_FULL_PAYLOAD) return;
+	if (bootFullValid(full)) {
+		const header = new DataView(record.buffer, record.byteOffset, FULL_HEADER_SIZE);
+		header.setUint32(0, FULL_MAGIC, true);
+		header.setUint16(4, BOOT_FULL_W, true);
+		header.setUint16(6, BOOT_FULL_H, true);
+		header.setUint32(8, crc32(full), true);
+		record.set(full, FULL_HEADER_SIZE);
+	} else if (full === null) {
+		const header = new DataView(record.buffer, record.byteOffset, FULL_HEADER_SIZE);
+		if (header.getUint32(0, true) === FULL_MAGIC) record.fill(0xFF);
+	}
+}
+
+// Grow the image to reach the area before writing, and leave the radio's own asset alone when this file has none.
+export function bootFullForWrite(file, { bootFull }) {
+	if (bootFullValid(bootFull)) {
+		file.ensure(BOOT_FULL_AREA[1]);
+		encodeBootFull(file.bytes, bootFull);
+	} else if (bootFull === null && file.bytes.length >= BOOT_FULL_AREA[1]) {
+		encodeBootFull(file.bytes, null);
 	}
 }

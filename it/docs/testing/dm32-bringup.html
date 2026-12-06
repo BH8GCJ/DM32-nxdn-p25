@@ -12,7 +12,7 @@
 <meta property="og:description" content="Firmware multimodo open source per radio digitali.">
 <meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/testing/dm32-bringup.html">
 <meta property="og:locale" content="it_IT">
-<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=403bb52e77">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=3e7e80b169">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="Le radio su cui gira RadioFoundry, ognuna con una schermata diversa.">
@@ -23,11 +23,11 @@
 <link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/testing/dm32-bringup.html">
 <link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/testing/dm32-bringup.html">
 <link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/testing/dm32-bringup.html">
-<link rel="icon" href="../../../static/img/icon.svg?v=403bb52e77" type="image/svg+xml">
-<link rel="icon" href="../../../static/img/icon-32.png?v=403bb52e77" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/tokens.css?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/site.css?v=403bb52e77">
+<link rel="icon" href="../../../static/img/icon.svg?v=3e7e80b169" type="image/svg+xml">
+<link rel="icon" href="../../../static/img/icon-32.png?v=3e7e80b169" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/tokens.css?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/site.css?v=3e7e80b169">
 <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body class="page-doc" data-root="../../../" data-home="../../../it/" data-gl-more="Altro">
@@ -35,7 +35,7 @@
 <header class="site-header">
 	<div class="wrap header-row">
 		<a class="brand" href="../../../it/index.html">
-			<img src="../../../static/img/icon.svg?v=403bb52e77" alt="" width="28" height="28">
+			<img src="../../../static/img/icon.svg?v=3e7e80b169" alt="" width="28" height="28">
 			<span>Radio<b>Foundry</b></span>
 		</a>
 		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
@@ -273,8 +273,8 @@ python3 -m pytest tests/hil -v -rs --radio-port /dev/cu.usbserial-XXXX -k &quot;
 <td><abbr class="gl" tabindex="0" title="Transmit." data-more="../user/22-glossary.html#t-tx">TX</abbr> center / SIG_CENTER (factory TX center byte)</td>
 </tr>
 <tr>
-<td>Power levels 0-8 rise monotonically; level 8 near 5 W VHF / 4 W UHF</td>
-<td><code>bf_cal_power_level</code> and the 11.3 fractions; <abbr class="gl" tabindex="0" title="Digital to analog converter." data-more="../dev/glossary.html#t-dac">DAC</abbr> B must be powered (PD_CTRL bit 1 clear)</td>
+<td>The five power levels read 500 mW, 1 W, 2.5 W, 5 W and 8 W (UHF) / 9 W (VHF) (a receiver through a pad under 1 W: a wattmeter reads low there)</td>
+<td>the drives in <code>boards/dm32/power_levels.h</code> on the rows of 11.3 (hardware-dm32.md 11.4); <abbr class="gl" tabindex="0" title="Digital to analog converter." data-more="../dev/glossary.html#t-dac">DAC</abbr> B must be powered (PD_CTRL bit 1 clear)</td>
 </tr>
 <tr>
 <td>Deviation about 2.5 kHz (12.5 kHz channel) with normal speech; no distortion</td>
@@ -415,10 +415,11 @@ keying.</p>
 </table></div>
 <h2 id="12-gps">12. GPS</h2>
 <p>No fix needed: the module talks from about 1 s after power-up, indoors too.</p>
-<p>The ATGM336H supports GPS and BeiDou. The firmware listens for <abbr class="gl" tabindex="0" title="The text format GPS receivers use to report position and time." data-more="../user/22-glossary.html#t-nmea">NMEA</abbr> and leaves constellation selection to the
-module. <strong>Tools &gt; Position &gt; Sky</strong> shows the systems the module reports. For an acquisition comparison with stock,
-use the same radio position and orientation outdoors, the same power-off interval, and several starts per build.
-Record elapsed time to the first fix, which systems are reported, and the GPS diagnostics line.</p>
+<p>The standard image sends the ATGM336H a GPS + BeiDou command on UART1 TXD after the first valid <abbr class="gl" tabindex="0" title="The text format GPS receivers use to report position and time." data-more="../user/22-glossary.html#t-nmea">NMEA</abbr> sentence.
+Confirm the command reaches the module and check for both systems in
+<strong>Tools &gt; Position &gt; Sky</strong>. For an acquisition comparison with stock, use the same radio position and orientation
+outdoors, the same power-off interval, and several starts per build. Record elapsed time to the first fix, which
+systems are reported, and the GPS diagnostics line.</p>
 <div class="table-wrap"><table>
 <thead>
 <tr>
@@ -489,7 +490,7 @@ still to check.</li>
 <li>Sub-audio: the <abbr class="gl" tabindex="0" title="The HRC7000 family: the baseband chip of the C-SKY class radios. The radios that use it are in the radio survey." data-more="../dev/glossary.html#t-hr-c7000">C7000</abbr> makes the TX tones, the FD6818 detects the <abbr class="gl" tabindex="0" title="Receive." data-more="../user/22-glossary.html#t-rx">RX</abbr> tones (settled on the radio and the <abbr class="gl" tabindex="0" title="Software defined radio: a receiver that digitizes the radio spectrum so software can decode it. The SDR bench uses one." data-more="../dev/glossary.html#t-sdr">SDR</abbr> bench).</li>
 <li>Codec 049: DMR voice encodes and decodes (the SDR bench modem decodes our <abbr class="gl" tabindex="0" title="DVSI&#x27;s voice codec used by DMR. Not part of RadioFoundry. Taken from each radio&#x27;s stock firmware." data-more="../dev/codec.html">AMBE</abbr> with few <abbr class="gl" tabindex="0" title="Forward error correction: extra bits that let the receiver repair errors without a resend." data-more="../dev/glossary.html#t-fec">FEC</abbr> corrections); 046 untried.</li>
 <li><abbr class="gl" tabindex="0" title="Universal asynchronous receiver transmitter: a serial port." data-more="../dev/glossary.html#t-uart">UART</abbr> divisor 46 (0.9 % slow) or 45 (1.3 % fast).</li>
-<li><abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is, in dBm." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr> dBm offset and the noise scale for the squelch.</li>
+<li><abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr> dBm offset and the noise scale for the squelch.</li>
 <li>GPS: <abbr class="gl" tabindex="0" title="The text format GPS receivers use to report position and time." data-more="../user/22-glossary.html#t-nmea">NMEA</abbr> arrives on UART1 at 9600 (section 12): <code>gps yes</code>, 291 good sentences and 0 bad 26 s after start-up (on the
 radio, indoors, no fix). A fix outdoors is still to check.</li>
 <li><abbr class="gl" tabindex="0" title="Automatic Packet Reporting System: positions and short messages shared between amateur stations." data-more="../user/13-aprs.html">APRS</abbr> receive (section 13): decodes off air, 12 of 12 frames from another radio at lowest power a few feet away
@@ -549,10 +550,10 @@ before power-cycling.</li>
 	
 	<div class="wrap footer-row">
 		<p>RadioFoundry ha licenza MIT · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">Codice sorgente</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">Comunità</a> · <a href="../../../it/docs/index.html">Documenti</a></p>
-		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-11-29T18:55Z">2026-11-29 18:55 UTC</time></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Novità</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-12-06T23:35Z">2026-12-06 23:35 UTC</time></p>
 	</div>
 </footer>
-<script type="module" src="../../../static/js/site.js?v=403bb52e77"></script>
+<script type="module" src="../../../static/js/site.js?v=3e7e80b169"></script>
 
 </body>
 </html>

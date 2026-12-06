@@ -12,7 +12,7 @@
 <meta property="og:description" content="Open-source multi-mode firmware for digital radios.">
 <meta property="og:url" content="https://bh8gcj.github.io/DM32-nxdn-p25/en/docs/testing/mmdvm-audit.html">
 <meta property="og:locale" content="en_US">
-<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=403bb52e77">
+<meta property="og:image" content="https://bh8gcj.github.io/DM32-nxdn-p25/static/img/social.png?v=3e7e80b169">
 <meta property="og:image:width" content="2400">
 <meta property="og:image:height" content="1260">
 <meta property="og:image:alt" content="The radios RadioFoundry runs on, each showing a different screen.">
@@ -23,11 +23,11 @@
 <link rel="alternate" hreflang="it" href="https://bh8gcj.github.io/DM32-nxdn-p25/it/docs/testing/mmdvm-audit.html">
 <link rel="alternate" hreflang="zh" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/testing/mmdvm-audit.html">
 <link rel="alternate" hreflang="x-default" href="https://bh8gcj.github.io/DM32-nxdn-p25/docs/testing/mmdvm-audit.html">
-<link rel="icon" href="../../../static/img/icon.svg?v=403bb52e77" type="image/svg+xml">
-<link rel="icon" href="../../../static/img/icon-32.png?v=403bb52e77" type="image/png" sizes="32x32">
-<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/tokens.css?v=403bb52e77">
-<link rel="stylesheet" href="../../../static/css/site.css?v=403bb52e77">
+<link rel="icon" href="../../../static/img/icon.svg?v=3e7e80b169" type="image/svg+xml">
+<link rel="icon" href="../../../static/img/icon-32.png?v=3e7e80b169" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="../../../static/img/apple-touch-icon.png?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/tokens.css?v=3e7e80b169">
+<link rel="stylesheet" href="../../../static/css/site.css?v=3e7e80b169">
 <script>try{var t=localStorage.getItem("rfoundry-theme");if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
 <body class="page-doc" data-root="../../../" data-home="../../../en/" data-gl-more="More">
@@ -35,7 +35,7 @@
 <header class="site-header">
 	<div class="wrap header-row">
 		<a class="brand" href="../../../en/index.html">
-			<img src="../../../static/img/icon.svg?v=403bb52e77" alt="" width="28" height="28">
+			<img src="../../../static/img/icon.svg?v=3e7e80b169" alt="" width="28" height="28">
 			<span>Radio<b>Foundry</b></span>
 		</a>
 		<button class="nav-toggle" aria-expanded="false" aria-controls="site-nav">Menu</button>
@@ -308,7 +308,7 @@ extension hook for the space values).</li>
 <li><strong>Spec</strong>: 2.8 and 5.4. Optional. The aftermarket firmware sent 2 bytes (00, then the <abbr class="gl" tabindex="0" title="The RF transceiver chip that sets the frequency, deviation and power of many handheld DMR radios. Programmed over I2C." data-more="../dev/glossary.html#t-at1846s">AT1846S</abbr> register 0x1B high
 byte). On that raw scale, dBm = raw − 151 at 300 MHz and up, −164 + raw × 32 / 27 below. Test U-8.</li>
 <li><strong>Code</strong>: none.</li>
-<li><strong>Fix</strong>: when the modem reports an <abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is, in dBm." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr> for the burst (<code>rssi_dbm</code> in <code>dmr_burst_t</code> is non-zero), send two bytes
+<li><strong>Fix</strong>: when the modem reports an <abbr class="gl" tabindex="0" title="Received signal strength indicator: how strong the received signal is. The radio shows it as an S reading." data-more="../user/22-glossary.html#t-rssi">RSSI</abbr> for the burst (<code>rssi_dbm</code> in <code>dmr_burst_t</code> is non-zero), send two bytes
 after the burst (frame length 39), big endian: 00, then the raw value on the AT1846S scale. Use the raw reading
 directly if the board can pass it, otherwise invert the formula above for the band in use. Leave them off when
 the RSSI is unknown. On radios with another <abbr class="gl" tabindex="0" title="Radio frequency: the signal in the air, as opposed to audio or data inside the radio." data-more="../user/22-glossary.html#t-rf">RF</abbr> chip, document the scale.</li>
@@ -478,10 +478,10 @@ interleave.</li>
 	
 	<div class="wrap footer-row">
 		<p>RadioFoundry is MIT licensed · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25">Source Code</a> · <a href="https://www.facebook.com/groups/radiofoundry/" target="_blank" rel="noopener">Community</a> · <a href="../../../en/docs/index.html">Docs</a></p>
-		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Changelog</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-11-29T18:55Z">2026-11-29 18:55 UTC</time></p>
+		<p class="build-stamp"><a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commits/main">Changelog</a> · <a href="https://github.com/BH8GCJ/DM32-nxdn-p25/commit/e89121e97a314f0ddd0475f848713ba10710d7db">e89121e9-dirty</a> · <time datetime="2026-12-06T23:35Z">2026-12-06 23:35 UTC</time></p>
 	</div>
 </footer>
-<script type="module" src="../../../static/js/site.js?v=403bb52e77"></script>
+<script type="module" src="../../../static/js/site.js?v=3e7e80b169"></script>
 
 </body>
 </html>
