@@ -24,7 +24,7 @@
 +	if (!ready || rows == NULL || y0 >= y1 || y1 > PANEL_H) {
 +		return false;
 +	}
-+	st7789_write_rows(&panel, rows, y0, y1);
++	st7789_write_band(&panel, rows, y0, y1);
 +	return true;
 +}
 +
@@ -364,15 +364,20 @@
  
  const REFS = ["contact", "rxList", "aprs"];
  
-@@ -239,6 +239,11 @@
+@@ -162,6 +162,8 @@
+ export function encode(m) {
+ 	numberAll(m);
+ 	const img = m.base.clone();
++	// the full-panel splash sits past the codeplug's span, so grow the image before taking the view below
++	if (m.general.bootFull) img.ensure(BOOT_FULL_AREA[1]);
+ 	const b = img.bytes;
+ 
+ 	// Channels: records first, then the in-use bitmaps. A channel of a kind keeps its safe stand-in record
+@@ -239,6 +241,7 @@
  	// the modes' records after the records they name (channel-modes.md 2.4: the record first, then its tag)
  	encodeModes(m, b, () => channelNames(m.base.bytes));
  	encodeBootColor(b, m.general.bootColor, m.general.bootImage);
-+	// the full-panel splash sits past the codeplug's span, so the image grows to hold it
-+	if (m.general.bootFull) {
-+		img.ensure(BOOT_FULL_AREA[1]);
-+		encodeBootFull(img.bytes, m.general.bootFull);
-+	}
++	if (m.general.bootFull) encodeBootFull(b, m.general.bootFull);
  	fixLucz(b, m);
  	return img;
  }
@@ -534,3 +539,99 @@
 +own width and height, and the CRC all match, and otherwise falls back to the
 +`RFB1` record and then to the legacy image. The CPS sends this record only to a
 +radio that advertises `SPLASH_COLOR`, and a file keeps it when it carries one.
+--- a/site/i18n/en.json
++++ b/site/i18n/en.json
+@@ -1888,7 +1888,7 @@
+  "editor.general.boot2": "Boot Text Line 2",
+  "editor.general.boot_image": "Startup image",
+  "editor.general.boot_image_reset": "Restore built-in startup screen",
+- "editor.general.boot_image_help": "PNG, JPEG or WebP. 128 × 128 with up to 16 colors on updated firmware. Older builds use the four-shade version.",
++ "editor.general.boot_image_help": "PNG, JPEG or WebP. This firmware paints the whole 240 × 320 screen in 256 colors. Older builds fall back to 128 × 128 with 16 colors, and before that to four shades.",
+  "editor.general.boot_image_error": "Could not open this image.",
+  "editor.general.group_hang": "Group Call Hang Time",
+  "editor.general.private_hang": "Private Call Hang Time",
+--- a/site/i18n/es.json
++++ b/site/i18n/es.json
+@@ -1888,7 +1888,7 @@
+  "editor.general.boot2": "Texto de arranque, línea 2",
+  "editor.general.boot_image": "Imagen de inicio",
+  "editor.general.boot_image_reset": "Restaurar imagen original",
+- "editor.general.boot_image_help": "PNG, JPEG o WebP. 128 × 128 y hasta 16 colores con firmware actualizado. Las versiones anteriores usan cuatro tonos.",
++ "editor.general.boot_image_help": "PNG, JPEG o WebP. Este firmware pinta toda la pantalla de 240 × 320 en 256 colores. Las versiones anteriores usan 128 × 128 con 16 colores y, antes, cuatro tonos.",
+  "editor.general.boot_image_error": "No se pudo abrir esta imagen.",
+  "editor.general.group_hang": "Tiempo de espera de llamada de grupo",
+  "editor.general.private_hang": "Tiempo de espera de llamada privada",
+--- a/site/i18n/it.json
++++ b/site/i18n/it.json
+@@ -1888,7 +1888,7 @@
+  "editor.general.boot2": "Testo di avvio riga 2",
+  "editor.general.boot_image": "Immagine di avvio",
+  "editor.general.boot_image_reset": "Ripristina immagine originale",
+- "editor.general.boot_image_help": "PNG, JPEG o WebP. 128 × 128 e fino a 16 colori con firmware aggiornato. Le versioni precedenti usano quattro tonalità.",
++ "editor.general.boot_image_help": "PNG, JPEG o WebP. Questo firmware disegna tutto lo schermo da 240 × 320 in 256 colori. Le versioni precedenti usano 128 × 128 con 16 colori e, prima, quattro tonalità.",
+  "editor.general.boot_image_error": "Impossibile aprire questa immagine.",
+  "editor.general.group_hang": "Tempo di coda chiamata di gruppo",
+  "editor.general.private_hang": "Tempo di coda chiamata privata",
+--- a/site/i18n/zh.json
++++ b/site/i18n/zh.json
+@@ -1888,7 +1888,7 @@
+  "editor.general.boot2": "启动文字第二行",
+  "editor.general.boot_image": "开机图像",
+  "editor.general.boot_image_reset": "还原默认开机图像",
+- "editor.general.boot_image_help": "支持 PNG、JPEG 或 WebP。新固件支持 128 × 128 和最多 16 种颜色，旧固件使用四个色阶。",
++ "editor.general.boot_image_help": "支持 PNG、JPEG 或 WebP。本固件把整块 240×320 屏幕画成 256 色；较早的固件退回 128×128、16 色，再早只有四阶灰度。",
+  "editor.general.boot_image_error": "无法打开此图像。",
+  "editor.general.group_hang": "组呼挂起时间",
+  "editor.general.private_hang": "个呼挂起时间",
+--- a/drivers/display/st7789/st7789.c
++++ b/drivers/display/st7789/st7789.c
+@@ -134,6 +134,38 @@
+ 	b->end();
+ }
+ 
++// A band's own rows: fb starts at row y0, so it is indexed from the band's top
++void st7789_write_band(const st7789_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1)
++{
++	const st7789_bus_t *b = p->bus;
++	uint8_t s = p->scale != 0 ? p->scale : 1;
++	uint32_t fbw = p->width / s, fbh = p->height / s;
++	if (y1 > fbh) {
++		y1 = (uint16_t)fbh;
++	}
++	if (y0 >= y1 || p->width > ST7789_MAX_LINE) {
++		return;
++	}
++	b->begin();
++	window(p, 0, (uint16_t)(y0 * s), (uint16_t)(fbw * s), (uint16_t)(y1 * s));
++	for (uint32_t y = y0; y < y1; y++) {
++		const uint16_t *row = fb + (y - y0) * fbw;
++		if (s == 1) {
++			b->pixels(row, fbw);
++			continue;
++		}
++		for (uint32_t x = 0; x < fbw; x++) {
++			for (uint32_t k = 0; k < s; k++) {
++				line[x * s + k] = row[x];
++			}
++		}
++		for (uint32_t k = 0; k < s; k++) {
++			b->pixels(line, fbw * s);
++		}
++	}
++	b->end();
++}
++
+ void st7789_write_rows_indexed(const st7789_t *p, const uint8_t *fb, const uint16_t *palette, uint16_t y0, uint16_t y1)
+ {
+ 	const st7789_bus_t *b = p->bus;
+--- a/drivers/display/st7789/st7789.h
++++ b/drivers/display/st7789/st7789.h
+@@ -33,6 +33,8 @@
+ void st7789_init(const st7789_t *p);
+ // Send frame buffer rows y0 .. y1-1 of a (width / scale) x (height / scale) RGB565 buffer (native uint16 order)
+ void st7789_write_rows(const st7789_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1);
++// The same for a band whose buffer holds only its own rows: fb starts at row y0, not at the frame's top
++void st7789_write_band(const st7789_t *p, const uint16_t *fb, uint16_t y0, uint16_t y1);
+ // The same from a 16-color frame buffer: two pixels a byte (high nibble left), palette of 16 RGB565 colors
+ void st7789_write_rows_indexed(const st7789_t *p, const uint8_t *fb, const uint16_t *palette, uint16_t y0, uint16_t y1);
+ void st7789_fill(const st7789_t *p, uint16_t x0, uint16_t y0, uint16_t x1, uint16_t y1, uint16_t color);
