@@ -160,7 +160,7 @@
  	if (y + L->small->h <= L->hint_y) {
  		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
 -		const char *sig = s_meter(dbm, buf, sizeof buf);
-+		const char *sig = sig_text(dbm, dbm != 0 || d->state == RDMR_RX || d->state == RDMR_RX_OTHER,
++		const char *sig = sig_text(dbm, dbm < 0,
 +					   s->sig_style, buf, sizeof buf);
  		int tw = gfx_text_width(L->small, sig);
  		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
@@ -174,7 +174,7 @@
  		y = call_line(L->small, y, t->extra, ui_col.fg);
  	if (y + L->small->h <= L->hint_y) {
 -		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
-+		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm != 0 || v->state == RS_RX, s->sig_style, buf,
++		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf,
 +					   sizeof buf);
  		int tw = gfx_text_width(L->small, sig);
  		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
@@ -188,7 +188,7 @@
  		}
  #endif
 -		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
-+		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm != 0 || v->state == RS_RX, s->sig_style, buf,
++		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf,
 +					   sizeof buf);
  		int tw = gfx_text_width(big, sig);
  		gfx_text(big, w - tw, y, sig, ui_col.fg);
@@ -202,7 +202,7 @@
  	y = call_line(L->small, y, buf, ui_col.dim) + 2;
  	if (rx && y + L->small->h <= L->hint_y) {
 -		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
-+		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm != 0 || v->state == RS_RX, s->sig_style, buf,
++		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf,
 +					   sizeof buf);
  		int tw = gfx_text_width(L->small, sig);
  		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
@@ -216,7 +216,7 @@
      // Always reserve signal and power/air fields, not just after a decoded frame.
      int16_t dbm = receiving ? v->rssi_dbm : 0;
 -    const char *sig = s_meter(dbm, buf, sizeof buf);
-+    const char *sig = sig_text(dbm, receiving, s->sig_style, buf, sizeof buf);
++    const char *sig = sig_text(dbm, dbm < 0, s->sig_style, buf, sizeof buf);
      int tw = gfx_text_width(sm, buf);
      gfx_text(sm, w - tw, y, sig, ui_col.fg);
 -    draw_meter(0, y + sm->h / 4, w - tw - sm->w, sm->h / 2, dbm ? dbm : -140);
