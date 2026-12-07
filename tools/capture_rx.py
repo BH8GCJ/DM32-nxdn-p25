@@ -11,21 +11,45 @@ import time
 
 SECTIONS = {
     "dmr": ["core", "channel", "dmr", "dmr_call", "dmr_stats"],
+    "t3": ["core", "channel", "dmr", "dmr_stats", "t3", "t3_roam"],
     "ysf": ["core", "channel", "ysf"],
     "fm": ["core", "channel"],
 }
 # Publish only RF and link counters. The same views also contain contact names, IDs and GPS.
 FIELDS = frozenset("""
 ms state rssi_dbm noise ch.mode ch.rx_hz ch.tx_hz dmr.built dmr.active dmr.cc dmr.ts
-dmr.rx_cc dmr.rx_ts dmr.phase dmr.state dmr.hear_all dmr.codec dmr.modem_stalls
+dmr.rmo dmr.repeater_up dmr.tx_error dmr.rx_cc dmr.rx_ts dmr.phase dmr.state dmr.hear_all dmr.codec dmr.modem_stalls
 dmr.modem_stuck call.rx_ts_dropped call.rx_cc_dropped call.rx_crc_rejected
 call.rx_calls call.rx_calls_played call.rx_voice_bursts call.rx_late_entries
 call.rx_end_term call.rx_end_sync call.rx_end_fade call.rx_lost_frames call.tx_denied
 call.tx_calls call.rx_in_tx call.rx_bs_in_tx call.tx_rpt_drops call.tx_wake_lost
-voice.rx_frames voice.rx_lost ysf.built ysf.dt ysf.dgid ysf.tx ysf.deny ysf.tx_dgid
+voice.rx_in voice.rx_frames voice.rx_concealed voice.rx_lost voice.rx_silence
+call.rx_enc_dropped call.rx_dup_dropped call.evq_overflows
+t3.built t3.on t3.state t3.reg t3.confirmed t3.tscc_lcn t3.rx_hz t3.slot t3.cc
+t3.header_cc t3.header_hw_ok t3.header_syndrome t3.last_rx_op t3.last_rx_slot t3.last_rx_age_ms t3.ticks t3.csbk t3.crc_bad t3.grants
+t3.followed t3.unmapped t3.hunts t3.foreign t3.learned ysf.built ysf.dt ysf.dgid ysf.tx ysf.deny ysf.tx_dgid
 ysf.tx_calls ysf.rx_calls ysf.frames ysf.tx_filler ysf.tx_underruns ysf.tx_syms
 ysf.tx_pcm_fails ysf.begins ysf.begin_fails ysf.rx_chunks
 """.split())
+
+
+# Fixed-format counter lines in hrc_dmr_stats_line. Discard all other diagnostic text.
+MODEM_LINES = (
+    re.compile(r"DMR (?:on|off)(?:\+cb)? tk(?P<ticks>\d+)"),
+    re.compile(r"V(?P<voice>\d+) H(?P<headers>\d+) T(?P<terminators>\d+) I(?P<idle>\d+)"),
+    re.compile(r"C(?P<csbk>\d+) D(?P<data>\d+) crc(?P<crc_errors>\d+) u(?P<unusable>\d+)/(?P<unlocked>\d+)"),
+)
+
+
+def modem_counters(lines):
+    counters = {}
+    for line in lines:
+        for pattern in MODEM_LINES:
+            match = pattern.fullmatch(line)
+            if match:
+                counters.update({name: int(value) for name, value in match.groupdict().items()})
+                break
+    return counters
 
 
 def write_record(stream, record):
@@ -50,7 +74,21 @@ def record(link, mode, samples, stream, pause=time.sleep):
     write_record(stream, {"device": head, "mode": mode})
     for i in range(samples):
         view = link.view(SECTIONS[mode])
-        write_record(stream, {key: value for key, value in view.items() if key in FIELDS})
+        sample = {key: value for key, value in view.items() if key in FIELDS}
+        # The raw chip counters distinguish no deframe from higher-level call filtering.
+        # Only poll the longer diagnostic page at the boundaries of a capture.
+        if mode in ("dmr", "t3", "fm") and (i == 0 or i == samples - 1):
+            if i:
+                _, lines = link.diag()
+            if mode == "fm":
+                for line in lines:
+                    raw = re.fullmatch(r"rssi (\d+) nz (\d+) fm (\d+)", line)
+                    if raw:
+                        sample["rf"] = dict(zip(("rssi_raw", "noise_raw", "fm_noise"), map(int, raw.groups())))
+                        break
+            else:
+                sample["modem"] = modem_counters(lines)
+        write_record(stream, sample)
         if i + 1 < samples:
             pause(1)
 
