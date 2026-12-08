@@ -4870,6 +4870,36 @@ msgid "Large channel name"
 msgstr "大号信道名"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK"
+msgid "Clock"
+msgstr "时钟"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK_24H"
+msgid "24-hour clock"
+msgstr "24 小时制"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK_HOUR"
+msgid "Clock hour"
+msgstr "小时"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_CLOCK_MINUTE"
+msgid "Clock minute"
+msgstr "分钟"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_TZ"
+msgid "UTC offset"
+msgstr "UTC 偏移"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_BATT_PCT_ICON"
+msgid "Battery % in the icon"
+msgstr "图标内电量"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_STATUS_LEDS"
 msgid "Status LEDs"
 msgstr "状态 LED"

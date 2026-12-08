@@ -1,8 +1,7 @@
 diff --git a/boards/dm32/board.c b/boards/dm32/board.c
-index a329d1d..dde825f 100644
 --- a/boards/dm32/board.c
 +++ b/boards/dm32/board.c
-@@ -160,6 +160,9 @@ const board_t board = {
+@@ -163,6 +163,9 @@
  #if CONFIG_NET_PPP
  	.netif = &hostlink_ppp_netif,	// IPv4 over PPP on the programming cable's UART (docs/spec/ppp.md)
  #endif
@@ -12,7 +11,7 @@ index a329d1d..dde825f 100644
  #if CONFIG_GPS
  	.gps = &hrc_gps,	// CAP_GPS: the module is fitted, but say so only once it has been heard
  #endif
-@@ -302,6 +305,11 @@ static const hrc_bcast_cfg_t bcast_cfg = {
+@@ -305,6 +308,11 @@
  
  void board_init(void)
  {
@@ -25,23 +24,21 @@ index a329d1d..dde825f 100644
  	lcdbus = xSemaphoreCreateRecursiveMutex();
  	dm32_power.init();
 diff --git a/boards/dm32/diag_dm32.c b/boards/dm32/diag_dm32.c
-index 9ce1ebf..942cd58 100644
 --- a/boards/dm32/diag_dm32.c
 +++ b/boards/dm32/diag_dm32.c
 @@ -10,6 +10,8 @@
  
- #if CONFIG_DIAG
+ #if CONFIG_DIAG || (CONFIG_DEBUGLINK && CONFIG_DMR)
  
 +#define RTC_DIAG_VSTAT	0x12u	// RTC_LOAD_VSTAT: bit 0 says the cell kept a valid time
 +
  typedef struct {
  	char *p, *end;
  } out_t;
-@@ -231,6 +233,84 @@ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len)
- 		put(&o, on ? " on" : " off");
+@@ -259,6 +261,84 @@
  		break;
  	}
-+#endif
+ #endif
 +#if CONFIG_RTC
 +	case 15: {	// The RTC on I2C2 (platform/hrc7000/rtc.c, hardware-dm32.md 3.3): does the chip answer, is its time valid
 +		if (board.rtc == NULL) {
@@ -119,14 +116,14 @@ index 9ce1ebf..942cd58 100644
 +		}
 +		break;
 +	}
- #endif
++#endif
  	default:
  		return false;
+ 	}
 diff --git a/config/features.mk b/config/features.mk
-index 63c241b..0e9098f 100644
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -251,6 +251,10 @@ CONFIG_VIBRATE ?= n
+@@ -254,6 +254,10 @@
  # radio has no GPS: DMR_GPS, LRRP and APRS send the fixed position when one is set (core/position), else none. Off
  # where the radio has none
  CONFIG_GPS ?= y
@@ -138,10 +135,9 @@ index 63c241b..0e9098f 100644
  # receiver does AM (CAP_AM_RX; needs FM; docs/spec/airband-and-broadcast.md). Off where the receiver can't
  CONFIG_AM_RX ?= $(CONFIG_FM)
 diff --git a/core/config.h b/core/config.h
-index e901888..8380c3e 100644
 --- a/core/config.h
 +++ b/core/config.h
-@@ -289,6 +289,9 @@
+@@ -296,6 +296,9 @@
  #ifndef CONFIG_VIBRATE
  #define CONFIG_VIBRATE			1
  #endif
@@ -152,7 +148,6 @@ index e901888..8380c3e 100644
  #define CONFIG_GPS			1
  #endif
 diff --git a/core/position/position.c b/core/position/position.c
-index 06cdfee..4eb6b60 100644
 --- a/core/position/position.c
 +++ b/core/position/position.c
 @@ -6,6 +6,7 @@
@@ -163,7 +158,7 @@ index 06cdfee..4eb6b60 100644
  
  typedef struct {
  	bool valid;
-@@ -248,6 +249,54 @@ uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms)
+@@ -251,6 +252,54 @@
  	return src;
  }
  
@@ -219,10 +214,9 @@ index 06cdfee..4eb6b60 100644
  {
  	if (date_ddmmyy == NULL || utc_hms == NULL)
 diff --git a/core/position/position.h b/core/position/position.h
-index 5aaf784..65a81ee 100644
 --- a/core/position/position.h
 +++ b/core/position/position.h
-@@ -71,9 +71,11 @@ uint8_t position_fix(position_fix_t *out, uint32_t now_ms);
+@@ -72,9 +72,11 @@
  #if CONFIG_SATELLITE_TLE
  // For satellite prediction: use the selected source, falling back to an altitude-bearing fixed position
  uint8_t position_fix_for_satellite(position_fix_t *out, uint32_t now_ms);
@@ -235,46 +229,38 @@ index 5aaf784..65a81ee 100644
  // The same for a DMR report (LRRP), with the ambiguity setting applied; err_m the error estimate in meters, the blur
  // included
  uint8_t position_report(position_fix_t *out, uint32_t *err_m, uint32_t now_ms);
-diff --git a/core/settings/settings.c b/core/settings/settings.c
-index fd7ba7f..1dde9d3 100644
---- a/core/settings/settings.c
-+++ b/core/settings/settings.c
-@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
- _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
- _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
- _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
--_Static_assert(sizeof(settings_t) == 468, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
-+_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
- 
- static settings_t live;			// under the quick lock
- static settings_t saved;		// what the newest record holds (or the defaults)
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 6a9491e..dc5edf6 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -274,7 +274,12 @@ typedef struct {
- 	uint8_t rs_fm_mdc_when;	// default FM MDC-1200 PTT timing, zero when off
- 	uint8_t dstar_dprs;	// opt-in position on D-STAR PTT
- 	int8_t p25_tx_offset_steps;	// signed 50 Hz steps, zero on older settings
--	uint8_t reserved_fm_mdc;
-+	// The status strip's clock and figure (appended; was reserved_fm_mdc)
-+	uint8_t clock_on;		// 1: the time in the strip, from the RTC (0 in an older record: no clock)
-+	uint8_t clock_24h;		// 1: 24-hour, 0: 12-hour with A/P where the strip has the room
-+	uint8_t batt_pct_icon;	// 1: the percentage inside the battery icon when it fits
-+	int8_t utc_offset;		// hours the clock runs ahead of UTC, -12..+14 (0 in an older record: UTC)
-+	uint8_t reserved_clock[1];	// keeps the record a multiple of four bytes
+@@ -277,6 +277,9 @@
+ 	uint8_t dstar_tx_eq;	// DSTAR_TX_EQ_*; was zero-filled reserved_fm_mdc (Normal)
  	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
- 	uint8_t reserved_vfo_privacy[2];
- } settings_t;
+ 	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
++	// The status strip's clock and figure (appended; bits so the record stays within its two pages)
++	uint8_t clock_flags;		// SETTINGS_CLOCK_* (0 in an older record: no clock)
++	int8_t utc_offset;		// hours the clock runs ahead of UTC, -12..+14 (0 in an older record: UTC)
+ 	// Status LEDs (appended)
+ 	uint8_t rs_led_blink;		// RADIO_LED_BLINK_*: the idle light (0 in an older record: off, 1: flash)
+ 	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
+@@ -470,6 +473,11 @@
+ #define SETTINGS_DS_RADIO_CHECK_ETSI	0x10u	// our radio checks in the ETSI form (FID 0x00)
+ #define SETTINGS_DS_UDPC_OFF		0x20u	// compressed UDP/IPv4 headers off (neither bit: auto)
+ #define SETTINGS_DS_UDPC_ALL		0x40u	// ... for every UDP packet, the DMR application ports too
++// settings_t.clock_flags
++#define SETTINGS_CLOCK_ON	0x01u	// the time in the strip, from the RTC
++#define SETTINGS_CLOCK_24H	0x02u	// 24-hour, else 12-hour with A/P where the strip has the room
++#define SETTINGS_CLOCK_24H_SET	0x04u	// the owner chose the format: the default below no longer applies
++#define SETTINGS_CLOCK_BATT_PCT	0x08u	// the percentage inside the battery icon when it fits
+ // settings_t.ds_ip_cnf bits 4-5 (0: the confirmed rules, the default)
+ #define SETTINGS_DS_IPC_SHIFT		4
+ #define SETTINGS_DS_IPC_OFF		1u
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
-index eca3331..d90ebbe 100644
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
-@@ -4677,6 +4677,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
+@@ -4868,6 +4868,36 @@
  msgstr "Nombre de canal XL"
  
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
 +msgctxt "SET_LABEL_CLOCK"
 +msgid "Clock"
 +msgstr "Reloj"
@@ -304,18 +290,17 @@ index eca3331..d90ebbe 100644
 +msgid "Battery % in the icon"
 +msgstr "% de batería en el icono"
 +
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
  msgctxt "SET_LABEL_STATUS_LEDS"
  msgid "Status LEDs"
+ msgstr "LED de estado"
 diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
-index 23155d3..957bf93 100644
 --- a/core/ui/lang/fr.po
 +++ b/core/ui/lang/fr.po
-@@ -4677,6 +4677,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
+@@ -4868,6 +4868,36 @@
  msgstr "Nom de canal agrandi"
  
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
 +msgctxt "SET_LABEL_CLOCK"
 +msgid "Clock"
 +msgstr "Horloge"
@@ -345,18 +330,17 @@ index 23155d3..957bf93 100644
 +msgid "Battery % in the icon"
 +msgstr "% de batterie dans l'icône"
 +
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
  msgctxt "SET_LABEL_STATUS_LEDS"
  msgid "Status LEDs"
+ msgstr "Voyants"
 diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
-index 6e9bb0b..a2db454 100644
 --- a/core/ui/lang/it.po
 +++ b/core/ui/lang/it.po
-@@ -4677,6 +4677,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
+@@ -4868,6 +4868,36 @@
  msgstr "Nome canale grande"
  
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
 +msgctxt "SET_LABEL_CLOCK"
 +msgid "Clock"
 +msgstr "Orologio"
@@ -386,18 +370,17 @@ index 6e9bb0b..a2db454 100644
 +msgid "Battery % in the icon"
 +msgstr "% batteria nell'icona"
 +
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
  msgctxt "SET_LABEL_STATUS_LEDS"
  msgid "Status LEDs"
+ msgstr "LED di stato"
 diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
-index 429e419..2c56b2a 100644
 --- a/core/ui/lang/zh.po
 +++ b/core/ui/lang/zh.po
-@@ -4679,6 +4679,36 @@ msgctxt "SET_LABEL_LARGE_CHANNEL_NAME"
- msgid "Large channel name"
+@@ -4870,6 +4870,36 @@
  msgstr "大号信道名"
  
-+#: core/ui/ui_menus.c
+ #: core/ui/ui_menus.c
 +msgctxt "SET_LABEL_CLOCK"
 +msgid "Clock"
 +msgstr "时钟"
@@ -427,14 +410,14 @@ index 429e419..2c56b2a 100644
 +msgid "Battery % in the icon"
 +msgstr "电池百分比入图标"
 +
- #: core/ui/ui_menus.c
++#: core/ui/ui_menus.c
  msgctxt "SET_LABEL_STATUS_LEDS"
  msgid "Status LEDs"
+ msgstr "状态 LED"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index 9de42e7..05f0a98 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2595,7 +2595,8 @@ void ui_app_init(void)
+@@ -2622,7 +2622,8 @@
  					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
  					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
  					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
@@ -444,7 +427,7 @@ index 9de42e7..05f0a98 100644
  #if CONFIG_SCAN
  					  UI_SET_SCAN_CHANNEL_NUMBER,
  #endif
-@@ -2719,6 +2720,12 @@ void ui_apply_setting(uint8_t id, int32_t v)
+@@ -2746,6 +2747,12 @@
  #endif
  	case UI_SET_HOME_TEXT_COLOR: ui_st.home_text_color = v >= 0 && v < UI_ACCENT_COUNT ? (uint8_t)v : 0; break;
  	case UI_SET_HOME_COMPACT_DUAL: ui_st.home_compact_dual = v != 0; break;
@@ -457,7 +440,7 @@ index 9de42e7..05f0a98 100644
  	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
  	case UI_SET_ALIAS_SHOW: ui_st.alias_show = v != 0; break;
  	case UI_SET_HEAR_ALL_DEFAULT:
-@@ -3233,6 +3240,48 @@ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms)
+@@ -3268,6 +3275,48 @@
  #endif
  	ui_svc_poll();
  	ui_svc_keys_poll();
@@ -507,10 +490,9 @@ index 9de42e7..05f0a98 100644
  	ui_svc_zone_poll();
  #endif
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 0838b9d..19a6372 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -9252,6 +9252,17 @@ static const set_item_t s_display[] = {
+@@ -9825,6 +9825,17 @@
  		v_style, n_style),
  	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
  #endif
@@ -525,14 +507,13 @@ index 0838b9d..19a6372 100644
 +	NUMBER(TRN(SET_LABEL_TZ, "UTC offset"), "time zone gps", UI_SET_TZ, -12, 14, 1, NULL),
 +#endif
 +	TOGGLE(TRN(SET_LABEL_BATT_PCT_ICON, "Battery % in the icon"), "percentage gauge power", UI_SET_BATT_PCT_ICON),
- 	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber blink scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
- 	TOGGLE(TRN(SET_LABEL_HOME_ZONE, "Zone name on Home"), "display current zone name", UI_SET_HOME_ZONE),
- #if CONFIG_UI_COLOR
+ 	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
+ 	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
+ 	     v_led_blink, n_led_blink),
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 1f0c75b..832f1eb 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -731,21 +731,20 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+@@ -811,21 +811,20 @@
  	}
  	int ty = (ph - f->h + 1) / 2;
  
@@ -557,7 +538,7 @@ index 1f0c75b..832f1eb 100644
  		}
  		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
  		// Leave room for the mode and the lock and unread indicators when they are present.
-@@ -758,20 +757,64 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+@@ -838,20 +837,64 @@
  			bh += 3;
  		int by = bigger ? (ph - bh) / 2 : ty + f->ascent - bh;
  		int bw = bh * 2;
@@ -632,10 +613,9 @@ index 1f0c75b..832f1eb 100644
  	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
  	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;
 diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
-index f7a8117..9339caa 100644
 --- a/core/ui/ui_screens.h
 +++ b/core/ui/ui_screens.h
-@@ -111,6 +111,13 @@ enum { UI_GPS_OFF, UI_GPS_SEARCHING, UI_GPS_FIX };
+@@ -118,6 +118,13 @@
  typedef struct {
  	uint32_t now_ms;
  	uint8_t battery_pct;
@@ -650,10 +630,9 @@ index f7a8117..9339caa 100644
  	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
  	bool entry;			// VFO frequency entry in progress
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
-index 1ca6ee7..b73f4db 100644
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
-@@ -286,6 +286,10 @@ bool ui_svc_position(ui_position_t *out);	// false: no GPS on this radio (or off
+@@ -289,6 +289,10 @@
  #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
  bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
  #endif
@@ -664,7 +643,7 @@ index 1ca6ee7..b73f4db 100644
  #if CONFIG_SATELLITE_TLE
  uint8_t ui_svc_satellite_count(void);
  bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record);
-@@ -498,6 +502,7 @@ typedef enum {
+@@ -503,6 +507,7 @@
  	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
  	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
  	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
@@ -673,10 +652,9 @@ index 1ca6ee7..b73f4db 100644
  	UI_SET_DMR_REPLAY,	// session-only recording opt-in
  	UI_SET_SCAN_DELAY_MS,	// Tools > Zone scan speed: wait after a received call
 diff --git a/core/ui/ui_svc_position.c b/core/ui/ui_svc_position.c
-index b1b507c..e353a98 100644
 --- a/core/ui/ui_svc_position.c
 +++ b/core/ui/ui_svc_position.c
-@@ -33,6 +33,12 @@ bool ui_svc_position(ui_position_t *out)
+@@ -33,6 +33,12 @@
  }
  
  #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
@@ -690,22 +668,21 @@ index b1b507c..e353a98 100644
  {
  	return board_has_gps() && position_save_gps(hal_millis());
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
-index a19e94a..7b7f379 100644
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
-@@ -325,6 +325,26 @@ int32_t ui_svc_setting_get(uint8_t id)
+@@ -340,6 +340,26 @@
  	case UI_SET_HOME_TEXT_COLOR:
  		settings_read(&st);
  		return st.home_text_color < UI_ACCENT_COUNT ? st.home_text_color : UI_ACCENT_DEFAULT;
 +	case UI_SET_CLOCK:
 +		settings_read(&st);
-+		return st.clock_on == 1;
++		return (st.clock_flags & SETTINGS_CLOCK_ON) != 0;
 +	case UI_SET_CLOCK_24H:
 +		settings_read(&st);
-+		return st.clock_24h != 0;	// 0 or an older record: 24-hour
++		return (st.clock_flags & SETTINGS_CLOCK_24H) != 0;	// an older record: 12-hour
 +	case UI_SET_BATT_PCT_ICON:
 +		settings_read(&st);
-+		return st.batt_pct_icon == 1;
++		return (st.clock_flags & SETTINGS_CLOCK_BATT_PCT) != 0;
 +	case UI_SET_TZ:
 +		settings_read(&st);
 +		return (int16_t)st.utc_offset;
@@ -720,24 +697,33 @@ index a19e94a..7b7f379 100644
  	case UI_SET_THEME:
  		settings_read(&st);
  		return settings_theme(&st);
-@@ -604,6 +624,47 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+@@ -628,6 +648,56 @@
  		st->home_text_color = (uint8_t)clamp16(value, 0, UI_ACCENT_COUNT - 1);
  		settings_end(hal_millis());
  		return true;
 +	case UI_SET_CLOCK:
 +		st = settings_begin();
-+		st->clock_on = value != 0;
-+		st->clock_24h = value != 0 && st->clock_24h == SETTINGS_UNSET8 ? 1 : st->clock_24h;
++		// On by default in 24-hour form: the owner has not chosen a format yet
++		if (value != 0) {
++			st->clock_flags |= SETTINGS_CLOCK_ON;
++			if (!(st->clock_flags & SETTINGS_CLOCK_24H_SET))
++				st->clock_flags |= SETTINGS_CLOCK_24H;
++		} else {
++			st->clock_flags &= (uint8_t)~SETTINGS_CLOCK_ON;
++		}
 +		settings_end(hal_millis());
 +		return true;
 +	case UI_SET_CLOCK_24H:
 +		st = settings_begin();
-+		st->clock_24h = value != 0;
++		st->clock_flags = (uint8_t)(value != 0 ? (st->clock_flags | SETTINGS_CLOCK_24H)
++						       : (st->clock_flags & ~SETTINGS_CLOCK_24H));
++		st->clock_flags |= SETTINGS_CLOCK_24H_SET;
 +		settings_end(hal_millis());
 +		return true;
 +	case UI_SET_BATT_PCT_ICON:
 +		st = settings_begin();
-+		st->batt_pct_icon = value != 0;
++		st->clock_flags = (uint8_t)(value != 0 ? (st->clock_flags | SETTINGS_CLOCK_BATT_PCT)
++						       : (st->clock_flags & ~SETTINGS_CLOCK_BATT_PCT));
 +		settings_end(hal_millis());
 +		return true;
 +	case UI_SET_TZ:
@@ -769,10 +755,9 @@ index a19e94a..7b7f379 100644
  	case UI_SET_ACCENT:
  	case UI_SET_STRIP:
 diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
-index 686022e..e7ea30d 100644
 --- a/core/ui/ui_svc_stub.c
 +++ b/core/ui/ui_svc_stub.c
-@@ -131,6 +131,11 @@ WEAK bool ui_svc_position(ui_position_t *out) { (void)out; return false; }
+@@ -131,6 +131,11 @@
  #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
  WEAK bool ui_svc_position_save_gps(void) { return false; }
  #endif
@@ -785,10 +770,9 @@ index 686022e..e7ea30d 100644
  WEAK uint8_t ui_svc_satellite_count(void) { return 0; }
  WEAK bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record)
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
-index b686f3e..d726014 100644
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
-@@ -76,7 +76,7 @@ so with two pages a sector is erased once every 64 saves.
+@@ -76,7 +76,7 @@
  ### 2.1 Pages
  
  `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
@@ -798,10 +782,9 @@ index b686f3e..d726014 100644
  
  | Rule | Why |
 diff --git a/docs/spec/ui.md b/docs/spec/ui.md
-index be3c0c4..1dc3782 100644
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -469,7 +469,13 @@ stays for a call being played.
+@@ -479,7 +479,13 @@
  
  Small displays (under 200 px tall) merge a screen's title into the status strip: the state pill shows only when not
  idle, the bars and the battery (icon and percent) give way, so the title is centered across the whole row; the lock
@@ -817,10 +800,9 @@ index be3c0c4..1dc3782 100644
  out of their lists, so the other Tools rows move up), and only the name part of the title is
  shortened with a middle ellipsis (the prefix stays whole: "Quick COUNTY DMR", not "Quick ..tions").
 diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
-index dd02795..f9708e4 100644
 --- a/docs/user/17-settings.md
 +++ b/docs/user/17-settings.md
-@@ -71,6 +71,11 @@ Some settings are on the menu before the feature behind them exists, or don't ap
+@@ -71,6 +71,11 @@
  | Scan channel number | On, Off | On | Shows the number before the name on Home during a zone scan. Turn it off to give the name more space. | Scan builds |
  | Home text color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | Changes the Home foreground without replacing transmit, receive or warning colors. The display adjusts the tint for the chosen background. | Color screens |
  | Hide second watch pane | On, Off | Off | Home shows the selected channel and the DUAL or DW indicator. Both channels remain in the watch. | Dual watch builds |
@@ -833,7 +815,6 @@ index dd02795..f9708e4 100644
  | Hint row | On, Off | On | The bottom line with key hints | Works |
  | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
 diff --git a/hal/board.h b/hal/board.h
-index a6909de..8eb61c4 100644
 --- a/hal/board.h
 +++ b/hal/board.h
 @@ -22,6 +22,7 @@
@@ -844,7 +825,7 @@ index a6909de..8eb61c4 100644
  #include "hal_afsk.h"
  #include "hal_air.h"
  #include "hal_baseband.h"
-@@ -143,6 +144,8 @@ typedef struct {
+@@ -143,6 +144,8 @@
  	const hal_baseband_t *baseband;
  	// Optional, with CAP_GPS: the GPS receiver (hal_gps.h); NULL when not built
  	const hal_gps_t *gps;
@@ -855,9 +836,8 @@ index a6909de..8eb61c4 100644
  	// Optional: bench access to the radio's RF chip registers (the debug link's CHIP_REG, docs/spec/debuglink.md
 diff --git a/hal/hal_rtc.h b/hal/hal_rtc.h
 new file mode 100644
-index 0000000..f0c891a
---- /dev/null
-+++ b/hal/hal_rtc.h
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/hal/hal_rtc.h	2026-12-08 10:04:46.667937320 +0800
 @@ -0,0 +1,22 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -882,7 +862,6 @@ index 0000000..f0c891a
 +
 +#endif
 diff --git a/platform/hrc7000/platform.h b/platform/hrc7000/platform.h
-index 6ef1b6f..e7c032c 100644
 --- a/platform/hrc7000/platform.h
 +++ b/platform/hrc7000/platform.h
 @@ -12,6 +12,7 @@
@@ -893,7 +872,7 @@ index 6ef1b6f..e7c032c 100644
  
  #define REG32(a)		(*(volatile uint32_t *)(uintptr_t)(a))
  
-@@ -405,6 +406,12 @@ typedef struct {
+@@ -405,6 +406,12 @@
  	uint32_t txd_mux_clear;	// UART TXD to an ATGM336H command input; 0 for a receive-only board
  } hrc_gps_cfg_t;
  void hrc_gps_init(const hrc_gps_cfg_t *cfg);
@@ -908,9 +887,8 @@ index 6ef1b6f..e7c032c 100644
  #endif
 diff --git a/platform/hrc7000/rtc.c b/platform/hrc7000/rtc.c
 new file mode 100644
-index 0000000..377ca7e
---- /dev/null
-+++ b/platform/hrc7000/rtc.c
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/platform/hrc7000/rtc.c	2026-12-08 10:04:46.668192147 +0800
 @@ -0,0 +1,245 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -1158,10 +1136,9 @@ index 0000000..377ca7e
 +
 +#endif	// CONFIG_RTC
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 3166ef6..b9e974e 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -437,6 +437,46 @@ static uint8_t p_battery(void) { return battery; }
+@@ -439,6 +439,46 @@
  static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
  static hal_power_t power = { .battery_pct = p_battery };
  
@@ -1208,7 +1185,7 @@ index 3166ef6..b9e974e 100644
  // The air band receive only, as on radios that have it (docs/spec/airband-and-broadcast.md 3.2)
  static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true },
  				{ 108000000, 136000000, false } };
-@@ -482,7 +522,7 @@ static const hal_bcast_t fm_broadcast = { .lo_khz = 65000, .hi_khz = 108000, .gr
+@@ -484,7 +524,7 @@
  board_t board = {
  	.name = "Simulator", .bands = bands, .band_count = 3, .rx_ext_on = &rx_ext_on,
  	.power_count = 9, .power_names = power_names,
@@ -1217,7 +1194,7 @@ index 3166ef6..b9e974e 100644
  };
  
  #if CONFIG_DMR_CRC_DIAG
-@@ -4491,6 +4531,38 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4546,6 +4586,38 @@
  	}
  	if (strcmp(t, "expect") == 0 && arg != NULL)
  		return check(arg, err, len);
@@ -1257,10 +1234,9 @@ index 3166ef6..b9e974e 100644
  }
  
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 351cf05..6338dc0 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1458,6 +1458,19 @@ static const flow_t flows_recent[] = {
+@@ -1528,6 +1528,19 @@
  };
  #endif
  
@@ -1280,7 +1256,7 @@ index 351cf05..6338dc0 100644
  // GD-77 key map on its 128x64 monochrome screen only (it has the Left / Right arrow keys)
  static const flow_t flows_mono[] = {
  	LONG_MESSAGE_FLOWS
-@@ -3110,5 +3116,15 @@ int main(int argc, char **argv)
+@@ -3235,6 +3248,16 @@
  		run_flow(&flows_recent[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
  	}
  #endif
@@ -1296,3 +1272,4 @@ index 351cf05..6338dc0 100644
 +#endif
  	for (size_t i = 0; i < sizeof flows_mono / sizeof flows_mono[0]; i++)
  		run_flow(&flows_mono[i], sim_geom_find("128x64"), SIM_MAP_M, "M GD-77");
+ 	for (size_t i = 0; i < sizeof flows_k / sizeof flows_k[0]; i++)

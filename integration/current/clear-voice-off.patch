@@ -1,8 +1,7 @@
 diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
-index d07ad51..5922b9b 100644
 --- a/core/ui/ui_dual.c
 +++ b/core/ui/ui_dual.c
-@@ -64,7 +64,7 @@ static uint32_t off_ms;		// the UI stopped the watch (the radio view may still s
+@@ -67,7 +67,7 @@
  // quick settings show it (its changes for now included) while the receiver is on the other one
  typedef struct {
  	bool valid;
@@ -11,7 +10,7 @@ index d07ad51..5922b9b 100644
  	uint16_t zone_index, zone_pos, zone_size, channel_number, tot_s;
  	char zone_name[CODEPLUG_NAME_LEN + 1];
  	channel_t ch;
-@@ -297,7 +297,6 @@ static void pane_fill(uint8_t i)
+@@ -305,7 +305,6 @@
  	p->tx_hz = ch.rx_only ? 0 : ch.tx_hz;
  	p->power = s->valid ? s->power : ch.power == CODEPLUG_POWER_DEFAULT ? board.power_default : ch.power;
  	p->tx_voice_lock = s->valid && s->tx_voice_lock;
@@ -19,7 +18,7 @@ index d07ad51..5922b9b 100644
  	if (p->mode == RADIO_MODE_P25 || p->mode == RADIO_MODE_NXDN || p->mode == RADIO_MODE_YSF || p->mode == RADIO_MODE_M17 ||
  	    p->mode == RADIO_MODE_DSTAR)
  		return;	// no tone or slot: the engine's own squelch (the channel's settings say which)
-@@ -357,7 +356,7 @@ static void snap_take(uint8_t i, const radio_view_t *v)
+@@ -365,7 +364,7 @@
  {
  	snap_t *s = &snap[i];
  	bool was = s->valid;
@@ -28,7 +27,7 @@ index d07ad51..5922b9b 100644
  	uint8_t power = s->power;
  	static channel_t ch;
  	ch = s->ch;
-@@ -383,7 +382,6 @@ static void snap_take(uint8_t i, const radio_view_t *v)
+@@ -391,7 +390,6 @@
  	s->squelch = v->squelch;
  	if (v->state != RS_TX) {
  		s->tx_voice_lock = ui_voice_lock_for_tx(v);
@@ -36,7 +35,7 @@ index d07ad51..5922b9b 100644
  	}
  #if CONFIG_DMR
  	s->active = v->dmr.active;
-@@ -411,7 +409,7 @@ static void snap_take(uint8_t i, const radio_view_t *v)
+@@ -419,7 +417,7 @@
  	if (target != s->target_id || ts != s->ts)
  		refill[i] = true;
  #endif
@@ -45,7 +44,7 @@ index d07ad51..5922b9b 100644
  	    memcmp(&ch, &s->ch, sizeof ch) != 0)
  		refill[i] = true;
  }
-@@ -1078,7 +1076,7 @@ static bool find_again(ui_dual_t *d)
+@@ -1090,7 +1088,7 @@
  	cp_serial = codeplug_serial();
  	for (uint8_t i = 0; i < 2; i++) {
  		snap[i].tx_voice_lock = d->pane[i].tx_voice_lock = false;
@@ -54,24 +53,10 @@ index d07ad51..5922b9b 100644
  		if (ref[i].vfo)
  			continue;
  		ui_dual_ref_t r;
-diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 0771c37..0838b9d 100644
---- a/core/ui/ui_menus.c
-+++ b/core/ui/ui_menus.c
-@@ -613,7 +613,7 @@ static const char *compose_title(void)
- 		str_copy(t, sizeof t, aprs_to[0] ? aprs_to : TR(TEXT_TITLE_CALLSIGN, "Callsign"));
- 	} else if (compose_id()) {
- 		if (msg_to_id[0] == '\0') {
--			str_copy(t, sizeof t, TR(MSG_LABEL_TO_DMR_ID, "To DMR ID"));
-+			str_copy(t, sizeof t, TR(MSG_LABEL_DMR_ID, "DMR ID"));	// the screen's prefix already says "To"
- 		} else {
- 			ui_target_t c = compose_target();
- 			ui_sb_target(t, sizeof t, &c);
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 14d0e23..a1a81cb 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -622,29 +622,6 @@ bool ui_voice_lock_for_tx(const radio_view_t *v)
+@@ -652,29 +652,6 @@
  	}
  }
  
@@ -101,9 +86,9 @@ index 14d0e23..a1a81cb 100644
  // Status strip (P2): state pill, mode, monitor, lock, unread messages, signal, battery.
  // A titled screen (prefix and / or name) on a display under UI_TALL_PX high merges its title into the strip
  // (wireframes 160x128 and 128x64): the pill shows only while not idle, the signal bars and the battery give way to the
-@@ -838,18 +815,16 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
- 		mw = "FM";
- 	int lx = gfx_text(f, x, ty, mw, sfg);
+@@ -882,18 +859,16 @@
+ 		lx = gfx_text(f, lx + f->w, ty, dmon, swarn);
+ #endif
  	if (!titled && st == RS_IDLE && !v->hotspot && !v->aprs_tx && lx + f->w + voice_lock_width(f) <= rx) {
 -		bool voice_lock = ui_voice_lock_for_tx(v), voice_clear = ui_voice_clear_for_tx(v);
 +		bool voice_lock = ui_voice_lock_for_tx(v);
@@ -123,18 +108,17 @@ index 14d0e23..a1a81cb 100644
  #if CONFIG_DUAL_WATCH
  	const char *dual = "DW";	// the same compact chip in every language
 diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
-index 20650d8..f7a8117 100644
 --- a/core/ui/ui_screens.h
 +++ b/core/ui/ui_screens.h
-@@ -56,7 +56,6 @@ typedef struct {
+@@ -57,7 +57,6 @@
  
  // A loaded privacy key for the visible channel, or the protection of an active voice transmission.
  bool ui_voice_lock_for_tx(const radio_view_t *v);
 -bool ui_voice_clear_for_tx(const radio_view_t *v);
- 
- #if CONFIG_DUAL_WATCH
- // Dual watch (docs/ux/dual-watch.md): the two channels Home shows, A and B, each a channel of any zone or the VFO. Read
-@@ -75,7 +74,6 @@ typedef struct {
+ bool ui_channel_wants_star(void);
+ int ui_quick_key_tile(void);	// the VFO's key tile in Quick settings, -1 if this mode has none
+ void ui_quick_open_key(void);	// Quick settings with that tile open	// channel editor: * types the edited row's key
+@@ -80,7 +79,6 @@
  	bool rx;		// a call or signal coming in on it now (on two receivers, both can)
  	bool heard;		// its audio is playing (with two calls at once, one of them)
  	bool tx_voice_lock;	// last tuned view showed a usable transmit privacy key
@@ -143,10 +127,9 @@ index 20650d8..f7a8117 100644
  	bool rx_privacy_blocked;	// protected voice of the current call is withheld
  	bool busy;		// one receiver: a look in the wait after a call on the other pane found a signal here (not
 diff --git a/docs/spec/ui.md b/docs/spec/ui.md
-index c1bbe19..1297cbc 100644
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -470,6 +470,9 @@ a battery, `CAP_NO_BATTERY`, the battery is drawn nowhere, and Tools > Battery,
+@@ -477,6 +477,9 @@
  out of their lists, so the other Tools rows move up), and only the name part of the title is
  shortened with a middle ellipsis (the prefix stays whole: "Quick COUNTY DMR", not "Quick ..tions").
  
@@ -157,10 +140,9 @@ index c1bbe19..1297cbc 100644
  
  Switch: `CONFIG_KEY_ASSIGN`. The board lists the keys a user may reassign (`board.side_keys`, `side_key_count` of them,
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 9d5c437..7c1286d 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -319,7 +319,8 @@ static const flow_t flows[] = {
+@@ -328,7 +328,8 @@
  	{ "9 power one step", "", "quick 1 back", "power=8 screen=home", 3, false },
  	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
  	{ "10 privacy", "", "quick 6 back", "privacy=1 screen=home", 3, false },

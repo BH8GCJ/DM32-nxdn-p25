@@ -480,8 +480,7 @@ def prepare(tree, dstar=False):
 	# gnu_patch(tree, 'msg-compose.patch')
 	# The strip marks encryption only: the clear-voice square that issue53-clear-voice.patch put after the mode is gone,
 	# and the ID composer's title no longer repeats the "To" its prefix already says.
-	# Upstream dropped tx_voice_clear from ui_dual.c itself; nothing left for this to do
-	# gnu_patch(tree, 'clear-voice-off.patch')
+	gnu_patch(tree, 'clear-voice-off.patch')
 	# Every digital mode opens the call page DMR has (who calls, where it goes, the signal), from one drawing code
 	# and each mode's own fields: the P25/YSF pages only showed a call the strip did not fit.
 	gnu_patch(tree, 'call-page-all-modes.patch')
@@ -490,8 +489,7 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'dm32-power-watts.patch')
 	# The status strip has a clock: the RTC on I2C2 (the DM-32UV carries one on a coin cell), the battery figure
 	# inside its icon when the owner wants it, and the icon flush right.
-	# upstream main carries this now (the merge of 2026-12-08): kept for the record, not applied
-	# gnu_patch(tree, 'rtc-strip-clock.patch')
+	gnu_patch(tree, 'rtc-strip-clock.patch')
 	# The CJK face: 2,571 characters at 16x16, two bits a pixel, packed with a per-column Huffman code and a
 	# repeat-the-line above code, so Chinese text stays sharp in 61 KB of flash instead of a 1-bit 82 KB table.
 	gnu_patch(tree, 'cjk-aa-font.patch')

@@ -26,7 +26,7 @@ diff --git a/config/features.mk b/config/features.mk
  # ETSI GPS Info in the embedded LC (FLCO 8): the caller's position decoded and shown, ours sent from the position
  # service (core/position) when Settings > Location > Position in DMR calls is on (needs DMR)
  CONFIG_DMR_GPS ?= $(CONFIG_DMR)
-@@ -372,7 +375,7 @@
+@@ -376,7 +379,7 @@
  CONFIG_GPS_UTM ?= $(CONFIG_GPS_SKY)
  
  
@@ -142,8 +142,9 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
  // --- GPS Info LC (TS 102 361-2 7.1.1: FLCO 8; the Position Error, Longitude and Latitude elements of 7.2) ---
  //
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
---- a/core/dmr/dmr_alias_db.c
-+++ b/core/dmr/dmr_alias_db.c
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-08 09:28:20.836666699 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -424,8 +425,9 @@ diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 +}
 +#endif
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
---- a/core/dmr/dmr_alias_db.h
-+++ b/core/dmr/dmr_alias_db.h
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-08 09:28:20.836752279 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -735,15 +737,22 @@ diff --git a/core/settings/settings.c b/core/settings/settings.c
 diff --git a/core/settings/settings.h b/core/settings/settings.h
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -278,7 +278,7 @@
+@@ -277,12 +277,12 @@
+ 	uint8_t dstar_tx_eq;	// DSTAR_TX_EQ_*; was zero-filled reserved_fm_mdc (Normal)
  	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
  	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
- 	// Status LEDs (appended)
+-	// Status LEDs (appended)
 -	uint8_t rs_led_blink;		// 1: both LEDs for a moment every few seconds while idle (0 in an older record)
+-	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
+ 	// The status strip's clock and figure (appended; bits so the record stays within its two pages)
+ 	uint8_t clock_flags;		// SETTINGS_CLOCK_* (0 in an older record: no clock)
+ 	int8_t utc_offset;		// hours the clock runs ahead of UTC, -12..+14 (0 in an older record: UTC)
++	// Status LEDs (appended)
 +	uint8_t rs_led_blink;		// RADIO_LED_BLINK_*: the idle light (0 in an older record: off, 1: flash)
- 	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
++	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
  } settings_t;
  
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
 diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
 --- a/core/ui/lang/es.po
 +++ b/core/ui/lang/es.po
@@ -872,7 +881,7 @@ diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
  msgctxt "SET_LABEL_BRIGHTNESS"
  msgid "Brightness"
  msgstr "Brillo"
-@@ -4813,6 +4873,16 @@
+@@ -4843,6 +4903,16 @@
  msgstr "LED de estado"
  
  #: core/ui/ui_menus.c
@@ -889,7 +898,7 @@ diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
  msgctxt "SET_LABEL_HOME_ZONE"
  msgid "Zone name on Home"
  msgstr "Zona en Inicio"
-@@ -6258,11 +6328,6 @@
+@@ -6288,11 +6358,6 @@
  msgstr "Priv"
  
  #: core/ui/ui_screens.c
@@ -1029,7 +1038,7 @@ diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
  msgctxt "SET_LABEL_BRIGHTNESS"
  msgid "Brightness"
  msgstr "Luminosité"
-@@ -4813,6 +4873,16 @@
+@@ -4843,6 +4903,16 @@
  msgstr "Voyants"
  
  #: core/ui/ui_menus.c
@@ -1046,7 +1055,7 @@ diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
  msgctxt "SET_LABEL_HOME_ZONE"
  msgid "Zone name on Home"
  msgstr "Zone sur l'accueil"
-@@ -6258,11 +6328,6 @@
+@@ -6288,11 +6358,6 @@
  msgstr "Priv"
  
  #: core/ui/ui_screens.c
@@ -1186,7 +1195,7 @@ diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
  msgctxt "SET_LABEL_BRIGHTNESS"
  msgid "Brightness"
  msgstr "Luminosità"
-@@ -4813,6 +4873,16 @@
+@@ -4843,6 +4903,16 @@
  msgstr "LED di stato"
  
  #: core/ui/ui_menus.c
@@ -1203,7 +1212,7 @@ diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
  msgctxt "SET_LABEL_HOME_ZONE"
  msgid "Zone name on Home"
  msgstr "Zona nella schermata Home"
-@@ -6258,11 +6328,6 @@
+@@ -6288,11 +6358,6 @@
  msgstr "Priv"
  
  #: core/ui/ui_screens.c
@@ -1308,7 +1317,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 -		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_POSITION) ?
 -			TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
 +		return;
- 	}
++	}
 +	k--;
 +	if (k < compose_switches()) {
 +		if (compose_aprs() && k == 0u) {
@@ -1324,7 +1333,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +			str_copy(it->value, sizeof it->value, tr(msg_to_group ? TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
 +		}
 +		return;
-+	}
+ 	}
 +	// The kept text stands as a row of its own, so picking it is what sends it
 +	str_copy(it->label, sizeof it->label, message_draft);
 +	it->flags |= UI_ITEM_PREVIEW;
@@ -1412,7 +1421,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 -		aprs_message_flags ^= i == CANNED_N + 1u ? APRS_MSG_ACK : APRS_MSG_POSITION;
 +#endif
 +		return;
-+	}
+ 	}
 +	k--;
 +	if (k < compose_switches()) {
 +		if (compose_aprs())
@@ -1420,7 +1429,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +		else
 +			msg_to_group = !msg_to_group;
 +		return;
- 	}
++	}
 +	send_text(message_draft, compose_aprs());
  }
  
@@ -1772,7 +1781,43 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
  	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
-@@ -9848,6 +10057,10 @@
+@@ -9616,6 +9825,17 @@
+ 		v_style, n_style),
+ 	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
+ #endif
++#if CONFIG_RTC
++	// The status strip's clock: the RTC keeps the time while the radio is off
++	TOGGLE(TRN(SET_LABEL_CLOCK, "Clock"), "time status bar strip", UI_SET_CLOCK),
++	TOGGLE(TRN(SET_LABEL_CLOCK_24H, "24-hour clock"), "time format am pm", UI_SET_CLOCK_24H),
++	NUMBER(TRN(SET_LABEL_CLOCK_HOUR, "Clock hour"), "time set rtc", UI_SET_CLOCK_HOUR, 0, 23, 1, NULL),
++	NUMBER(TRN(SET_LABEL_CLOCK_MINUTE, "Clock minute"), "time set rtc", UI_SET_CLOCK_MIN, 0, 59, 1, NULL),
++	// The satellite gives UTC and the owner lives somewhere: this is what the clock is set ahead by when a fix
++	// carries a time, and what the manual setting above is expressed in
++	NUMBER(TRN(SET_LABEL_TZ, "UTC offset"), "time zone gps", UI_SET_TZ, -12, 14, 1, NULL),
++#endif
++	TOGGLE(TRN(SET_LABEL_BATT_PCT_ICON, "Battery % in the icon"), "percentage gauge power", UI_SET_BATT_PCT_ICON),
+ 	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
+ 	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
+ 	     v_led_blink, n_led_blink),
+@@ -9833,17 +10053,6 @@
+ 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
+ };
+ static const set_item_t s_advanced[] = {
+-#if CONFIG_RTC
+-	// The status strip's clock: the RTC keeps the time while the radio is off
+-	TOGGLE(TRN(SET_LABEL_CLOCK, "Clock"), "time status bar strip", UI_SET_CLOCK),
+-	TOGGLE(TRN(SET_LABEL_CLOCK_24H, "24-hour clock"), "time format am pm", UI_SET_CLOCK_24H),
+-	NUMBER(TRN(SET_LABEL_CLOCK_HOUR, "Clock hour"), "time set rtc", UI_SET_CLOCK_HOUR, 0, 23, 1, NULL),
+-	NUMBER(TRN(SET_LABEL_CLOCK_MINUTE, "Clock minute"), "time set rtc", UI_SET_CLOCK_MIN, 0, 59, 1, NULL),
+-	// The satellite gives UTC and the owner lives somewhere: this is what the clock is set ahead by when a fix
+-	// carries a time, and what the manual setting above is expressed in
+-	NUMBER(TRN(SET_LABEL_TZ, "UTC offset"), "time zone gps", UI_SET_TZ, -12, 14, 1, NULL),
+-#endif
+-	TOGGLE(TRN(SET_LABEL_BATT_PCT_ICON, "Battery % in the icon"), "percentage gauge power", UI_SET_BATT_PCT_ICON),
+ 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version license authors", SA_FIRMWARE),
+ 	ACTION(TRN(TITLE_CODEPLUG, "Codeplug"), NULL, SA_CODEPLUG),
+ #if CONFIG_DIAG
+@@ -9859,6 +10068,10 @@
  #if CONFIG_CRASH_SCREEN
  	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
  #endif
@@ -1783,7 +1828,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_RX_EXT
  	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
  #endif
-@@ -10425,6 +10638,9 @@
+@@ -10436,6 +10649,9 @@
  #endif
  		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
  		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
@@ -1793,7 +1838,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
  #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
  		case SA_DSTAR_MESSAGE:
-@@ -11261,6 +11477,9 @@
+@@ -11272,6 +11488,9 @@
  	[SCR_NEARBY_REPEATERS] = &nearby_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -1803,7 +1848,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_POSITION
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
-@@ -11287,6 +11506,7 @@
+@@ -11298,6 +11517,7 @@
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -1869,7 +1914,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	L->channel_y = y;
  	y += L->large->h;
  #if CONFIG_UI_KAWAII && CONFIG_FONT_AA && CONFIG_FONT_XL
-@@ -3043,8 +3045,6 @@
+@@ -3061,8 +3063,6 @@
  		sb_str(&b, " CC");
  		sb_u32(&b, d->rx_cc, 1);
  	}
@@ -1891,10 +1936,21 @@ diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
    Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
    localized preset or typed text through `aprs_send_message`. Presets fold accented letters to printable ASCII; typed
    text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -175,6 +175,7 @@
+ | scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, off) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
+ | VFO DMR privacy | Page 1 appends the Basic/Enhanced type for each VFO. Older saves use the legacy selection. |
+ | D-STAR TX tone | Page 1 reuses `reserved_fm_mdc` as `dstar_tx_eq`: 0 Normal, 1 Low cut, 2 Bright. Zero in older records and unknown values use Normal. The field stays present without D-STAR; its size and every following offset are unchanged. |
++| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, `SETTINGS_CLOCK_BATT_PCT` the percentage inside the battery icon) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, no percentage, UTC. |
+ | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
+ | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
+ | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
 diff --git a/docs/spec/ui.md b/docs/spec/ui.md
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -759,7 +759,16 @@
+@@ -768,7 +768,16 @@
    between steps is refused with the range. Only key slot 1 is reachable from the menu.
  - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
  - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
@@ -1998,8 +2054,9 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
  ABOUT_H := out/gen/rfoundry_about.h
  $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
---- a/tests/host/aliasDbTest.c
-+++ b/tests/host/aliasDbTest.c
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-08 09:28:20.844981637 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2368,8 +2425,9 @@ diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 +	return failures != 0;
 +}
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
---- a/tests/host/aliasTest.c
-+++ b/tests/host/aliasTest.c
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/tests/host/aliasTest.c	2026-12-08 09:28:20.845053445 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2570,7 +2628,18 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
  // A channel change publishes the new channel's color code, timeslot and repeater mode with it, in one update: a
  // reader between the change and the call stack's next tick (dual watch's snapshot of the pane, at every hop) never
  // sees the new channel with the old one's timeslot
-@@ -14420,6 +14507,7 @@
+@@ -6707,7 +6794,9 @@
+ 	CHECK(settings_flush());
+ 	n_ev = 0;
+ 	CHECK(ui_svc_factory_reset());
+-	sim_flash_cut_after(sizeof(settings_t) + 40u);	// two pages, each with a 16-byte header and 4-byte commit
++	// The settings record is one per page: each page has a 16-byte header and a 4-byte commit
++	uint32_t pages = (uint32_t)(sizeof(settings_t) + SETTINGS_PAGE_BYTES - 1u) / SETTINGS_PAGE_BYTES;
++	sim_flash_cut_after((uint32_t)sizeof(settings_t) + 20u * pages);
+ 	storage_job_poll();
+ 	sim_flash_power_on();
+ 	CHECK(n_ev == 1 && strstr(tr_en(last_ev.why), "native") != NULL);
+@@ -14420,6 +14509,7 @@
  	test_temp_bw_tone();
  	test_tone_lists();
  	test_dmr_rx();
@@ -2626,8 +2695,9 @@ diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
  	test_scan_ptt_and_modes();
  	test_zone_scan_dwell_setting();
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
---- a/tests/host/sim/kvwalk.h
-+++ b/tests/host/sim/kvwalk.h
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-08 09:28:20.849261749 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2676,7 +2746,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  #include "radio/radio_bcast.h"
  #if CONFIG_P25
  #include "p25/p25_codeplug.h"
-@@ -1238,9 +1240,18 @@
+@@ -1278,9 +1280,18 @@
  // The simulator has no user splash flash; the renderer must use its normal fallback.
  const hal_flash_map_t *storage_map(void) { return NULL; }
  uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len) { return (uint32_t)crc32(crc, buf, len); }
@@ -2696,7 +2766,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  
  
  static radio_view_t view;
-@@ -2841,8 +2852,8 @@
+@@ -2881,8 +2892,8 @@
  }
  bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
  {
@@ -2706,7 +2776,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  	strncpy(sim_rec.last_text, text, sizeof sim_rec.last_text - 1);
  	sim_rec.tx_id = dst;
  	return true;
-@@ -3394,6 +3405,7 @@
+@@ -3434,6 +3445,7 @@
  	else if (strcmp(key, "vfoaes") == 0) snprintf(got, sizeof got, "%ld", (long)ui_vfo_aes_id(&view));
  	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
  	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
@@ -2743,7 +2813,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #if CONFIG_LANG_ES
  	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
  	  "sent=1 text=En_camino", 7, false },
-@@ -1319,8 +1323,15 @@
+@@ -1320,8 +1324,15 @@
  	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
  	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
@@ -2761,7 +2831,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
  	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
  	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
-@@ -2137,11 +2148,11 @@
+@@ -2151,11 +2162,11 @@
  #endif
  #if CONFIG_YSF
  		{ "YSF V/D1", "dlmode:ysf ysfdt:0 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_V/D-1",
@@ -2776,3 +2846,39 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #endif
  	};
  	char err[300], buf[200];
+diff --git a/tests/host/uiSim b/tests/host/uiSim
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tests/host/uiSim 不同
+diff --git a/tools/__pycache__/gen_webctl_assets.cpython-314.pyc b/tools/__pycache__/gen_webctl_assets.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/__pycache__/gen_webctl_assets.cpython-314.pyc 不同
+diff --git a/tools/__pycache__/hrc7000_codec.cpython-314.pyc b/tools/__pycache__/hrc7000_codec.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/__pycache__/hrc7000_codec.cpython-314.pyc 不同
+diff --git a/tools/__pycache__/registry_docs.cpython-314.pyc b/tools/__pycache__/registry_docs.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/__pycache__/registry_docs.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/__init__.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/__init__.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/__init__.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/boards.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/boards.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/boards.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/codecmap.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/codecmap.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/codecmap.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/debuglink.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/debuglink.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/debuglink.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/manifest.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/manifest.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/manifest.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/names.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/names.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/names.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/serialflash.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/serialflash.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/serialflash.cpython-314.pyc 不同
+diff --git a/tools/rfoundry/rfoundry/__pycache__/stockfw.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/stockfw.cpython-314.pyc
+new file mode 100644
+二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/stockfw.cpython-314.pyc 不同
