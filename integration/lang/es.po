@@ -4813,6 +4813,11 @@ msgid "Scan amber"
 msgstr "Ámbar al escanear"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_BATTERY_BOTH"
+msgid "Both"
+msgstr "Ambos"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BATTERY_ICON"
 msgid "Icon"
 msgstr "Icono"
@@ -6006,11 +6011,6 @@ msgstr "Seguimiento no detenido"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Seguimiento detenido"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "MON"
-msgstr "MON"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_LABEL_STEP"

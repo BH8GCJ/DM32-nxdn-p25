@@ -144,7 +144,7 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.c	2026-12-08 11:04:12.830105626 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-08 12:26:08.444596234 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -427,7 +427,7 @@ new file mode 100644
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.h	2026-12-08 11:04:12.830212065 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-08 12:26:08.444699668 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -1302,14 +1302,15 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const int16_t v_led_mode[] = { RADIO_LED_NORMAL,
  #if CONFIG_SCAN
  	RADIO_LED_SCAN_AMBER,
-@@ -9596,6 +9800,15 @@
+@@ -9596,6 +9800,16 @@
  #endif
  	TRN(VALUE_OFF, "Off") };
  
 +// Settings > Display > Idle light: what the LEDs do while the radio sits idle and nothing else lights them
 +// The strip's battery: the icon alone, or the figure alone (Settings > Display)
-+static const int16_t v_batt_style[] = { BATT_STYLE_ICON, BATT_STYLE_PERCENT };
-+static const tr_id_t n_batt_style[] = { TRN(SET_VALUE_BATTERY_ICON, "Icon"),
++static const int16_t v_batt_style[] = { BATT_STYLE_BOTH, BATT_STYLE_ICON, BATT_STYLE_PERCENT };
++static const tr_id_t n_batt_style[] = { TRN(SET_VALUE_BATTERY_BOTH, "Both"),
++					TRN(SET_VALUE_BATTERY_ICON, "Icon"),
 +					TRN(SET_VALUE_BATTERY_PERCENT, "Percentage") };
 +static const int16_t v_led_blink[] = { RADIO_LED_BLINK_OFF, RADIO_LED_BLINK_FLASH, RADIO_LED_BLINK_BREATHE };
 +static const tr_id_t n_led_blink[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_LED_FLASH, "Blink"),
@@ -1318,7 +1319,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
  	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
-@@ -9616,6 +9829,18 @@
+@@ -9616,6 +9830,18 @@
  		v_style, n_style),
  	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
  #endif
@@ -1337,7 +1338,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
  	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
  	     v_led_blink, n_led_blink),
-@@ -9848,6 +10073,10 @@
+@@ -9848,6 +10074,10 @@
  #if CONFIG_CRASH_SCREEN
  	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
  #endif
@@ -1348,7 +1349,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_RX_EXT
  	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
  #endif
-@@ -10425,6 +10654,9 @@
+@@ -10425,6 +10655,9 @@
  #endif
  		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
  		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
@@ -1358,7 +1359,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
  #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
  		case SA_DSTAR_MESSAGE:
-@@ -11261,6 +11493,9 @@
+@@ -11261,6 +11494,9 @@
  	[SCR_NEARBY_REPEATERS] = &nearby_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -1368,7 +1369,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_POSITION
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
-@@ -11287,6 +11522,7 @@
+@@ -11287,6 +11523,7 @@
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -1434,7 +1435,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	L->channel_y = y;
  	y += L->large->h;
  #if CONFIG_UI_KAWAII && CONFIG_FONT_AA && CONFIG_FONT_XL
-@@ -3061,8 +3063,6 @@
+@@ -3066,8 +3068,6 @@
  		sb_str(&b, " CC");
  		sb_u32(&b, d->rx_cc, 1);
  	}
@@ -1463,7 +1464,7 @@ diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
  | scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, off) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
  | VFO DMR privacy | Page 1 appends the Basic/Enhanced type for each VFO. Older saves use the legacy selection. |
  | D-STAR TX tone | Page 1 reuses `reserved_fm_mdc` as `dstar_tx_eq`: 0 Normal, 1 Low cut, 2 Bright. Zero in older records and unknown values use Normal. The field stays present without D-STAR; its size and every following offset are unchanged. |
-+| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, `SETTINGS_CLOCK_BATT_FIGURE` the strip's battery as the figure alone rather than the icon) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon, UTC. |
++| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
  | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
  | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
  | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
@@ -1527,7 +1528,7 @@ diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
  | Clock hour, Clock minute | Clock hour 0 to 23, Clock minute 0 to 59 | 0:00 | Sets the clock by hand. A GPS fix sets it too, in the zone below. | As Clock |
  | UTC offset | -12 to 14 | 0 | The hours your local time is ahead of UTC. A GPS fix carries UTC, so this turns it into the time the clock keeps. | As Clock |
 -| Battery % in the icon | On, Off | Off | The battery percentage replaces the battery icon; the icon is drawn at the right edge either way | Works |
-+| Battery | Icon, Percentage | Icon | Icon draws the battery icon with the percentage beside it; Percentage replaces the icon with the figure alone | Works |
++| Battery | Both, Icon, Percentage | Both | Both draws the icon with the percentage beside it; Icon drops the percentage, Percentage drops the icon | Works |
  | Status LEDs | Default, Scan amber, Off | Default | Gives an amber blink while a zone or VFO scan is searching, or turns the indicators off | Works |
  | Hint row | On, Off | On | The bottom line with key hints | Works |
  | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
@@ -1597,7 +1598,7 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasDbTest.c	2026-12-08 11:04:12.836504659 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-08 12:26:08.453387781 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -1968,7 +1969,7 @@ new file mode 100644
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasTest.c	2026-12-08 11:04:12.836556757 +0800
++++ b/tests/host/aliasTest.c	2026-12-08 12:26:08.453501700 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2238,7 +2239,7 @@ diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/sim/kvwalk.h	2026-12-08 11:04:12.838444025 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-08 12:26:08.457167283 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2325,7 +2326,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
  	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
  	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
-@@ -4599,9 +4611,11 @@
+@@ -4599,9 +4611,12 @@
  		advance(100);
  		return true;
  	}
@@ -2333,7 +2334,8 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 -		ui_svc_setting_set(UI_SET_BATT_PCT_ICON, strcmp(arg, "icon") == 0);
 -		ui_apply_setting(UI_SET_BATT_PCT_ICON, strcmp(arg, "icon") == 0);
 +	if (strcmp(t, "battpct") == 0 && arg != NULL) {	// "battpct:pct": the figure alone, else the icon
-+		int16_t style = strcmp(arg, "pct") == 0 ? BATT_STYLE_PERCENT : BATT_STYLE_ICON;
++		int16_t style = strcmp(arg, "pct") == 0 ? BATT_STYLE_PERCENT :
++				(strcmp(arg, "icon") == 0 ? BATT_STYLE_ICON : BATT_STYLE_BOTH);
 +
 +		ui_svc_setting_set(UI_SET_BATT_STYLE, style);
 +		ui_apply_setting(UI_SET_BATT_STYLE, style);
@@ -2387,16 +2389,29 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
  	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
  	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
-@@ -1676,7 +1687,7 @@
+@@ -1523,6 +1534,10 @@
+ static const flow_t flows_clock[] = {
+ 	{ "The clock can be 12-hour", "clock:15:07,12h", "wait:1200", "screen=home shows=3:07", 0, false },
+ 	{ "Home shows the clock where the battery was", "clock:12:34", "wait:1200", "screen=home shows=12:34", 0, false },
++	// Settings > Display > Battery: the icon and the figure, the icon alone, the figure alone
++	{ "Battery as the icon alone leaves the figure off", "battpct:icon", "wait:600", "screen=home hides=84%", 0, false },
++	{ "Battery as the figure alone draws it", "battpct:pct", "wait:600", "screen=home shows=84%", 0, false },
++	{ "Battery as both draws the figure too", "battpct:both", "wait:600", "screen=home shows=84%", 0, false },
+ };
+ 
+ // A chip that holds no time leaves the strip without a clock
+@@ -1676,8 +1691,8 @@
  	// P25 and NXDN have digital monitor too (every NAC or RAN, every call): the same key, toast, chip and quick tile
  	{ "K monitor key on P25: digital monitor", "p25 dlmode:p25", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
  	// (on a small panel the toast covers the chips for a moment)
 -	{ "K P25 digital monitor: the DMon chip", "p25 dlmode:p25 mon wait:4000", "", "hearall=1 shows=DMon", 0, false },
+-	{ "K monitor key on P25, again: off", "p25 dlmode:p25 mon wait:4000", "mon wait:4000", "hearall=0 hides=DMon", 1,
 +	{ "K P25 digital monitor: the DMon chip", "p25 dlmode:p25 mon wait:4000", "", "hearall=1 shows=MON", 0, false },
- 	{ "K monitor key on P25, again: off", "p25 dlmode:p25 mon wait:4000", "mon wait:4000", "hearall=0 hides=DMon", 1,
++	{ "K monitor key on P25, again: off", "p25 dlmode:p25 mon wait:4000", "mon wait:4000", "hearall=0 hides=MON", 1,
  	  false },
  	{ "K P25 monitor shows received NAC and TG", "p25 dlmode:p25 mon wait:4000",
-@@ -1686,7 +1697,7 @@
+ 	  "p25rx:3101234,3100,e", "shows=NAC_2A7_TG_3100", 0, false },
+@@ -1686,7 +1701,7 @@
  #endif
  #if CONFIG_NXDN
  	{ "K monitor key on NXDN: digital monitor", "nxdn dlmode:nxdn", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
@@ -2405,7 +2420,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "K NXDN monitor shows a stored talkgroup name and the RAN",
  	  "nxdn dlmode:nxdn mon wait:4000", "nxdnrx:22,3100 airdst:Dispatch",
  	  "shows=RAN_22_TG_Dispatch", 0, false },
-@@ -2151,11 +2162,11 @@
+@@ -2151,11 +2166,11 @@
  #endif
  #if CONFIG_YSF
  		{ "YSF V/D1", "dlmode:ysf ysfdt:0 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_V/D-1",
@@ -2420,7 +2435,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #endif
  	};
  	char err[300], buf[200];
-@@ -2798,10 +2809,10 @@
+@@ -2798,10 +2813,10 @@
                  } else printf("# PASS Classic menu return %s %s %s\n", sizes[g], modes[m].mode, paths[nav]);
              }
              if (m == 0) {

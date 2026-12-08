@@ -4815,6 +4815,21 @@ msgid "Scan amber"
 msgstr "扫描提示"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_BATTERY_BOTH"
+msgid "Both"
+msgstr "两者"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_BATTERY_ICON"
+msgid "Icon"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_BATTERY_PERCENT"
+msgid "Percentage"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_LED_FLASH"
 msgid "Blink"
 msgstr "闪光"
@@ -4895,9 +4910,9 @@ msgid "UTC offset"
 msgstr "UTC 偏移"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_LABEL_BATT_PCT_ICON"
-msgid "Battery % in the icon"
-msgstr "图标内电量"
+msgctxt "SET_LABEL_BATTERY"
+msgid "Battery"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_STATUS_LEDS"
@@ -5998,11 +6013,6 @@ msgstr "未停止"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "已停止"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "DMon"
-msgstr "数听"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_LABEL_STEP"

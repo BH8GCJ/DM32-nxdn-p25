@@ -242,7 +242,7 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
  // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field
  // allows 16 pages (3776 bytes)
  #define SETTINGS_HOME_NO_ZONE		0x01u
-@@ -467,6 +470,11 @@
+@@ -467,6 +470,12 @@
  #define SETTINGS_DS_RADIO_CHECK_ETSI	0x10u	// our radio checks in the ETSI form (FID 0x00)
  #define SETTINGS_DS_UDPC_OFF		0x20u	// compressed UDP/IPv4 headers off (neither bit: auto)
  #define SETTINGS_DS_UDPC_ALL		0x40u	// ... for every UDP packet, the DMR application ports too
@@ -250,7 +250,8 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 +#define SETTINGS_CLOCK_ON	0x01u	// the time in the strip, from the RTC
 +#define SETTINGS_CLOCK_24H	0x02u	// 24-hour, else 12-hour with A/P where the strip has the room
 +#define SETTINGS_CLOCK_24H_SET	0x04u	// the owner chose the format: the default below no longer applies
-+#define SETTINGS_CLOCK_BATT_FIGURE	0x08u	// the figure alone in the strip, else the icon (Settings > Display > Battery)
++#define SETTINGS_CLOCK_BATT_SHIFT	4		// bits 4-5: BATT_STYLE_*, the strip's battery (Settings > Display)
++#define SETTINGS_CLOCK_BATT_BITS	0x30u
  // settings_t.ds_ip_cnf bits 4-5 (0: the confirmed rules, the default)
  #define SETTINGS_DS_IPC_SHIFT		4
  #define SETTINGS_DS_IPC_OFF		1u
@@ -267,7 +268,7 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
  #if CONFIG_SCAN
  					  UI_SET_SCAN_CHANNEL_NUMBER,
  #endif
-@@ -2746,6 +2747,12 @@
+@@ -2746,6 +2747,13 @@
  #endif
  	case UI_SET_HOME_TEXT_COLOR: ui_st.home_text_color = v >= 0 && v < UI_ACCENT_COUNT ? (uint8_t)v : 0; break;
  	case UI_SET_HOME_COMPACT_DUAL: ui_st.home_compact_dual = v != 0; break;
@@ -276,11 +277,12 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 +	case UI_SET_TZ:
 +		ui_st.utc_offset = (int8_t)(v < -12 ? -12 : (v > 14 ? 14 : v));
 +		break;
-+	case UI_SET_BATT_STYLE: ui_st.batt_figure = v == BATT_STYLE_PERCENT ? BATT_STYLE_PERCENT : BATT_STYLE_ICON; break;
++	case UI_SET_BATT_STYLE: ui_st.batt_style = v == BATT_STYLE_ICON ? BATT_STYLE_ICON
++		: (v == BATT_STYLE_PERCENT ? BATT_STYLE_PERCENT : BATT_STYLE_BOTH); break;
  	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
  	case UI_SET_ALIAS_SHOW: ui_st.alias_show = v != 0; break;
  	case UI_SET_HEAR_ALL_DEFAULT:
-@@ -3268,6 +3275,48 @@
+@@ -3268,6 +3276,48 @@
  #endif
  	ui_svc_poll();
  	ui_svc_keys_poll();
@@ -357,26 +359,32 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  		}
  		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
  		// Leave room for the mode and the lock and unread indicators when they are present.
-@@ -789,20 +788,64 @@
+@@ -789,20 +788,69 @@
  			bh += 3;
  		int by = bigger ? (ph - bh) / 2 : ty + f->ascent - bh;
  		int bw = bh * 2;
 -		if (!s->no_battery) {
 -			rx -= bw + 2;
-+		// Settings > Display > Battery > Percentage replaces the icon with the figure alone: the number is the
-+		// reading, and the drawing stays small enough for the smallest strip
-+		bool only_pct = s->batt_figure == BATT_STYLE_PERCENT && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
-+		if (only_pct) {
+-			if (factory_ui_enabled())
++		// Settings > Display > Battery: the icon with the figure beside it, the icon alone, or the figure alone. The
++		// figure takes a third of a narrow strip, so the icon alone is what a small panel wants; the factory look
++		// keeps both
++		bool factory = factory_ui_enabled();
++		bool fig = !s->no_battery && pct[0] != '\0' && (factory || s->batt_style != BATT_STYLE_ICON);
++		bool icon = !s->no_battery && (factory || s->batt_style != BATT_STYLE_PERCENT);
++		if (fig && !icon) {
 +			gfx_text(f, rx - gfx_text_width(f, pct), ty, pct, bc);
 +			rx -= gfx_text_width(f, pct) + f->w / 2;
-+		} else if (!s->no_battery) {
++		} else if (icon) {
 +			rx -= bw;	// flush with the right edge: the battery is the strip's last thing
- 			if (factory_ui_enabled())
++			if (factory)
                  factory_battery(rx, by, bw, bh, s->battery_pct, sfg, !filled && bc == sfg ? ui_col.rx : bc);
              else
                  gfx_icon_battery(rx, by, bw, bh, s->battery_pct, sfg, bc);
-+			rx -= gfx_text_width(f, pct) + 1;	// the figure sits left of the icon
-+			gfx_text(f, rx, ty, pct, bc);
++			if (fig) {
++				rx -= gfx_text_width(f, pct) + 1;	// the figure sits left of the icon
++				gfx_text(f, rx, ty, pct, bc);
++			}
 +		}
 +		bool clock_shown = false;
 +#if CONFIG_RTC
@@ -431,42 +439,42 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	}
  	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
  	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;
-@@ -848,7 +891,7 @@
+@@ -848,7 +896,7 @@
  		mw = "FM";
  	int lx = gfx_text(f, x, ty, mw, sfg);
  #if CONFIG_DMR
 -	const char *dmon = TR(HOME_CHIP_DMON, "DMon");
-+	const char *dmon = TR(HOME_CHIP_DMON, "MON");
++	const char *dmon = "MON";
  	bool show_dmon = v->ch.mode == RADIO_MODE_DMR ? (v->dmr.hear_all || v->dmr.hear_all_latch || s->hear_all) :
  		(v->ch.mode == RADIO_MODE_P25 || v->ch.mode == RADIO_MODE_NXDN || v->ch.mode == RADIO_MODE_YSF) && v->dmr.hear_all_latch;
  #if CONFIG_DUAL_WATCH
-@@ -1928,7 +1971,7 @@
+@@ -1928,7 +1976,7 @@
  static int draw_chip_dmon(const font_t *f, int x, int y, int w, const radio_view_t *v)
  {
  #if CONFIG_DMR
 -	const char *dmon = TR(HOME_CHIP_DMON, "DMon");
-+	const char *dmon = TR(HOME_CHIP_DMON, "MON");
++	const char *dmon = "MON";
  	if (v->dmr.hear_all_latch && x + gfx_text_width(f, dmon) <= w)
  		return gfx_text(f, x, y, dmon, ui_col.warn) + f->w;
  #else
-@@ -2697,9 +2740,9 @@
+@@ -2697,9 +2745,9 @@
  			x = gfx_text(f, x, L->chips_y, buf, ui_col.warn) + f->w;
  	}
  	// Measured, not counted: a translation may be longer
 -	const char *dmon = TR(HOME_CHIP_DMON, "DMon"), *priv = TR(HOME_CHIP_PRIVACY, "Priv");
-+	const char *dmon = TR(HOME_CHIP_DMON, "MON"), *priv = TR(HOME_CHIP_PRIVACY, "Priv");
++	const char *dmon = "MON", *priv = TR(HOME_CHIP_PRIVACY, "Priv");
  	if ((v->dmr.hear_all || s->hear_all) && x + gfx_text_width(f, dmon) <= gfx_width())
 -		x = gfx_text(f, x, L->chips_y, dmon, ui_col.warn) + f->w;	// digital monitor (FM's is "Mon")
 +		x = gfx_text(f, x, L->chips_y, dmon, ui_col.warn) + f->w;	// digital monitor, the same chip FM shows
  	if (v->dmr.active && v->dmr.tx_privacy == RDMR_PRIVACY_BASIC && x + gfx_text_width(f, priv) <= gfx_width())
  		gfx_text(f, x, L->chips_y, priv, ui_col.priv);
  }
-@@ -4293,7 +4336,7 @@
+@@ -4293,7 +4341,7 @@
          sb_str(&b, "  TS ");
          if (rx && monitor && !v->dmr.rx_ts) sb_chr(&b, '-');
          else sb_u32(&b, rx && v->dmr.rx_ts ? v->dmr.rx_ts : v->dmr.ts, 1);
 -        if (monitor) { sb_str(&b, "  "); sb_str(&b, TR(HOME_CHIP_DMON, "DMon")); }
-+        if (monitor) { sb_str(&b, "  "); sb_str(&b, TR(HOME_CHIP_DMON, "MON")); }
++        if (monitor) { sb_str(&b, "  "); sb_str(&b, "MON"); }
      }
  #endif
  
@@ -483,24 +491,25 @@ diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
 +	bool clock_valid;	// the RTC answered and holds a valid time
 +	uint8_t clock_h, clock_m;
 +	int8_t utc_offset;	// hours the clock runs ahead of UTC (Settings > Display > UTC offset)
-+	uint8_t batt_figure;	// BATT_STYLE_*: the strip's battery, the icon or the figure alone (Settings > Display)
++	uint8_t batt_style;	// BATT_STYLE_*: the strip's battery, icon and figure, icon alone, or figure alone
  	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
  	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
  	bool entry;			// VFO frequency entry in progress
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
-@@ -236,6 +236,9 @@
+@@ -236,6 +236,10 @@
  // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
  // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
  typedef enum { UI_VIBE_MESSAGE, UI_VIBE_CALL, UI_VIBE_EMERGENCY } ui_vibe_t;
 +
-+// Settings > Display > Battery: the strip shows the icon alone or the figure alone (CONFIG_RTC has the row)
-+enum { BATT_STYLE_ICON, BATT_STYLE_PERCENT };
++// Settings > Display > Battery: the strip shows the icon and the figure, the icon alone, or the figure alone
++// (0 is what an older record holds, and what the strip drew before the row existed)
++enum { BATT_STYLE_BOTH, BATT_STYLE_ICON, BATT_STYLE_PERCENT };
  void ui_svc_vibrate(uint8_t vibe);
  // PTT while the keys are locked (Settings > Key lock > PTT when locked): blocked = the input layer doesn't hand PTT
  // presses to the radio core (a PTT already held is still released). Weak no-op without the input layer
-@@ -289,6 +292,10 @@
+@@ -289,6 +293,10 @@
  #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
  bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
  #endif
@@ -511,7 +520,7 @@ diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
  #if CONFIG_SATELLITE_TLE
  uint8_t ui_svc_satellite_count(void);
  bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record);
-@@ -501,6 +508,7 @@
+@@ -501,6 +509,7 @@
  	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
  	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
  	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
@@ -538,7 +547,7 @@ diff --git a/core/ui/ui_svc_position.c b/core/ui/ui_svc_position.c
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
-@@ -340,6 +340,26 @@
+@@ -340,6 +340,28 @@
  	case UI_SET_HOME_TEXT_COLOR:
  		settings_read(&st);
  		return st.home_text_color < UI_ACCENT_COUNT ? st.home_text_color : UI_ACCENT_DEFAULT;
@@ -548,9 +557,11 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 +	case UI_SET_CLOCK_24H:
 +		settings_read(&st);
 +		return (st.clock_flags & SETTINGS_CLOCK_24H) != 0;	// an older record: 12-hour
-+	case UI_SET_BATT_STYLE:
++	case UI_SET_BATT_STYLE: {
 +		settings_read(&st);
-+		return (st.clock_flags & SETTINGS_CLOCK_BATT_FIGURE) != 0 ? BATT_STYLE_PERCENT : BATT_STYLE_ICON;
++		int16_t style = (int16_t)((st.clock_flags & SETTINGS_CLOCK_BATT_BITS) >> SETTINGS_CLOCK_BATT_SHIFT);
++		return style <= BATT_STYLE_PERCENT ? style : BATT_STYLE_BOTH;	// an older record: 0, both
++	}
 +	case UI_SET_TZ:
 +		settings_read(&st);
 +		return (int16_t)st.utc_offset;
@@ -565,7 +576,7 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
  	case UI_SET_THEME:
  		settings_read(&st);
  		return settings_theme(&st);
-@@ -620,6 +640,56 @@
+@@ -620,6 +642,59 @@
  		st->home_text_color = (uint8_t)clamp16(value, 0, UI_ACCENT_COUNT - 1);
  		settings_end(hal_millis());
  		return true;
@@ -588,12 +599,15 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 +		st->clock_flags |= SETTINGS_CLOCK_24H_SET;
 +		settings_end(hal_millis());
 +		return true;
-+	case UI_SET_BATT_STYLE:
++	case UI_SET_BATT_STYLE: {
++		uint8_t style = value == BATT_STYLE_ICON ? BATT_STYLE_ICON :
++				(value == BATT_STYLE_PERCENT ? BATT_STYLE_PERCENT : BATT_STYLE_BOTH);
 +		st = settings_begin();
-+		st->clock_flags = (uint8_t)(value == BATT_STYLE_PERCENT ? (st->clock_flags | SETTINGS_CLOCK_BATT_FIGURE)
-+							   : (st->clock_flags & ~SETTINGS_CLOCK_BATT_FIGURE));
++		st->clock_flags = (uint8_t)((st->clock_flags & ~SETTINGS_CLOCK_BATT_BITS)
++					    | (uint8_t)(style << SETTINGS_CLOCK_BATT_SHIFT));
 +		settings_end(hal_millis());
 +		return true;
++	}
 +	case UI_SET_TZ:
 +		st = settings_begin();
 +		st->utc_offset = (int8_t)(value < -12 ? -12 : (value > 14 ? 14 : value));
@@ -705,7 +719,7 @@ diff --git a/hal/board.h b/hal/board.h
 diff --git a/hal/hal_rtc.h b/hal/hal_rtc.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/hal/hal_rtc.h	2026-12-08 12:13:41.196447009 +0800
++++ b/hal/hal_rtc.h	2026-12-08 12:47:03.055037093 +0800
 @@ -0,0 +1,22 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -756,7 +770,7 @@ diff --git a/platform/hrc7000/platform.h b/platform/hrc7000/platform.h
 diff --git a/platform/hrc7000/rtc.c b/platform/hrc7000/rtc.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/platform/hrc7000/rtc.c	2026-12-08 12:13:41.196980395 +0800
++++ b/platform/hrc7000/rtc.c	2026-12-08 12:47:03.055282685 +0800
 @@ -0,0 +1,245 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors

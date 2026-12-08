@@ -4813,6 +4813,11 @@ msgid "Scan amber"
 msgstr "Ambre en balayage"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_BATTERY_BOTH"
+msgid "Both"
+msgstr "Les deux"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BATTERY_ICON"
 msgid "Icon"
 msgstr "Icône"
@@ -6006,11 +6011,6 @@ msgstr "Suivi non arrêté"
 msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Suivi arrêté"
-
-#: core/ui/ui_screens.c
-msgctxt "HOME_CHIP_DMON"
-msgid "MON"
-msgstr "MON"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_LABEL_STEP"
