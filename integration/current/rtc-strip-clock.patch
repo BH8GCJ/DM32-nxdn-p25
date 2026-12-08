@@ -123,7 +123,7 @@ diff --git a/boards/dm32/diag_dm32.c b/boards/dm32/diag_dm32.c
 diff --git a/config/features.mk b/config/features.mk
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -254,6 +254,10 @@
+@@ -251,6 +251,10 @@
  # radio has no GPS: DMR_GPS, LRRP and APRS send the fixed position when one is set (core/position), else none. Off
  # where the radio has none
  CONFIG_GPS ?= y
@@ -137,7 +137,7 @@ diff --git a/config/features.mk b/config/features.mk
 diff --git a/core/config.h b/core/config.h
 --- a/core/config.h
 +++ b/core/config.h
-@@ -296,6 +296,9 @@
+@@ -292,6 +292,9 @@
  #ifndef CONFIG_VIBRATE
  #define CONFIG_VIBRATE			1
  #endif
@@ -232,17 +232,17 @@ diff --git a/core/position/position.h b/core/position/position.h
 diff --git a/core/settings/settings.h b/core/settings/settings.h
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -277,6 +277,9 @@
- 	uint8_t dstar_tx_eq;	// DSTAR_TX_EQ_*; was zero-filled reserved_fm_mdc (Normal)
- 	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
- 	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
+@@ -280,6 +280,9 @@
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
 +	// The status strip's clock and figure (appended; bits so the record stays within its two pages)
 +	uint8_t clock_flags;		// SETTINGS_CLOCK_* (0 in an older record: no clock)
 +	int8_t utc_offset;		// hours the clock runs ahead of UTC, -12..+14 (0 in an older record: UTC)
- 	// Status LEDs (appended)
- 	uint8_t rs_led_blink;		// RADIO_LED_BLINK_*: the idle light (0 in an older record: off, 1: flash)
- 	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
-@@ -470,6 +473,11 @@
+ // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field
+ // allows 16 pages (3776 bytes)
+ #define SETTINGS_HOME_NO_ZONE		0x01u
+@@ -467,6 +470,11 @@
  #define SETTINGS_DS_RADIO_CHECK_ETSI	0x10u	// our radio checks in the ETSI form (FID 0x00)
  #define SETTINGS_DS_UDPC_OFF		0x20u	// compressed UDP/IPv4 headers off (neither bit: auto)
  #define SETTINGS_DS_UDPC_ALL		0x40u	// ... for every UDP packet, the DMR application ports too
@@ -250,170 +250,10 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 +#define SETTINGS_CLOCK_ON	0x01u	// the time in the strip, from the RTC
 +#define SETTINGS_CLOCK_24H	0x02u	// 24-hour, else 12-hour with A/P where the strip has the room
 +#define SETTINGS_CLOCK_24H_SET	0x04u	// the owner chose the format: the default below no longer applies
-+#define SETTINGS_CLOCK_BATT_PCT	0x08u	// the percentage inside the battery icon when it fits
++#define SETTINGS_CLOCK_BATT_FIGURE	0x08u	// the figure alone in the strip, else the icon (Settings > Display > Battery)
  // settings_t.ds_ip_cnf bits 4-5 (0: the confirmed rules, the default)
  #define SETTINGS_DS_IPC_SHIFT		4
  #define SETTINGS_DS_IPC_OFF		1u
-diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
---- a/core/ui/lang/es.po
-+++ b/core/ui/lang/es.po
-@@ -4868,6 +4868,36 @@
- msgstr "Nombre de canal XL"
- 
- #: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "Reloj"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "Reloj de 24 horas"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "Hora del reloj"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "Minuto del reloj"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "Desfase UTC"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "% de batería en el icono"
-+
-+#: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
- msgstr "LED de estado"
-diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
---- a/core/ui/lang/fr.po
-+++ b/core/ui/lang/fr.po
-@@ -4868,6 +4868,36 @@
- msgstr "Nom de canal agrandi"
- 
- #: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "Horloge"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "Horloge 24 h"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "Heure de l'horloge"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "Minute de l'horloge"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "Décalage UTC"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "% de batterie dans l'icône"
-+
-+#: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
- msgstr "Voyants"
-diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
---- a/core/ui/lang/it.po
-+++ b/core/ui/lang/it.po
-@@ -4868,6 +4868,36 @@
- msgstr "Nome canale grande"
- 
- #: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "Orologio"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "Orologio 24 ore"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "Ora dell'orologio"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "Minuto dell'orologio"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "Scostamento UTC"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "% batteria nell'icona"
-+
-+#: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
- msgstr "LED di stato"
-diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
---- a/core/ui/lang/zh.po
-+++ b/core/ui/lang/zh.po
-@@ -4870,6 +4870,36 @@
- msgstr "大号信道名"
- 
- #: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK"
-+msgid "Clock"
-+msgstr "时钟"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_24H"
-+msgid "24-hour clock"
-+msgstr "24 小时制"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_HOUR"
-+msgid "Clock hour"
-+msgstr "时钟·小时"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_CLOCK_MINUTE"
-+msgid "Clock minute"
-+msgstr "时钟·分钟"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_TZ"
-+msgid "UTC offset"
-+msgstr "UTC 偏移"
-+
-+#: core/ui/ui_menus.c
-+msgctxt "SET_LABEL_BATT_PCT_ICON"
-+msgid "Battery % in the icon"
-+msgstr "电池百分比入图标"
-+
-+#: core/ui/ui_menus.c
- msgctxt "SET_LABEL_STATUS_LEDS"
- msgid "Status LEDs"
- msgstr "状态 LED"
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
@@ -423,7 +263,7 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
  					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
 -					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE,
 +					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE, UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR,
-+					  UI_SET_CLOCK_MIN, UI_SET_BATT_PCT_ICON, UI_SET_TZ,
++					  UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_TZ,
  #if CONFIG_SCAN
  					  UI_SET_SCAN_CHANNEL_NUMBER,
  #endif
@@ -436,7 +276,7 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 +	case UI_SET_TZ:
 +		ui_st.utc_offset = (int8_t)(v < -12 ? -12 : (v > 14 ? 14 : v));
 +		break;
-+	case UI_SET_BATT_PCT_ICON: ui_st.batt_pct_icon = v != 0; break;
++	case UI_SET_BATT_STYLE: ui_st.batt_figure = v == BATT_STYLE_PERCENT ? BATT_STYLE_PERCENT : BATT_STYLE_ICON; break;
  	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
  	case UI_SET_ALIAS_SHOW: ui_st.alias_show = v != 0; break;
  	case UI_SET_HEAR_ALL_DEFAULT:
@@ -492,7 +332,7 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -811,21 +811,20 @@
+@@ -762,21 +762,20 @@
  	}
  	int ty = (ph - f->h + 1) / 2;
  
@@ -517,15 +357,15 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  		}
  		int bh = f->ascent - 2 < 5 ? 5 : f->ascent - 2;
  		// Leave room for the mode and the lock and unread indicators when they are present.
-@@ -838,20 +837,64 @@
+@@ -789,20 +788,64 @@
  			bh += 3;
  		int by = bigger ? (ph - bh) / 2 : ty + f->ascent - bh;
  		int bw = bh * 2;
 -		if (!s->no_battery) {
 -			rx -= bw + 2;
-+		// Settings > Display > "Battery % in the icon" replaces the icon with the figure alone: the number is the
++		// Settings > Display > Battery > Percentage replaces the icon with the figure alone: the number is the
 +		// reading, and the drawing stays small enough for the smallest strip
-+		bool only_pct = s->batt_pct_icon && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
++		bool only_pct = s->batt_figure == BATT_STYLE_PERCENT && !s->no_battery && !factory_ui_enabled() && pct[0] != '\0';
 +		if (only_pct) {
 +			gfx_text(f, rx - gfx_text_width(f, pct), ty, pct, bc);
 +			rx -= gfx_text_width(f, pct) + f->w / 2;
@@ -591,10 +431,49 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	}
  	// Icons one cell high, drawn from lines: an envelope with the unread count, a padlock while the keys are locked
  	int ih = f->ascent - 2 < 5 ? 5 : f->ascent - 2, iy = ty + f->ascent - ih;
+@@ -848,7 +891,7 @@
+ 		mw = "FM";
+ 	int lx = gfx_text(f, x, ty, mw, sfg);
+ #if CONFIG_DMR
+-	const char *dmon = TR(HOME_CHIP_DMON, "DMon");
++	const char *dmon = TR(HOME_CHIP_DMON, "MON");
+ 	bool show_dmon = v->ch.mode == RADIO_MODE_DMR ? (v->dmr.hear_all || v->dmr.hear_all_latch || s->hear_all) :
+ 		(v->ch.mode == RADIO_MODE_P25 || v->ch.mode == RADIO_MODE_NXDN || v->ch.mode == RADIO_MODE_YSF) && v->dmr.hear_all_latch;
+ #if CONFIG_DUAL_WATCH
+@@ -1928,7 +1971,7 @@
+ static int draw_chip_dmon(const font_t *f, int x, int y, int w, const radio_view_t *v)
+ {
+ #if CONFIG_DMR
+-	const char *dmon = TR(HOME_CHIP_DMON, "DMon");
++	const char *dmon = TR(HOME_CHIP_DMON, "MON");
+ 	if (v->dmr.hear_all_latch && x + gfx_text_width(f, dmon) <= w)
+ 		return gfx_text(f, x, y, dmon, ui_col.warn) + f->w;
+ #else
+@@ -2697,9 +2740,9 @@
+ 			x = gfx_text(f, x, L->chips_y, buf, ui_col.warn) + f->w;
+ 	}
+ 	// Measured, not counted: a translation may be longer
+-	const char *dmon = TR(HOME_CHIP_DMON, "DMon"), *priv = TR(HOME_CHIP_PRIVACY, "Priv");
++	const char *dmon = TR(HOME_CHIP_DMON, "MON"), *priv = TR(HOME_CHIP_PRIVACY, "Priv");
+ 	if ((v->dmr.hear_all || s->hear_all) && x + gfx_text_width(f, dmon) <= gfx_width())
+-		x = gfx_text(f, x, L->chips_y, dmon, ui_col.warn) + f->w;	// digital monitor (FM's is "Mon")
++		x = gfx_text(f, x, L->chips_y, dmon, ui_col.warn) + f->w;	// digital monitor, the same chip FM shows
+ 	if (v->dmr.active && v->dmr.tx_privacy == RDMR_PRIVACY_BASIC && x + gfx_text_width(f, priv) <= gfx_width())
+ 		gfx_text(f, x, L->chips_y, priv, ui_col.priv);
+ }
+@@ -4293,7 +4336,7 @@
+         sb_str(&b, "  TS ");
+         if (rx && monitor && !v->dmr.rx_ts) sb_chr(&b, '-');
+         else sb_u32(&b, rx && v->dmr.rx_ts ? v->dmr.rx_ts : v->dmr.ts, 1);
+-        if (monitor) { sb_str(&b, "  "); sb_str(&b, TR(HOME_CHIP_DMON, "DMon")); }
++        if (monitor) { sb_str(&b, "  "); sb_str(&b, TR(HOME_CHIP_DMON, "MON")); }
+     }
+ #endif
+ 
 diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
 --- a/core/ui/ui_screens.h
 +++ b/core/ui/ui_screens.h
-@@ -118,6 +118,13 @@
+@@ -116,6 +116,13 @@
  typedef struct {
  	uint32_t now_ms;
  	uint8_t battery_pct;
@@ -604,14 +483,24 @@ diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
 +	bool clock_valid;	// the RTC answered and holds a valid time
 +	uint8_t clock_h, clock_m;
 +	int8_t utc_offset;	// hours the clock runs ahead of UTC (Settings > Display > UTC offset)
-+	bool batt_pct_icon;	// the percentage inside the battery icon when it fits
++	uint8_t batt_figure;	// BATT_STYLE_*: the strip's battery, the icon or the figure alone (Settings > Display)
  	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
  	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
  	bool entry;			// VFO frequency entry in progress
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
-@@ -289,6 +289,10 @@
+@@ -236,6 +236,9 @@
+ // --- Vibration (radio-features 4.1): a pattern on the board's motor; the UI asks only when Settings > Sound >
+ // Vibrate is on. Weak no-op without CONFIG_VIBRATE ---
+ typedef enum { UI_VIBE_MESSAGE, UI_VIBE_CALL, UI_VIBE_EMERGENCY } ui_vibe_t;
++
++// Settings > Display > Battery: the strip shows the icon alone or the figure alone (CONFIG_RTC has the row)
++enum { BATT_STYLE_ICON, BATT_STYLE_PERCENT };
+ void ui_svc_vibrate(uint8_t vibe);
+ // PTT while the keys are locked (Settings > Key lock > PTT when locked): blocked = the input layer doesn't hand PTT
+ // presses to the radio core (a PTT already held is still released). Weak no-op without the input layer
+@@ -289,6 +292,10 @@
  #if CONFIG_GPS && CONFIG_POSITION && CONFIG_SATELLITE_TLE
  bool ui_svc_position_save_gps(void);	// save the current fresh board fix as the fixed-position fallback
  #endif
@@ -622,11 +511,11 @@ diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
  #if CONFIG_SATELLITE_TLE
  uint8_t ui_svc_satellite_count(void);
  bool ui_svc_satellite_get(uint8_t index, satellite_record_t *record);
-@@ -503,6 +507,7 @@
+@@ -501,6 +508,7 @@
  	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
  	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
  	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
-+	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_PCT_ICON, UI_SET_TZ,	// the strip (CONFIG_RTC)
++	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_TZ,	// the strip (CONFIG_RTC)
  	UI_SET_DIGITAL_RX_TRIM,	// decoded digital voice level (Settings > Sound), in dB
  	UI_SET_DMR_REPLAY,	// session-only recording opt-in
  	UI_SET_SCAN_DELAY_MS,	// Tools > Zone scan speed: wait after a received call
@@ -659,9 +548,9 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 +	case UI_SET_CLOCK_24H:
 +		settings_read(&st);
 +		return (st.clock_flags & SETTINGS_CLOCK_24H) != 0;	// an older record: 12-hour
-+	case UI_SET_BATT_PCT_ICON:
++	case UI_SET_BATT_STYLE:
 +		settings_read(&st);
-+		return (st.clock_flags & SETTINGS_CLOCK_BATT_PCT) != 0;
++		return (st.clock_flags & SETTINGS_CLOCK_BATT_FIGURE) != 0 ? BATT_STYLE_PERCENT : BATT_STYLE_ICON;
 +	case UI_SET_TZ:
 +		settings_read(&st);
 +		return (int16_t)st.utc_offset;
@@ -676,7 +565,7 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
  	case UI_SET_THEME:
  		settings_read(&st);
  		return settings_theme(&st);
-@@ -628,6 +648,56 @@
+@@ -620,6 +640,56 @@
  		st->home_text_color = (uint8_t)clamp16(value, 0, UI_ACCENT_COUNT - 1);
  		settings_end(hal_millis());
  		return true;
@@ -699,10 +588,10 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 +		st->clock_flags |= SETTINGS_CLOCK_24H_SET;
 +		settings_end(hal_millis());
 +		return true;
-+	case UI_SET_BATT_PCT_ICON:
++	case UI_SET_BATT_STYLE:
 +		st = settings_begin();
-+		st->clock_flags = (uint8_t)(value != 0 ? (st->clock_flags | SETTINGS_CLOCK_BATT_PCT)
-+						       : (st->clock_flags & ~SETTINGS_CLOCK_BATT_PCT));
++		st->clock_flags = (uint8_t)(value == BATT_STYLE_PERCENT ? (st->clock_flags | SETTINGS_CLOCK_BATT_FIGURE)
++							   : (st->clock_flags & ~SETTINGS_CLOCK_BATT_FIGURE));
 +		settings_end(hal_millis());
 +		return true;
 +	case UI_SET_TZ:
@@ -763,7 +652,7 @@ diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
 diff --git a/docs/spec/ui.md b/docs/spec/ui.md
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -479,7 +479,13 @@
+@@ -476,7 +476,13 @@
  
  Small displays (under 200 px tall) merge a screen's title into the status strip: the state pill shows only when not
  idle, the bars and the battery (icon and percent) give way, so the title is centered across the whole row; the lock
@@ -816,7 +705,7 @@ diff --git a/hal/board.h b/hal/board.h
 diff --git a/hal/hal_rtc.h b/hal/hal_rtc.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/hal/hal_rtc.h	2026-12-08 10:04:46.667937320 +0800
++++ b/hal/hal_rtc.h	2026-12-08 12:13:41.196447009 +0800
 @@ -0,0 +1,22 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -867,7 +756,7 @@ diff --git a/platform/hrc7000/platform.h b/platform/hrc7000/platform.h
 diff --git a/platform/hrc7000/rtc.c b/platform/hrc7000/rtc.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/platform/hrc7000/rtc.c	2026-12-08 10:04:46.668192147 +0800
++++ b/platform/hrc7000/rtc.c	2026-12-08 12:13:41.196980395 +0800
 @@ -0,0 +1,245 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -1117,7 +1006,7 @@ new file mode 100644
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -439,6 +439,46 @@
+@@ -437,6 +437,46 @@
  static uint16_t p_supply(void) { return 13800; }	// the sim's view carries the reading (supply:<mv>)
  static hal_power_t power = { .battery_pct = p_battery };
  
@@ -1164,7 +1053,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  // The air band receive only, as on radios that have it (docs/spec/airband-and-broadcast.md 3.2)
  static const band_t bands[] = { { 136000000, 174000000, true }, { 400000000, 480000000, true },
  				{ 108000000, 136000000, false } };
-@@ -484,7 +524,7 @@
+@@ -482,7 +522,7 @@
  board_t board = {
  	.name = "Simulator", .bands = bands, .band_count = 3, .rx_ext_on = &rx_ext_on,
  	.power_count = 9, .power_names = power_names,
@@ -1173,7 +1062,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  };
  
  #if CONFIG_DMR_CRC_DIAG
-@@ -4546,6 +4586,38 @@
+@@ -4534,6 +4574,38 @@
  	}
  	if (strcmp(t, "expect") == 0 && arg != NULL)
  		return check(arg, err, len);
@@ -1215,7 +1104,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -1528,6 +1528,19 @@
+@@ -1518,6 +1518,19 @@
  };
  #endif
  
@@ -1235,7 +1124,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  // GD-77 key map on its 128x64 monochrome screen only (it has the Left / Right arrow keys)
  static const flow_t flows_mono[] = {
  	LONG_MESSAGE_FLOWS
-@@ -3235,6 +3248,16 @@
+@@ -3224,6 +3237,16 @@
  		run_flow(&flows_recent[i], sim_geom_find("240x320"), SIM_MAP_K, "K 240x320");
  	}
  #endif

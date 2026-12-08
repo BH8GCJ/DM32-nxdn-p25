@@ -524,11 +524,12 @@ def prepare(tree, dstar=False):
 	# (core/dmr/dmr_alias_db.c, the learned-callsign page under Advanced), the idle light's breathe mode, the
 	# "Radio's" and TS2 " late" wording, and the block of the old tree's LED UI it replaces.
 	gnu_patch(tree, 'fork-features.patch')
-	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
-	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
-	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian
-	# table (LANG_ES is off below), so the fork does not keep them and their new keys stay in English.
-	shutil.copyfile(ROOT / 'integration/lang' / 'zh.po', tree / 'core/ui/lang' / 'zh.po')
+	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
+	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
+	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
+	# but the check reads every catalog, so their entries for the fork's keys live here too.
+	for lang in ('zh', 'es', 'fr', 'it'):
+		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
