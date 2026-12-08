@@ -3690,6 +3690,11 @@ msgid "Date: "
 msgstr "日期： "
 
 #: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_RF"
+msgid "RF: "
+msgstr "射频 "
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
 msgid "License: "
 msgstr "许可： "

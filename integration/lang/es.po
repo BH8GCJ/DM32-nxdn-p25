@@ -3688,6 +3688,11 @@ msgid "Date: "
 msgstr "Fecha: "
 
 #: core/ui/ui_menus.c
+msgctxt "ABOUT_BODY_RF"
+msgid "RF: "
+msgstr "RF "
+
+#: core/ui/ui_menus.c
 msgctxt "ABOUT_BODY_LICENSE"
 msgid "License: "
 msgstr "Licencia: "

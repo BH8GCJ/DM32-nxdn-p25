@@ -13,6 +13,45 @@ diff --git a/Makefile b/Makefile
  endif
  # The single frequency repeater: the generic logic and its runner on the DMR modem (the hotspot's SFR mode is in
  # core/hotspot/hotspotSfr.c)
+diff --git a/boards/dm32/board.c b/boards/dm32/board.c
+--- a/boards/dm32/board.c
++++ b/boards/dm32/board.c
+@@ -123,6 +123,7 @@
+ 	.power_bands = power_bands,
+ 	.power_band_count = sizeof(power_bands) / sizeof(power_bands[0]),
+ 	.power_default = 1,	// 1 W
++	.rf_section = &dm32_rf_section,
+ 	.display = &dm32_display,
+ 	.input = &dm32_input,
+ 	.keymap = keymap,
+diff --git a/boards/dm32/dm32.h b/boards/dm32/dm32.h
+--- a/boards/dm32/dm32.h
++++ b/boards/dm32/dm32.h
+@@ -59,6 +59,7 @@
+ 	char rf_setup;			// the RF section (hardware-dm32.md 8.10): A classic, B newer, - neither locked
+ } dm32_radio_diag_t;
+ void dm32_radio_diag(dm32_radio_diag_t *d);
++const char *dm32_rf_section(void);	// the RF section start-up found, for About: no bus traffic
+ bool dm32_diag_line(uint8_t i, char *buf, uint8_t len);
+ void dm32_diag_reset(void);
+ 
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -1007,6 +1007,13 @@
+ }
+ #endif
+ 
++// The FD6818 set-up start-up found (rf_detect), for About (hardware-dm32.md 8.10): A the classic RF section, B the newer
++// one, neither neither locked
++const char *dm32_rf_section(void)
++{
++	return rf_unlocked ? "FD6818 no lock" : rf_b ? "FD6818 set-up B" : "FD6818 set-up A";
++}
++
+ void dm32_radio_diag(dm32_radio_diag_t *d)
+ {
+ 	d->rssi_raw = last_rssi_raw;
 diff --git a/config/features.mk b/config/features.mk
 --- a/config/features.mk
 +++ b/config/features.mk
@@ -144,7 +183,7 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.c	2026-12-08 21:01:14.998396993 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-08 21:09:35.041896731 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -427,7 +466,7 @@ new file mode 100644
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.h	2026-12-08 21:01:14.998484976 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-08 21:09:35.042080225 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -898,7 +937,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 -		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_POSITION) ?
 -			TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
 +		return;
- 	}
++	}
 +	k--;
 +	if (k < compose_switches()) {
 +		if (compose_aprs() && k == 0u) {
@@ -914,7 +953,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +			str_copy(it->value, sizeof it->value, tr(msg_to_group ? TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
 +		}
 +		return;
-+	}
+ 	}
 +	// The kept text stands as a row of its own, so picking it is what sends it
 +	str_copy(it->label, sizeof it->label, message_draft);
 +	it->flags |= UI_ITEM_PREVIEW;
@@ -1002,7 +1041,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 -		aprs_message_flags ^= i == CANNED_N + 1u ? APRS_MSG_ACK : APRS_MSG_POSITION;
 +#endif
 +		return;
-+	}
+ 	}
 +	k--;
 +	if (k < compose_switches()) {
 +		if (compose_aprs())
@@ -1010,7 +1049,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +		else
 +			msg_to_group = !msg_to_group;
 +		return;
- 	}
++	}
 +	send_text(message_draft, compose_aprs());
  }
  
@@ -1244,7 +1283,21 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  #if CONFIG_CHANNEL_LIST
  // ======================= Channels: every codeplug channel by number (hub 5) =======================
-@@ -7184,6 +7324,75 @@
+@@ -7127,6 +7267,13 @@
+ 	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
+ 	sb_str(&b, board.name);
++	if (board.rf_section != NULL) {
++		// The RF chip's set-up, where a model ships with more than one (hardware-dm32.md 8.10). Its own line: beside
++		// the model, eight characters more ran off a 128 px display and the set-up letter with them
++		sb_chr(&b, '\n');
++		sb_str(&b, TR(ABOUT_BODY_RF, "RF: "));
++		sb_str(&b, board.rf_section());
++	}
+ 	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(ABOUT_BODY_LICENSE, "License: "));
+ 	sb_str(&b, "MIT, (c) 2026 The RadioFoundry Authors\n");
+@@ -7184,6 +7331,75 @@
  	.name = "about", .flags = SF_FIELD | SF_NO_STRIP, .key = about_key, .draw = about_draw, .enter = about_enter,
  };
  
@@ -1320,7 +1373,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  // ======================= Backlight tests (Settings > Advanced > Backlight tests) =======================
  
  #if CONFIG_BACKLIGHT_TEST
-@@ -9259,7 +9468,7 @@
+@@ -9259,7 +9475,7 @@
  typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
  enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS, SA_DATA_SERVICES,
         SA_BL_TEST, SA_PIN_CHANGE, SA_PIN_REMOVE, SA_PIN_CPS_SETUP, SA_PIN_CPS_ACCESS, SA_READ_PIN_SET, SA_READ_PIN_REMOVE, SA_SAVE_GPS_POS, SA_DSTAR_MESSAGE,
@@ -1329,7 +1382,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  typedef struct {
  	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
-@@ -9561,7 +9770,7 @@
+@@ -9561,7 +9777,7 @@
  #if CONFIG_VIBRATE
  	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
  #endif
@@ -1338,7 +1391,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_MDC1200
  	LIST(TRN(SET_LABEL_ROGER_BEEP, "FM roger beep"), "transmit end tone MDC Motorola",
  	     UI_SET_ROGER_BEEP, v_fm_roger, n_fm_roger),
-@@ -9580,11 +9789,6 @@
+@@ -9580,11 +9796,6 @@
  	NUMBER(TRN(SET_DIGITAL_TREBLE, "Digital RX treble"), "speaker high frequencies", UI_SET_DIGITAL_TREBLE, -12, 12, 3, " dB"),
  #endif
  };
@@ -1350,7 +1403,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const int16_t v_led_mode[] = { RADIO_LED_NORMAL,
  #if CONFIG_SCAN
  	RADIO_LED_SCAN_AMBER,
-@@ -9596,6 +9800,16 @@
+@@ -9596,6 +9807,16 @@
  #endif
  	TRN(VALUE_OFF, "Off") };
  
@@ -1367,7 +1420,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
  	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
-@@ -9616,6 +9830,18 @@
+@@ -9616,6 +9837,18 @@
  		v_style, n_style),
  	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
  #endif
@@ -1386,7 +1439,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
  	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
  	     v_led_blink, n_led_blink),
-@@ -9848,6 +10074,10 @@
+@@ -9848,6 +10081,10 @@
  #if CONFIG_CRASH_SCREEN
  	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
  #endif
@@ -1397,7 +1450,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_RX_EXT
  	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
  #endif
-@@ -10425,6 +10655,9 @@
+@@ -10425,6 +10662,9 @@
  #endif
  		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
  		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
@@ -1407,7 +1460,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
  #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
  		case SA_DSTAR_MESSAGE:
-@@ -11261,6 +11494,9 @@
+@@ -11261,6 +11501,9 @@
  	[SCR_NEARBY_REPEATERS] = &nearby_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -1417,7 +1470,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_POSITION
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
-@@ -11287,6 +11523,7 @@
+@@ -11287,6 +11530,7 @@
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -1580,6 +1633,19 @@ diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
  | Status LEDs | Default, Scan amber, Off | Default | Gives an amber blink while a zone or VFO scan is searching, or turns the indicators off | Works |
  | Hint row | On, Off | On | The bottom line with key hints | Works |
  | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
+diff --git a/hal/board.h b/hal/board.h
+--- a/hal/board.h
++++ b/hal/board.h
+@@ -85,6 +85,9 @@
+ 	uint8_t power_band_count;
+ 	uint8_t power_default;
+ 	const hal_display_t *display;
++	// Optional: the RF chip's set-up as start-up found it, as About shows it next to the model ("FD6818 set-up A").
++	// For a model that ships with more than one RF section; NULL where it has one
++	const char *(*rf_section)(void);
+ 	const hal_input_t *input;
+ 	const keymap_entry_t *keymap;
+ 	uint8_t keymap_len;
 diff --git a/tests/host/Makefile b/tests/host/Makefile
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
@@ -1646,7 +1712,7 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasDbTest.c	2026-12-08 21:01:15.006721000 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-08 21:09:35.050256479 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2017,7 +2083,7 @@ new file mode 100644
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasTest.c	2026-12-08 21:01:15.006829970 +0800
++++ b/tests/host/aliasTest.c	2026-12-08 21:09:35.050358967 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2287,7 +2353,7 @@ diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/sim/kvwalk.h	2026-12-08 21:01:15.010574774 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-08 21:09:35.054356807 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2356,7 +2422,17 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  
  
  static radio_view_t view;
-@@ -2881,8 +2892,8 @@
+@@ -2164,6 +2175,9 @@
+ // P25 on this radio (UI_FEAT_P25: the VFO's mode tile offers it) only with the "p25" token; NXDN with "nxdn"
+ static bool p25_radio;
+ static bool nxdn_radio;
++// The RF section (board_t.rf_section, About): the "rf" token, a radio that found one at start-up
++static const char *sim_rf_section(void) { return "FD6818 set-up B"; }
++
+ // Hardware options (Settings > Advanced > Hardware, hal_hwopt.h) only with the "hwopt" token: a revision that starts
+ // unset and a plain option
+ static int8_t hwopt_val[2];
+@@ -2881,8 +2895,8 @@
  }
  bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
  {
@@ -2366,7 +2442,35 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  	strncpy(sim_rec.last_text, text, sizeof sim_rec.last_text - 1);
  	sim_rec.tx_id = dst;
  	return true;
-@@ -3434,6 +3445,7 @@
+@@ -3098,6 +3112,7 @@
+ 	full_contacts = 0;
+ 	full_channels = false;
+ 	layout_reset();
++	board.rf_section = NULL;	// the "rf" token: a radio with more than one RF section
+ 	board.keymap = maps[map].m;
+ 	board.keymap_len = maps[map].n;
+ 	board.side_keys = maps[map].side;
+@@ -3402,6 +3417,19 @@
+ 	return s.screen;
+ }
+ 
++// A showsraw= pattern in a drawn text, character for character at its start ("146.5__" is the field just typed, not
++// somewhere inside it). "_" is a space, counted exactly, so a run of spaces can be told from one
++static bool shows_match(const char *text, const char *pat)
++{
++	while (*pat != '\0') {
++		if (*text != (*pat == '_' ? ' ' : *pat))
++			return false;
++		text++;
++		pat++;
++	}
++	return true;
++}
++
+ static bool check(const char *kv, char *err, size_t len)
+ {
+ 	char key[32], want[64], got[64];
+@@ -3434,6 +3462,7 @@
  	else if (strcmp(key, "vfoaes") == 0) snprintf(got, sizeof got, "%ld", (long)ui_vfo_aes_id(&view));
  	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
  	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
@@ -2374,7 +2478,34 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
  	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
  	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
-@@ -4599,9 +4611,12 @@
+@@ -3537,9 +3566,14 @@
+ 	else if (strcmp(key, "vibes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.vibes);
+ 	else if (strcmp(key, "vibe") == 0) snprintf(got, sizeof got, "%u", sim_rec.last_vibe);	// ui_vibe_t
+ 	else if (strcmp(key, "shows") == 0 || strcmp(key, "showsraw") == 0) {	// drawn text contains the value
++		// showsraw: "_" is a space, counted exactly; shows: any run of spaces matches
++
+ 		got[0] = 0;
+ 		for (int i = 0; i < live_n; i++) {
+-			if (strstr(live[i].s, want) != NULL) {
++			bool hit = (strcmp(key, "showsraw") == 0) ? shows_match(live[i].s, want) :
++				strstr(live[i].s, want) != NULL;
++
++			if (hit) {
+ 				snprintf(got, sizeof got, "%s", want);
+ 				break;
+ 			}
+@@ -4535,6 +4569,10 @@
+ 		sim_no_aes128 = true;
+ 		return true;
+ 	}
++	if (strcmp(t, "rf") == 0) {		// the radio found an RF section at start-up ("rf:B", About's line)
++		board.rf_section = sim_rf_section;
++		return true;
++	}
+ 	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
+ 		board.hwopts = sim_hwopts;
+ 		board.hwopt_count = 2;
+@@ -4599,9 +4637,12 @@
  		advance(100);
  		return true;
  	}
@@ -2419,7 +2550,38 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #if CONFIG_LANG_ES
  	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
  	  "sent=1 text=En_camino", 7, false },
-@@ -1259,9 +1263,11 @@
+@@ -539,9 +543,9 @@
+ 	{ "11 dual watch: # sets B VFO frequency", "quick 7 ctx 1 vfokey tune:a expect:sel=B expect:screen=home expect:bvfo=1", "1 4 6 5 5 0 0 expect:entry=1465500 ctx wait:1000",
+ 	  "dual=1 sel=B bvfo=1 bfreq=146550000 screen=home entry=none", 8, false },
+ 	{ "11 dual watch: B VFO shows typed frequency", "quick 7 ctx 1 vfokey tune:a", "1 4 6 5",
+-	  "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
++	  "dual=1 sel=B entry=1465 shows=146.5", 4, false },
+ 	{ "11 dual watch: B VFO shows a deleted digit", "quick 7 ctx 1 vfokey tune:a", "1 4 6 5 back",
+-	  "dual=1 sel=B entry=146 showsraw=146.___", 5, false },
++	  "dual=1 sel=B entry=146 shows=146.", 5, false },
+ #if CONFIG_YSF
+ 	{ "YSF caller on Large text Home", "ok 7 2 down down down down down ok long:back dlmode:ysf ysfrx:K1ABC", "",
+ 	  "screen=home shows=K1ABC", 0, false },
+@@ -575,7 +579,7 @@
+ #endif
+ #endif
+ 	{ "11 dual watch: Large text shows typed B VFO frequency", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey",
+-	  "1 4 6 5", "dual=1 sel=B entry=1465 showsraw=146.5__", 4, false },
++	  "1 4 6 5", "dual=1 sel=B entry=1465 shows=146.5", 4, false },
+ 	// Up / Down with nothing to step to says why
+ 	{ "11 dual watch: one channel in the zone", "zonesize:1,1 quick 7 ctx 1 zone+", "up",
+ 	  "dual=1 sel=B toast=Only_one_channel", 1, false },
+@@ -1025,6 +1029,9 @@
+ 	// back and with none typed leaves it; 0 is refused
+ 	{ "S DMR ID opens", "", "ok 7 0 ok", "screen=dmr-id shows=DMR_ID", 4, false },
+ 	{ "S About from My radio", "", "ok 7 0 down ok", "screen=about shows=Build:", 5, false },
++	// A radio that ships with two RF sections names the one start-up found, on the Radio line
++	{ "S About names the RF section found", "rf", "ok 7 0 down ok", "screen=about shows=set-up_B", 5, false },
++	{ "S About leaves the RF section out with one", "", "ok 7 0 down ok", "screen=about hides=FD6818", 5, false },
+ 	{ "S DMR ID typed and saved", "ok 7 0 ok", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
+ 	{ "S DMR ID: BACK takes a digit back", "ok 7 0 ok", "3 1 back ok", "set76=3 toast=DMR_ID_saved", 4, false },
+ 	{ "S DMR ID: BACK with none typed leaves it", "ok 7 0 ok 9 9 9 9 9 9 9 ok", "3 1 back back back",
+@@ -1259,9 +1266,11 @@
  	  "aprs_region=6 aprs_freq=144950000 shows=144.95", 7, false },
  	{ "A cancel custom frequency", "ok 6 " SIM_TOOLS_APRS " down down long:ok", "1 4 4 back",
  	  "screen=aprs aprs_region=0 aprs_freq=0", 4, false },
@@ -2434,7 +2596,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A regions with a custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3", "3", "aprs_region=6", 1, false },
  	{ "A Brazil after a configured custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "3",
  	  "aprs_region=7 shows=Brazil shows=145.57", 1, false },
-@@ -1320,8 +1326,15 @@
+@@ -1320,8 +1329,15 @@
  	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
  	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
@@ -2452,7 +2614,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
  	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
  	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
-@@ -1523,6 +1536,10 @@
+@@ -1523,6 +1539,10 @@
  static const flow_t flows_clock[] = {
  	{ "The clock can be 12-hour", "clock:15:07,12h", "wait:1200", "screen=home shows=3:07", 0, false },
  	{ "Home shows the clock where the battery was", "clock:12:34", "wait:1200", "screen=home shows=12:34", 0, false },
@@ -2463,7 +2625,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  };
  
  // A chip that holds no time leaves the strip without a clock
-@@ -1676,8 +1693,8 @@
+@@ -1676,8 +1696,8 @@
  	// P25 and NXDN have digital monitor too (every NAC or RAN, every call): the same key, toast, chip and quick tile
  	{ "K monitor key on P25: digital monitor", "p25 dlmode:p25", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
  	// (on a small panel the toast covers the chips for a moment)
@@ -2474,7 +2636,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	  false },
  	{ "K P25 monitor shows received NAC and TG", "p25 dlmode:p25 mon wait:4000",
  	  "p25rx:3101234,3100,e", "shows=NAC_2A7_TG_3100", 0, false },
-@@ -1686,7 +1703,7 @@
+@@ -1686,7 +1706,7 @@
  #endif
  #if CONFIG_NXDN
  	{ "K monitor key on NXDN: digital monitor", "nxdn dlmode:nxdn", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
@@ -2483,7 +2645,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "K NXDN monitor shows a stored talkgroup name and the RAN",
  	  "nxdn dlmode:nxdn mon wait:4000", "nxdnrx:22,3100 airdst:Dispatch",
  	  "shows=RAN_22_TG_Dispatch", 0, false },
-@@ -2151,11 +2168,11 @@
+@@ -2151,11 +2171,11 @@
  #endif
  #if CONFIG_YSF
  		{ "YSF V/D1", "dlmode:ysf ysfdt:0 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_V/D-1",
@@ -2498,7 +2660,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #endif
  	};
  	char err[300], buf[200];
-@@ -2798,10 +2815,10 @@
+@@ -2798,10 +2818,10 @@
                  } else printf("# PASS Classic menu return %s %s %s\n", sizes[g], modes[m].mode, paths[nav]);
              }
              if (m == 0) {
