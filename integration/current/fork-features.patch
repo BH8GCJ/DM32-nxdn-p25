@@ -65,15 +65,44 @@ diff --git a/config/features.mk b/config/features.mk
  # ETSI GPS Info in the embedded LC (FLCO 8): the caller's position decoded and shown, ours sent from the position
  # service (core/position) when Settings > Location > Position in DMR calls is on (needs DMR)
  CONFIG_DMR_GPS ?= $(CONFIG_DMR)
-@@ -376,7 +379,7 @@
+@@ -188,12 +191,17 @@
+ # Off by default: about 16 KB of glyphs and 12 KB of text. Each radio with another display font needs its glyphs checked
+ # against that font's height (docs/dev/translating.md)
+ CONFIG_LANG_ZH ?= n
++# Traditional Chinese on the radio (core/ui/lang/zh_tw.po): the same 16x16 face from the font's Traditional face, its
++# own glyph table, and Zhuyin (bopomofo) text entry instead of pinyin. A separate build, not a second entry in the
++# language list: the two glyph tables do not fit in one image. Never on with CONFIG_LANG_ZH
++CONFIG_LANG_ZH_TW ?= n
+ # the language the radio starts in, until the user picks one in Settings > Display > Language: one switch per language,
+ # at most one on (with more, the first listed wins), off = English. Needs that language's switch. No flash cost
+ CONFIG_LANG_DEFAULT_ES ?= n
+ CONFIG_LANG_DEFAULT_IT ?= n
+ CONFIG_LANG_DEFAULT_FR ?= n
+ CONFIG_LANG_DEFAULT_ZH ?= n
++CONFIG_LANG_DEFAULT_ZH_TW ?= n
+ # color screen settings: theme, highlight color, filled status bar (off: the dark theme only; for radios whose only
+ # screen is monochrome)
+ CONFIG_UI_COLOR ?= y
+@@ -376,8 +384,8 @@
  CONFIG_GPS_UTM ?= $(CONFIG_GPS_SKY)
  
  
 -FEATURES := USB_SERIAL_REQUEST FM SUBTONE TONE_SCAN DMR DMR_CRC_DIAG DMR_PRIVACY DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_REPLAY DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
 +FEATURES := USB_SERIAL_REQUEST FM SUBTONE TONE_SCAN DMR DMR_CRC_DIAG DMR_PRIVACY DMR_TALKER_ALIAS DMR_ALIAS_DB DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_REPLAY DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
- 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
++	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH LANG_ZH_TW LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH LANG_DEFAULT_ZH_TW UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
  	RX_EXT RX_EXT_ON AIR_AES VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG FAULT_TRACE AM_RX BCAST_FM SPLASH_IMAGE APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_DES NXDN NXDN_SCRAMBLER YSF M17 DSTAR AIR_RAW UI_KAWAII MDC1200
  
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+@@ -452,6 +460,8 @@
+ $(if $(and $(call feature_on,LANG_DEFAULT_IT),$(if $(call feature_on,LANG_IT),,x)),$(error CONFIG_LANG_DEFAULT_IT=y needs CONFIG_LANG_IT=y))
+ $(if $(and $(call feature_on,LANG_DEFAULT_FR),$(if $(call feature_on,LANG_FR),,x)),$(error CONFIG_LANG_DEFAULT_FR=y needs CONFIG_LANG_FR=y))
+ $(if $(and $(call feature_on,LANG_DEFAULT_ZH),$(if $(call feature_on,LANG_ZH),,x)),$(error CONFIG_LANG_DEFAULT_ZH=y needs CONFIG_LANG_ZH=y))
++$(if $(and $(call feature_on,LANG_DEFAULT_ZH_TW),$(if $(call feature_on,LANG_ZH_TW),,x)),$(error CONFIG_LANG_DEFAULT_ZH_TW=y needs CONFIG_LANG_ZH_TW=y))
++$(if $(and $(call feature_on,LANG_ZH),$(call feature_on,LANG_ZH_TW)),$(error CONFIG_LANG_ZH and CONFIG_LANG_ZH_TW are separate builds: their glyph tables do not share an image))
+ $(foreach f,SFR_DUALPATH_RX SFR_CWID,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,SFR),,x)),$(error CONFIG_$(f)=y needs CONFIG_SFR=y)))
+ $(foreach f,DMR_TRUNK_TX,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR_TRUNK),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR_TRUNK=y)))
+ $(foreach f,DMR_TRUNK_SUPL DMR_TRUNK_GW,$(if $(and $(call feature_on,$(f)),$(if $(call feature_on,DMR_TRUNK_TX),,x)),$(error CONFIG_$(f)=y needs CONFIG_DMR_TRUNK_TX=y)))
 diff --git a/core/app/app.c b/core/app/app.c
 --- a/core/app/app.c
 +++ b/core/app/app.c
@@ -121,6 +150,38 @@ diff --git a/core/config.h b/core/config.h
 +#endif
  #ifndef CONFIG_DMR_GPS
  #define CONFIG_DMR_GPS			CONFIG_DMR
+ #endif
+@@ -204,11 +208,19 @@
+ #ifndef CONFIG_LANG_FR
+ #define CONFIG_LANG_FR			0
+ #endif
+-// Chinese brings its own 16x16 glyphs (core/ui/cjk_font_data.c) and UTF-8 text the text layer decodes (core/ui/gfx.c)
++// Chinese brings its own 16x16 glyphs (core/ui/cjk_font_data.c) and UTF-8 text the text layer decodes (core/ui/gfx.c):
++// Simplified (zh.po) or Traditional (zh_tw.po) -- each its own glyph table from its own face of the same font, so the
++// two are separate builds rather than two entries in one list
+ #ifndef CONFIG_LANG_ZH
+ #define CONFIG_LANG_ZH			0
+ #endif
+-#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_ZH)
++#ifndef CONFIG_LANG_ZH_TW
++#define CONFIG_LANG_ZH_TW		0
++#endif
++// A Chinese build: the glyph table, the text entry that composes characters, and the 16 px line. Guard these by this,
++// not by one of the two switches, so neither language needs its own copy of the machinery
++#define CONFIG_LANG_CJK			(CONFIG_LANG_ZH || CONFIG_LANG_ZH_TW)
++#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_CJK)
+ // The language the radio starts in until the user picks one (CONFIG_LANG_DEFAULT_<CODE>, needs its CONFIG_LANG_<CODE>):
+ // all 0 = English
+ #ifndef CONFIG_LANG_DEFAULT_ES
+@@ -223,6 +235,9 @@
+ #ifndef CONFIG_LANG_DEFAULT_ZH
+ #define CONFIG_LANG_DEFAULT_ZH		0
+ #endif
++#ifndef CONFIG_LANG_DEFAULT_ZH_TW
++#define CONFIG_LANG_DEFAULT_ZH_TW	0
++#endif
+ #ifndef CONFIG_UI_COLOR
+ #define CONFIG_UI_COLOR			1
  #endif
 diff --git a/core/dmr/call/dmr_lc.c b/core/dmr/call/dmr_lc.c
 --- a/core/dmr/call/dmr_lc.c
@@ -183,7 +244,7 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.c	2026-12-08 21:09:35.041896731 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-09 01:07:33.901530385 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -466,7 +527,7 @@ new file mode 100644
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.h	2026-12-08 21:09:35.042080225 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-09 01:07:33.901633290 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -562,6 +623,19 @@ diff --git a/core/radio/radio.h b/core/radio/radio.h
  	uint8_t led_brightness;	// percent of their on brightness, 0 = the full one of a record from before the setting
  } radio_settings_t;
  
+diff --git a/core/radio/radio_bcast.h b/core/radio/radio_bcast.h
+--- a/core/radio/radio_bcast.h
++++ b/core/radio/radio_bcast.h
+@@ -21,6 +21,9 @@
+ #define RADIO_BCAST_SQL_REF	97
+ // dBm from the receiver's units for the signal meter: 0 dBuV across 50 ohms is -107 dBm
+ #define RADIO_BCAST_DBUV_DBM	(-107)
++// The strongest reading the meter shows (S9+60): the receiver's units run past the dBuV window, and a reading of
++// 0 dBm or above would reach the meter as "no reading" (S0) on the strongest stations
++#define RADIO_BCAST_MAX_DBM	(-33)
+ // The receiver's volume while it plays when the radio has no volume of its own to follow (an analog knob after the
+ // amplifier): near the top of hal_bcast.h's scale, leaving the knob the control
+ #define RADIO_BCAST_VOLUME_FIXED	12
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
@@ -612,7 +686,21 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  	timed = timed || (sm->blink_busy && now - sm->blink_hold_ms < RADIO_LED_BLINK_HOLD_MS);
  	sm->led_breathe = breathe;
  	sm->led_timed = timed;
-@@ -2046,6 +2051,50 @@
+@@ -1040,7 +1045,12 @@
+ 		   bs.khz == radio_bcast_khz(sm->view.ch.rx_hz);
+ 	uint8_t rssi = got ? bs.rssi : 0;
+ 	sm->view.bcast_khz = got ? bs.khz : 0;
+-	st->rssi_dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
++	// No reading is 0, which the meter shows as S0; and the receiver's units run past the dBuV window, so a station
++	// loud enough to come out at 0 dBm or above is held at the top of the scale rather than read as no reading
++	int16_t dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
++	if (dbm > RADIO_BCAST_MAX_DBM)
++		dbm = RADIO_BCAST_MAX_DBM;
++	st->rssi_dbm = got ? dbm : 0;
+ 	st->noise = radio_bcast_noise(rssi);
+ 	st->carrier = false;
+ 	st->tone_ok = true;
+@@ -2046,6 +2056,50 @@
  	memset(out + n, 0, len - n);
  }
  
@@ -663,7 +751,7 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  static const char *find_name_text(radio_sm_t *sm, uint32_t id, bool group)
  {
  	if (id == 0)
-@@ -2067,6 +2116,14 @@
+@@ -2067,6 +2121,14 @@
  	if (codeplug_contact_find(id, group, &c)) {
  		copy_name_sized(n->name, sizeof n->name, c.name);
  	} else if (!group && !dmr_iddb_lookup(id, n->name, sizeof n->name)) {
@@ -678,7 +766,7 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  		n->name[0] = '\0';
  	}
  	return n->name;
-@@ -2843,6 +2900,26 @@
+@@ -2843,6 +2905,26 @@
  	const dmr_call_view_t *cv = dmr_call_view();
  	bool tx = dmr_tx_phase(cv->phase);
  
@@ -705,7 +793,7 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  	if (cv->wake_sent != sm->wake_seen) {
  		sm->wake_seen = cv->wake_sent;
  		sm->wake_led = true;	// a wake-up burst just went out: one blink
-@@ -9126,7 +9203,7 @@
+@@ -9126,7 +9208,7 @@
  		s->bcast_step = (uint8_t)(st->rs_bcast_step - 1u);
  		clamp_settings(s);
  	}
@@ -714,7 +802,7 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  	if (st->rs_led_mode == RADIO_LED_BLINK_OLD) {
  		s->led_mode = RADIO_LED_NORMAL;
  		s->led_blink = RADIO_LED_BLINK_FLASH;
-@@ -9134,6 +9211,9 @@
+@@ -9134,6 +9216,9 @@
  		s->led_mode = st->rs_led_mode <= RADIO_LED_OFF ? st->rs_led_mode : RADIO_LED_NORMAL;
  		s->led_blink = st->rs_led_blink <= RADIO_LED_BLINK_BREATHE ? st->rs_led_blink : RADIO_LED_BLINK_OFF;
  	}
@@ -724,7 +812,7 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  	s->scan_lo_hz = st->rs_scan_lo_hz;
  	s->scan_hi_hz = st->rs_scan_hi_hz;
  	s->permit_style = st->rs_permit_style <= RADIO_PERMIT_TRIPLE ? st->rs_permit_style : RADIO_PERMIT_DEFAULT;
-@@ -12719,6 +12799,9 @@
+@@ -12719,6 +12804,9 @@
  	if (codeplug_kv_serial() != kv_seen) {
  		kv_load(sm, now_ms);	// a key written (menu, debug link): its value only, without a codeplug reload
  	}
@@ -796,6 +884,228 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
  // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field
  // allows 16 pages (3776 bytes)
  #define SETTINGS_HOME_NO_ZONE		0x01u
+diff --git a/core/ui/cjk_font.c b/core/ui/cjk_font.c
+--- a/core/ui/cjk_font.c
++++ b/core/ui/cjk_font.c
+@@ -7,7 +7,7 @@
+ #include <stddef.h>
+ #include "cjk_font.h"
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 
+ extern const uint16_t cjk_font_cp[];	// core/ui/cjk_font_data.c, built by tools/cjkfont.py
+ extern const uint8_t cjk_font_len[];	// packed bytes of each glyph
+diff --git a/core/ui/cjk_font.h b/core/ui/cjk_font.h
+--- a/core/ui/cjk_font.h
++++ b/core/ui/cjk_font.h
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// The CJK face (CONFIG_LANG_ZH): a 16x16 glyph for every character core/ui/lang/zh.po and the channel-name list use,
++// The CJK face (CONFIG_LANG_CJK): a 16x16 glyph for every character core/ui/lang/zh.po and the channel-name list use,
+ // which tools/cjkfont.py rasterizes from an outline font into cjk_font_data.c. The Latin fonts have no glyph for
+ // Chinese, so text is UTF-8 and the text layer (gfx.c) looks each character up here. The cell is 16 pixels square,
+ // the height of the 8x16 font, so a line with Chinese keeps that height (docs/spec/ui.md 2.5).
+@@ -17,7 +17,7 @@
+ #define CJK_FONT_ROW_BYTES	(CJK_FONT_W * CJK_FONT_BPP / 8)
+ #define CJK_FONT_BYTES		(CJK_FONT_H * CJK_FONT_ROW_BYTES)
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ // The glyph of a code point, rebuilt into out (CJK_FONT_BYTES: CJK_FONT_H rows of CJK_FONT_ROW_BYTES, two bits a
+ // pixel, the left pixel in the top bits). False when the face has none (the text layer draws a box)
+ bool cjk_font_glyph(uint32_t cp, uint8_t *out);
+diff --git a/core/ui/cjk_font_data.c b/core/ui/cjk_font_data.c
+--- a/core/ui/cjk_font_data.c
++++ b/core/ui/cjk_font_data.c
+@@ -106,7 +106,7 @@
+ 
+ #include "cjk_font.h"
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ const uint16_t cjk_font_cp[] = {
+ 	0x201C, 	0x201D, 	0x2191, 	0x2193, 	0x3001, 	0x3002, 	0x4E00, 	0x4E01,
+ 	0x4E03, 	0x4E07, 	0x4E08, 	0x4E09, 	0x4E0A, 	0x4E0B, 	0x4E0D, 	0x4E0E,
+diff --git a/core/ui/fmt.c b/core/ui/fmt.c
+--- a/core/ui/fmt.c
++++ b/core/ui/fmt.c
+@@ -30,7 +30,7 @@
+ 
+ void sb_str(sbuf_t *b, const char *s)
+ {
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	// A CJK catalog's text is UTF-8 (tools/i18n.py): when the buffer has no room for a whole character, drop it whole
+ 	// rather than leave half of it for the text layer to draw as a box
+ 	while (*s) {
+diff --git a/core/ui/fonts.c b/core/ui/fonts.c
+--- a/core/ui/fonts.c
++++ b/core/ui/fonts.c
+@@ -3,7 +3,7 @@
+ // The UI's fonts. The bitmaps are Spleen 2.1.0 by Frederic Cambus (BSD-2-Clause, see core/ui/fonts/spleen_*.inc and
+ // LICENSES/BSD-2-Clause.txt). CONFIG_FONT_AA replaces the sizes from 6x12 up with JetBrains Mono Bold, anti-aliased,
+ // for color panels (font.h), and CONFIG_FONT_BIG adds its 9x18 (OFL-1.1, core/ui/fonts/jbmono_*.inc and
+-// LICENSES/OFL-1.1.txt). Both converted by tools/fontconv.py. CONFIG_LANG_ZH adds a 16x16 CJK face from Noto Sans
++// LICENSES/OFL-1.1.txt). Both converted by tools/fontconv.py. CONFIG_LANG_CJK adds a 16x16 CJK face from Noto Sans
+ // CJK SC 2.004 (OFL-1.1, core/ui/cjk_font_data.c and LICENSES/OFL-1.1.txt), which tools/cjkfont.py builds from the
+ // catalogs themselves.
+ #include "font.h"
+diff --git a/core/ui/gfx.c b/core/ui/gfx.c
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -489,7 +489,7 @@
+ 	return n;
+ }
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ #define ALT_TEXT_MAX	160	// a CJK alternative takes 3 bytes a character, so the 96 a Latin-1 catalog needs are not enough
+ #else
+ #define ALT_TEXT_MAX	96
+@@ -500,7 +500,7 @@
+ 	return alt_expand(s, level, out, cap, more);
+ }
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ // A CJK catalog's text is UTF-8 (tools/i18n.py), so the text layer steps a character at a time. Only a three-byte
+ // sequence is UTF-8: a Chinese catalog has nothing below U+0800, so every other byte is one character the Latin font
+ // draws (ASCII, one of font.h's glyphs, or a Latin-1 letter: a channel name, a received message and the Spanish and
+@@ -555,7 +555,7 @@
+ 	const char *s0 = s;
+ 	int x0 = x;
+ #endif
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	while (*s) {
+ 		int seq;
+ 		uint32_t cp = gfx_utf8_next(s, &seq);
+@@ -696,7 +696,7 @@
+ 
+ int gfx_text_width(const font_t *f, const char *s)
+ {
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	char first[ALT_TEXT_MAX];
+ 	if (strchr(s, TEXT_ALT_OPEN[0])) {
+ 		bool more;
+@@ -737,7 +737,7 @@
+ 	out[fit] = 0;
+ }
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ // True when the text holds a character only the CJK face can draw
+ static bool has_wide(const char *s)
+ {
+@@ -852,7 +852,7 @@
+ 			alt_expand(src, level, alt, sizeof alt, &next);
+ 			more = next;
+ 			// It has to fit the space and the buffer: out_len - 1 bytes, whatever their width
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 			if (text_w(f, alt) <= max_w && strlen(alt) <= out_len - 1)
+ #else
+ 			if ((int)strlen(alt) * f->w <= max_w && strlen(alt) <= out_len - 1)
+@@ -861,7 +861,7 @@
+ 		}
+ 		s = alt;
+ 	}
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	// A line with Chinese is cut at the end; a line of Latin keeps the middle cut every other language has
+ 	if (has_wide(s))
+ 		fit_cjk(f, s, max_w, out, out_len);
+diff --git a/core/ui/gfx.h b/core/ui/gfx.h
+--- a/core/ui/gfx.h
++++ b/core/ui/gfx.h
+@@ -86,7 +86,7 @@
+ size_t gfx_text_alt(const char *s, int level, char *out, size_t cap, bool *more);
+ // Copy s into out, shortened from the middle with an ellipsis so it is at most max_w pixels wide
+ void gfx_text_fit(const font_t *f, const char *s, int max_w, char *out, size_t out_len);
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ // A CJK catalog's text is UTF-8 (tools/i18n.py): the code point at s and its length in bytes. Only a three-byte
+ // sequence is UTF-8; any other byte is a character of its own (ASCII, one of font.h's glyphs, or a Latin-1 letter a
+ // name, a message or another catalog carries), so Latin text keeps working in a build with the CJK face. gfx.c decodes
+diff --git a/core/ui/i18n.c b/core/ui/i18n.c
+--- a/core/ui/i18n.c
++++ b/core/ui/i18n.c
+@@ -76,7 +76,11 @@
+ {
+ 	if (i >= LANG_KNOWN)
+ 		return 0;
+-	return (int32_t)((uint8_t)langs[i].code[0] << 8 | (uint8_t)langs[i].code[1]);
++	const char *c = langs[i].code;
++	// A two-letter code alone would collide with a longer one that starts the same way (zh, zh_tw): the longer one
++	// takes its last letter instead, so every language keeps a value no other one can share
++	uint8_t second = (uint8_t)(c[2] != '\0' ? c[3] : c[1]);
++	return (int32_t)((uint8_t)c[0] << 8 | second);
+ }
+ 
+ uint8_t lang_find(int32_t value)
+@@ -88,3 +92,7 @@
+ 			return i;
+ 	return LANG_ENGLISH;
+ }
++
++// The language this image starts in, and what a stored one it was not built with falls back to (never English in a
++// build that has a catalog of its own)
++uint8_t lang_default(void) { return LANG_DEFAULT; }
+diff --git a/core/ui/i18n.h b/core/ui/i18n.h
+--- a/core/ui/i18n.h
++++ b/core/ui/i18n.h
+@@ -54,10 +54,13 @@
+ // The language in use; lang_set takes only a built one (false otherwise)
+ uint8_t lang_current(void);
+ bool lang_set(uint8_t i);
+-// A language as the settings store keeps it: its two code letters ('e' << 8 | 's'; English 'e' << 8 | 'n'). lang_find
+-// returns the index of a stored value: for 0 (never picked) the build's default (CONFIG_LANG_DEFAULT_<CODE>, else
+-// English), for a language not in the list English
++// A language as the settings store keeps it: two code letters, the last one for a code longer than two so that no two
++// share a value ('e' << 8 | 's'; English 'e' << 8 | 'n'; zh_tw 'z' << 8 | 't'). lang_find returns the index of a
++// stored value: for 0 (never picked) the build's default (CONFIG_LANG_DEFAULT_<CODE>, else English), for a language
++// not in the list English. A language the image was not built with is found but lang_set refuses it: callers then
++// fall back to lang_default()
+ int32_t lang_value(uint8_t i);
+ uint8_t lang_find(int32_t value);
++uint8_t lang_default(void);
+ 
+ #endif
+diff --git a/core/ui/pinyin_data.c b/core/ui/pinyin_data.c
+--- a/core/ui/pinyin_data.c
++++ b/core/ui/pinyin_data.c
+@@ -5,7 +5,7 @@
+ // 398 syllables, 3565 characters (core/ui/pinyin_data.h)
+ #include "config.h"
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ #include "pinyin_data.h"
+ 
+ const uint16_t pinyin_syllable_count = 398u;
+@@ -787,4 +787,4 @@
+ 	0x918B,
+ };
+ 
+-#endif	// CONFIG_LANG_ZH
++#endif	// CONFIG_LANG_CJK
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2803,8 +2803,8 @@
+ 		break;
+ 	case UI_SET_LANGUAGE:
+ 		if (!lang_set(lang_find(v)))
+-			lang_set(LANG_ENGLISH);	// a language this image was built without
+-#if CONFIG_LANG_ZH
++			lang_set(lang_default());	// a language this image was built without
++#if CONFIG_LANG_CJK
+ 		ui_layout_init();		// a line of Chinese needs the 16 px font (ui_screens.c)
+ #endif
+ 		break;
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
@@ -847,7 +1157,7 @@ diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -29,6 +29,9 @@
+@@ -29,10 +29,16 @@
  #if CONFIG_P25
  #include "p25/p25_codeplug.h"
  #endif
@@ -856,8 +1166,16 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +#endif
  #include "dmr/dmrDataService.h"
  #include "config.h"
- #if CONFIG_LANG_ZH
-@@ -439,6 +442,13 @@
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ #include "pinyin_data.h"
++#if CONFIG_LANG_ZH_TW
++#include "zhuyin_data.h"
++#endif
+ #endif
+ #include "hal_time.h"
+ #include "radio/tones.h"
+@@ -439,6 +445,13 @@
  static char aprs_compose_to[AX25_CALL_LEN + 4];
  static uint8_t aprs_message_flags;
  static bool aprs_composing;
@@ -871,7 +1189,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_APRS_AFSK
  static void ui_text_open_to(char *target, uint8_t max);
  #endif
-@@ -446,6 +456,9 @@
+@@ -446,6 +459,9 @@
  static void ui_text_open_message(bool aprs);
  #endif
  static bool compose_aprs(void) { return aprs_composing; }
@@ -881,7 +1199,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  void ui_aprs_compose(const char *call)
  {
-@@ -453,41 +466,82 @@
+@@ -453,41 +469,82 @@
  	ui_push(SCR_COMPOSE, 1);
  }
  
@@ -980,7 +1298,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	if (aprs) {
  		str_copy(name, sizeof name, aprs_to);
  		if (text != message_buffer)
-@@ -499,14 +553,21 @@
+@@ -499,14 +556,21 @@
  				*p = '?';
  		}
  		text = message_buffer;
@@ -1005,7 +1323,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	sbuf_t b;
  	sb_init(&b, msg, sizeof msg);
  	sb_str(&b, TR(TOAST_SENDING_TO, "Sending to "));
-@@ -518,35 +579,54 @@
+@@ -518,35 +582,54 @@
  static void compose_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -1073,7 +1391,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	return t;
  }
  
-@@ -556,6 +636,8 @@
+@@ -556,6 +639,8 @@
  	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
  	aprs_compose_to[0] = 0;
  	aprs_message_flags = APRS_MSG_ACK;
@@ -1082,7 +1400,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  }
  
  static const ui_scr_def_t compose_screen = {
-@@ -779,19 +861,55 @@
+@@ -779,19 +864,55 @@
  _Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
  	       "an inbox index must stay under the arg's flag bits");
  
@@ -1143,7 +1461,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  }
  
  // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
-@@ -825,10 +943,10 @@
+@@ -825,10 +946,10 @@
  
  static void msgs_item(uint16_t i, ui_item_t *it)
  {
@@ -1158,7 +1476,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		return;
  	}
  	bool aprs;
-@@ -872,9 +990,13 @@
+@@ -872,9 +993,13 @@
  static void msgs_select(uint16_t i, bool hold)
  {
  	(void)hold;
@@ -1175,7 +1493,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		bool aprs;
  		uint16_t index;
  		if (msg_row(i, &aprs, &index))
-@@ -2235,6 +2357,7 @@
+@@ -2235,6 +2360,7 @@
  #define UI_KEY_TEXT (CONFIG_CHANNEL_EDIT && (CONFIG_AIR_AES || CONFIG_NXDN))
  #define UI_CHMAP (CONFIG_CHANNEL_EDIT && CONFIG_NXDN)
  #if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
@@ -1183,7 +1501,64 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  // ======================= Text entry: keypad letters (ui.md 2.1) =======================
  // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
  // c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
-@@ -2325,6 +2448,7 @@
+@@ -2259,7 +2385,7 @@
+ static int8_t text_key = -1;		// the key that typed the last character, -1 = none to cycle
+ static uint8_t text_idx;
+ static uint32_t text_ms;
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ enum { TEXT_UPPER, TEXT_DIGITS, TEXT_LOWER, TEXT_PINYIN, TEXT_MODES };	// the order # cycles through
+ #else
+ enum { TEXT_UPPER, TEXT_DIGITS, TEXT_LOWER, TEXT_MODES };
+@@ -2273,7 +2399,7 @@
+ 		return;
+ 	}
+ 	text_len--;
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	while (text_len > 0 && ((uint8_t)text_buf[text_len] & 0xC0u) == 0x80u) {
+ 		text_len--;
+ 	}
+@@ -2281,11 +2407,28 @@
+ 	text_buf[text_len] = 0;
+ }
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ // Pinyin input: what has been typed in letters and the characters it can be (the first rows of the screen, under
+ // the entry line). A candidate goes in as three UTF-8 bytes, so a name holds at most five characters
+ #define PY_MAX		12u	// longest syllable (zhuang, chuang) plus room to overtype
+ #define PY_CAND		24u	// candidates the list holds; the screen shows a few rows at a time
++// One symbol of a syllable: a pinyin letter, or the three UTF-8 bytes of a bopomofo character
++#if CONFIG_LANG_ZH_TW
++#define SYLL_UNIT	3u
++#define syll_candidates zhuyin_candidates
++#else
++#define SYLL_UNIT	1u
++#define syll_candidates pinyin_candidates
++#endif
++// What the digits type into the syllable: pinyin's letters, or the bopomofo a Taiwanese keypad puts on them
++static const char *const syll_keys[10] = {
++#if CONFIG_LANG_ZH_TW
++	"ㄱㄧㄨㄩ", "ㄅㄆㄇㄈ", "ㄉㄊㄋㄌ", "ㄍㄎㄏ", "ㄐㄑㄒ",
++	"ㄓㄔㄕㄖ", "ㄗㄘㄙ", "ㄚㄛㄜㄝ", "ㄞㄟㄠㄡ", "ㄢㄣㄤㄥㄦ"
++#else
++	"", "", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7", "TUV8", "WXYZ9"
++#endif
++};
+ static char py_buf[PY_MAX + 1u];
+ static uint8_t py_len;
+ static uint16_t py_cand[PY_CAND];
+@@ -2306,7 +2449,7 @@
+ 
+ static void py_refresh(void)
+ {
+-	py_ncand = pinyin_candidates(py_buf, py_len, py_cand, PY_CAND);
++	py_ncand = syll_candidates(py_buf, py_len, py_cand, PY_CAND);
+ 	if (py_sel >= py_ncand) {
+ 		py_sel = 0;
+ 	}
+@@ -2325,6 +2468,7 @@
  #if UI_CHMAP
  	TEXT_VOICE_CH, TEXT_RX_FREQ,
  #endif
@@ -1191,7 +1566,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	TEXT_PREFIXES };
  static uint8_t text_prefix;
  
-@@ -2343,7 +2467,8 @@
+@@ -2343,7 +2487,8 @@
  		(max < UI_NAME_EDIT_MAX ? max : UI_NAME_EDIT_MAX);
  #endif
  	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
@@ -1201,7 +1576,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if UI_KEY_TEXT
  	if (screen == SCR_KEY_TEXT) {
  		text_buf = target;	// up to 64 hex digits: longer than a name
-@@ -2359,15 +2484,21 @@
+@@ -2359,15 +2504,21 @@
  }
  
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
@@ -1226,7 +1601,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	text_open(message_buffer, aprs ? APRS_MSG_TEXT_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
  	text_done = message_text_kept;
  }
-@@ -2394,6 +2525,8 @@
+@@ -2394,6 +2545,8 @@
  static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
  #endif
  
@@ -1235,7 +1610,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static void text_enter(void)
  {
  	if (text_buf != text_target)
-@@ -2401,7 +2534,8 @@
+@@ -2401,12 +2554,13 @@
  	text_buf[text_max] = 0;
  	text_len = (uint8_t)strlen(text_buf);
  	text_key = -1;
@@ -1245,7 +1620,13 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if UI_KEY_TEXT
  	if (text_prefix == TEXT_KEY)
  		text_mode = TEXT_DIGITS;	// a key is mostly digits: # ABC for A-F
-@@ -2458,7 +2592,6 @@
+ #endif
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	py_clear();
+ #endif
+ }
+@@ -2458,7 +2612,6 @@
  	text_buf[text_len] = 0;
  }
  
@@ -1253,7 +1634,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static void text_draw(void)
  {
  	static const tr_id_t prefixes[TEXT_PREFIXES] = {
-@@ -2471,6 +2604,7 @@
+@@ -2471,15 +2624,20 @@
  		[TEXT_KEY] = TRN(LABEL_KEY, "Key"),
  		[TEXT_KEY_ID] = TRN(CHAN_LABEL_DMR_KEY, "Key ID"),
  #endif
@@ -1261,7 +1642,187 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if UI_CHMAP
  		[TEXT_VOICE_CH] = TRN(CHMAP_TEXT_NUMBER, "Voice ch no."),
  		[TEXT_RX_FREQ] = TRN(CHMAP_TEXT_FREQ, "RX freq, no point"),
-@@ -3022,6 +3156,13 @@
+ #endif
+ 	};
+ 	static const char *const modes[] = { "ABC", "123", "abc"
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
++#if CONFIG_LANG_ZH_TW
++		, "ㄅ"
++#else
+ 		, "PY"
+ #endif
++#endif
+ 	};
+ #if CONFIG_SATELLITE_TLE
+ 	static const tr_id_t satellite_titles[2][TEXT_MODES] = {
+@@ -2495,7 +2653,7 @@
+ 	uint8_t text_linewidth = gfx_width() / L->small->w;
+ 	uint8_t line_len;
+ 	const char *title = modes[text_mode];
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	if (text_mode == TEXT_PINYIN)
+ 		title = "\xE6\x8B\xBC";
+ #endif
+@@ -2510,7 +2668,7 @@
+ 	int y = ui_draw_top(ui_view(), &ui_st, tr(prefixes[text_prefix]), title) + 2;
+ 	// The count sits bottom right of the entry area, on a line of its own so the text never runs under it
+ 	int bottom = L->hint_y - L->small->h;
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	int py_y = 0, cand_y = 0;
+ 	bool composing = text_mode == TEXT_PINYIN;
+ 	if (composing) {
+@@ -2555,7 +2713,7 @@
+ 		y += L->small->h;
+ 	} while (start_char < text_len + 1);
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	// The compose rows sit above the hint: the digits typed, then the candidates, the chosen one boxed.
+ 	if (composing) {
+ 		char pbuf[PY_MAX + 2u];
+@@ -2594,21 +2752,36 @@
+ 	else
+ 		ui_draw_hint(tr(TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send" TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE)), false);
+ }
+-#if CONFIG_LANG_ZH
+-static char py_char(const char *set, uint8_t idx)
++#if CONFIG_LANG_CJK
++// How many symbols key k carries
++static uint8_t syll_count(uint8_t k)
+ {
+-	uint8_t n = (uint8_t)strlen(set);
+-	char c = idx < n ? set[idx] : set[idx - n];
+-	return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
++	return (uint8_t)(strlen(syll_keys[k]) / SYLL_UNIT);
++}
++
++// The i-th symbol on key k: pinyin's letter in lower case, or a bopomofo character
++static const char *syll_sym(uint8_t k, uint8_t i)
++{
++#if CONFIG_LANG_ZH_TW
++	return syll_keys[k] + (size_t)i * SYLL_UNIT;
++#else
++	static char letter[2];
++	char c = syll_keys[k][i];
++	letter[0] = c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
++	letter[1] = 0;
++	return letter;
++#endif
+ }
+ 
+-static void py_append(char c)
++// A symbol goes onto the syllable being typed
++static void py_push(const char *sym)
+ {
+-	if (py_len >= PY_MAX) {
++	if (py_len + SYLL_UNIT > PY_MAX) {
+ 		ui_toast(TR(TEXT_TOAST_FULL, "That's the most it can hold"));
+ 		return;
+ 	}
+-	py_buf[py_len++] = c;
++	memcpy(py_buf + py_len, sym, SYLL_UNIT);
++	py_len = (uint8_t)(py_len + SYLL_UNIT);
+ 	py_buf[py_len] = 0;
+ }
+ 
+@@ -2630,21 +2803,19 @@
+ static bool text_pinyin_key(const input_event_t *ev, bool press, uint32_t now)
+ {
+ 	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
+-		static const char *const letter_keys[10] = { "", "", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7",
+-			"TUV8", "WXYZ9" };
+-		int8_t k = (int8_t)(ev->action - ACT_DIGIT_0);
+-		if (k < 2) {
+-			return true;	// no pinyin on the punctuation keys
++		uint8_t k = (uint8_t)(ev->action - ACT_DIGIT_0);
++		uint8_t n = syll_count(k);
++		if (n == 0) {
++			return true;	// a key with no syllables on it (pinyin leaves 0 and 1)
+ 		}
+-		const char *set = letter_keys[k];
+ 		if (k == py_key && py_len > 0 && now - py_ms < TEXT_MULTI_MS) {
+-			py_idx = (uint8_t)((py_idx + 1u) % text_cycle_len(set));
+-			py_buf[py_len - 1] = py_char(set, py_idx);
++			py_idx = (uint8_t)((py_idx + 1u) % n);
++			memcpy(py_buf + py_len - SYLL_UNIT, syll_sym(k, py_idx), SYLL_UNIT);
+ 		} else {
+ 			py_idx = 0;
+-			py_append(py_char(set, 0));
++			py_push(syll_sym(k, 0));
+ 		}
+-		py_key = k;
++		py_key = (int8_t)k;
+ 		py_ms = now;
+ 		py_refresh();
+ 		ui_dirty();
+@@ -2679,8 +2850,9 @@
+ 	}
+ 	if (((ev->action == ACT_BACK || ev->action == ACT_NAV_LEFT) && ev->gesture == GESTURE_PRESS) ||
+ 			(ev->action == ACT_QUICK && press)) {
+-		if (py_len > 0) {
+-			py_buf[--py_len] = 0;
++		if (py_len >= SYLL_UNIT) {
++			py_len = (uint8_t)(py_len - SYLL_UNIT);
++			py_buf[py_len] = 0;
+ 			py_key = -1;
+ 			py_refresh();
+ 			ui_dirty();
+@@ -2705,7 +2877,7 @@
+ 		"TUV8", "WXYZ9" };
+ 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
+ 	uint32_t now = hal_millis();
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	if (text_mode == TEXT_PINYIN) {
+ 		return text_pinyin_key(ev, press, now);
+ 	}
+@@ -2762,14 +2934,14 @@
+ 	}
+ 	if (ev->action == ACT_CONTEXT && ev->gesture == GESTURE_PRESS) {
+ 		uint8_t modes = TEXT_MODES;
+-#if CONFIG_LANG_ZH && CONFIG_SATELLITE_TLE
++#if CONFIG_LANG_CJK && CONFIG_SATELLITE_TLE
+ 		if (text_prefix == TEXT_SATELLITE) {
+ 			modes = 3;	// a TLE line is ASCII: no pinyin there
+ 		}
+ #endif
+ 		text_mode = (uint8_t)((text_mode + 1u) % modes);
+ 		text_key = -1;	// the next key starts a new character
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 		py_clear();
+ 		ui_frame()->focus = 0;
+ #endif
+@@ -2807,15 +2979,23 @@
+ // The title carries the mode, so it shows however long the name is: "Name Â· ABC"
+ static const char *text_title(void)
+ {
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	if (text_mode == TEXT_PINYIN) {
++#if CONFIG_LANG_ZH_TW
++		return tr(TRN(TEXT_TITLE_ZHUYIN, "Zhuyin"));
++#else
+ 		return tr(TRN(TEXT_TITLE_PINYIN, "Pinyin"));
++#endif
+ 	}
+ #endif
+ 	static const char *const modes[] = { "ABC", "123", "abc"
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
++#if CONFIG_LANG_ZH_TW
++		, "ㄅ"
++#else
+ 		, "PY"
+ #endif
++#endif
+ 	};
+ 	return modes[text_mode < 3u ? text_mode : 0u];
+ }
+@@ -3022,6 +3202,13 @@
  #endif
  
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
@@ -1275,7 +1836,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const ui_scr_def_t message_text_screen = {
  	.name = "message-text", .flags = SF_LIST, .prefix = TRN(WORD_MESSAGE, "Message"), .title = text_title,
  	.hint = TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send"
-@@ -3030,7 +3171,6 @@
+@@ -3030,7 +3217,6 @@
  };
  #endif
  
@@ -1283,7 +1844,16 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  #if CONFIG_CHANNEL_LIST
  // ======================= Channels: every codeplug channel by number (hub 5) =======================
-@@ -7127,6 +7267,13 @@
+@@ -7093,7 +7279,7 @@
+ 
+ // The text's bytes: the two lists make generated, this build's font lines, and 296 for the rest (the version lines,
+ // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
+-#define ABOUT_TEXT_MAX (296u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
++#define ABOUT_TEXT_MAX (296u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_CJK ? 48u : 0u))
+ 
+ static const char *about_text(void)
+ {
+@@ -7127,6 +7313,13 @@
  	sb_chr(&b, '\n');
  	sb_str(&b, TR(BODY_RADIO, "Radio: "));
  	sb_str(&b, board.name);
@@ -1297,7 +1867,16 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	sb_chr(&b, '\n');
  	sb_str(&b, TR(ABOUT_BODY_LICENSE, "License: "));
  	sb_str(&b, "MIT, (c) 2026 The RadioFoundry Authors\n");
-@@ -7184,6 +7331,75 @@
+@@ -7154,7 +7347,7 @@
+ 	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(ABOUT_BODY_FONT_JETBRAINS, "JetBrains Mono font: OFL-1.1"));
+ #endif
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(ABOUT_BODY_FONT_NOTO_CJK, "Noto Sans CJK SC font: OFL-1.1"));	// core/ui/cjk_font_data.c
+ #endif
+@@ -7184,6 +7377,75 @@
  	.name = "about", .flags = SF_FIELD | SF_NO_STRIP, .key = about_key, .draw = about_draw, .enter = about_enter,
  };
  
@@ -1373,7 +1952,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  // ======================= Backlight tests (Settings > Advanced > Backlight tests) =======================
  
  #if CONFIG_BACKLIGHT_TEST
-@@ -9259,7 +9475,7 @@
+@@ -9259,7 +9521,7 @@
  typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
  enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS, SA_DATA_SERVICES,
         SA_BL_TEST, SA_PIN_CHANGE, SA_PIN_REMOVE, SA_PIN_CPS_SETUP, SA_PIN_CPS_ACCESS, SA_READ_PIN_SET, SA_READ_PIN_REMOVE, SA_SAVE_GPS_POS, SA_DSTAR_MESSAGE,
@@ -1382,7 +1961,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  typedef struct {
  	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
-@@ -9561,7 +9777,7 @@
+@@ -9561,7 +9823,7 @@
  #if CONFIG_VIBRATE
  	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
  #endif
@@ -1391,7 +1970,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_MDC1200
  	LIST(TRN(SET_LABEL_ROGER_BEEP, "FM roger beep"), "transmit end tone MDC Motorola",
  	     UI_SET_ROGER_BEEP, v_fm_roger, n_fm_roger),
-@@ -9580,11 +9796,6 @@
+@@ -9580,11 +9842,6 @@
  	NUMBER(TRN(SET_DIGITAL_TREBLE, "Digital RX treble"), "speaker high frequencies", UI_SET_DIGITAL_TREBLE, -12, 12, 3, " dB"),
  #endif
  };
@@ -1403,7 +1982,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const int16_t v_led_mode[] = { RADIO_LED_NORMAL,
  #if CONFIG_SCAN
  	RADIO_LED_SCAN_AMBER,
-@@ -9596,6 +9807,16 @@
+@@ -9596,6 +9853,16 @@
  #endif
  	TRN(VALUE_OFF, "Off") };
  
@@ -1420,7 +1999,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
  	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
-@@ -9616,6 +9837,18 @@
+@@ -9616,6 +9883,18 @@
  		v_style, n_style),
  	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
  #endif
@@ -1439,7 +2018,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
  	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
  	     v_led_blink, n_led_blink),
-@@ -9848,6 +10081,10 @@
+@@ -9848,6 +10127,10 @@
  #if CONFIG_CRASH_SCREEN
  	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
  #endif
@@ -1450,7 +2029,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_RX_EXT
  	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
  #endif
-@@ -10425,6 +10662,9 @@
+@@ -10425,6 +10708,9 @@
  #endif
  		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
  		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
@@ -1460,7 +2039,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
  #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
  		case SA_DSTAR_MESSAGE:
-@@ -11261,6 +11501,9 @@
+@@ -11261,6 +11547,9 @@
  	[SCR_NEARBY_REPEATERS] = &nearby_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -1470,7 +2049,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_POSITION
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
-@@ -11287,6 +11530,7 @@
+@@ -11287,6 +11576,7 @@
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -1497,6 +2076,18 @@ diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
  	SCR_MESSAGE_TEXT,		// message body editor
  	SCR_MESSAGE_READ,		// a message's whole text, scrolled (the message screen's Full message row)
  	SCR_DATA_SERVICES,		// Settings > Connections > Data services: ARS server, IP gateway (CONFIG_DMR_ARS / _IP_GATEWAY)
+diff --git a/core/ui/ui_pin.c b/core/ui/ui_pin.c
+--- a/core/ui/ui_pin.c
++++ b/core/ui/ui_pin.c
+@@ -114,7 +114,7 @@
+ 	ui_accent_set((uint8_t)ui_svc_setting_get(UI_SET_ACCENT));
+ #endif
+ 	if (!lang_set(lang_find(ui_svc_setting_get(UI_SET_LANGUAGE))))
+-		lang_set(LANG_ENGLISH);
++		lang_set(lang_default());
+ 	ui_layout_init();
+ 
+ 	unsigned digits = settings_startup_digits();
 diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
 --- a/core/ui/ui_rssi.c
 +++ b/core/ui/ui_rssi.c
@@ -1515,7 +2106,7 @@ diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -5,6 +5,7 @@
+@@ -5,13 +5,14 @@
  // Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
  // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
  #include <string.h>
@@ -1523,6 +2114,32 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  #include "board.h"
  #include "ui_screens.h"
  #include "fmt.h"
+ #include "i18n.h"
+ #include "ui_nav.h"
+ #include "ui_svc.h"
+-#include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_ZH)
++#include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_CJK)
+ #include "config.h"
+ #include "radio/radio_am.h"
+ #include "radio/scan.h"	// SCAN_ZONE
+@@ -37,7 +38,7 @@
+ // 12x24 or 16x32 Latin font would draw any ASCII beside them ("蜂鸟…V") at two or three times their height.
+ static bool wide_text(const char *s)
+ {
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	return gfx_text_has_wide(s);
+ #else
+ 	(void)s;
+@@ -389,7 +390,7 @@
+ 		L->tiny = &font_5x8; L->small = &font_5x8; L->medium = f6; L->large = f8;
+ 	}
+ 
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	// A CJK character is 16 px tall (core/ui/cjk_font.h), so a line that may hold Chinese needs a 16 px font. Where the
+ 	// layout already draws its words in one (the 240 px class), only the smallest font, which text pages use, moves up to
+ 	// it - and only while the language in use is a wide one, so English and Spanish keep their layout in the same build.
 @@ -413,9 +414,10 @@
  	// class its ink is 16 px high, so two rows still clear the channel glyphs below.
  	// Two pixels keep the ink of a 16 px CJK row off the status strip; Classic draws its own Home and
@@ -1545,6 +2162,1147 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	if (d->call.encrypted)
  		sb_str(&b, " ENC");	// privacy marker (played only with the key, never after a PI header)
  	if (d->call.emergency)
+@@ -3537,8 +3537,9 @@
+ #endif
+ 		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
+ 		int tw = gfx_text_width(big, sig);
+-		gfx_text(big, w - tw, y, sig, ui_col.fg);
+-		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
++		int sig_x = w - SIG_EDGE_MARGIN(big) - tw;
++		gfx_text(big, sig_x, y, sig, ui_col.fg);
++		draw_meter(0, y + big->h / 4, sig_x - big->w, big->h / 2, v->rssi_dbm != 0 ? v->rssi_dbm : -140);
+ 		if (!two)
+ 			break;
+ #if CONFIG_M17
+@@ -4454,8 +4455,9 @@
+     int16_t dbm = receiving ? v->rssi_dbm : 0;
+     const char *sig = s_meter(dbm, buf, sizeof buf);
+     int tw = gfx_text_width(sm, buf);
+-    gfx_text(sm, w - tw, y, sig, ui_col.fg);
+-    draw_meter(0, y + sm->h / 4, w - tw - sm->w, sm->h / 2, dbm ? dbm : -140);
++    int sig_x = w - SIG_EDGE_MARGIN(sm) - tw;
++    gfx_text(sm, sig_x, y, sig, ui_col.fg);
++    draw_meter(0, y + sm->h / 4, sig_x - sm->w, sm->h / 2, dbm ? dbm : -140);
+     y += sm->h + 3;
+     sb_init(&b, buf, sizeof buf); sb_str(&b, mode_word(v)); sb_str(&b, "  ");
+     if (v->am || v->ch.rx_only) sb_str(&b, "RX only");
+@@ -5449,7 +5451,7 @@
+ // word longer than the line, never shortening), returns where the next line starts
+ static const char *wrap_line(const font_t *f, const char *t, int max_w, char *line, size_t cap)
+ {
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	// A character at a time: a CJK character may end a line as well as a space, and the width is measured on whole
+ 	// characters, so a line never holds half of one
+ 	int n = 0, cut = 0;
+@@ -5600,7 +5602,7 @@
+ // message), where the start is what matters
+ static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len)
+ {
+-#if CONFIG_LANG_ZH
++#if CONFIG_LANG_CJK
+ 	// Chinese has no spaces to break at, and a character is not one byte: a line with a wide character is cut by whole
+ 	// characters at the end; Latin text keeps the word cut below
+ 	gfx_text_fit_end(f, s, max_w, out, len);
+@@ -5630,7 +5632,7 @@
+ #ifdef GFX_FIT_TRACE
+ 	gfx_fit_trace(s, out);
+ #endif
+-#endif	// CONFIG_LANG_ZH
++#endif	// CONFIG_LANG_CJK
+ }
+ 
+ // A row's label (left) and value (right, may hold text alternates). The label says what the row is, so it is kept
+diff --git a/core/ui/zhuyin.c b/core/ui/zhuyin.c
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/core/ui/zhuyin.c	2026-12-09 01:07:33.911254908 +0800
+@@ -0,0 +1,39 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The Zhuyin input method's lookup: which characters read as the bopomofo typed so far (core/ui/zhuyin_data.h).
++// The table is sorted by syllable, so a typist's prefix picks one run of syllables and their characters in order.
++#include <string.h>
++#include "config.h"
++
++#if CONFIG_LANG_ZH_TW
++#include "zhuyin_data.h"
++
++uint8_t zhuyin_candidates(const char *prefix, uint8_t len, uint16_t *out, uint8_t max)
++{
++	uint8_t n = 0;
++	if (len == 0 || max == 0) {
++		return 0;
++	}
++	// The first syllable that is not before the prefix
++	uint16_t lo = 0;
++	uint16_t hi = zhuyin_syllable_count;
++	while (lo < hi) {
++		uint16_t mid = (uint16_t)((lo + hi) / 2u);
++		if (strncmp(zhuyin_names + zhuyin_syllables[mid].name_at, prefix, len) < 0) {
++			lo = (uint16_t)(mid + 1u);
++		} else {
++			hi = mid;
++		}
++	}
++	for (uint16_t i = lo; i < zhuyin_syllable_count && n < max; i++) {
++		const zhuyin_syll_t *s = &zhuyin_syllables[i];
++		if (strncmp(zhuyin_names + s->name_at, prefix, len) != 0) {
++			break;	// past the prefix's run of syllables
++		}
++		for (uint16_t k = 0; k < s->count && n < max; k++) {
++			out[n++] = zhuyin_chars[s->first + k];
++		}
++	}
++	return n;
++}
++#endif	// CONFIG_LANG_ZH_TW
+diff --git a/core/ui/zhuyin_data.c b/core/ui/zhuyin_data.c
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/core/ui/zhuyin_data.c	2026-12-09 01:07:33.911332693 +0800
+@@ -0,0 +1,1011 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++//
++// Generated by tools/zhuyin_data.py from integration/fonts/cjk_font_data_tw.c and pypinyin; do not edit.
++// 387 syllables, 2570 characters (core/ui/zhuyin_data.h)
++#include "config.h"
++
++#if CONFIG_LANG_ZH_TW
++#include "zhuyin_data.h"
++
++const uint16_t zhuyin_syllable_count = 387u;
++const uint16_t zhuyin_char_count = 2570u;
++
++const char zhuyin_names[] =
++	"\xe3\x84\x85\xe3\x84\x9a\000"
++	"\xe3\x84\x85\xe3\x84\x9b\000"
++	"\xe3\x84\x85\xe3\x84\x9e\000"
++	"\xe3\x84\x85\xe3\x84\x9f\000"
++	"\xe3\x84\x85\xe3\x84\xa0\000"
++	"\xe3\x84\x85\xe3\x84\xa2\000"
++	"\xe3\x84\x85\xe3\x84\xa3\000"
++	"\xe3\x84\x85\xe3\x84\xa4\000"
++	"\xe3\x84\x85\xe3\x84\xa5\000"
++	"\xe3\x84\x85\xe3\x84\xa7\000"
++	"\xe3\x84\x85\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x85\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x85\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x85\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x85\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x85\xe3\x84\xa8\000"
++	"\xe3\x84\x86\xe3\x84\x9a\000"
++	"\xe3\x84\x86\xe3\x84\x9b\000"
++	"\xe3\x84\x86\xe3\x84\x9e\000"
++	"\xe3\x84\x86\xe3\x84\x9f\000"
++	"\xe3\x84\x86\xe3\x84\xa0\000"
++	"\xe3\x84\x86\xe3\x84\xa1\000"
++	"\xe3\x84\x86\xe3\x84\xa2\000"
++	"\xe3\x84\x86\xe3\x84\xa3\000"
++	"\xe3\x84\x86\xe3\x84\xa4\000"
++	"\xe3\x84\x86\xe3\x84\xa5\000"
++	"\xe3\x84\x86\xe3\x84\xa7\000"
++	"\xe3\x84\x86\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x86\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x86\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x86\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x86\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x86\xe3\x84\xa8\000"
++	"\xe3\x84\x87\xe3\x84\x9a\000"
++	"\xe3\x84\x87\xe3\x84\x9b\000"
++	"\xe3\x84\x87\xe3\x84\x9c\000"
++	"\xe3\x84\x87\xe3\x84\x9e\000"
++	"\xe3\x84\x87\xe3\x84\x9f\000"
++	"\xe3\x84\x87\xe3\x84\xa0\000"
++	"\xe3\x84\x87\xe3\x84\xa1\000"
++	"\xe3\x84\x87\xe3\x84\xa2\000"
++	"\xe3\x84\x87\xe3\x84\xa3\000"
++	"\xe3\x84\x87\xe3\x84\xa4\000"
++	"\xe3\x84\x87\xe3\x84\xa5\000"
++	"\xe3\x84\x87\xe3\x84\xa7\000"
++	"\xe3\x84\x87\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x87\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x87\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x87\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x87\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x87\xe3\x84\xa8\000"
++	"\xe3\x84\x88\xe3\x84\x9a\000"
++	"\xe3\x84\x88\xe3\x84\x9f\000"
++	"\xe3\x84\x88\xe3\x84\xa1\000"
++	"\xe3\x84\x88\xe3\x84\xa2\000"
++	"\xe3\x84\x88\xe3\x84\xa3\000"
++	"\xe3\x84\x88\xe3\x84\xa4\000"
++	"\xe3\x84\x88\xe3\x84\xa5\000"
++	"\xe3\x84\x88\xe3\x84\xa8\000"
++	"\xe3\x84\x89\xe3\x84\x9a\000"
++	"\xe3\x84\x89\xe3\x84\x9c\000"
++	"\xe3\x84\x89\xe3\x84\x9e\000"
++	"\xe3\x84\x89\xe3\x84\xa0\000"
++	"\xe3\x84\x89\xe3\x84\xa1\000"
++	"\xe3\x84\x89\xe3\x84\xa2\000"
++	"\xe3\x84\x89\xe3\x84\xa4\000"
++	"\xe3\x84\x89\xe3\x84\xa5\000"
++	"\xe3\x84\x89\xe3\x84\xa7\000"
++	"\xe3\x84\x89\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x89\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x89\xe3\x84\xa7\xe3\x84\xa1\000"
++	"\xe3\x84\x89\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x89\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x89\xe3\x84\xa8\000"
++	"\xe3\x84\x89\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x89\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x89\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x89\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x89\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x8a\xe3\x84\x9a\000"
++	"\xe3\x84\x8a\xe3\x84\x9c\000"
++	"\xe3\x84\x8a\xe3\x84\x9e\000"
++	"\xe3\x84\x8a\xe3\x84\xa0\000"
++	"\xe3\x84\x8a\xe3\x84\xa1\000"
++	"\xe3\x84\x8a\xe3\x84\xa2\000"
++	"\xe3\x84\x8a\xe3\x84\xa4\000"
++	"\xe3\x84\x8a\xe3\x84\xa5\000"
++	"\xe3\x84\x8a\xe3\x84\xa7\000"
++	"\xe3\x84\x8a\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x8a\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x8a\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x8a\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x8a\xe3\x84\xa8\000"
++	"\xe3\x84\x8a\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x8a\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x8a\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x8a\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x8a\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x8b\xe3\x84\x9a\000"
++	"\xe3\x84\x8b\xe3\x84\x9c\000"
++	"\xe3\x84\x8b\xe3\x84\x9e\000"
++	"\xe3\x84\x8b\xe3\x84\x9f\000"
++	"\xe3\x84\x8b\xe3\x84\xa0\000"
++	"\xe3\x84\x8b\xe3\x84\xa2\000"
++	"\xe3\x84\x8b\xe3\x84\xa3\000"
++	"\xe3\x84\x8b\xe3\x84\xa4\000"
++	"\xe3\x84\x8b\xe3\x84\xa5\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\xe3\x84\xa1\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\xe3\x84\xa4\000"
++	"\xe3\x84\x8b\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x8b\xe3\x84\xa8\000"
++	"\xe3\x84\x8b\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x8b\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x8b\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x8b\xe3\x84\xa9\000"
++	"\xe3\x84\x8c\xe3\x84\x9a\000"
++	"\xe3\x84\x8c\xe3\x84\x9c\000"
++	"\xe3\x84\x8c\xe3\x84\x9e\000"
++	"\xe3\x84\x8c\xe3\x84\x9f\000"
++	"\xe3\x84\x8c\xe3\x84\xa0\000"
++	"\xe3\x84\x8c\xe3\x84\xa1\000"
++	"\xe3\x84\x8c\xe3\x84\xa2\000"
++	"\xe3\x84\x8c\xe3\x84\xa4\000"
++	"\xe3\x84\x8c\xe3\x84\xa5\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\x9a\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\xa1\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\xa4\000"
++	"\xe3\x84\x8c\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x8c\xe3\x84\xa8\000"
++	"\xe3\x84\x8c\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x8c\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x8c\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x8c\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x8c\xe3\x84\xa9\000"
++	"\xe3\x84\x8c\xe3\x84\xa9\xe3\x84\x9d\000"
++	"\xe3\x84\x8d\xe3\x84\x9c\000"
++	"\xe3\x84\x8d\xe3\x84\x9e\000"
++	"\xe3\x84\x8d\xe3\x84\x9f\000"
++	"\xe3\x84\x8d\xe3\x84\xa0\000"
++	"\xe3\x84\x8d\xe3\x84\xa1\000"
++	"\xe3\x84\x8d\xe3\x84\xa2\000"
++	"\xe3\x84\x8d\xe3\x84\xa3\000"
++	"\xe3\x84\x8d\xe3\x84\xa4\000"
++	"\xe3\x84\x8d\xe3\x84\xa5\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\x9a\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\x9e\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\xa4\000"
++	"\xe3\x84\x8d\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x8e\xe3\x84\x9a\000"
++	"\xe3\x84\x8e\xe3\x84\x9c\000"
++	"\xe3\x84\x8e\xe3\x84\x9e\000"
++	"\xe3\x84\x8e\xe3\x84\xa0\000"
++	"\xe3\x84\x8e\xe3\x84\xa1\000"
++	"\xe3\x84\x8e\xe3\x84\xa2\000"
++	"\xe3\x84\x8e\xe3\x84\xa3\000"
++	"\xe3\x84\x8e\xe3\x84\xa4\000"
++	"\xe3\x84\x8e\xe3\x84\xa5\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\x9a\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\x9e\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\xa4\000"
++	"\xe3\x84\x8e\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x8f\xe3\x84\x9a\000"
++	"\xe3\x84\x8f\xe3\x84\x9c\000"
++	"\xe3\x84\x8f\xe3\x84\x9e\000"
++	"\xe3\x84\x8f\xe3\x84\x9f\000"
++	"\xe3\x84\x8f\xe3\x84\xa0\000"
++	"\xe3\x84\x8f\xe3\x84\xa1\000"
++	"\xe3\x84\x8f\xe3\x84\xa2\000"
++	"\xe3\x84\x8f\xe3\x84\xa3\000"
++	"\xe3\x84\x8f\xe3\x84\xa4\000"
++	"\xe3\x84\x8f\xe3\x84\xa5\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\x9a\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\x9e\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\xa4\000"
++	"\xe3\x84\x8f\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x90\xe3\x84\xa7\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\x9a\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\xa1\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\xa4\000"
++	"\xe3\x84\x90\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x90\xe3\x84\xa9\000"
++	"\xe3\x84\x90\xe3\x84\xa9\xe3\x84\x9d\000"
++	"\xe3\x84\x90\xe3\x84\xa9\xe3\x84\xa2\000"
++	"\xe3\x84\x90\xe3\x84\xa9\xe3\x84\xa3\000"
++	"\xe3\x84\x91\xe3\x84\xa7\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\x9a\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\xa1\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\xa4\000"
++	"\xe3\x84\x91\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x91\xe3\x84\xa9\000"
++	"\xe3\x84\x91\xe3\x84\xa9\xe3\x84\x9d\000"
++	"\xe3\x84\x91\xe3\x84\xa9\xe3\x84\xa2\000"
++	"\xe3\x84\x91\xe3\x84\xa9\xe3\x84\xa3\000"
++	"\xe3\x84\x91\xe3\x84\xa9\xe3\x84\xa5\000"
++	"\xe3\x84\x92\xe3\x84\xa7\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\x9a\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\xa1\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\xa4\000"
++	"\xe3\x84\x92\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\x92\xe3\x84\xa9\000"
++	"\xe3\x84\x92\xe3\x84\xa9\xe3\x84\x9d\000"
++	"\xe3\x84\x92\xe3\x84\xa9\xe3\x84\xa2\000"
++	"\xe3\x84\x92\xe3\x84\xa9\xe3\x84\xa3\000"
++	"\xe3\x84\x92\xe3\x84\xa9\xe3\x84\xa5\000"
++	"\xe3\x84\x93\000"
++	"\xe3\x84\x93\xe3\x84\x9a\000"
++	"\xe3\x84\x93\xe3\x84\x9c\000"
++	"\xe3\x84\x93\xe3\x84\x9e\000"
++	"\xe3\x84\x93\xe3\x84\xa0\000"
++	"\xe3\x84\x93\xe3\x84\xa1\000"
++	"\xe3\x84\x93\xe3\x84\xa2\000"
++	"\xe3\x84\x93\xe3\x84\xa3\000"
++	"\xe3\x84\x93\xe3\x84\xa4\000"
++	"\xe3\x84\x93\xe3\x84\xa5\000"
++	"\xe3\x84\x93\xe3\x84\xa8\000"
++	"\xe3\x84\x93\xe3\x84\xa8\xe3\x84\x9a\000"
++	"\xe3\x84\x93\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x93\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x93\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x93\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x93\xe3\x84\xa8\xe3\x84\xa4\000"
++	"\xe3\x84\x93\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x94\000"
++	"\xe3\x84\x94\xe3\x84\x9a\000"
++	"\xe3\x84\x94\xe3\x84\x9c\000"
++	"\xe3\x84\x94\xe3\x84\x9e\000"
++	"\xe3\x84\x94\xe3\x84\xa0\000"
++	"\xe3\x84\x94\xe3\x84\xa1\000"
++	"\xe3\x84\x94\xe3\x84\xa2\000"
++	"\xe3\x84\x94\xe3\x84\xa3\000"
++	"\xe3\x84\x94\xe3\x84\xa4\000"
++	"\xe3\x84\x94\xe3\x84\xa5\000"
++	"\xe3\x84\x94\xe3\x84\xa8\000"
++	"\xe3\x84\x94\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x94\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x94\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x94\xe3\x84\xa8\xe3\x84\xa4\000"
++	"\xe3\x84\x94\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x95\000"
++	"\xe3\x84\x95\xe3\x84\x9a\000"
++	"\xe3\x84\x95\xe3\x84\x9c\000"
++	"\xe3\x84\x95\xe3\x84\x9e\000"
++	"\xe3\x84\x95\xe3\x84\xa0\000"
++	"\xe3\x84\x95\xe3\x84\xa1\000"
++	"\xe3\x84\x95\xe3\x84\xa2\000"
++	"\xe3\x84\x95\xe3\x84\xa3\000"
++	"\xe3\x84\x95\xe3\x84\xa4\000"
++	"\xe3\x84\x95\xe3\x84\xa5\000"
++	"\xe3\x84\x95\xe3\x84\xa8\000"
++	"\xe3\x84\x95\xe3\x84\xa8\xe3\x84\x9a\000"
++	"\xe3\x84\x95\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x95\xe3\x84\xa8\xe3\x84\x9e\000"
++	"\xe3\x84\x95\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x95\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x95\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x95\xe3\x84\xa8\xe3\x84\xa4\000"
++	"\xe3\x84\x96\000"
++	"\xe3\x84\x96\xe3\x84\x9c\000"
++	"\xe3\x84\x96\xe3\x84\xa0\000"
++	"\xe3\x84\x96\xe3\x84\xa1\000"
++	"\xe3\x84\x96\xe3\x84\xa2\000"
++	"\xe3\x84\x96\xe3\x84\xa3\000"
++	"\xe3\x84\x96\xe3\x84\xa4\000"
++	"\xe3\x84\x96\xe3\x84\xa5\000"
++	"\xe3\x84\x96\xe3\x84\xa8\000"
++	"\xe3\x84\x96\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x96\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x96\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x96\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x96\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x97\000"
++	"\xe3\x84\x97\xe3\x84\x9a\000"
++	"\xe3\x84\x97\xe3\x84\x9c\000"
++	"\xe3\x84\x97\xe3\x84\x9e\000"
++	"\xe3\x84\x97\xe3\x84\x9f\000"
++	"\xe3\x84\x97\xe3\x84\xa0\000"
++	"\xe3\x84\x97\xe3\x84\xa1\000"
++	"\xe3\x84\x97\xe3\x84\xa2\000"
++	"\xe3\x84\x97\xe3\x84\xa3\000"
++	"\xe3\x84\x97\xe3\x84\xa4\000"
++	"\xe3\x84\x97\xe3\x84\xa5\000"
++	"\xe3\x84\x97\xe3\x84\xa8\000"
++	"\xe3\x84\x97\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x97\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x97\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x97\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x97\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x98\000"
++	"\xe3\x84\x98\xe3\x84\x9a\000"
++	"\xe3\x84\x98\xe3\x84\x9c\000"
++	"\xe3\x84\x98\xe3\x84\x9e\000"
++	"\xe3\x84\x98\xe3\x84\xa0\000"
++	"\xe3\x84\x98\xe3\x84\xa1\000"
++	"\xe3\x84\x98\xe3\x84\xa2\000"
++	"\xe3\x84\x98\xe3\x84\xa4\000"
++	"\xe3\x84\x98\xe3\x84\xa5\000"
++	"\xe3\x84\x98\xe3\x84\xa8\000"
++	"\xe3\x84\x98\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x98\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x98\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x98\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x98\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x99\000"
++	"\xe3\x84\x99\xe3\x84\x9a\000"
++	"\xe3\x84\x99\xe3\x84\x9c\000"
++	"\xe3\x84\x99\xe3\x84\x9e\000"
++	"\xe3\x84\x99\xe3\x84\xa0\000"
++	"\xe3\x84\x99\xe3\x84\xa1\000"
++	"\xe3\x84\x99\xe3\x84\xa2\000"
++	"\xe3\x84\x99\xe3\x84\xa3\000"
++	"\xe3\x84\x99\xe3\x84\xa4\000"
++	"\xe3\x84\x99\xe3\x84\xa5\000"
++	"\xe3\x84\x99\xe3\x84\xa8\000"
++	"\xe3\x84\x99\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\x99\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\x99\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\x99\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\x99\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\x9a\000"
++	"\xe3\x84\x9c\000"
++	"\xe3\x84\x9e\000"
++	"\xe3\x84\xa0\000"
++	"\xe3\x84\xa1\000"
++	"\xe3\x84\xa2\000"
++	"\xe3\x84\xa3\000"
++	"\xe3\x84\xa4\000"
++	"\xe3\x84\xa6\000"
++	"\xe3\x84\xa7\000"
++	"\xe3\x84\xa7\xe3\x84\x9a\000"
++	"\xe3\x84\xa7\xe3\x84\x9d\000"
++	"\xe3\x84\xa7\xe3\x84\xa0\000"
++	"\xe3\x84\xa7\xe3\x84\xa1\000"
++	"\xe3\x84\xa7\xe3\x84\xa2\000"
++	"\xe3\x84\xa7\xe3\x84\xa3\000"
++	"\xe3\x84\xa7\xe3\x84\xa4\000"
++	"\xe3\x84\xa7\xe3\x84\xa5\000"
++	"\xe3\x84\xa8\000"
++	"\xe3\x84\xa8\xe3\x84\x9a\000"
++	"\xe3\x84\xa8\xe3\x84\x9b\000"
++	"\xe3\x84\xa8\xe3\x84\x9e\000"
++	"\xe3\x84\xa8\xe3\x84\x9f\000"
++	"\xe3\x84\xa8\xe3\x84\xa2\000"
++	"\xe3\x84\xa8\xe3\x84\xa3\000"
++	"\xe3\x84\xa8\xe3\x84\xa4\000"
++	"\xe3\x84\xa8\xe3\x84\xa5\000"
++	"\xe3\x84\xa9\000"
++	"\xe3\x84\xa9\xe3\x84\x9d\000"
++	"\xe3\x84\xa9\xe3\x84\xa2\000"
++	"\xe3\x84\xa9\xe3\x84\xa3\000"
++	"\xe3\x84\xa9\xe3\x84\xa5\000"
++	;
++
++const uint16_t zhuyin_chars[] = {
++	0x628A, 0x5427, 0x516B, 0x5DF4, 0x62D4, 0x7238, 0x9738, 0x6252, 0x75A4, 0x58E9, 0x7F77, 0x6CE2,
++	0x4F2F, 0x535A, 0x64AD, 0x73BB, 0x535C, 0x8116, 0x640F, 0x818A, 0x83E0, 0x525D, 0x64A5, 0x99C1,
++	0x767D, 0x767E, 0x62DC, 0x67CF, 0x64FA, 0x6557, 0x88AB, 0x5317, 0x80CC, 0x500D, 0x676F, 0x60B2,
++	0x7891, 0x5099, 0x8C9D, 0x8F29, 0x4FDD, 0x5305, 0x62B1, 0x7206, 0x66B4, 0x80DE, 0x8584, 0x5821,
++	0x96F9, 0x5831, 0x5BF6, 0x98FD, 0x534A, 0x822C, 0x677F, 0x7248, 0x73ED, 0x4F34, 0x642C, 0x6591,
++	0x626E, 0x62CC, 0x74E3, 0x8FA6, 0x9812, 0x672C, 0x5954, 0x7B28, 0x90A6, 0x68D2, 0x699C, 0x8180,
++	0x508D, 0x5E6B, 0x7D81, 0x5D29, 0x8E66, 0x6BD4, 0x5FC5, 0x907F, 0x58C1, 0x903C, 0x81C2, 0x9F3B,
++	0x5F7C, 0x78A7, 0x5F0A, 0x9119, 0x853D, 0x5E63, 0x6583, 0x7562, 0x7B46, 0x9589, 0x5225, 0x8868,
++	0x6A19, 0x4FBF, 0x904D, 0x8FA8, 0x97AD, 0x6241, 0x7DE8, 0x8B8A, 0x8FAE, 0x8FAF, 0x908A, 0x6FF1,
++	0x8CD3, 0x5175, 0x75C5, 0x51B0, 0x67C4, 0x4E19, 0x4E26, 0x9905, 0x4E0D, 0x90E8, 0x5E03, 0x6B65,
++	0x6355, 0x6016, 0x57E0, 0x88DC, 0x6015, 0x722C, 0x8DB4, 0x7834, 0x5A46, 0x8FEB, 0x5761, 0x6CCA,
++	0x9B44, 0x6F51, 0x9817, 0x6D3E, 0x6392, 0x724C, 0x62CD, 0x914D, 0x57F9, 0x966A, 0x4F69, 0x8CE0,
++	0x8DD1, 0x70AE, 0x6CE1, 0x888D, 0x62CB, 0x5256, 0x5224, 0x53DB, 0x76FC, 0x6500, 0x76E4, 0x76C6,
++	0x5674, 0x65C1, 0x80D6, 0x4E53, 0x670B, 0x78B0, 0x6367, 0x84EC, 0x68DA, 0x81A8, 0x6279, 0x76AE,
++	0x62AB, 0x5339, 0x813E, 0x75B2, 0x5288, 0x50FB, 0x95E2, 0x6487, 0x7968, 0x6F02, 0x98C4, 0x7247,
++	0x504F, 0x7BC7, 0x9A19, 0x54C1, 0x62FC, 0x8CA7, 0x983B, 0x5E73, 0x74F6, 0x5C4F, 0x840D, 0x4E52,
++	0x6191, 0x860B, 0x8A55, 0x666E, 0x8461, 0x50D5, 0x64B2, 0x6A38, 0x8B5C, 0x92EA, 0x9EBB, 0x55CE,
++	0x5ABD, 0x78BC, 0x7F75, 0x879E, 0x99AC, 0x6A21, 0x672B, 0x83AB, 0x6478, 0x6469, 0x9B54, 0x9ED8,
++	0x78E8, 0x58A8, 0x819C, 0x6F20, 0x62B9, 0x6CAB, 0x9EBC, 0x57CB, 0x8108, 0x8CB7, 0x8CE3, 0x9081,
++	0x9EA5, 0x7F8E, 0x6BCF, 0x59B9, 0x7164, 0x6885, 0x679A, 0x7709, 0x6C92, 0x9EF4, 0x6BDB, 0x5192,
++	0x8C8C, 0x77DB, 0x5E3D, 0x8305, 0x8302, 0x8C93, 0x8CBF, 0x67D0, 0x8B00, 0x6162, 0x6F2B, 0x6EFF,
++	0x779E, 0x883B, 0x9945, 0x5011, 0x60B6, 0x9580, 0x5FD9, 0x8292, 0x832B, 0x76F2, 0x8499, 0x731B,
++	0x76DF, 0x5B5F, 0x840C, 0x5922, 0x7C73, 0x5BC6, 0x79D8, 0x8FF7, 0x871C, 0x772F, 0x8B0E, 0x8511,
++	0x6EC5, 0x5999, 0x82D7, 0x79D2, 0x63CF, 0x5EDF, 0x9762, 0x514D, 0x68C9, 0x7720, 0x52C9, 0x7DBF,
++	0x6C11, 0x654F, 0x540D, 0x660E, 0x547D, 0x9CF4, 0x76EE, 0x6728, 0x6BCD, 0x5893, 0x5E55, 0x7267,
++	0x6155, 0x66AE, 0x755D, 0x6CD5, 0x4E4F, 0x4F10, 0x767C, 0x7F70, 0x95A5, 0x9AEE, 0x975E, 0x80A5,
++	0x80BA, 0x532A, 0x6CB8, 0x5EE2, 0x8CBB, 0x98DB, 0x5426, 0x53CD, 0x7FFB, 0x72AF, 0x51E1, 0x7E41,
++	0x6CDB, 0x756A, 0x8FD4, 0x5E06, 0x7169, 0x7BC4, 0x8CA9, 0x98EF, 0x5206, 0x4EFD, 0x7C89, 0x5429,
++	0x82AC, 0x58B3, 0x596E, 0x61A4, 0x7CDE, 0x7D1B, 0x65B9, 0x653E, 0x623F, 0x9632, 0x4EFF, 0x574A,
++	0x82B3, 0x59A8, 0x7D21, 0x8A2A, 0x5C01, 0x5949, 0x5CF0, 0x8702, 0x9022, 0x760B, 0x7E2B, 0x8AF7,
++	0x8C50, 0x92D2, 0x98A8, 0x9CF3, 0x5E9C, 0x526F, 0x592B, 0x670D, 0x7236, 0x5BCC, 0x798F, 0x9644,
++	0x4F5B, 0x4ED8, 0x5E45, 0x8D74, 0x4F0F, 0x8179, 0x6276, 0x7B26, 0x6D6E, 0x8150, 0x4FD8, 0x8986,
++	0x5085, 0x8299, 0x5490, 0x4FEF, 0x65A7, 0x5A66, 0x5FA9, 0x64AB, 0x819A, 0x8907, 0x8CA0, 0x8F14,
++	0x5927, 0x6253, 0x7B54, 0x642D, 0x9054, 0x7684, 0x5F97, 0x5FB7, 0x4EE3, 0x5F85, 0x6234, 0x5446,
++	0x888B, 0x902E, 0x6020, 0x5E36, 0x8CB8, 0x5230, 0x9053, 0x5012, 0x5200, 0x7A3B, 0x8E48, 0x60BC,
++	0x53E8, 0x5C0E, 0x5CF6, 0x76DC, 0x90FD, 0x8C46, 0x6296, 0x9661, 0x9017, 0x9B25, 0x4F46, 0x86CB,
++	0x4E39, 0x6DE1, 0x65E6, 0x803D, 0x55AE, 0x5F48, 0x64D4, 0x81BD, 0x8A95, 0x64CB, 0x6A94, 0x7576,
++	0x8569, 0x9EE8, 0x7B49, 0x767B, 0x51F3, 0x71C8, 0x5730, 0x7B2C, 0x4F4E, 0x5E1D, 0x5E95, 0x5F1F,
++	0x62B5, 0x5824, 0x6EF4, 0x7B1B, 0x6575, 0x905E, 0x7239, 0x8DCC, 0x8776, 0x758A, 0x6389, 0x96D5,
++	0x540A, 0x53FC, 0x8ABF, 0x91E3, 0x4E1F, 0x6BBF, 0x5178, 0x5E97, 0x588A, 0x96FB, 0x985B, 0x9EDE,
++	0x5B9A, 0x4E01, 0x76EF, 0x53EE, 0x8A02, 0x91D8, 0x9802, 0x5EA6, 0x6BD2, 0x7763, 0x6E21, 0x809A,
++	0x675C, 0x5835, 0x7368, 0x8B80, 0x8CED, 0x591A, 0x8EB2, 0x6735, 0x60F0, 0x596A, 0x5806, 0x5C0D,
++	0x968A, 0x6BB5, 0x7AEF, 0x77ED, 0x65B7, 0x7DDE, 0x935B, 0x76FE, 0x8E72, 0x5678, 0x9813, 0x6D1E,
++	0x61C2, 0x51AC, 0x8463, 0x51CD, 0x52D5, 0x6771, 0x68DF, 0x4ED6, 0x5979, 0x5B83, 0x5854, 0x8E0F,
++	0x584C, 0x7279, 0x592A, 0x62AC, 0x6CF0, 0x614B, 0x81FA, 0x5957, 0x9003, 0x6843, 0x9676, 0x638F,
++	0x8404, 0x6DD8, 0x6ED4, 0x6FE4, 0x8A0E, 0x6295, 0x900F, 0x5077, 0x982D, 0x63A2, 0x5766, 0x70AD,
++	0x75F0, 0x6BEF, 0x5606, 0x58C7, 0x6524, 0x7058, 0x8AC7, 0x8CAA, 0x5802, 0x5510, 0x7CD6, 0x5018,
++	0x8EBA, 0x5858, 0x8D9F, 0x819B, 0x6E6F, 0x71D9, 0x75BC, 0x9A30, 0x63D0, 0x66FF, 0x8E22, 0x68AF,
++	0x8E44, 0x5243, 0x60D5, 0x984C, 0x9AD4, 0x5E16, 0x8CBC, 0x9435, 0x8DF3, 0x6311, 0x689D, 0x5929,
++	0x7530, 0x751C, 0x6DFB, 0x586B, 0x505C, 0x5EAD, 0x633A, 0x4EAD, 0x8247, 0x8713, 0x5EF3, 0x807D,
++	0x571F, 0x7A81, 0x9014, 0x5F92, 0x5410, 0x5C60, 0x5154, 0x5716, 0x5857, 0x79BF, 0x62D6, 0x59A5,
++	0x812B, 0x8A17, 0x99DD, 0x63A8, 0x9000, 0x817F, 0x5718, 0x541E, 0x5C6F, 0x540C, 0x901A, 0x75DB,
++	0x7AE5, 0x7B52, 0x6876, 0x6850, 0x7D71, 0x9285, 0x90A3, 0x62FF, 0x54EA, 0x7D0D, 0x5462, 0x4E43,
++	0x5976, 0x8010, 0x5167, 0x60F1, 0x6493, 0x8166, 0x9B27, 0x5357, 0x7537, 0x96E3, 0x5AE9, 0x56CA,
++	0x80FD, 0x4F60, 0x5C3C, 0x6CE5, 0x9006, 0x64EC, 0x634F, 0x5C3F, 0x9CE5, 0x725B, 0x626D, 0x7D10,
++	0x9215, 0x5E74, 0x5FF5, 0x60A8, 0x5A18, 0x91C0, 0x51DD, 0x5BE7, 0x6012, 0x5974, 0x52AA, 0x632A,
++	0x6696, 0x5F04, 0x6FC3, 0x8FB2, 0x5973, 0x62C9, 0x5566, 0x8FA3, 0x5587, 0x5783, 0x81D8, 0x881F,
++	0x4E86, 0x6A02, 0x4F86, 0x8CF4, 0x96F7, 0x7D2F, 0x52D2, 0x58D8, 0x6DDA, 0x985E, 0x8001, 0x7262,
++	0x59E5, 0x52DE, 0x6488, 0x6F87, 0x6F0F, 0x645F, 0x6A13, 0x61F6, 0x6514, 0x6B04, 0x6FEB, 0x721B,
++	0x7C43, 0x85CD, 0x862D, 0x89BD, 0x6717, 0x90CE, 0x6D6A, 0x5ECA, 0x72FC, 0x51B7, 0x529B, 0x7406,
++	0x7ACB, 0x5229, 0x674E, 0x4F8B, 0x54E9, 0x9ECE, 0x7C92, 0x7483, 0x68A8, 0x7281, 0x72F8, 0x52F5,
++	0x53B2, 0x6144, 0x6B77, 0x79AE, 0x88E1, 0x91D0, 0x96B8, 0x96E2, 0x9E97, 0x5006, 0x5217, 0x70C8,
++	0x88C2, 0x52A3, 0x7375, 0x6599, 0x50DA, 0x7642, 0x907C, 0x6D41, 0x516D, 0x7559, 0x67F3, 0x6E9C,
++	0x69B4, 0x5289, 0x5EC9, 0x6190, 0x6200, 0x7149, 0x7C3E, 0x7DF4, 0x806F, 0x81C9, 0x84EE, 0x9023,
++	0x93C8, 0x942E, 0x6797, 0x6DCB, 0x81E8, 0x9130, 0x91CF, 0x826F, 0x4EAE, 0x6881, 0x7CB1, 0x5169,
++	0x6DBC, 0x7CE7, 0x8AD2, 0x8F1B, 0x53E6, 0x4EE4, 0x9675, 0x96F6, 0x4F36, 0x5DBA, 0x9234, 0x9748,
++	0x9818, 0x9F61, 0x8DEF, 0x9732, 0x9E7F, 0x788C, 0x7210, 0x8606, 0x865C, 0x9304, 0x9678, 0x9B6F,
++	0x843D, 0x87BA, 0x7C6E, 0x7D61, 0x7F85, 0x863F, 0x947C, 0x99F1, 0x9A3E, 0x5375, 0x4E82, 0x8AD6,
++	0x8F2A, 0x9686, 0x58DF, 0x650F, 0x7C60, 0x807E, 0x9F8D, 0x7387, 0x5F8B, 0x65C5, 0x5C62, 0x616E,
++	0x6FFE, 0x7DA0, 0x9A62, 0x7565, 0x63A0, 0x5404, 0x683C, 0x9769, 0x54E5, 0x6B4C, 0x9694, 0x5272,
++	0x845B, 0x80F3, 0x500B, 0x64F1, 0x95A3, 0x9D3F, 0x6539, 0x6982, 0x6E89, 0x84CB, 0x8A72, 0x7D66,
++	0x9AD8, 0x544A, 0x641E, 0x7CD5, 0x7A3F, 0x818F, 0x72D7, 0x52FE, 0x5920, 0x69CB, 0x6E9D, 0x8CFC,
++	0x9264, 0x611F, 0x6562, 0x7518, 0x6746, 0x809D, 0x7AFF, 0x5E79, 0x7A08, 0x8D95, 0x8DDF, 0x6839,
++	0x6E2F, 0x7F38, 0x525B, 0x5CA1, 0x5D17, 0x69D3, 0x7DB1, 0x92FC, 0x66F4, 0x8015, 0x53E4, 0x80A1,
++	0x6545, 0x59D1, 0x9AA8, 0x56FA, 0x8C37, 0x9F13, 0x5B64, 0x4F30, 0x8F9C, 0x9867, 0x74DC, 0x522E,
++	0x639B, 0x679C, 0x90ED, 0x88F9, 0x570B, 0x904E, 0x934B, 0x602A, 0x62D0, 0x4E56, 0x9B3C, 0x8DEA,
++	0x6842, 0x6AC3, 0x6B78, 0x898F, 0x8CB4, 0x8ECC, 0x9F9C, 0x7BA1, 0x5B98, 0x51A0, 0x704C, 0x68FA,
++	0x7F50, 0x6163, 0x89C0, 0x8CAB, 0x95DC, 0x9928, 0x68CD, 0x6EFE, 0x5149, 0x5EE3, 0x5DE5, 0x516C,
++	0x5171, 0x529F, 0x4F9B, 0x653B, 0x62F1, 0x606D, 0x5F13, 0x8EAC, 0x5BAE, 0x8CA2, 0x978F, 0x5361,
++	0x53EF, 0x79D1, 0x514B, 0x5BA2, 0x523B, 0x54B3, 0x6E34, 0x68F5, 0x6BBC, 0x8AB2, 0x9846, 0x6168,
++	0x51F1, 0x958B, 0x8003, 0x9760, 0x70E4, 0x53E3, 0x6263, 0x5BC7, 0x770B, 0x780D, 0x520A, 0x582A,
++	0x80AF, 0x58BE, 0x61C7, 0x6297, 0x5EB7, 0x7095, 0x625B, 0x7CE0, 0x5751, 0x82E6, 0x54ED, 0x67AF,
++	0x9177, 0x5EAB, 0x8932, 0x8DE8, 0x57AE, 0x630E, 0x8A87, 0x62EC, 0x64F4, 0x95CA, 0x5FEB, 0x584A,
++	0x6127, 0x8475, 0x6F70, 0x8667, 0x6B3E, 0x5BEC, 0x56F0, 0x6606, 0x5764, 0x6346, 0x72C2, 0x6846,
++	0x7B50, 0x66E0, 0x6CC1, 0x7926, 0x7A7A, 0x63A7, 0x5B54, 0x6050, 0x54C8, 0x548C, 0x5408, 0x6CB3,
++	0x4F55, 0x559D, 0x6838, 0x8377, 0x5475, 0x76D2, 0x79BE, 0x8CC0, 0x6D77, 0x5BB3, 0x5B69, 0x9084,
++	0x9ED1, 0x597D, 0x6BEB, 0x8C6A, 0x8017, 0x6D69, 0x865F, 0x5019, 0x539A, 0x7334, 0x5589, 0x543C,
++	0x5F8C, 0x542B, 0x558A, 0x6C57, 0x5BD2, 0x65F1, 0x6F22, 0x97D3, 0x5F88, 0x6068, 0x72E0, 0x75D5,
++	0x822A, 0x8861, 0x54FC, 0x6046, 0x6A6B, 0x6E56, 0x5FFD, 0x4E4E, 0x547C, 0x80E1, 0x4E92, 0x864E,
++	0x72D0, 0x7CCA, 0x8774, 0x58FA, 0x6236, 0x6EEC, 0x8B77, 0x5316, 0x82B1, 0x6ED1, 0x733E, 0x5283,
++	0x756B, 0x83EF, 0x8A71, 0x8B41, 0x6216, 0x6D3B, 0x706B, 0x60D1, 0x5925, 0x7372, 0x798D, 0x8CA8,
++	0x69D0, 0x58DE, 0x61F7, 0x56DE, 0x7070, 0x6062, 0x60E0, 0x6167, 0x6094, 0x532F, 0x63EE, 0x6703,
++	0x6BC0, 0x7E6A, 0x8CC4, 0x8F1D, 0x60A3, 0x5E7B, 0x559A, 0x63DB, 0x6B61, 0x74B0, 0x7DE9, 0x5A5A,
++	0x6DF7, 0x9B42, 0x660F, 0x6E3E, 0x7687, 0x8352, 0x614C, 0x6643, 0x714C, 0x8B0A, 0x9EC3, 0x6D2A,
++	0x5B8F, 0x54C4, 0x8679, 0x70D8, 0x7D05, 0x8F5F, 0x9D3B, 0x53CA, 0x5373, 0x5DF1, 0x57FA, 0x96C6,
++	0x6280, 0x65E2, 0x6025, 0x6FC0, 0x5B63, 0x5409, 0x796D, 0x5FCC, 0x75BE, 0x5BC4, 0x7C4D, 0x810A,
++	0x808C, 0x573E, 0x5291, 0x5E7E, 0x64CA, 0x64E0, 0x6975, 0x6A5F, 0x6FDF, 0x7A4D, 0x7D00, 0x7D1A,
++	0x7E3E, 0x7E7C, 0x8A08, 0x8A18, 0x8DE1, 0x8F2F, 0x969B, 0x96DE, 0x98E2, 0x5BB6, 0x52A0, 0x67B6,
++	0x5047, 0x7532, 0x5609, 0x4F73, 0x5AC1, 0x7A3C, 0x8304, 0x50F9, 0x593E, 0x8CC8, 0x99D5, 0x63A5,
++	0x89E3, 0x754C, 0x8857, 0x4ECB, 0x501F, 0x59D0, 0x7686, 0x622A, 0x6212, 0x63ED, 0x6377, 0x52AB,
++	0x7AED, 0x5091, 0x5C46, 0x6F54, 0x7BC0, 0x7D50, 0x968E, 0x6559, 0x53EB, 0x4EA4, 0x89D2, 0x7126,
++	0x90CA, 0x6912, 0x8549, 0x72E1, 0x5B0C, 0x652A, 0x6F86, 0x7D5E, 0x7E73, 0x8173, 0x81A0, 0x8F03,
++	0x8F4E, 0x9903, 0x9A55, 0x5C31, 0x7A76, 0x9152, 0x4E5D, 0x4E45, 0x6551, 0x63EA, 0x8205, 0x7CFE,
++	0x820A, 0x5EFA, 0x4EF6, 0x517C, 0x5065, 0x5C16, 0x7BAD, 0x80A9, 0x5978, 0x714E, 0x526A, 0x5109,
++	0x528D, 0x5805, 0x63C0, 0x64BF, 0x6AA2, 0x6BB2, 0x6E1B, 0x6F38, 0x76E3, 0x7C21, 0x7E6D, 0x8266,
++	0x8271, 0x85A6, 0x898B, 0x8CE4, 0x8E10, 0x9375, 0x9451, 0x9593, 0x4ECA, 0x91D1, 0x8FD1, 0x7981,
++	0x6D25, 0x65A4, 0x7B4B, 0x5DFE, 0x6D78, 0x50C5, 0x5118, 0x52C1, 0x6649, 0x76E1, 0x7DCA, 0x7E09,
++	0x8B39, 0x9032, 0x9326, 0x6C5F, 0x964D, 0x7586, 0x5320, 0x59DC, 0x50F5, 0x5C07, 0x69F3, 0x6F3F,
++	0x734E, 0x8B1B, 0x91AC, 0x4EAC, 0x7CBE, 0x5883, 0x7ADF, 0x666F, 0x8B66, 0x775B, 0x656C, 0x4E95,
++	0x6676, 0x5F91, 0x6DE8, 0x7AF6, 0x7D93, 0x834A, 0x8396, 0x93E1, 0x975C, 0x9838, 0x9A5A, 0x5177,
++	0x5C45, 0x5C40, 0x53E5, 0x5DE8, 0x8DDD, 0x805A, 0x62D2, 0x4FF1, 0x77E9, 0x83CA, 0x62D8, 0x6A58,
++	0x97A0, 0x5287, 0x61FC, 0x64DA, 0x8209, 0x92F8, 0x6398, 0x56BC, 0x6C7A, 0x7D55, 0x89BA, 0x5377,
++	0x6350, 0x5026, 0x7D79, 0x5747, 0x541B, 0x83CC, 0x4FCA, 0x8ECD, 0x5176, 0x8D77, 0x671F, 0x5668,
++	0x4F01, 0x4E03, 0x5947, 0x65D7, 0x6C7D, 0x59BB, 0x68CB, 0x6B3A, 0x6F06, 0x780C, 0x621A, 0x4E5E,
++	0x555F, 0x68C4, 0x6C23, 0x8C48, 0x9A0E, 0x9F4A, 0x6070, 0x6D3D, 0x4E14, 0x5207, 0x7ACA, 0x77A7,
++	0x5DE7, 0x6084, 0x6572, 0x50D1, 0x55AC, 0x6A4B, 0x936C, 0x6C42, 0x7403, 0x79CB, 0x4E18, 0x524D,
++	0x5343, 0x9063, 0x6B20, 0x6B49, 0x6DFA, 0x6F5B, 0x727D, 0x7C64, 0x8B19, 0x9077, 0x9257, 0x925B,
++	0x9322, 0x4FB5, 0x79E6, 0x7434, 0x52E4, 0x79BD, 0x82B9, 0x89AA, 0x8154, 0x5F37, 0x6436, 0x69CD,
++	0x7246, 0x60C5, 0x6E05, 0x9752, 0x6674, 0x873B, 0x50BE, 0x6176, 0x8ACB, 0x8F15, 0x9803, 0x53BB,
++	0x53D6, 0x66F2, 0x8DA3, 0x5C48, 0x5A36, 0x6E20, 0x5340, 0x8DA8, 0x9A45, 0x7F3A, 0x96C0, 0x537B,
++	0x78BA, 0x9D72, 0x5168, 0x5708, 0x6CC9, 0x62F3, 0x5238, 0x72AC, 0x52F8, 0x6B0A, 0x7FA4, 0x88D9,
++	0x7AAE, 0x897F, 0x7CFB, 0x606F, 0x559C, 0x5E2D, 0x5E0C, 0x5438, 0x6790, 0x6D17, 0x7A00, 0x6089,
++	0x60DC, 0x6EAA, 0x819D, 0x9699, 0x5915, 0x7184, 0x6232, 0x72A7, 0x7D30, 0x7FD2, 0x8972, 0x932B,
++	0x4E0B, 0x590F, 0x778E, 0x971E, 0x5687, 0x5CFD, 0x72F9, 0x8766, 0x8F44, 0x4E9B, 0x68B0, 0x659C,
++	0x6B47, 0x978B, 0x90AA, 0x5378, 0x5C51, 0x5354, 0x5BEB, 0x651C, 0x6D29, 0x7009, 0x8105, 0x8AE7,
++	0x8B1D, 0x5C0F, 0x7B11, 0x6821, 0x6D88, 0x6548, 0x5B5D, 0x5BB5, 0x66C9, 0x92B7, 0x4FEE, 0x4F11,
++	0x79C0, 0x8896, 0x7F9E, 0x673D, 0x7E61, 0x93FD, 0x5148, 0x9650, 0x4ED9, 0x9677, 0x5F26, 0x5ACC,
++	0x6380, 0x61B2, 0x737B, 0x73FE, 0x7DDA, 0x7E23, 0x7E96, 0x7FA8, 0x8CE2, 0x929C, 0x9592, 0x96AA,
++	0x986F, 0x9921, 0x9BAE, 0x9E79, 0x65B0, 0x5FC3, 0x4FE1, 0x8F9B, 0x85AA, 0x6B23, 0x5411, 0x60F3,
++	0x76F8, 0x50CF, 0x8C61, 0x9999, 0x4EAB, 0x6E58, 0x7965, 0x7BB1, 0x5DF7, 0x6A61, 0x8A73, 0x9109,
++	0x97FF, 0x9805, 0x884C, 0x6027, 0x5F62, 0x578B, 0x661F, 0x59D3, 0x9192, 0x5211, 0x5E78, 0x674F,
++	0x8165, 0x8208, 0x9700, 0x5E8F, 0x5F90, 0x84C4, 0x7D6E, 0x6558, 0x7DD2, 0x7E8C, 0x865B, 0x8A31,
++	0x9808, 0x8840, 0x96EA, 0x7A74, 0x524A, 0x5B78, 0x5BA3, 0x65CB, 0x61F8, 0x9078, 0x8FC5, 0x5DE1,
++	0x5FAA, 0x65EC, 0x5C0B, 0x8A0A, 0x8A13, 0x8A62, 0x5144, 0x96C4, 0x80F8, 0x718A, 0x5147, 0x4E4B,
++	0x53EA, 0x5236, 0x81F3, 0x77E5, 0x6CBB, 0x76F4, 0x6307, 0x652F, 0x7F6E, 0x503C, 0x5FD7, 0x81F4,
++	0x6B62, 0x690D, 0x667A, 0x5740, 0x6B96, 0x65E8, 0x679D, 0x8102, 0x79E9, 0x4F84, 0x80A2, 0x6C41,
++	0x829D, 0x8718, 0x57F7, 0x5E5F, 0x64F2, 0x7D19, 0x7E54, 0x8077, 0x88FD, 0x8A8C, 0x8CEA, 0x70B8,
++	0x624E, 0x69A8, 0x7728, 0x6E23, 0x9598, 0x8005, 0x6298, 0x54F2, 0x6D59, 0x906E, 0x9019, 0x5BE8,
++	0x5B85, 0x6458, 0x7A84, 0x50B5, 0x627E, 0x7167, 0x62DB, 0x53EC, 0x5146, 0x7F69, 0x722A, 0x8D99,
++	0x5DDE, 0x5468, 0x6D32, 0x821F, 0x5B99, 0x7CA5, 0x665D, 0x76BA, 0x9A5F, 0x5C55, 0x7AD9, 0x7C98,
++	0x6CBE, 0x4F54, 0x5D84, 0x6230, 0x65AC, 0x76DE, 0x771F, 0x9707, 0x73CD, 0x632F, 0x6795, 0x5075,
++	0x8A3A, 0x8C9E, 0x91DD, 0x93AE, 0x9663, 0x7AE0, 0x638C, 0x969C, 0x4E08, 0x4ED7, 0x6756, 0x5E33,
++	0x5F35, 0x6F32, 0x8139, 0x9577, 0x653F, 0x6B63, 0x6574, 0x75C7, 0x84B8, 0x6014, 0x5FB5, 0x6399,
++	0x722D, 0x775C, 0x7B8F, 0x8B49, 0x912D, 0x4E3B, 0x4F4F, 0x6CE8, 0x8457, 0x52A9, 0x6731, 0x9010,
++	0x7AF9, 0x73E0, 0x67F1, 0x795D, 0x716E, 0x682A, 0x86DB, 0x56D1, 0x71ED, 0x7BC9, 0x8A3B, 0x8AF8,
++	0x8C6C, 0x9444, 0x99D0, 0x6293, 0x684C, 0x6349, 0x5544, 0x6FC1, 0x8FFD, 0x5C08, 0x78DA, 0x8CFA,
++	0x8F49, 0x51C6, 0x6E96, 0x649E, 0x58EF, 0x72C0, 0x838A, 0x88DD, 0x4E2D, 0x91CD, 0x5FE0, 0x773E,
++	0x7A2E, 0x7D42, 0x816B, 0x937E, 0x9418, 0x5403, 0x6301, 0x6C60, 0x8D64, 0x5C3A, 0x7FC5, 0x65A5,
++	0x6065, 0x9072, 0x99B3, 0x9F52, 0x67E5, 0x5BDF, 0x5DEE, 0x8336, 0x63D2, 0x53C9, 0x5C94, 0x64A4,
++	0x626F, 0x5FB9, 0x8ECA, 0x62C6, 0x67F4, 0x671D, 0x8D85, 0x6F6E, 0x7092, 0x6284, 0x5435, 0x9214,
++	0x62BD, 0x4EC7, 0x81ED, 0x6101, 0x916C, 0x7A20, 0x7C4C, 0x7DA2, 0x919C, 0x7522, 0x7E8F, 0x93DF,
++	0x986B, 0x995E, 0x81E3, 0x6C89, 0x8D81, 0x6668, 0x8FB0, 0x5875, 0x896F, 0x9673, 0x5E38, 0x660C,
++	0x5531, 0x5021, 0x655E, 0x511F, 0x5617, 0x5834, 0x5EE0, 0x66A2, 0x8178, 0x6210, 0x57CE, 0x7A0B,
++	0x627F, 0x5448, 0x4E58, 0x6A59, 0x79E4, 0x61F2, 0x6490, 0x7A31, 0x8AA0, 0x51FA, 0x9664, 0x521D,
++	0x695A, 0x755C, 0x5132, 0x5EDA, 0x790E, 0x8655, 0x89F8, 0x92E4, 0x5439, 0x5782, 0x708A, 0x9318,
++	0x8239, 0x7A7F, 0x5DDD, 0x4E32, 0x5598, 0x50B3, 0x6625, 0x5507, 0x8822, 0x7D14, 0x5E8A, 0x7A97,
++	0x5275, 0x7621, 0x95D6, 0x5145, 0x5D07, 0x87F2, 0x885D, 0x662F, 0x5E02, 0x4E8B, 0x4F7F, 0x5341,
++	0x77F3, 0x4E16, 0x5F0F, 0x53F2, 0x59CB, 0x58EB, 0x793A, 0x98DF, 0x5931, 0x65BD, 0x4F3C, 0x5BA4,
++	0x6C0F, 0x4F8D, 0x62FE, 0x8A93, 0x901D, 0x5319, 0x67FF, 0x52E2, 0x5BE6, 0x5C4D, 0x5E2B, 0x6642,
++	0x6EBC, 0x7345, 0x8755, 0x8996, 0x8A66, 0x8A69, 0x8B58, 0x9069, 0x91CB, 0x98FE, 0x99DB, 0x6C99,
++	0x5565, 0x50BB, 0x5EC8, 0x6BBA, 0x7D17, 0x793E, 0x5C04, 0x6D89, 0x820D, 0x86C7, 0x820C, 0x651D,
++	0x8A2D, 0x66EC, 0x7BE9, 0x5C11, 0x7A0D, 0x54E8, 0x68A2, 0x634E, 0x52FA, 0x71D2, 0x7D39, 0x624B,
++	0x53D7, 0x9996, 0x6536, 0x5B88, 0x6388, 0x552E, 0x7626, 0x58FD, 0x7378, 0x5C71, 0x5584, 0x6247,
++	0x73CA, 0x886B, 0x522A, 0x9583, 0x965D, 0x8EAB, 0x795E, 0x4EC0, 0x6DF1, 0x751A, 0x4F38, 0x7533,
++	0x6C88, 0x614E, 0x5B38, 0x5BE9, 0x6EF2, 0x814E, 0x4E0A, 0x5546, 0x5C1A, 0x664C, 0x88F3, 0x50B7,
++	0x8CDE, 0x751F, 0x7701, 0x5347, 0x76DB, 0x5269, 0x7272, 0x52DD, 0x7E69, 0x8056, 0x8072, 0x8FF0,
++	0x719F, 0x675F, 0x53D4, 0x6B8A, 0x758F, 0x8700, 0x8212, 0x9F20, 0x852C, 0x68B3, 0x6691, 0x85AF,
++	0x5C6C, 0x6578, 0x66F8, 0x6A39, 0x8853, 0x8C4E, 0x8F38, 0x5237, 0x800D, 0x8AAA, 0x8870, 0x6454,
++	0x7529, 0x5E25, 0x6C34, 0x7761, 0x7A05, 0x8AB0, 0x62F4, 0x9806, 0x723D, 0x971C, 0x96D9, 0x65E5,
++	0x60F9, 0x71B1, 0x64FE, 0x7E5E, 0x9952, 0x8089, 0x67D4, 0x63C9, 0x7136, 0x67D3, 0x71C3, 0x4EBA,
++	0x4EFB, 0x5FCD, 0x4EC1, 0x5203, 0x8A8D, 0x97CC, 0x58E4, 0x56B7, 0x8B93, 0x4ECD, 0x6254, 0x5982,
++	0x5165, 0x4E73, 0x8FB1, 0x82E5, 0x5F31, 0x745E, 0x92B3, 0x8EDF, 0x6F64, 0x5BB9, 0x878D, 0x7194,
++	0x69AE, 0x7D68, 0x5B50, 0x81EA, 0x5B57, 0x7D2B, 0x59CA, 0x6ECB, 0x59FF, 0x8CC7, 0x7838, 0x96DC,
++	0x5247, 0x64C7, 0x6FA4, 0x8CAC, 0x5728, 0x518D, 0x4ED4, 0x5BB0, 0x683D, 0x707D, 0x8F09, 0x8CCA,
++	0x65E9, 0x9020, 0x906D, 0x7CDF, 0x7076, 0x71E5, 0x8E81, 0x566A, 0x7682, 0x6FA1, 0x68D7, 0x8D70,
++	0x594F, 0x54B1, 0x66AB, 0x8D0A, 0x600E, 0x846C, 0x9AD2, 0x589E, 0x8D08, 0x65CF, 0x8DB3, 0x7956,
++	0x963B, 0x5352, 0x79DF, 0x7D44, 0x4F5C, 0x505A, 0x5DE6, 0x5750, 0x5EA7, 0x6628, 0x6700, 0x5634,
++	0x7F6A, 0x9189, 0x947D, 0x5C0A, 0x9075, 0x5B97, 0x68D5, 0x7D9C, 0x7E31, 0x7E3D, 0x8E64, 0x6B64,
++	0x6B21, 0x523A, 0x78C1, 0x6148, 0x4F3A, 0x8A5E, 0x8CDC, 0x8FAD, 0x64E6, 0x7B56, 0x5074, 0x518A,
++	0x5EC1, 0x6E2C, 0x624D, 0x83DC, 0x6750, 0x5F69, 0x88C1, 0x731C, 0x8E29, 0x776C, 0x63A1, 0x8CA1,
++	0x8349, 0x64CD, 0x66F9, 0x69FD, 0x6E4A, 0x9910, 0x53C3, 0x6158, 0x615A, 0x6B98, 0x71E6, 0x8836,
++	0x85CF, 0x5009, 0x8259, 0x84BC, 0x66FE, 0x5C64, 0x4FC3, 0x7C97, 0x918B, 0x932F, 0x50AC, 0x7FE0,
++	0x8106, 0x6467, 0x7AC4, 0x6751, 0x5B58, 0x5BF8, 0x5306, 0x53E2, 0x5F9E, 0x8070, 0x8525, 0x56DB,
++	0x6B7B, 0x53F8, 0x601D, 0x65AF, 0x5BFA, 0x79C1, 0x6495, 0x8086, 0x7D72, 0x98FC, 0x6492, 0x7051,
++	0x8272, 0x585E, 0x8CFD, 0x5AC2, 0x6383, 0x641C, 0x8258, 0x55FD, 0x4E09, 0x6563, 0x5098, 0x68EE,
++	0x6851, 0x55D3, 0x55AA, 0x50E7, 0x901F, 0x7D20, 0x4FD7, 0x5BBF, 0x5851, 0x8085, 0x8607, 0x8A34,
++	0x6240, 0x7D22, 0x7E2E, 0x9396, 0x9042, 0x788E, 0x7A57, 0x6B72, 0x96A8, 0x96D6, 0x7B97, 0x9178,
++	0x849C, 0x5B6B, 0x640D, 0x7B4D, 0x9001, 0x5B8B, 0x677E, 0x8AA6, 0x980C, 0x9B06, 0x554A, 0x963F,
++	0x4FC4, 0x86FE, 0x60E1, 0x984D, 0x9913, 0x9D5D, 0x5509, 0x6328, 0x77EE, 0x54C0, 0x611B, 0x7919,
++	0x6FB3, 0x50B2, 0x5967, 0x8956, 0x85D5, 0x5076, 0x6B50, 0x5B89, 0x6309, 0x6848, 0x6697, 0x5CB8,
++	0x6C28, 0x4FFA, 0x6069, 0x6602, 0x800C, 0x4E8C, 0x8033, 0x5152, 0x723E, 0x4E00, 0x4EE5, 0x5DF2,
++	0x610F, 0x6613, 0x4F9D, 0x8863, 0x5B9C, 0x76CA, 0x79FB, 0x4EA6, 0x4F0A, 0x7591, 0x5F79, 0x7FFC,
++	0x4E59, 0x6905, 0x75AB, 0x6BC5, 0x501A, 0x59E8, 0x5100, 0x5104, 0x61B6, 0x7570, 0x7FA9, 0x85DD,
++	0x87FB, 0x8ABC, 0x8B6F, 0x8B70, 0x907A, 0x91AB, 0x5440, 0x7259, 0x96C5, 0x62BC, 0x5D16, 0x82BD,
++	0x4E9E, 0x555E, 0x58D3, 0x8ECB, 0x9D09, 0x9D28, 0x4E5F, 0x591C, 0x91CE, 0x6DB2, 0x51B6, 0x696D,
++	0x723A, 0x8449, 0x9801, 0x8981, 0x8170, 0x54AC, 0x5996, 0x9080, 0x8000, 0x6416, 0x7AAF, 0x85E5,
++	0x8B20, 0x9059, 0x9470, 0x6709, 0x53C8, 0x7531, 0x53F3, 0x6CB9, 0x53CB, 0x5C24, 0x5E7C, 0x60A0,
++	0x512A, 0x6182, 0x7336, 0x8A98, 0x904A, 0x90F5, 0x773C, 0x8A00, 0x7814, 0x6F14, 0x6CBF, 0x5EF6,
++	0x71D5, 0x708E, 0x63A9, 0x5BB4, 0x54BD, 0x7130, 0x96C1, 0x6DF9, 0x53AD, 0x56B4, 0x5DD6, 0x7159,
++	0x8C54, 0x984F, 0x9A57, 0x9E7D, 0x56E0, 0x5F15, 0x97F3, 0x5370, 0x59FB, 0x9280, 0x9670, 0x96B1,
++	0x98F2, 0x592E, 0x6D0B, 0x7F8A, 0x4EF0, 0x6C27, 0x79E7, 0x6B83, 0x63DA, 0x694A, 0x6A23, 0x7662,
++	0x967D, 0x990A, 0x82F1, 0x5F71, 0x8FCE, 0x786C, 0x6620, 0x76C8, 0x61C9, 0x6AFB, 0x71DF, 0x8805,
++	0x8D0F, 0x9DF9, 0x7269, 0x6B66, 0x4E94, 0x5C4B, 0x821E, 0x5348, 0x4F0D, 0x609F, 0x52FF, 0x4FAE,
++	0x52D9, 0x5433, 0x55DA, 0x6C59, 0x70CF, 0x7121, 0x8AA4, 0x9727, 0x74E6, 0x6316, 0x5A03, 0x86D9,
++	0x896A, 0x6211, 0x63E1, 0x6C83, 0x7AA9, 0x81E5, 0x5916, 0x6B6A, 0x4F4D, 0x59D4, 0x672A, 0x5FAE,
++	0x5473, 0x5A01, 0x5371, 0x5C3E, 0x9B4F, 0x552F, 0x80C3, 0x5582, 0x6170, 0x754F, 0x5049, 0x507D,
++	0x570D, 0x70BA, 0x7DAD, 0x7DEF, 0x885B, 0x9055, 0x5B8C, 0x665A, 0x73A9, 0x7897, 0x633D, 0x4E38,
++	0x5F4E, 0x7063, 0x842C, 0x9811, 0x6587, 0x543B, 0x868A, 0x554F, 0x6EAB, 0x7A69, 0x7D0B, 0x805E,
++	0x738B, 0x5F80, 0x671B, 0x4EA1, 0x5FD8, 0x6C6A, 0x65FA, 0x5984, 0x7DB2, 0x7FC1, 0x80B2, 0x7389,
++	0x57DF, 0x9047, 0x96E8, 0x5FA1, 0x6B32, 0x4E88, 0x6108, 0x5B87, 0x7FBD, 0x88D5, 0x611A, 0x6E1D,
++	0x6D74, 0x6109, 0x6986, 0x5A1B, 0x5DBC, 0x65BC, 0x6F01, 0x7344, 0x8207, 0x8A9E, 0x8B7D, 0x9810,
++	0x9918, 0x9B5A, 0x6708, 0x8D8A, 0x6085, 0x7D04, 0x8E8D, 0x95B1, 0x5143, 0x539F, 0x9662, 0x6E90,
++	0x8881, 0x63F4, 0x6028, 0x51A4, 0x54E1, 0x5712, 0x5713, 0x7DE3, 0x9060, 0x9858, 0x5141, 0x5B55,
++	0x52FB, 0x6688, 0x904B, 0x96F2, 0x97FB, 0x7528, 0x6C38, 0x52C7, 0x5EB8, 0x6CF3, 0x50AD, 0x64C1,
++	0x6E67, 0x8A60,
++};
++
++const zhuyin_syll_t zhuyin_syllables[] = {
++	{ 0, 0, 11 },
++	{ 7, 11, 13 },
++	{ 14, 24, 6 },
++	{ 21, 30, 10 },
++	{ 28, 40, 12 },
++	{ 35, 52, 13 },
++	{ 42, 65, 3 },
++	{ 49, 68, 7 },
++	{ 56, 75, 2 },
++	{ 63, 77, 17 },
++	{ 70, 94, 1 },
++	{ 80, 95, 2 },
++	{ 90, 97, 10 },
++	{ 100, 107, 2 },
++	{ 110, 109, 7 },
++	{ 120, 116, 8 },
++	{ 127, 124, 3 },
++	{ 134, 127, 8 },
++	{ 141, 135, 4 },
++	{ 148, 139, 5 },
++	{ 155, 144, 5 },
++	{ 162, 149, 1 },
++	{ 169, 150, 5 },
++	{ 176, 155, 2 },
++	{ 183, 157, 3 },
++	{ 190, 160, 6 },
++	{ 197, 166, 9 },
++	{ 204, 175, 1 },
++	{ 214, 176, 3 },
++	{ 224, 179, 4 },
++	{ 234, 183, 4 },
++	{ 244, 187, 8 },
++	{ 254, 195, 7 },
++	{ 261, 202, 7 },
++	{ 268, 209, 13 },
++	{ 275, 222, 1 },
++	{ 282, 223, 6 },
++	{ 289, 229, 9 },
++	{ 296, 238, 9 },
++	{ 303, 247, 2 },
++	{ 310, 249, 6 },
++	{ 317, 255, 3 },
++	{ 324, 258, 4 },
++	{ 331, 262, 6 },
++	{ 338, 268, 7 },
++	{ 345, 275, 2 },
++	{ 355, 277, 5 },
++	{ 365, 282, 6 },
++	{ 375, 288, 2 },
++	{ 385, 290, 4 },
++	{ 395, 294, 9 },
++	{ 402, 303, 7 },
++	{ 409, 310, 8 },
++	{ 416, 318, 1 },
++	{ 423, 319, 13 },
++	{ 430, 332, 10 },
++	{ 437, 342, 10 },
++	{ 444, 352, 12 },
++	{ 451, 364, 32 },
++	{ 458, 396, 5 },
++	{ 465, 401, 3 },
++	{ 472, 404, 9 },
++	{ 479, 413, 11 },
++	{ 486, 424, 6 },
++	{ 493, 430, 11 },
++	{ 500, 441, 5 },
++	{ 507, 446, 4 },
++	{ 514, 450, 12 },
++	{ 521, 462, 4 },
++	{ 531, 466, 6 },
++	{ 541, 472, 1 },
++	{ 551, 473, 7 },
++	{ 561, 480, 7 },
++	{ 571, 487, 10 },
++	{ 578, 497, 5 },
++	{ 588, 502, 3 },
++	{ 598, 505, 6 },
++	{ 608, 511, 4 },
++	{ 618, 515, 8 },
++	{ 628, 523, 6 },
++	{ 635, 529, 1 },
++	{ 642, 530, 5 },
++	{ 649, 535, 10 },
++	{ 656, 545, 4 },
++	{ 663, 549, 11 },
++	{ 670, 560, 10 },
++	{ 677, 570, 2 },
++	{ 684, 572, 9 },
++	{ 691, 581, 3 },
++	{ 701, 584, 3 },
++	{ 711, 587, 5 },
++	{ 721, 592, 8 },
++	{ 731, 600, 10 },
++	{ 738, 610, 5 },
++	{ 748, 615, 3 },
++	{ 758, 618, 1 },
++	{ 768, 619, 2 },
++	{ 778, 621, 9 },
++	{ 788, 630, 4 },
++	{ 795, 634, 1 },
++	{ 802, 635, 3 },
++	{ 809, 638, 1 },
++	{ 816, 639, 4 },
++	{ 823, 643, 3 },
++	{ 830, 646, 1 },
++	{ 837, 647, 1 },
++	{ 844, 648, 1 },
++	{ 851, 649, 5 },
++	{ 858, 654, 1 },
++	{ 868, 655, 2 },
++	{ 878, 657, 4 },
++	{ 888, 661, 2 },
++	{ 898, 663, 1 },
++	{ 908, 664, 2 },
++	{ 918, 666, 2 },
++	{ 928, 668, 3 },
++	{ 935, 671, 1 },
++	{ 945, 672, 1 },
++	{ 955, 673, 3 },
++	{ 965, 676, 1 },
++	{ 972, 677, 7 },
++	{ 979, 684, 2 },
++	{ 986, 686, 2 },
++	{ 993, 688, 6 },
++	{ 1000, 694, 6 },
++	{ 1007, 700, 3 },
++	{ 1014, 703, 9 },
++	{ 1021, 712, 5 },
++	{ 1028, 717, 1 },
++	{ 1035, 718, 23 },
++	{ 1042, 741, 1 },
++	{ 1052, 742, 5 },
++	{ 1062, 747, 4 },
++	{ 1072, 751, 7 },
++	{ 1082, 758, 12 },
++	{ 1092, 770, 4 },
++	{ 1102, 774, 10 },
++	{ 1112, 784, 10 },
++	{ 1122, 794, 10 },
++	{ 1129, 804, 9 },
++	{ 1139, 813, 2 },
++	{ 1149, 815, 2 },
++	{ 1159, 817, 6 },
++	{ 1169, 823, 8 },
++	{ 1176, 831, 2 },
++	{ 1186, 833, 13 },
++	{ 1193, 846, 5 },
++	{ 1200, 851, 1 },
++	{ 1207, 852, 6 },
++	{ 1214, 858, 7 },
++	{ 1221, 865, 9 },
++	{ 1228, 874, 2 },
++	{ 1235, 876, 8 },
++	{ 1242, 884, 2 },
++	{ 1249, 886, 12 },
++	{ 1256, 898, 3 },
++	{ 1266, 901, 6 },
++	{ 1276, 907, 3 },
++	{ 1286, 910, 9 },
++	{ 1296, 919, 11 },
++	{ 1306, 930, 2 },
++	{ 1316, 932, 2 },
++	{ 1326, 934, 13 },
++	{ 1336, 947, 1 },
++	{ 1343, 948, 11 },
++	{ 1350, 959, 3 },
++	{ 1357, 962, 3 },
++	{ 1364, 965, 3 },
++	{ 1371, 968, 4 },
++	{ 1378, 972, 3 },
++	{ 1385, 975, 5 },
++	{ 1392, 980, 1 },
++	{ 1399, 981, 6 },
++	{ 1406, 987, 4 },
++	{ 1416, 991, 3 },
++	{ 1426, 994, 2 },
++	{ 1436, 996, 4 },
++	{ 1446, 1000, 2 },
++	{ 1456, 1002, 4 },
++	{ 1466, 1006, 6 },
++	{ 1476, 1012, 4 },
++	{ 1486, 1016, 1 },
++	{ 1493, 1017, 11 },
++	{ 1500, 1028, 4 },
++	{ 1507, 1032, 1 },
++	{ 1514, 1033, 6 },
++	{ 1521, 1039, 6 },
++	{ 1528, 1045, 7 },
++	{ 1535, 1052, 4 },
++	{ 1542, 1056, 1 },
++	{ 1549, 1057, 4 },
++	{ 1556, 1061, 14 },
++	{ 1563, 1075, 9 },
++	{ 1573, 1084, 8 },
++	{ 1583, 1092, 3 },
++	{ 1593, 1095, 13 },
++	{ 1603, 1108, 7 },
++	{ 1613, 1115, 5 },
++	{ 1623, 1120, 7 },
++	{ 1633, 1127, 8 },
++	{ 1643, 1135, 38 },
++	{ 1650, 1173, 14 },
++	{ 1660, 1187, 20 },
++	{ 1670, 1207, 20 },
++	{ 1680, 1227, 10 },
++	{ 1690, 1237, 31 },
++	{ 1700, 1268, 19 },
++	{ 1710, 1287, 12 },
++	{ 1720, 1299, 20 },
++	{ 1730, 1319, 19 },
++	{ 1737, 1338, 5 },
++	{ 1747, 1343, 4 },
++	{ 1757, 1347, 5 },
++	{ 1767, 1352, 22 },
++	{ 1774, 1374, 2 },
++	{ 1784, 1376, 3 },
++	{ 1794, 1379, 8 },
++	{ 1804, 1387, 4 },
++	{ 1814, 1391, 14 },
++	{ 1824, 1405, 7 },
++	{ 1834, 1412, 5 },
++	{ 1844, 1417, 10 },
++	{ 1854, 1427, 10 },
++	{ 1861, 1437, 5 },
++	{ 1871, 1442, 8 },
++	{ 1881, 1450, 2 },
++	{ 1891, 1452, 1 },
++	{ 1901, 1453, 23 },
++	{ 1908, 1476, 9 },
++	{ 1918, 1485, 16 },
++	{ 1928, 1501, 9 },
++	{ 1938, 1510, 8 },
++	{ 1948, 1518, 22 },
++	{ 1958, 1540, 6 },
++	{ 1968, 1546, 16 },
++	{ 1978, 1562, 12 },
++	{ 1988, 1574, 11 },
++	{ 1995, 1585, 5 },
++	{ 2005, 1590, 4 },
++	{ 2015, 1594, 8 },
++	{ 2025, 1602, 5 },
++	{ 2035, 1607, 36 },
++	{ 2039, 1643, 6 },
++	{ 2046, 1649, 6 },
++	{ 2053, 1655, 5 },
++	{ 2060, 1660, 8 },
++	{ 2067, 1668, 9 },
++	{ 2074, 1677, 9 },
++	{ 2081, 1686, 11 },
++	{ 2088, 1697, 11 },
++	{ 2095, 1708, 13 },
++	{ 2102, 1721, 22 },
++	{ 2109, 1743, 1 },
++	{ 2119, 1744, 4 },
++	{ 2129, 1748, 1 },
++	{ 2139, 1749, 4 },
++	{ 2149, 1753, 2 },
++	{ 2159, 1755, 5 },
++	{ 2169, 1760, 9 },
++	{ 2179, 1769, 11 },
++	{ 2183, 1780, 7 },
++	{ 2190, 1787, 4 },
++	{ 2197, 1791, 2 },
++	{ 2204, 1793, 7 },
++	{ 2211, 1800, 9 },
++	{ 2218, 1809, 5 },
++	{ 2225, 1814, 8 },
++	{ 2232, 1822, 11 },
++	{ 2239, 1833, 12 },
++	{ 2246, 1845, 11 },
++	{ 2253, 1856, 4 },
++	{ 2263, 1860, 6 },
++	{ 2273, 1866, 4 },
++	{ 2283, 1870, 5 },
++	{ 2293, 1875, 4 },
++	{ 2303, 1879, 40 },
++	{ 2307, 1919, 6 },
++	{ 2314, 1925, 8 },
++	{ 2321, 1933, 2 },
++	{ 2328, 1935, 8 },
++	{ 2335, 1943, 10 },
++	{ 2342, 1953, 8 },
++	{ 2349, 1961, 13 },
++	{ 2356, 1974, 7 },
++	{ 2363, 1981, 10 },
++	{ 2370, 1991, 20 },
++	{ 2377, 2011, 2 },
++	{ 2387, 2013, 1 },
++	{ 2397, 2014, 4 },
++	{ 2407, 2018, 4 },
++	{ 2417, 2022, 1 },
++	{ 2427, 2023, 1 },
++	{ 2437, 2024, 3 },
++	{ 2447, 2027, 1 },
++	{ 2451, 2028, 2 },
++	{ 2458, 2030, 3 },
++	{ 2465, 2033, 3 },
++	{ 2472, 2036, 3 },
++	{ 2479, 2039, 7 },
++	{ 2486, 2046, 3 },
++	{ 2493, 2049, 2 },
++	{ 2500, 2051, 4 },
++	{ 2507, 2055, 2 },
++	{ 2517, 2057, 2 },
++	{ 2527, 2059, 1 },
++	{ 2537, 2060, 1 },
++	{ 2547, 2061, 5 },
++	{ 2557, 2066, 8 },
++	{ 2561, 2074, 2 },
++	{ 2568, 2076, 4 },
++	{ 2575, 2080, 7 },
++	{ 2582, 2087, 1 },
++	{ 2589, 2088, 11 },
++	{ 2596, 2099, 2 },
++	{ 2603, 2101, 3 },
++	{ 2610, 2104, 1 },
++	{ 2617, 2105, 2 },
++	{ 2624, 2107, 2 },
++	{ 2631, 2109, 7 },
++	{ 2638, 2116, 6 },
++	{ 2648, 2122, 4 },
++	{ 2658, 2126, 1 },
++	{ 2668, 2127, 2 },
++	{ 2678, 2129, 6 },
++	{ 2688, 2135, 9 },
++	{ 2692, 2144, 1 },
++	{ 2699, 2145, 5 },
++	{ 2706, 2150, 10 },
++	{ 2713, 2160, 4 },
++	{ 2720, 2164, 1 },
++	{ 2727, 2165, 7 },
++	{ 2734, 2172, 4 },
++	{ 2741, 2176, 2 },
++	{ 2748, 2178, 3 },
++	{ 2755, 2181, 1 },
++	{ 2765, 2182, 4 },
++	{ 2775, 2186, 1 },
++	{ 2785, 2187, 3 },
++	{ 2795, 2190, 5 },
++	{ 2805, 2195, 11 },
++	{ 2809, 2206, 2 },
++	{ 2816, 2208, 1 },
++	{ 2823, 2209, 2 },
++	{ 2830, 2211, 2 },
++	{ 2837, 2213, 3 },
++	{ 2844, 2216, 3 },
++	{ 2851, 2219, 1 },
++	{ 2858, 2220, 3 },
++	{ 2865, 2223, 1 },
++	{ 2872, 2224, 8 },
++	{ 2879, 2232, 4 },
++	{ 2889, 2236, 6 },
++	{ 2899, 2242, 3 },
++	{ 2909, 2245, 3 },
++	{ 2919, 2248, 6 },
++	{ 2929, 2254, 2 },
++	{ 2933, 2256, 6 },
++	{ 2937, 2262, 6 },
++	{ 2941, 2268, 4 },
++	{ 2945, 2272, 3 },
++	{ 2949, 2275, 7 },
++	{ 2953, 2282, 1 },
++	{ 2957, 2283, 1 },
++	{ 2961, 2284, 5 },
++	{ 2965, 2289, 33 },
++	{ 2969, 2322, 12 },
++	{ 2976, 2334, 9 },
++	{ 2983, 2343, 12 },
++	{ 2990, 2355, 15 },
++	{ 2997, 2370, 22 },
++	{ 3004, 2392, 9 },
++	{ 3011, 2401, 13 },
++	{ 3018, 2414, 12 },
++	{ 3025, 2426, 18 },
++	{ 3029, 2444, 5 },
++	{ 3036, 2449, 5 },
++	{ 3043, 2454, 2 },
++	{ 3050, 2456, 22 },
++	{ 3057, 2478, 10 },
++	{ 3064, 2488, 8 },
++	{ 3071, 2496, 9 },
++	{ 3078, 2505, 1 },
++	{ 3085, 2506, 28 },
++	{ 3089, 2534, 6 },
++	{ 3096, 2540, 14 },
++	{ 3103, 2554, 7 },
++	{ 3110, 2561, 9 },
++};
++#endif	// CONFIG_LANG_ZH_TW
+diff --git a/core/ui/zhuyin_data.h b/core/ui/zhuyin_data.h
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/core/ui/zhuyin_data.h	2026-12-09 01:07:33.912106218 +0800
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The Zhuyin (bopomofo) input method's syllable table (generated by tools/zhuyin_data.py, see zhuyin_data.c)
++#ifndef CORE_UI_ZHUYIN_DATA_H
++#define CORE_UI_ZHUYIN_DATA_H
++
++#include <stdint.h>
++
++typedef struct {
++	uint16_t name_at;	// offset of the syllable's bopomofo spelling (UTF-8, three bytes a symbol) in zhuyin_names
++	uint16_t first;		// first character in zhuyin_chars
++	uint16_t count;		// its characters, most used first
++} zhuyin_syll_t;
++
++extern const zhuyin_syll_t zhuyin_syllables[];
++extern const uint16_t zhuyin_syllable_count;
++extern const uint16_t zhuyin_char_count;
++extern const char zhuyin_names[];
++extern const uint16_t zhuyin_chars[];
++
++// Up to max characters whose reading starts with the bopomofo typed (len bytes): the candidates for what has been
++// typed. 0 when nothing matches
++uint8_t zhuyin_candidates(const char *prefix, uint8_t len, uint16_t *out, uint8_t max);
++
++#endif
 diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
 --- a/docs/spec/aprs.md
 +++ b/docs/spec/aprs.md
@@ -1558,6 +3316,19 @@ diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
    Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
    localized preset or typed text through `aprs_send_message`. Presets fold accented letters to printable ASCII; typed
    text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
+diff --git a/docs/spec/hardware-dm32.md b/docs/spec/hardware-dm32.md
+--- a/docs/spec/hardware-dm32.md
++++ b/docs/spec/hardware-dm32.md
+@@ -603,7 +603,8 @@
+ ### 6.4 LEDs and backlights
+ 
+ Two LEDs, red and green, active high on GPIO 0x20/0x21 (which is which: see the pin map conflict). Neither is on a PWM
+-channel, so their brightness is a software duty cycle (`platform/hrc7000/led_pwm.c`, one step per RTOS tick, ten levels at 200 Hz).
++channel, so their brightness is a software duty cycle (`platform/hrc7000/led_pwm.c`, one step per RTOS tick, sixteen
++levels at 125 Hz). Both lit is the amber a heartbeat or an idle blink shows; there is no third LED.
+ LCD backlight GPIO 0x0F / PWM0, keypad backlight GPIO 0x28.
+ 
+ ### 6.5 Power
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
@@ -1712,7 +3483,7 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasDbTest.c	2026-12-08 21:09:35.050256479 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-09 01:07:33.914073511 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2083,7 +3854,7 @@ new file mode 100644
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasTest.c	2026-12-08 21:09:35.050358967 +0800
++++ b/tests/host/aliasTest.c	2026-12-09 01:07:33.914224656 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2164,6 +3935,46 @@ diff --git a/tests/host/beepReel.c b/tests/host/beepReel.c
  };
  #define STEPS	((int)(sizeof steps / sizeof steps[0]))
  
+diff --git a/tests/host/i18nTest.c b/tests/host/i18nTest.c
+--- a/tests/host/i18nTest.c
++++ b/tests/host/i18nTest.c
+@@ -30,17 +30,28 @@
+ 	CHECK(lang_value(es) == ('e' << 8 | 's') && lang_value(LANG_ENGLISH) == ('e' << 8 | 'n'));
+ 	CHECK(lang_find('e' << 8 | 'n') == LANG_ENGLISH && lang_find('x' << 8 | 'x') == LANG_ENGLISH);
+ 	// A CJK catalog is listed even in a build without its face, under the Latin name that build's font can draw
+-	uint8_t zh = lang_find('z' << 8 | 'h');
+-	CHECK(zh != LANG_ENGLISH && strcmp(lang_code(zh), "zh") == 0 && lang_wide(zh));
++	uint8_t zh_i = 255, tw_i = 255;
++	for (uint8_t i = 0; i < lang_count(); i++) {
++		if (strcmp(lang_code(i), "zh") == 0) zh_i = i;
++		if (strcmp(lang_code(i), "zh_tw") == 0) tw_i = i;
++	}
++	CHECK(zh_i != 255 && lang_wide(zh_i));
+ 	CHECK(!lang_wide(es));
+-#if CONFIG_LANG_ZH
+-	CHECK(lang_built(zh));
+-#else
+-	CHECK(!lang_built(zh));
+-	CHECK(strcmp(lang_name(zh), "Chinese") == 0);
+-	for (const char *p = lang_name(zh); *p; p++)
++	// A stored value names the catalog it was made by, built in this image or not: lang_set() refuses one it was not,
++	// and the caller then shows the build's own language (lang_default), never a table the image does not have
++	CHECK(lang_find('z' << 8 | 'h') == zh_i && lang_built(zh_i) == (CONFIG_LANG_ZH ? true : false));
++#if !CONFIG_LANG_ZH
++	CHECK(strcmp(lang_name(zh_i), "Chinese") == 0);
++	for (const char *p = lang_name(zh_i); *p; p++)
+ 		CHECK((unsigned char)*p < 0x80);	// a Latin font would draw UTF-8 bytes as boxes
++#else
++	CHECK(lang_default() != 255);
+ #endif
++	// zh and zh_tw start with the same two letters, so a value is not just those: each keeps one of its own
++	if (tw_i != 255) {	// a build carries the Traditional catalog or not; the pair it shares with zh is the point
++		CHECK(lang_wide(tw_i) && lang_value(tw_i) != lang_value(zh_i));
++		CHECK(lang_find(lang_value(tw_i)) == tw_i);	// the two no longer answer to one value
++	}
+ 	CHECK(strcmp(lang_code(200), "") == 0 && !lang_built(200) && !lang_set(200) && lang_value(200) == 0);
+ 
+ 	// An empty setting (never picked) is the build's default, and so is the language before the settings are applied;
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
@@ -2350,10 +4161,33 @@ diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
  	test_zone_scan();
  	test_scan_ptt_and_modes();
  	test_zone_scan_dwell_setting();
+diff --git a/tests/host/radioListenBandsTest.c b/tests/host/radioListenBandsTest.c
+--- a/tests/host/radioListenBandsTest.c
++++ b/tests/host/radioListenBandsTest.c
+@@ -719,6 +719,11 @@
+ 	bc.rssi = 35;	// an empty frequency's level: still RX, still playing
+ 	run(100);
+ 	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio && sm.view.rssi_dbm == 35 + RADIO_BCAST_DBUV_DBM);
++	// Past the dBuV window the reading would reach 0 dBm, which the meter shows as no reading at all (S0): a station
++	// that loud is held at the top of the scale instead
++	bc.rssi = 120;
++	run(100);
++	CHECK(sm.view.rssi_dbm == RADIO_BCAST_MAX_DBM);
+ 
+ 	// Receive only, whatever the codeplug says
+ 	ptt(true);
+@@ -750,6 +755,7 @@
+ 	req(RREQ_ZONE_POS, 6);
+ 	run(100);
+ 	CHECK(sm.view.bcast && sm.view.bcast_fault && !bc.on && sm.view.state == RS_IDLE);
++	CHECK(sm.view.rssi_dbm == 0);	// no reading is S0, not the S7 the dBuV floor would suggest
+ 	ptt(true);
+ 	CHECK(sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
+ 	ptt(false);
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/sim/kvwalk.h	2026-12-08 21:09:35.054356807 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-09 01:07:33.918247413 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2505,7 +4339,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
  		board.hwopts = sim_hwopts;
  		board.hwopt_count = 2;
-@@ -4599,9 +4637,12 @@
+@@ -4598,9 +4636,12 @@
  		advance(100);
  		return true;
  	}
@@ -2673,3 +4507,136 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
                      printf("FAIL Classic DMR monitor RX %s: %s\n", sizes[g], err); fails++;
                  } else printf("# PASS Classic DMR monitor RX %s\n", sizes[g]);
                  if (!sim_run("rxend quick 5 back expect:hearall=0", err, sizeof err)) { printf("FAIL Classic DMR monitor reset: %s\n", err); fails++; }
+diff --git a/tools/cjkfont.py b/tools/cjkfont.py
+--- a/tools/cjkfont.py
++++ b/tools/cjkfont.py
+@@ -342,7 +342,7 @@
+             f.write(("//   %s" % line).rstrip() + "\n")
+         f.write("\n")
+         f.write('#include "cjk_font.h"\n\n')
+-        f.write("#if CONFIG_LANG_ZH\n")
++        f.write("#if CONFIG_LANG_CJK\n")
+         f.write("const uint16_t cjk_font_cp[] = {\n")
+         for i, (cp, _, _) in enumerate(glyphs):
+             f.write("\t0x%04X,%s" % (cp, "\n" if i % 8 == 7 or i == len(glyphs) - 1 else " "))
+diff --git a/tools/i18n.py b/tools/i18n.py
+--- a/tools/i18n.py
++++ b/tools/i18n.py
+@@ -125,7 +125,7 @@
+ # A CJK catalog: the Latin fonts have no glyph for it, so the catalog says its text is UTF-8 that the text layer
+ # decodes, and the glyphs come from core/ui/cjk_font_data.c, which tools/cjkfont.py builds from the catalogs
+ # themselves. Every other catalog stays one byte a character (ASCII, Latin-1, font.h's glyphs).
+-CJK_LANGS = ("zh", "ja", "ko")
++CJK_LANGS = ("zh", "zh_tw", "ja", "ko")
+ WIDE_HEADER = "X-Glyphs"
+ # A CJK catalog names itself in its own script, which a build without the CJK face draws as boxes: this header is the
+ # name such a build lists instead (Settings > Display > Language, docs/dev/translating.md)
+@@ -922,8 +922,9 @@
+             return 0
+         if args[:1] == ["--new"] and len(args) in (3, 4):
+             code, name = args[1], args[2]
+-            if not re.fullmatch(r"[a-z]{2}", code) or code == "en":
+-                raise I18nError("CODE: an ISO 639-1 code other than en, two lower-case letters")
++            if not re.fullmatch(r"[a-z]{2}(?:_[a-z]{2})?", code) or code == "en":
++                raise I18nError("CODE: an ISO 639-1 code other than en, two lower-case letters, or one with a "
++                                "script subtag (zh_tw)")
+             wide = code in CJK_LANGS
+             if wide:
+                 if not name.strip():
+diff --git a/tools/zhuyin_data.py b/tools/zhuyin_data.py
+new file mode 100644
+--- /dev/null	2026-12-08 00:20:52.322201236 +0800
++++ b/tools/zhuyin_data.py	2026-12-09 01:07:33.920141902 +0800
+@@ -0,0 +1,92 @@
++#!/usr/bin/env python3
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 The RadioFoundry Authors
++"""Generate the Zhuyin (bopomofo) input method's syllable table (core/ui/zhuyin_data.c).
++
++The radio's text entry for Traditional Chinese types bopomofo, the way a Taiwanese phone keypad does, and the
++table answers which characters read as the symbols typed so far. It is made the same way as
++tools/pinyin_data.py's: from a glyph table (so every candidate can be drawn) and pypinyin's readings, ordered
++within a syllable by how common the character is.
++
++    python3 tools/zhuyin_data.py --font core/ui/cjk_font_data.c \\
++        --rank tools/pinyin_rank.txt --out core/ui/zhuyin_data.c
++"""
++import argparse
++import re
++
++from pypinyin import Style, pinyin
++
++TONES = "\u02c9\u02ca\u02c7\u02cb\u02d9"  # ˉ ˊ ˇ ˋ ˙
++
++
++def glyph_chars(path):
++	text = open(path, encoding="utf-8").read()
++	body = text.split("cjk_font_cp[] = {", 1)[1].split("};", 1)[0]
++	return [chr(int(v, 16)) for v in re.findall(r"0x([0-9A-Fa-f]{4})", body)]
++
++
++def rank_of(path):
++	order = {}
++	with open(path, encoding="utf-8") as f:
++		for i, line in enumerate(f):
++			ch = line.strip()
++			if ch:
++				order.setdefault(ch, i)
++	return order
++
++
++def reading(ch):
++	got = pinyin(ch, style=Style.BOPOMOFO, heteronym=False, errors=lambda x: [[""]])
++	first = got[0][0] if got and got[0] else ""
++	return "".join(c for c in first if c not in TONES)
++
++
++def main():
++	ap = argparse.ArgumentParser()
++	ap.add_argument("--font", required=True, help="glyph table whose characters the table may answer")
++	ap.add_argument("--rank", required=True, help="characters by frequency, most common first")
++	ap.add_argument("--out", required=True)
++	args = ap.parse_args()
++	rank = rank_of(args.rank)
++	groups = {}
++	for ch in glyph_chars(args.font):
++		s = reading(ch)
++		if s:
++			groups.setdefault(s, []).append(ch)
++	for s in groups:
++		groups[s].sort(key=lambda c: rank.get(c, len(rank)))
++	names = sorted(groups)
++	chars, syll = [], []
++	off = 0
++	names_blob = []
++	for s in names:
++		blob = s.encode("utf-8")
++		syll.append((off, len(chars), len(groups[s])))
++		names_blob.append(blob)
++		off += len(blob) + 1
++		chars.extend(groups[s])
++	with open(args.out, "w", encoding="utf-8", newline="\n") as f:
++		f.write("// SPDX-License-Identifier: MIT\n")
++		f.write("// Copyright (c) 2026 The RadioFoundry Authors\n//\n")
++		f.write("// Generated by tools/zhuyin_data.py from %s and pypinyin; do not edit.\n" % args.font)
++		f.write("// %d syllables, %d characters (core/ui/zhuyin_data.h)\n" % (len(names), len(chars)))
++		f.write('#include "config.h"\n\n#if CONFIG_LANG_ZH_TW\n#include "zhuyin_data.h"\n\n')
++		f.write("const uint16_t zhuyin_syllable_count = %du;\n" % len(names))
++		f.write("const uint16_t zhuyin_char_count = %du;\n\n" % len(chars))
++		f.write("const char zhuyin_names[] =\n")
++		for blob in names_blob:
++			f.write("\t\"" + "".join("\\x%02x" % b for b in blob) + "\\000\"\n")
++		f.write("\t;\n\n")
++		f.write("const uint16_t zhuyin_chars[] = {\n")
++		for i in range(0, len(chars), 12):
++			f.write("\t" + ", ".join("0x%04X" % ord(c) for c in chars[i:i + 12]) + ",\n")
++		f.write("};\n\n")
++		f.write("const zhuyin_syll_t zhuyin_syllables[] = {\n")
++		for t in syll:
++			f.write("\t{ %d, %d, %d },\n" % t)
++		f.write("};\n#endif\t// CONFIG_LANG_ZH_TW\n")
++	print("%d syllables, %d characters" % (len(names), len(chars)))
++
++
++if __name__ == "__main__":
++	main()

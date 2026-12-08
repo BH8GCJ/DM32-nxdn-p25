@@ -1,0 +1,385 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DM32 字库编辑器</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0e1116;
+    --panel: #161b23;
+    --panel-2: #1d242e;
+    --line: #2a3340;
+    --text: #d9e2ee;
+    --dim: #8b98a9;
+    --accent: #f0b45a;
+    --ok: #67d39a;
+    --bad: #ff7a85;
+    --blue: #7cb7ff;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: radial-gradient(1200px 600px at 20% -10%, #1b2634 0, var(--bg) 55%);
+    color: var(--text); font: 14px/1.55 ui-sans-serif, system-ui, "Noto Sans SC", sans-serif;
+  }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; justify-content: space-between; margin-bottom: 18px; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: .02em; }
+  h1 small { color: var(--dim); font-size: 13px; font-weight: 400; margin-left: 8px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pill { border: 1px solid var(--line); background: var(--panel); border-radius: 999px; padding: 5px 11px; color: var(--dim); font-variant-numeric: tabular-nums; }
+  .pill b { color: var(--text); font-weight: 600; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, .9fr); gap: 16px; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; }
+  label { display: block; color: var(--dim); font-size: 12px; margin: 0 0 6px; letter-spacing: .04em; text-transform: uppercase; }
+  textarea {
+    width: 100%; min-height: 132px; resize: vertical; background: var(--panel-2); color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px; padding: 12px; font: 15px/1.5 "Noto Sans SC", ui-monospace, monospace;
+  }
+  textarea:focus { outline: 2px solid #3d5a7a; outline-offset: 1px; }
+  .row { display: flex; flex-wrap: wrap; gap: 9px; align-items: center; margin-top: 10px; }
+  button {
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 9px;
+    padding: 9px 14px; font: inherit; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: #4a5a70; background: #232c38; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #1a1308; font-weight: 700; }
+  button.primary:hover:not(:disabled) { background: #ffc978; }
+  button.ghost { color: var(--dim); }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  a.button {
+    border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 9px;
+    padding: 9px 14px; font: inherit; text-decoration: none; display: inline-block;
+  }
+  a.button.primary { background: var(--accent); border-color: var(--accent); color: #1a1308; font-weight: 700; }
+  a.button.disabled { pointer-events: none; opacity: .45; }
+  section.output { margin-top: 16px; }
+  section.output code { font-size: 13px; word-break: break-all; }
+  .hint { color: var(--dim); font-size: 12px; }
+  .chars { display: flex; flex-wrap: wrap; gap: 8px; min-height: 84px; margin-top: 12px; }
+  .char {
+    width: 72px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel-2);
+    padding: 7px 6px 6px; text-align: center;
+  }
+  .char img { width: 44px; height: 44px; image-rendering: pixelated; display: block; margin: 0 auto 4px; }
+  .char .cp { color: var(--dim); font: 10px/1.2 ui-monospace, monospace; }
+  .char.missing { border-color: #6b3a40; }
+  .char.missing .cp { color: var(--bad); }
+  .char.present .cp { color: var(--ok); }
+  .badge { font-size: 10px; border-radius: 999px; padding: 1px 6px; display: inline-block; }
+  .missing .badge { background: #3a2024; color: var(--bad); }
+  .present .badge { background: #173227; color: var(--ok); }
+  .empty { color: var(--dim); padding: 20px 4px; }
+  pre {
+    margin: 10px 0 0; max-height: 280px; overflow: auto; background: #0a0d12; border: 1px solid var(--line);
+    border-radius: 10px; padding: 10px; color: #b9c7d8; font: 12px/1.45 ui-monospace, monospace; white-space: pre-wrap;
+  }
+  .split { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .warn { color: var(--bad); }
+  .ok { color: var(--ok); }
+  footer { color: var(--dim); font-size: 12px; margin-top: 18px; line-height: 1.7; }
+  code { color: var(--blue); }
+  .options { margin-top: 16px; }
+  .presets { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 8px; }
+  .preset { padding: 6px 10px; font-size: 12px; }
+  .preset.active { border-color: var(--accent); color: var(--accent); }
+  .checkgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-top: 13px; }
+  @media (max-width: 760px) { .checkgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .check {
+    display: flex; align-items: center; gap: 7px; background: var(--panel-2); border: 1px solid var(--line);
+    border-radius: 9px; padding: 8px 10px; color: var(--text); font-size: 13px; text-transform: none; letter-spacing: 0;
+  }
+  .check input { accent-color: var(--accent); }
+  .check.disabled { opacity: .42; }
+  .inline { display: inline-flex; align-items: center; gap: 7px; margin: 0; color: var(--dim); font-size: 12px; text-transform: none; }
+  .inline input { accent-color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>DM32 字库编辑器 <small>16×16 中文点阵 · 本地构建</small></h1>
+    <div class="stats">
+      <span class="pill">字库 <b id="count">—</b></span>
+      <span class="pill">固件 <b id="size">—</b></span>
+      <span class="pill">选项 <b id="optcurrent">—</b></span>
+      <span class="pill" id="prepared">—</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <section>
+      <label for="text">信道名 / 界面文字</label>
+      <textarea id="text" placeholder="例如：&#10;重庆协会V&#10;蜂鸟缙云山V&#10;卫星跟踪"></textarea>
+      <div class="row">
+        <button class="primary" id="analyze">分析字符</button>
+        <span class="hint">Ctrl+Enter 分析</span>
+      </div>
+      <div class="hint" style="margin-top:10px">
+        缺失字符会写入 <code>tools/font_editor_chars.txt</code>，并在下一次完整构建时自动并入字库。
+        在下方选择编译选项后构建；选项不变时复用已准备好的 <code>build/current</code>。
+      </div>
+      <div id="chars" class="chars"><div class="empty">输入文字后点“分析字符”。</div></div>
+    </section>
+
+    <section>
+      <div class="split">
+        <label style="margin:0">构建日志</label>
+        <span class="hint" id="buildstate">空闲</span>
+      </div>
+      <pre id="log">尚未构建。</pre>
+      <div class="hint" style="margin-top:10px">
+        完整重建会重跑 <code>tools/build_current.py</code>，约需数分钟；快速构建只跑 <code>make</code>。
+      </div>
+    </section>
+  </div>
+
+
+  <section class="options">
+    <div class="split">
+      <div>
+        <label style="margin:0">编译选项</label>
+        <div class="presets" id="presets"></div>
+      </div>
+      <span class="hint" id="optstate">正在读取…</span>
+    </div>
+    <div id="modules" class="checkgrid"></div>
+    <div class="hint" style="margin-top:10px">
+      勾选卫星跟踪会自动关闭 M17 和 D-STAR；关闭 P25 会关闭 D-STAR；关闭 APRS 会关闭 MDC-1200。
+      选项改变后点“应用选项并构建”会完整重建，选项不变则只跑增量编译。
+    </div>
+    <div class="row">
+      <button class="primary" id="compile">应用选项并构建</button>
+      <button class="ghost" id="compilefull" title="删除 build/current，重新应用全部补丁并完整构建">完整重建</button>
+      <label class="inline"><input type="checkbox" id="reset"> 强制重置构建树</label>
+    </div>
+  </section>
+
+  <section class="output">
+    <div class="split">
+      <div>
+        <label style="margin:0 0 6px">快速编译输出</label>
+        <code id="outpath">尚未生成</code>
+        <div class="hint" id="outmeta" style="margin-top:5px">先点“完整重建”或“添加并快速构建”。</div>
+      </div>
+      <a id="download" class="button primary disabled" href="#">下载固件 .bin</a>
+    </div>
+  </section>
+
+  <footer>
+    字体：Noto Sans CJK SC 2.004（OFL-1.1）。字库上限受 16×16 点阵与 flash 余量限制；
+    每个新字约占 34 字节。不能显示的字会画成方框，而不是问号。
+  </footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let current = [];
+let meta = null;
+let busy = false;
+
+const PRESETS = [
+  ["stable", "稳定版", {modules: {}, experimental: {}}],
+  ["experimental", "实验版（Monitor Scan）", {modules: {}, experimental: {"monitor-scan": true}}],
+  ["satellite", "卫星跟踪", {modules: {}, experimental: {"monitor-scan": true, "satellite": true}}],
+  ["satellite-cw", "卫星 + CW", {modules: {}, experimental: {"monitor-scan": true, "cw": true, "satellite": true}}],
+];
+
+function human(n) {
+  if (!n) return "尚未构建";
+  return (n / 1024).toFixed(1) + " KiB";
+}
+
+function checkEl(kind, key) {
+  return document.querySelector(`input[data-kind="${kind}"][data-key="${key}"]`);
+}
+
+function syncDeps() {
+  const get = (key) => checkEl("modules", key).checked;
+  const sat = checkEl("experimental", "satellite").checked;
+  const set = (key, disabled) => {
+    const el = checkEl("modules", key);
+    if (disabled) el.checked = false;
+    el.disabled = disabled;
+    el.closest(".check").classList.toggle("disabled", disabled);
+  };
+  set("m17", sat || !(get("p25") || get("nxdn") || get("ysf")));
+  set("dstar", sat || !get("p25"));
+  set("mdc1200", !get("aprs"));
+}
+
+function updateSummary() {
+  const mods = [...document.querySelectorAll('input[data-kind="modules"]')];
+  const exp = [...document.querySelectorAll('input[data-kind="experimental"]')];
+  const on = mods.filter(x => x.checked).length + exp.filter(x => x.checked).length;
+  const sat = checkEl("experimental", "satellite").checked;
+  $("optstate").textContent = sat ? "卫星模式 · M17 / D-STAR 已关闭" : `已选 ${on} 项`;
+  $("optcurrent").textContent = sat ? "卫星" : (exp.some(x => x.checked) ? "实验" : "标准");
+}
+
+function readOptions() {
+  const out = {modules: {}, experimental: {}};
+  document.querySelectorAll("input[data-kind]").forEach((el) => {
+    out[el.dataset.kind][el.dataset.key] = el.checked;
+  });
+  return out;
+}
+
+function setOptions(options) {
+  document.querySelectorAll("input[data-kind]").forEach((el) => {
+    const kind = el.dataset.kind;
+    el.checked = !!(options && options[kind] && options[kind][el.dataset.key]);
+  });
+  syncDeps();
+  updateSummary();
+}
+
+async function loadOptions() {
+  const res = await fetch("/api/options");
+  meta = await res.json();
+  const base = meta.current || meta.default;
+  const box = $("modules");
+  box.innerHTML = "";
+  for (const kind of ["modules", "experimental"]) {
+    for (const item of meta[kind]) {
+      const label = document.createElement("label");
+      label.className = "check";
+      const input = document.createElement("input");
+      input.type = "checkbox";
+      input.dataset.kind = kind;
+      input.dataset.key = item.key;
+      input.checked = !!(base[kind] && base[kind][item.key]);
+      input.onchange = () => { syncDeps(); updateSummary(); };
+      label.append(input, document.createTextNode(item.label));
+      box.append(label);
+    }
+  }
+  const presets = $("presets");
+  presets.innerHTML = "";
+  for (const [key, label] of PRESETS) {
+    const button = document.createElement("button");
+    button.className = "preset";
+    button.textContent = label;
+    button.onclick = () => {
+      const values = {modules: {}, experimental: {}};
+      for (const item of meta.modules) values.modules[item.key] = true;
+      for (const item of meta.experimental) values.experimental[item.key] = false;
+      for (const kind of ["modules", "experimental"]) {
+        for (const [k, v] of Object.entries(PRESETS.find(p => p[0] === key)[2][kind] || {})) values[kind][k] = v;
+      }
+      setOptions(values);
+      document.querySelectorAll(".preset").forEach(b => b.classList.toggle("active", b === button));
+    };
+    presets.append(button);
+  }
+  setOptions(base);
+}
+
+async function refresh() {
+  const s = await (await fetch("/api/state")).json();
+  $("count").textContent = s.count + " 字";
+  $("size").textContent = human(s.artifact_size);
+  $("prepared").textContent = s.prepared ? "构建树已就绪" : "需要完整重建";
+  $("prepared").style.color = s.prepared ? "var(--ok)" : "var(--bad)";
+  const has = s.artifact_size > 0;
+  $("outpath").textContent = has ? s.artifact_rel : "尚未生成";
+  $("outmeta").textContent = has
+    ? `${s.artifact_name} · ${(s.artifact_size / 1024).toFixed(1)} KiB · 点击右侧下载`
+    : "先在下方选择编译选项并构建。";
+  const dl = $("download");
+  dl.classList.toggle("disabled", !has);
+  dl.href = has ? "/api/download?t=" + Date.now() : "#";
+  if (!s.font_ok) $("count").textContent += " · 字体缺失";
+  if (s.extras) $("text").placeholder = "已加入：" + s.extras;
+}
+
+function setBusy(value, text) {
+  busy = value;
+  for (const id of ["analyze", "compile", "compilefull"]) $(id).disabled = value;
+  $("buildstate").textContent = text || (value ? "处理中…" : "空闲");
+  $("buildstate").className = value ? "hint warn" : "hint";
+}
+
+function render() {
+  const box = $("chars");
+  if (!current.length) {
+    box.innerHTML = '<div class="empty">没有非 ASCII 字符。</div>';
+    return;
+  }
+  const missing = current.filter(c => c.missing).length;
+  box.innerHTML = current.map((c, i) => `
+    <div class="char ${c.missing ? "missing" : "present"}">
+      <img src="/api/glyph?ch=${encodeURIComponent(c.char)}&i=${i}" alt="${c.char}">
+      <div class="cp">${c.cp}</div>
+      <span class="badge">${c.missing ? "缺失" : "已有"}</span>
+    </div>`).join("");
+  $("buildstate").textContent = missing ? `${missing} 个缺失 / 共 ${current.length} 个` : "全部已有";
+  $("buildstate").className = missing ? "hint warn" : "hint ok";
+}
+
+async function analyze() {
+  const text = $("text").value;
+  setBusy(true, "分析中…");
+  try {
+    const res = await fetch("/api/analyze", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text})});
+    const data = await res.json();
+    current = data.chars;
+    render();
+  } catch (e) {
+    $("log").textContent = String(e);
+  } finally {
+    setBusy(false, current.length ? `${current.filter(c => c.missing).length} 个缺失` : "空闲");
+  }
+}
+
+async function compile(full) {
+  if (busy) return;
+  const options = readOptions();
+  const reset = full || $("reset").checked;
+  setBusy(true, reset ? "完整重建中…" : "编译中…");
+  $("log").textContent = "构建已开始，请稍候…";
+  try {
+    const res = await fetch("/api/compile", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text: $("text").value, options, reset})
+    });
+    const data = await res.json();
+    $("log").textContent = data.log || data.error || "（没有输出）";
+    $("buildstate").textContent = data.ok ? (data.full ? "完整构建成功" : "增量构建成功") : "构建失败";
+    $("buildstate").className = data.ok ? "hint ok" : "hint warn";
+    if (data.count !== undefined) {
+      $("count").textContent = data.count + " 字";
+      $("size").textContent = human(data.artifact_size);
+      $("prepared").textContent = "构建树已就绪";
+    }
+    await refresh();
+    if (data.ok && data.options) setOptions(data.options);
+    await analyze();
+  } catch (e) {
+    $("log").textContent = String(e);
+    $("buildstate").textContent = "请求失败";
+    $("buildstate").className = "hint warn";
+  } finally {
+    setBusy(false, $("buildstate").textContent);
+  }
+}
+
+$("analyze").onclick = analyze;
+$("compile").onclick = () => compile(false);
+$("compilefull").onclick = () => {
+  if (confirm("完整重建会删除 build/current 并重新应用全部补丁，可能需要几分钟。继续？")) compile(true);
+};
+$("text").addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); analyze(); }
+});
+(async () => {
+  await loadOptions();
+  await refresh();
+  await analyze();
+})();
+</script>
+</body>
+</html>

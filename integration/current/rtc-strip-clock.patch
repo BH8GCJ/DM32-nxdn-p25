@@ -1076,7 +1076,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  };
  
  #if CONFIG_DMR_CRC_DIAG
-@@ -4534,6 +4574,38 @@
+@@ -4534,6 +4574,37 @@
  	}
  	if (strcmp(t, "expect") == 0 && arg != NULL)
  		return check(arg, err, len);
@@ -1089,7 +1089,6 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 +		rtc_m = (uint8_t)m;
 +		rtc_s = 0;
 +		rtc_valid = true;
-+		fprintf(stderr, "DBG clock %u:%u fmt=%s\n", h, m, fmt);
 +		ui_svc_setting_set(UI_SET_CLOCK, 1);
 +		ui_svc_setting_set(UI_SET_CLOCK_24H, strcmp(fmt, "12h") != 0);
 +		ui_apply_setting(UI_SET_CLOCK, 1);

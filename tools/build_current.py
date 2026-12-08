@@ -536,6 +536,14 @@ def prepare(tree, dstar=False):
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
+def traditional_assets(tree):
+	"""The zh_tw image's two fork assets: its catalog and its glyph table (Noto Sans CJK TC, made by
+	tools/cjkfont.py --font-index 3 --solid from the Simplified pool converted and the catalog's own text)."""
+	shutil.copyfile(ROOT / 'integration/lang/zh_tw.po', tree / 'core/ui/lang/zh_tw.po')
+	shutil.copyfile(ROOT / 'integration/fonts/cjk_font_data_tw.c', tree / 'core/ui/cjk_font_data.c')
+	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
+
+
 FONT_EDITOR_CHARS = ROOT / 'tools/font_editor_chars.txt'
 FONT_EDITOR_FONT = Path(os.environ.get('FONT_EDITOR_FONT', '/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc'))
 
@@ -600,6 +608,8 @@ def main():
 	ap.add_argument('--cross', default=os.environ.get('CROSS', str(ROOT / 'toolchain/bin/csky-elf-')))
 	ap.add_argument('--jobs', type=int, default=min(os.cpu_count() or 2, 8))
 	ap.add_argument('--variant', choices=RELEASE_VARIANTS, default='full', help='firmware preset')
+	ap.add_argument('--lang', choices=('zh', 'zh_tw'), default='zh',
+	                help='Chinese script the image carries: zh (Simplified) or zh_tw (Traditional, its own font)')
 	ap.add_argument('--without', action='append', choices=OPTIONAL_MODULES, default=[], metavar='MODULE',
 	                help='omit a module (repeatable): ' + ', '.join(OPTIONAL_MODULES))
 	ap.add_argument('--with', dest='with_modules', action='append', choices=EXPERIMENTAL_MODULES, default=[],
@@ -637,7 +647,11 @@ def main():
 			raise SystemExit('%s is not prepared; run once without --no-prepare' % tree)
 	else:
 		prepare(tree, dstar)
-		apply_font_editor_extras(tree)
+		# The font editor's extra glyphs are Simplified (index 2, zh.po): they belong to the zh image only
+		if args.lang == 'zh':
+			apply_font_editor_extras(tree)
+		else:
+			traditional_assets(tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
 	git_time = out('git', 'log', '-1', '--format=%ct', 'HEAD', cwd=ROOT)
@@ -658,8 +672,14 @@ def main():
 	# English and Chinese only: no Spanish table in the image. The radio still starts in English,
 	# because CONFIG_LANG_DEFAULT_ZH stays at its default n (no language default is set here).
 	options['LANG_ES'] = 'n'
-	# Chinese is built in so Settings > Display > Language offers it.
-	options['LANG_ZH'] = 'y'
+	# Chinese is built in so Settings > Display > Language offers it: the Simplified catalog and glyph table, or the
+	# Traditional pair for a zh_tw image. One script a build (config/features.mk checks it): two catalogs and two glyph
+	# tables do not fit in the image.
+	options['LANG_ZH'] = 'y' if args.lang == 'zh' else 'n'
+	options['LANG_ZH_TW'] = 'y' if args.lang == 'zh_tw' else 'n'
+	# A Traditional image starts in Traditional: nothing else is in it, and a settings record from a Simplified
+	# build holds that language's value, which this image folds into its own (core/ui/i18n.c lang_find)
+	options['LANG_DEFAULT_ZH_TW'] = 'y' if args.lang == 'zh_tw' else 'n'
 	# No Pink/Kawaii theme: only the native RadioFoundry and Centered Home styles are built.
 	options['UI_KAWAII'] = 'n'
 	# KISS TNC on the programming cable (Tools > APRS > KISS on USB): the APRS AFSK backend.
