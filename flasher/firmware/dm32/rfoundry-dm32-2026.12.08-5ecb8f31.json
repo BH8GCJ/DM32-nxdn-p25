@@ -2,18 +2,18 @@
   "format": "rfoundry-release/1",
   "board": "dm32",
   "board_name": "Baofeng DM-32UV",
-  "version": "2026.12.08-440a0796",
-  "git": "440a0796",
-  "git_full": "440a0796a77ca1b404edc8a5e0333f7f2420582d",
+  "version": "2026.12.08-5ecb8f31",
+  "git": "5ecb8f31",
+  "git_full": "5ecb8f31d8ed39d01d22f18259eb8d673717a94d",
   "image": {
-    "file": "rfoundry-dm32-2026.12.08-440a0796.bin",
-    "size": 875584,
-    "sha256": "91af144622bc32d44709a2828aecc15cfa6531486a3af501f40266ef344fbf6b"
+    "file": "rfoundry-dm32-2026.12.08-5ecb8f31.bin",
+    "size": 877792,
+    "sha256": "e604ffb52a06741ea47e2ba9cd539a19fd720e8a2bf74a6484537354ab573148"
   },
   "ranges": [
     {
       "addr": "0x0300C000",
-      "size": 875584
+      "size": 877792
     }
   ],
   "sectors": [
@@ -37,5 +37,5 @@
   "toolchain": "csky-elf-gcc (GCC) 14.3.0",
   "variant": "full",
   "off": "USB_SERIAL_REQUEST,VOICE_CAPTURE,DMR_IP_GATEWAY,ZONE_SHARE,NET_TCP,NET_KISS,NET_HTTP,NET_HTTP_GZIP,NET_WEBCTL,NET_RIGCTL,NET_APRSIS,NET_USRP,MDNS,TFTP,TFTP_IDDB,DMR_CONTROL_STATION,SNMP,SFR,SFR_DUALPATH_RX,SFR_CWID,NET_PPP,HOTSPOT_SPLIT,DIAG,BACKLIGHT_TEST,LANG_ES,LANG_IT,LANG_FR,LANG_DEFAULT_ES,LANG_DEFAULT_IT,LANG_DEFAULT_FR,LANG_DEFAULT_ZH,VIBRATE,AIR_RAW,UI_KAWAII,SATELLITE_TLE",
-  "git_time": 1796694771
+  "git_time": 1796699235
 }
