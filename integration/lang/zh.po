@@ -2697,7 +2697,7 @@ msgstr "直通模式"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_CRC_DIAG"
 msgid "CRC rejects"
-msgstr "CRC拒绝"
+msgstr "CRC 拒收数"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TALK_PERMIT_BEEPS"
@@ -2812,7 +2812,7 @@ msgstr "开始和结束"
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_CRC_UNCHECKED"
 msgid "Unchecked"
-msgstr "不检查"
+msgstr "不校验"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_SCAN_SKIPPED"
