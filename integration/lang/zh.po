@@ -952,7 +952,7 @@ msgstr "0-9 输入  OK 编辑/保存  返回"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_HINT_REGION_CUSTOM"
 msgid "OK region  Hold custom"
-msgstr ""
+msgstr "OK 区域  长按 自定义"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_EDIT_BACK"
@@ -967,7 +967,7 @@ msgstr "0-9 选  返回"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_INVALID_DMR_DST"
 msgid "Invalid DMR destination"
-msgstr ""
+msgstr "DMR 目的地无效"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_ROW_SEND_NOW"
@@ -1022,12 +1022,12 @@ msgstr "收到的台站"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_RX_MUTE"
 msgid "Mute APRS audio"
-msgstr ""
+msgstr "静音 APRS 音频"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_DMR_DST"
 msgid "DMR destination"
-msgstr ""
+msgstr "DMR 目的地"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
@@ -1057,7 +1057,7 @@ msgstr "请先设置呼号"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_DMR_UNAVAILABLE"
 msgid "DMR TX channel and ID required"
-msgstr ""
+msgstr "需要 DMR 发射信道和 ID"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TOAST_CANT_SEND_NOW"
@@ -1082,37 +1082,37 @@ msgstr "本机无法接收 APRS"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_DIAG_REFRESH"
 msgid "Refresh"
-msgstr ""
+msgstr "刷新"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SCOPE_TITLE"
 msgid "AFSK scope"
-msgstr ""
+msgstr "AFSK 波形"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_TITLE"
 msgid "Weather sonde"
-msgstr ""
+msgstr "气象探空仪"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_DIAG_DEST"
 msgid "Destination"
-msgstr ""
+msgstr "目的地址"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_DIAG_SOURCE"
 msgid "Source"
-msgstr ""
+msgstr "源地址"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_DIAG_DIGI"
 msgid "Digipeater"
-msgstr ""
+msgstr "中继台"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_DIAG_LAST_FRAME"
 msgid "Last AX.25 frame"
-msgstr ""
+msgstr "最近 AX.25 报文"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "HINT_BACK"
@@ -1122,52 +1122,52 @@ msgstr "返回"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WATERFALL"
 msgid "Waterfall"
-msgstr ""
+msgstr "频谱图"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SCOPE_WAIT"
 msgid "Waiting for APRS audio"
-msgstr ""
+msgstr "等待 APRS 音频"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SCOPE_HINT"
 msgid "OK view  Back"
-msgstr ""
+msgstr "OK 查看  返回"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_RX_ONLY"
 msgid "Select RX-only FM 400.15-406 MHz"
-msgstr ""
+msgstr "选择仅接收 FM 400.15-406 MHz"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_VALID_FRAMES"
 msgid "CRC-valid frames"
-msgstr ""
+msgstr "CRC 正确的报文数"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_LAT"
 msgid "Latitude"
-msgstr ""
+msgstr "纬度"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_LON"
 msgid "Longitude"
-msgstr ""
+msgstr "经度"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_ALT"
 msgid "Altitude"
-msgstr ""
+msgstr "高度"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_ASCENT"
 msgid "Ascent"
-msgstr ""
+msgstr "升速"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_SATS"
 msgid "Satellites"
-msgstr ""
+msgstr "卫星"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_TIME"
@@ -1177,22 +1177,22 @@ msgstr ""
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_TEMP"
 msgid "Temperature"
-msgstr ""
+msgstr "温度"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_HUM"
 msgid "Humidity"
-msgstr ""
+msgstr "湿度"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_PRESSURE"
 msgid "Pressure"
-msgstr ""
+msgstr "气压"
 
 #: core/ui/ui_aprs.c
 msgctxt "SONDE_BATTERY"
 msgid "Battery"
-msgstr ""
+msgstr "电池"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_TITLE_HEARD"

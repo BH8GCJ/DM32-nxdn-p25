@@ -144,7 +144,7 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.c	2026-12-08 12:26:08.444596234 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-08 21:01:14.998396993 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -427,7 +427,7 @@ new file mode 100644
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.h	2026-12-08 12:26:08.444699668 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-08 21:01:14.998484976 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -757,6 +757,54 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
  // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field
  // allows 16 pages (3776 bytes)
  #define SETTINGS_HOME_NO_ZONE		0x01u
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -50,6 +50,7 @@
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS,
+ 	AP_HEARD, AP_RX_MUTE, AP_DMR_DST, AP_COUNT };
+ static uint8_t aprs_edit = AP_COUNT, aprs_digits_len;
++static uint8_t aprs_prev_region = APRS_REGION_NA;	// where Custom's entry goes back to when it is left
+ static char aprs_digits[UI_ENTRY_MAX + 1];
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+@@ -209,7 +210,17 @@
+ 			aprs_digits[aprs_digits_len] = 0;
+ 		}
+ 	} else if (ev->action == ACT_BACK) {
++		bool typed = aprs_edit == AP_FREQ;
+ 		aprs_edit = AP_COUNT;
++		// Left the frequency entry without one: Custom would mean nothing, so go back where the cycle came from
++		if (typed) {
++			aprs_cfg_t c;
++			ui_svc_aprs_cfg(&c);
++			if (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0 && aprs_prev_region != APRS_REGION_CUSTOM) {
++				c.region = aprs_prev_region < APRS_REGION_COUNT ? aprs_prev_region : APRS_REGION_NA;
++				ui_svc_aprs_set_cfg(&c);
++			}
++		}
+ 	} else if (ev->action == ACT_SELECT) {
+ 		aprs_cfg_t c;
+ 		ui_svc_aprs_cfg(&c);
+@@ -371,13 +382,16 @@
+ 		if (board.afsk == NULL && !CONFIG_APRS_RX) {
+ 			return;
+ 		}
+-		if (hold) {
++		// Custom is a frequency of its own, so landing on it asks for one at once: the row is how the frequency is
++		// set or changed without a long press to discover. Back from the entry puts the region back
++		if (hold || (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0)) {
+ 			aprs_begin_edit(AP_FREQ);
+ 			return;
+ 		}
++		aprs_prev_region = c.region;
+ 		c.region = (uint8_t)((c.region + 1u) % APRS_REGION_COUNT);
+ 		if (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0) {
+-			c.region = (uint8_t)((c.region + 1u) % APRS_REGION_COUNT);	// skip unset Custom
++			aprs_begin_edit(AP_FREQ);
+ 		}
+ 		break;
+ 	case AP_POWER:
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
@@ -1598,7 +1646,7 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasDbTest.c	2026-12-08 12:26:08.453387781 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-08 21:01:15.006721000 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -1969,7 +2017,7 @@ new file mode 100644
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasTest.c	2026-12-08 12:26:08.453501700 +0800
++++ b/tests/host/aliasTest.c	2026-12-08 21:01:15.006829970 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2239,7 +2287,7 @@ diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/sim/kvwalk.h	2026-12-08 12:26:08.457167283 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-08 21:01:15.010574774 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2371,7 +2419,22 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #if CONFIG_LANG_ES
  	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
  	  "sent=1 text=En_camino", 7, false },
-@@ -1320,8 +1324,15 @@
+@@ -1259,9 +1263,11 @@
+ 	  "aprs_region=6 aprs_freq=144950000 shows=144.95", 7, false },
+ 	{ "A cancel custom frequency", "ok 6 " SIM_TOOLS_APRS " down down long:ok", "1 4 4 back",
+ 	  "screen=aprs aprs_region=0 aprs_freq=0", 4, false },
+-	{ "A Brazil with an unset custom frequency", "ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3", "3",
+-	  "aprs_region=7 shows=Brazil shows=145.57", 1, false },
+-	{ "A regions wrap after Brazil", "ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "3", "aprs_region=0 shows=144.39", 1, false },
++	// Custom is a frequency of its own: the cycle stops on it and asks, rather than stepping over it
++	{ "A custom frequency from the region cycle", "ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "1 4 4 9 5 ok",
++	  "aprs_region=6 aprs_freq=144950000 shows=144.95", 6, false },
++	{ "A regions wrap after the last one", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "3 3",
++	  "aprs_region=0 shows=144.39", 2, false },
+ 	{ "A regions with a custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3", "3", "aprs_region=6", 1, false },
+ 	{ "A Brazil after a configured custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "3",
+ 	  "aprs_region=7 shows=Brazil shows=145.57", 1, false },
+@@ -1320,8 +1326,15 @@
  	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
  	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
@@ -2389,7 +2452,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
  	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
  	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
-@@ -1523,6 +1534,10 @@
+@@ -1523,6 +1536,10 @@
  static const flow_t flows_clock[] = {
  	{ "The clock can be 12-hour", "clock:15:07,12h", "wait:1200", "screen=home shows=3:07", 0, false },
  	{ "Home shows the clock where the battery was", "clock:12:34", "wait:1200", "screen=home shows=12:34", 0, false },
@@ -2400,7 +2463,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  };
  
  // A chip that holds no time leaves the strip without a clock
-@@ -1676,8 +1691,8 @@
+@@ -1676,8 +1693,8 @@
  	// P25 and NXDN have digital monitor too (every NAC or RAN, every call): the same key, toast, chip and quick tile
  	{ "K monitor key on P25: digital monitor", "p25 dlmode:p25", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
  	// (on a small panel the toast covers the chips for a moment)
@@ -2411,7 +2474,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	  false },
  	{ "K P25 monitor shows received NAC and TG", "p25 dlmode:p25 mon wait:4000",
  	  "p25rx:3101234,3100,e", "shows=NAC_2A7_TG_3100", 0, false },
-@@ -1686,7 +1701,7 @@
+@@ -1686,7 +1703,7 @@
  #endif
  #if CONFIG_NXDN
  	{ "K monitor key on NXDN: digital monitor", "nxdn dlmode:nxdn", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
@@ -2420,7 +2483,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "K NXDN monitor shows a stored talkgroup name and the RAN",
  	  "nxdn dlmode:nxdn mon wait:4000", "nxdnrx:22,3100 airdst:Dispatch",
  	  "shows=RAN_22_TG_Dispatch", 0, false },
-@@ -2151,11 +2166,11 @@
+@@ -2151,11 +2168,11 @@
  #endif
  #if CONFIG_YSF
  		{ "YSF V/D1", "dlmode:ysf ysfdt:0 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_V/D-1",
@@ -2435,7 +2498,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #endif
  	};
  	char err[300], buf[200];
-@@ -2798,10 +2813,10 @@
+@@ -2798,10 +2815,10 @@
                  } else printf("# PASS Classic menu return %s %s %s\n", sizes[g], modes[m].mode, paths[nav]);
              }
              if (m == 0) {
