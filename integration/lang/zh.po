@@ -5057,7 +5057,7 @@ msgstr "VOX 延时"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DSTAR_TX_TONE"
 msgid "D-STAR TX tone"
-msgstr "D-STAR 发射音"
+msgstr "D-STAR 发射音调"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_CHANNEL_KEY"
