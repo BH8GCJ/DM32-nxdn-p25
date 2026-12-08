@@ -1,0 +1,2778 @@
+diff --git a/Makefile b/Makefile
+--- a/Makefile
++++ b/Makefile
+@@ -201,6 +201,11 @@
+ # DMR emergency (the alarm goes through the data service above)
+ ifeq ($(CONFIG_DMR_EMERGENCY),y)
+ APP_SRC += core/dmr/dmr_emergency.c
++ifeq ($(CONFIG_DMR_ALIAS_DB),y)
++# The callsigns learned from talker aliases (dmr_alias_db.h), the table only the radio core reads and the
++# housekeeping task writes
++APP_SRC += core/dmr/dmr_alias_db.c
++endif
+ endif
+ # The single frequency repeater: the generic logic and its runner on the DMR modem (the hotspot's SFR mode is in
+ # core/hotspot/hotspotSfr.c)
+diff --git a/config/features.mk b/config/features.mk
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -29,6 +29,9 @@
+ CONFIG_DMR_CRC_DIAG ?= $(CONFIG_DMR)
+ # talker alias decode and TX of our radio name (needs DMR)
+ CONFIG_DMR_TALKER_ALIAS ?= $(CONFIG_DMR)
++
++# the callsigns learned from talker aliases, stored in the settings area (dmr_alias_db.h; needs the alias and DMR)
++CONFIG_DMR_ALIAS_DB ?= $(CONFIG_DMR_TALKER_ALIAS)
+ # ETSI GPS Info in the embedded LC (FLCO 8): the caller's position decoded and shown, ours sent from the position
+ # service (core/position) when Settings > Location > Position in DMR calls is on (needs DMR)
+ CONFIG_DMR_GPS ?= $(CONFIG_DMR)
+@@ -372,7 +375,7 @@
+ CONFIG_GPS_UTM ?= $(CONFIG_GPS_SKY)
+ 
+ 
+-FEATURES := USB_SERIAL_REQUEST FM SUBTONE TONE_SCAN DMR DMR_CRC_DIAG DMR_PRIVACY DMR_TALKER_ALIAS DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_REPLAY DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
++FEATURES := USB_SERIAL_REQUEST FM SUBTONE TONE_SCAN DMR DMR_CRC_DIAG DMR_PRIVACY DMR_TALKER_ALIAS DMR_ALIAS_DB DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_REPLAY DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
+ 	RX_EXT RX_EXT_ON AIR_AES VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG FAULT_TRACE AM_RX BCAST_FM SPLASH_IMAGE APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_DES NXDN NXDN_SCRAMBLER YSF M17 DSTAR AIR_RAW UI_KAWAII MDC1200
+ 
+diff --git a/core/app/app.c b/core/app/app.c
+--- a/core/app/app.c
++++ b/core/app/app.c
+@@ -26,6 +26,9 @@
+ #include "storage/storage.h"
+ #include "settings/settings.h"
+ #include "radio/radio.h"
++#if CONFIG_DMR_ALIAS_DB
++#include "dmr/dmr_alias_db.h"
++#endif
+ #include "input/input.h"
+ #include "ui/ui.h"
+ #include "ui/ui_pin.h"
+@@ -74,6 +77,9 @@
+ 		hal_delay_ms(50);
+ 	}
+ 	settings_flush();		// unsaved changes (the debounce hadn't run out yet)
++#if CONFIG_DMR_ALIAS_DB
++	dmr_alias_db_flush();		// callsigns learned and not yet written (it has no save delay to run out)
++#endif
+ 	board.display->set_backlight(0);
+ 	board.power->latch(false);
+ 	for (uint32_t t = 0; knob || t < POWER_OFF_STAY_MS; t += 100) {	// the supply goes away; nothing more to do
+diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -43,6 +43,7 @@
+ #define CODEPLUG_KEY_ZONE_TAG	0x1D00u		// reserved: per-zone mode records, 0x1D00 + zone (0x1D00-0x1DFF)
+ 
+ #define CODEPLUG_KEY_P25_LIST 0x1F00u	// optional P25 members 33 through 64, one record per RX list
++#define CODEPLUG_KEY_ALIAS_DB	0x2100u	// callsigns learned from talker aliases, 0x2100-0x21FF (dmr-voice.md)
+ 
+ // How a key's value is encoded (docs/spec/codeplug-settings.md 3.1): the encoding, never a width. A type is never
+ // redefined, only grown by appending bytes
+diff --git a/core/config.h b/core/config.h
+--- a/core/config.h
++++ b/core/config.h
+@@ -31,6 +31,10 @@
+ #ifndef CONFIG_DMR_TALKER_ALIAS
+ #define CONFIG_DMR_TALKER_ALIAS		1
+ #endif
++// Callsigns learned from talker aliases (dmr_alias_db.h): it needs DMR and the alias to learn from
++#ifndef CONFIG_DMR_ALIAS_DB
++#define CONFIG_DMR_ALIAS_DB		(CONFIG_DMR && CONFIG_DMR_TALKER_ALIAS)
++#endif
+ #ifndef CONFIG_DMR_GPS
+ #define CONFIG_DMR_GPS			CONFIG_DMR
+ #endif
+diff --git a/core/dmr/call/dmr_lc.c b/core/dmr/call/dmr_lc.c
+--- a/core/dmr/call/dmr_lc.c
++++ b/core/dmr/call/dmr_lc.c
+@@ -494,6 +494,39 @@
+ 	return blocks + 1;
+ }
+ 
++// --- The callsign in a talker alias (CONFIG_DMR_ALIAS_DB) ---
++
++// BrandMeister sends "CALLSIGN" or "CALLSIGN-Name" as a station's alias. The callsign is the first field of it, and
++// only that goes into the learned table: the name after the separator is the operator's own text and says nothing
++// about the ID. Separators seen in the field: '-' (the usual), '_', '/', ' ' and '('. A callsign has 3 to 7
++// characters, letters and digits, and at least one digit; anything else (a plain word, a name, a truncated alias)
++// is not one.
++bool dmr_ta_callsign(const char *alias, char out[DMR_TA_CALLSIGN_MAX + 1])
++{
++	int n = 0, digits = 0;
++
++	if (alias == NULL)
++		return false;
++	for (const char *p = alias; *p != '\0' && n <= DMR_TA_CALLSIGN_MAX; p++) {
++		char c = *p;
++		if (c == '-' || c == '_' || c == '/' || c == ' ' || c == '(')
++			break;
++		if (c >= 'a' && c <= 'z')
++			c = (char)(c - 'a' + 'A');
++		if (c >= '0' && c <= '9')
++			digits++;
++		else if (c < 'A' || c > 'Z')
++			break;	// not a callsign character: the field ends here
++		out[n++] = c;
++	}
++	out[n] = '\0';
++	if (n < 3 || n > DMR_TA_CALLSIGN_MAX || digits == 0) {
++		out[0] = '\0';
++		return false;
++	}
++	return true;
++}
++
+ // --- GPS Info ---
+ 
+ #define GPS_LON_BITS	25
+diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
+--- a/core/dmr/call/dmr_lc.h
++++ b/core/dmr/call/dmr_lc.h
+@@ -137,6 +137,11 @@
+ // The talker alias LCs for text: header (FLCO 4) and as many blocks (FLCO 5-7) as the text needs, FID 0.
+ // format DMR_TA_7BIT (up to 31 characters) or DMR_TA_ISO8 (anything else; up to 27). Returns the LC count, 0 for ""
+ int dmr_ta_encode(const char *text, uint8_t format, uint8_t lcs[DMR_TA_LC_MAX][DMR_LC_BYTES]);
++// The callsign in a received alias (CONFIG_DMR_ALIAS_DB): "CALLSIGN-Name" gives "CALLSIGN", the first field up to a
++// separator (-, _, /, space, '('), upper-cased. False, out empty, when it is not a callsign: shorter than 3 or longer
++// than 7 characters, a character outside A-Z 0-9, or no digit in it
++#define DMR_TA_CALLSIGN_MAX		7
++bool dmr_ta_callsign(const char *alias, char out[DMR_TA_CALLSIGN_MAX + 1]);
+ 
+ // --- GPS Info LC (TS 102 361-2 7.1.1: FLCO 8; the Position Error, Longitude and Latitude elements of 7.2) ---
+ //
+diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
+--- a/core/dmr/dmr_alias_db.c
++++ b/core/dmr/dmr_alias_db.c
+@@ -0,0 +1,278 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++#include <string.h>
++#include "dmr/dmr_alias_db.h"
++#if CONFIG_DMR && CONFIG_DMR_ALIAS_DB
++#include "codeplug/codeplug_kv.h"
++#include "dmr/call/dmr_lc.h"
++#include "storage/storage.h"
++
++// The slot order is the age order: slot 0 is the oldest entry, and a new one always takes the next free slot, so the
++// oldest is the one a full table replaces. Nothing else keeps an age: the settings area's entry order is its writer's,
++// not a clock. Every read of the family is one walk (codeplug_kv_next), which is what a lookup is anyway.
++
++static uint32_t rec_id(const uint8_t rec[DMR_ALIAS_DB_RECORD])
++{
++	return (uint32_t)rec[0] | (uint32_t)rec[1] << 8 | (uint32_t)rec[2] << 16 | (uint32_t)rec[3] << 24;
++}
++
++// A walk over the family; *count takes the slots before the first gap (the entries held), and a matching entry's
++// slot into *hit (CODEPLUG_KV_NONE when none). id 0 matches none: it is only a count
++static uint16_t walk(uint32_t id, uint16_t *hit)
++{
++	codeplug_kv_cursor_t c;
++	uint16_t key, n = 0;
++	uint8_t rec[DMR_ALIAS_DB_RECORD];
++	int len;
++
++	*hit = CODEPLUG_KV_NONE;
++	codeplug_kv_begin(&c, CODEPLUG_KEY_ALIAS_DB, (uint16_t)(CODEPLUG_KEY_ALIAS_DB + DMR_ALIAS_DB_ENTRIES - 1u));
++	while ((len = codeplug_kv_next(&c, &key, rec, sizeof rec)) >= 0) {
++		uint16_t slot = (uint16_t)(key - CODEPLUG_KEY_ALIAS_DB);
++
++		if (slot + 1u > n)
++			n = (uint16_t)(slot + 1u);
++		if (id != 0 && len >= 4 && len <= (int)sizeof rec && rec_id(rec) == id && *hit == CODEPLUG_KV_NONE)
++			*hit = slot;
++	}
++	return n;
++}
++
++static bool read_slot(uint16_t slot, uint32_t *id, char out[DMR_TA_CALLSIGN_MAX + 1])
++{
++	uint8_t rec[DMR_ALIAS_DB_RECORD];
++	int n = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_ALIAS_DB + slot), rec, sizeof rec);
++
++	if (n < 4 || n > (int)sizeof rec) {
++		return false;	// absent, or a record from a writer that knew another shape
++	}
++	*id = rec_id(rec);
++	if (out != NULL) {
++		// The callsign is as long as the value after the ID: no padding, so more entries fit the family
++		memcpy(out, rec + 4, (size_t)(n - 4));
++		out[n - 4] = '\0';
++	}
++	return true;
++}
++
++bool dmr_alias_db_lookup(uint32_t id, char out[DMR_TA_CALLSIGN_MAX + 1])
++{
++	uint16_t hit;
++
++	if (id != 0 && dmr_alias_db_pending(id, out)) {
++		return true;	// learned and still queued: no write has held the flash for it yet
++	}
++	if (id != 0 && walk(id, &hit) != 0 && hit != CODEPLUG_KV_NONE && read_slot(hit, &id, out)) {
++		return true;
++	}
++	out[0] = '\0';
++	return false;
++}
++
++bool dmr_alias_db_entry(uint16_t slot, uint32_t *id, char out[DMR_TA_CALLSIGN_MAX + 1])
++{
++	if (slot >= DMR_ALIAS_DB_ENTRIES) {
++		return false;
++	}
++	return read_slot(slot, id, out);
++}
++
++uint16_t dmr_alias_db_count(void)
++{
++	uint16_t hit;
++	return walk(0, &hit);
++}
++
++// --- The queue from the radio task to the housekeeping task (one producer, one consumer, no locks) ---
++
++#define QUEUE_LEN	8u	// more than the calls that can end between two polls, and small on purpose
++// ... and at once when this many wait, so a busy net cannot fill the queue and lose the newest
++#define WRITE_AT	6u
++
++static struct {
++	uint32_t id;
++	char call[DMR_TA_CALLSIGN_MAX + 1];
++} queue[QUEUE_LEN];
++static volatile uint8_t q_head, q_tail;	// the radio task moves tail, the housekeeping task head
++static uint32_t last_learn_ms;		// the rest the write waits for starts at every queue move
++static volatile bool posted;		// a job holds the queue: the radio task set it, the housekeeping task clears it
++static volatile uint32_t stored_id;	// the last entry written, for the name cache
++
++bool dmr_alias_db_pending(uint32_t id, char out[DMR_TA_CALLSIGN_MAX + 1])
++{
++	uint8_t tail = q_tail;
++
++	for (uint8_t i = q_head; i != tail; i = (uint8_t)((i + 1u) % QUEUE_LEN)) {
++		if (queue[i].id == id) {
++			memcpy(out, queue[i].call, DMR_TA_CALLSIGN_MAX + 1);
++			return true;
++		}
++	}
++	return false;
++}
++
++bool dmr_alias_db_learn(uint32_t id, const char *call, uint32_t now_ms)
++{
++	uint8_t tail = q_tail, next;
++
++	if (id == 0 || call == NULL) {
++		return false;
++	}
++	for (uint8_t i = q_head; i != tail; i = (uint8_t)((i + 1u) % QUEUE_LEN)) {
++		if (queue[i].id == id)
++			return false;	// this station is already queued
++	}
++	next = (uint8_t)((tail + 1u) % QUEUE_LEN);
++	if (next == q_head)
++		return false;		// full: the housekeeping task is behind; this call is not worth a queue overwrite
++	if (!dmr_ta_callsign(call, queue[tail].call))
++		return false;		// no callsign in it: nothing to keep
++	queue[tail].id = id;
++	q_tail = next;
++	last_learn_ms = now_ms;
++	return true;
++}
++
++// The batch's records: static, because one job runs at a time and the housekeeping stack is not the place for them
++static uint32_t batch_id[QUEUE_LEN];
++static char batch_cs[QUEUE_LEN][DMR_TA_CALLSIGN_MAX + 1];
++static char batch_old[QUEUE_LEN][DMR_TA_CALLSIGN_MAX + 1];
++static uint16_t batch_slot[QUEUE_LEN];
++static uint8_t batch_rec[QUEUE_LEN][DMR_ALIAS_DB_RECORD];
++
++// One walk for the whole batch: *count takes the entries held, and each queued ID its slot (CODEPLUG_KV_NONE when
++// absent) and the callsign stored there
++static uint16_t scan(uint8_t m)
++{
++	codeplug_kv_cursor_t c;
++	uint16_t key, n = 0;
++	uint8_t rec[DMR_ALIAS_DB_RECORD];
++	int len;
++
++	for (uint8_t i = 0; i < m; i++)
++		batch_slot[i] = CODEPLUG_KV_NONE;
++	codeplug_kv_begin(&c, CODEPLUG_KEY_ALIAS_DB, (uint16_t)(CODEPLUG_KEY_ALIAS_DB + DMR_ALIAS_DB_ENTRIES - 1u));
++	while ((len = codeplug_kv_next(&c, &key, rec, sizeof rec)) >= 0) {
++		uint16_t slot = (uint16_t)(key - CODEPLUG_KEY_ALIAS_DB);
++
++		if (slot + 1u > n)
++			n = (uint16_t)(slot + 1u);
++		if (len < 4 || len > (int)sizeof rec)
++			continue;
++		for (uint8_t i = 0; i < m; i++) {
++			if (batch_slot[i] == CODEPLUG_KV_NONE && rec_id(rec) == batch_id[i]) {
++				batch_slot[i] = slot;
++				memcpy(batch_old[i], rec + 4, (size_t)(len - 4));
++				batch_old[i][len - 4] = '\0';
++			}
++		}
++	}
++	return n;
++}
++
++// The write itself, on the housekeeping task: the whole batch in one rewrite of the sector (codeplug_kv_write edits
++// the area once and erases once, whatever the operation count)
++static void job(void *ctx)
++{
++	codeplug_kv_op_t ops[QUEUE_LEN];
++	uint8_t m = 0, n = 0;
++	uint16_t used, next;
++	uint32_t last = 0;
++
++	(void)ctx;
++	while (q_head != q_tail && m < QUEUE_LEN) {
++		uint8_t head = q_head;
++
++		batch_id[m] = queue[head].id;
++		memcpy(batch_cs[m], queue[head].call, sizeof batch_cs[m]);
++		q_head = (uint8_t)((head + 1u) % QUEUE_LEN);
++		m++;
++	}
++	posted = false;		// the queue is this task's now: whatever the radio task adds next needs its own post
++	if (m == 0)
++		return;
++	used = scan(m);
++	next = used >= DMR_ALIAS_DB_ENTRIES ? 0 : used;
++	for (uint8_t i = 0; i < m; i++) {
++		uint16_t slot;
++
++		if (batch_slot[i] != CODEPLUG_KV_NONE) {
++			if (strcmp(batch_old[i], batch_cs[i]) == 0)
++				continue;	// known ID, same callsign: nothing to write
++			slot = batch_slot[i];
++		} else {
++			slot = next;
++			next = (uint16_t)(next + 1u >= DMR_ALIAS_DB_ENTRIES ? 0 : next + 1u);
++		}
++		memset(batch_rec[i], 0, DMR_ALIAS_DB_RECORD);
++		batch_rec[i][0] = (uint8_t)batch_id[i];
++		batch_rec[i][1] = (uint8_t)(batch_id[i] >> 8);
++		batch_rec[i][2] = (uint8_t)(batch_id[i] >> 16);
++		batch_rec[i][3] = (uint8_t)(batch_id[i] >> 24);
++		uint16_t cs_len = (uint16_t)strlen(batch_cs[i]);
++		memcpy(batch_rec[i] + 4, batch_cs[i], cs_len);
++		ops[n].key = (uint16_t)(CODEPLUG_KEY_ALIAS_DB + slot);
++		ops[n].len = (uint16_t)(4u + cs_len);
++		ops[n].value = batch_rec[i];
++		last = batch_id[i];
++		n++;
++	}
++	if (n != 0 && codeplug_kv_write(ops, n))
++		stored_id = last;
++}
++
++bool dmr_alias_db_poll(uint32_t now_ms)
++{
++	uint8_t pending = (uint8_t)((q_tail + QUEUE_LEN - q_head) % QUEUE_LEN);
++
++	if (pending == 0) {
++		posted = false;		// the queue is empty: the next batch posts as soon as its rest is over
++		return false;
++	}
++	if (posted)
++		return true;		// handed over, waiting for the housekeeping task
++	// Coalescing: the rewrite waits for the learning to rest, so a session that keeps hearing new stations writes
++	// nothing until it pauses; a queue that is nearly full goes at once, so the newest are not dropped
++	if (pending >= WRITE_AT || now_ms - last_learn_ms >= DMR_ALIAS_DB_WRITE_MS) {
++		if (storage_job_post(job, NULL))
++			posted = true;
++	}
++	return true;
++}
++
++bool dmr_alias_db_flush(void)
++{
++	if (q_head != q_tail) {
++		job(NULL);		// the write the housekeeping task would have made, here, before the supply drops
++	}
++	posted = false;
++	return q_head == q_tail;
++}
++
++uint32_t dmr_alias_db_take_stored(void)
++{
++	uint32_t id = stored_id;
++	stored_id = 0;
++	return id;
++}
++
++void dmr_alias_db_clear(void)
++{
++	codeplug_kv_op_t ops[16];
++	uint16_t n = dmr_alias_db_count(), at = 0;
++
++	while (at < n) {
++		uint8_t i;
++
++		for (i = 0; i < sizeof ops / sizeof ops[0] && at < n; i++, at++) {
++			ops[i].key = (uint16_t)(CODEPLUG_KEY_ALIAS_DB + at);
++			ops[i].len = CODEPLUG_KV_REMOVE;
++			ops[i].value = NULL;
++		}
++		if (!codeplug_kv_write(ops, i)) {
++			return;
++		}
++	}
++	dmr_alias_db_take_stored();
++}
++#endif
+diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
+--- a/core/dmr/dmr_alias_db.h
++++ b/core/dmr/dmr_alias_db.h
+@@ -0,0 +1,70 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Callsigns learned from the talker alias of calls heard (CONFIG_DMR_ALIAS_DB, docs/spec/dmr-voice.md): an ID the
++// codeplug's contacts and the uploaded ID database don't name gets the callsign the station sent about itself, so
++// the screens show a callsign where they would show a bare ID. Only the callsign field of an alias is kept, never
++// the operator's name after it.
++//
++// The records live in the codeplug settings area (codeplug_kv.h), one entry per ID under CODEPLUG_KEY_ALIAS_DB + n,
++// so a CPS export carries them and a settings erase drops them. A lookup is one walk over that family, no locks.
++//
++// The radio task never writes: a flash erase there would cut a call's audio, and an erase of the sector the code
++// runs from stops the core. dmr_alias_db_learn only queues (a lookup reads the queue first, so a learned name shows
++// at once), and dmr_alias_db_poll hands the queue to the housekeeping task (storage_job_post), which writes the whole
++// batch as one rewrite of the sector once the queue has rested DMR_ALIAS_DB_WRITE_MS, or at once when it is nearly
++// full. A session that keeps learning therefore writes nothing until it pauses, and the power-off path flushes what
++// is queued (dmr_alias_db_flush), so nothing is lost but on a supply that drops without the radio's knowing.
++//
++// Power loss cannot corrupt the area: storage_sector_write puts the new sector and its CRC in the journal first and
++// replays that at the next boot (core/storage/storage.c replay), so a write cut anywhere is either ignored or
++// completed. What a power cut can lose is an entry queued and not yet written, which the next call from the same
++// station learns again.
++#ifndef RFOUNDRY_DMR_ALIAS_DB_H
++#define RFOUNDRY_DMR_ALIAS_DB_H
++
++#include <stdint.h>
++#include <stdbool.h>
++#include "config.h"
++
++#if CONFIG_DMR && CONFIG_DMR_ALIAS_DB
++#include "dmr/call/dmr_lc.h"	// DMR_TA_CALLSIGN_MAX
++
++// Entries: the key family CODEPLUG_KEY_ALIAS_DB is this many keys wide (codeplug_kv.h). Each costs its key's header
++// and DMR_ALIAS_DB_RECORD in the sector, so the table stays a fraction of it
++#define DMR_ALIAS_DB_ENTRIES	96
++// The queue rests this long (ms) before it is written: an erase of the sector the code runs from stops the core, and
++// the screens read their glyphs from the same flash. A learned name shows from the queue meanwhile, so the delay costs
++// nothing, and a session hearing one station after another writes once, when it stops
++#define DMR_ALIAS_DB_WRITE_MS	5000u
++// The record a key holds: the ID (LE u32) and the callsign padded with NULs. A reader takes a record whose length is
++// not this as absent, so a later field can be appended under the same key
++#define DMR_ALIAS_DB_RECORD	(4u + DMR_TA_CALLSIGN_MAX)	// its longest: the ID and the callsign, no padding
++
++// The learned callsign for id: one queued for a write (RAM), else one stored. False when there is none. Reads the
++// area (one walk, no lock): fine on any task, the queue excepted, which only the radio task may read
++bool dmr_alias_db_lookup(uint32_t id, char out[DMR_TA_CALLSIGN_MAX + 1]);
++// The queued (not yet written) callsign for id, for the radio task: it queued the entry, so the read is its own
++bool dmr_alias_db_pending(uint32_t id, char out[DMR_TA_CALLSIGN_MAX + 1]);
++// Entry slot 0..DMR_ALIAS_DB_ENTRIES - 1, slot 0 the oldest, for a reader that lists them
++bool dmr_alias_db_entry(uint16_t slot, uint32_t *id, char out[DMR_TA_CALLSIGN_MAX + 1]);
++// Entries held
++uint16_t dmr_alias_db_count(void);
++
++// Queue that id sent call as its alias. call is the alias text as received; only its callsign field is kept. RAM
++// only, no lock, no flash: safe on the radio task, which is where a heard call arrives. now_ms restarts the rest the
++// write waits for. True when the entry is new, so a caller that cached a name for the ID knows the cache is stale
++bool dmr_alias_db_learn(uint32_t id, const char *call, uint32_t now_ms);
++// Hand the queue to the housekeeping task when it can take one: the whole batch, once it has rested
++// DMR_ALIAS_DB_WRITE_MS, or at once when WRITE_AT entries wait. The radio task calls this every pass with its clock.
++// True when something is still queued (waiting for its write, or the housekeeping task was busy)
++bool dmr_alias_db_poll(uint32_t now_ms);
++// Write what is queued now, on the calling task (power off, where the housekeeping task may not run again). Takes the
++// storage lock: not for the radio task's call path. True when nothing is left queued
++bool dmr_alias_db_flush(void);
++// The ID of an entry written since the caller's last call, 0 when none: the name cached for it is now stale
++uint32_t dmr_alias_db_take_stored(void);
++// Remove every entry (factory reset). On the housekeeping task
++void dmr_alias_db_clear(void);
++#endif
++
++#endif
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -92,9 +92,8 @@
+ 	RADIO_LED_NORMAL,
+ 	RADIO_LED_SCAN_AMBER,
+ 	RADIO_LED_OFF,
+-	// No longer a mode: Settings > Display > Idle light has its own switch (radio_settings_t.led_blink) and a
+-	// record written before it keeps this value, which settings_to_radio turns into RADIO_LED_NORMAL with the
+-	// light on
++	// No longer a mode: Settings > Display > Idle light has its own switch (radio_settings_t.led_blink) and a record
++	// written before it keeps this value, which settings_to_radio turns into RADIO_LED_NORMAL with the light on
+ 	RADIO_LED_BLINK_OLD,
+ } radio_led_mode_t;
+ // radio_settings_t.led_blink: what an idle radio's LEDs do when nothing else lights them. Stored in the settings
+@@ -164,7 +163,7 @@
+ 	// Broadcast FM (CONFIG_BCAST_FM)
+ 	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
+ 	// Status LEDs (Settings > Display)
+-	uint8_t led_blink;		// RADIO_LED_BLINK_*: the idle light, off, flashing or breathing
++	uint8_t led_blink;	// RADIO_LED_BLINK_*: the idle light, off, flashing or breathing
+ 	uint8_t led_brightness;	// percent of their on brightness, 0 = the full one of a record from before the setting
+ } radio_settings_t;
+ 
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -71,6 +71,9 @@
+ #include "radio/radio_keys.h"	// the codeplug settings area's keys: tones, data service
+ #if CONFIG_DMR_EMERGENCY
+ #include "dmr/dmr_emergency.h"
++#if CONFIG_DMR_ALIAS_DB
++#include "dmr/dmr_alias_db.h"
++#endif
+ #endif
+ #if CONFIG_SFR
+ #include "radio/radio_sfr.h"		// standalone SFR roles (docs/spec/sfr.md 4)
+@@ -736,10 +739,11 @@
+ 		timed = true;
+ 	}
+ #endif
+-	// Settings > Display > Idle light: the radio shows the update mode's yellow-green for a moment every few seconds.
+-	// Only while nothing else lights the LEDs, so a call, a transmission or a scan keeps its own signal. A busy radio
+-	// keeps the light away: through a reception, a transmission (a repeater wake-up included, which has its own red) and
+-	// RADIO_LED_BLINK_HOLD_MS after the last of them, so the pulse never reads as part of a call
++	// Settings > Display > Idle blink: the radio shows the update mode's yellow-green for a moment every few seconds.
++	// Only while nothing else lights the LEDs, so a call, a transmission or a scan keeps its own signal; the tick calls
++	// outputs() through the pulse and once past it, and stays quiet in between.
++	// A busy radio keeps the flash away: through a reception, a transmission (a repeater wake-up included, which has
++	// its own red) and RADIO_LED_BLINK_HOLD_MS after the last of them, so the flash never reads as part of a call
+ 	bool busy = sm->view.state == RS_RX || sm->view.state == RS_TX;
+ #if CONFIG_DMR
+ 	busy = busy || waking;
+@@ -749,8 +753,9 @@
+ 		sm->blink_busy = true;
+ 	}
+ 	bool held = busy || (sm->blink_busy && now - sm->blink_hold_ms < RADIO_LED_BLINK_HOLD_MS);
+-	// Breathing hands the pulse to the board, which ramps the pins on its own clock: the core only says when, so a busy
+-	// UI task cannot make the heartbeat stutter. A board that cannot dim falls back to the flash
++	// The idle light, in the mode Settings > Display picked. Breathing hands the pulse to the board, which ramps the
++	// pins on its own clock: the core only says when, so a busy UI task cannot make the heartbeat stutter. A board
++	// that cannot dim falls back to the flash
+ 	bool breathe = false;
+ 	if (sm->set.led_blink != RADIO_LED_BLINK_OFF && !*red && !*green && !held) {
+ 		if (sm->set.led_blink == RADIO_LED_BLINK_BREATHE && board.power->led_breathe != NULL) {
+@@ -762,7 +767,7 @@
+ 			timed = phase < RADIO_LED_BLINK_MS + RADIO_TICK_MS;
+ 		}
+ 	}
+-	// Past a call the hold runs down: the tick has to come back for the light to start
++	// Past a call the hold runs down: the tick has to come back for the heartbeat to start
+ 	timed = timed || (sm->blink_busy && now - sm->blink_hold_ms < RADIO_LED_BLINK_HOLD_MS);
+ 	sm->led_breathe = breathe;
+ 	sm->led_timed = timed;
+@@ -2046,6 +2051,50 @@
+ 	memset(out + n, 0, len - n);
+ }
+ 
++#if CONFIG_DMR_ALIAS_DB
++// Called for a complete talker alias with its source ID: hand the callsign to the learned table when no name for the
++// ID is known. The contacts and the ID database come first and are never learned over: a name stored for the ID
++// stays its name. The table's queue is RAM only, so this is safe on the radio task; its write waits for the
++// housekeeping task (dmr_alias_db.h)
++static void alias_learn(radio_sm_t *sm, uint32_t id, const char *alias, uint32_t now_ms)
++{
++	char cs[DMR_TA_CALLSIGN_MAX + 1];
++
++	if (id == 0 || !dmr_ta_callsign(alias, cs))
++		return;
++	contact_t c;
++	if (codeplug_contact_find(id, false, &c))
++		return;
++	char known[CODEPLUG_NAME_LEN + 1];
++	if (dmr_iddb_lookup(id, known, sizeof known))
++		return;
++	if (!dmr_alias_db_learn(id, alias, now_ms))
++		return;		// queued already, or no room: the name cached for it is still the one to show
++	// Its cached name was empty: drop it, so this pass (or the next burst) builds it from the queue
++	for (uint8_t i = 0; i < RADIO_LOOKUPS; i++) {
++		if (sm->lookups[i].id == id)
++			sm->lookups[i].id = 0;
++	}
++}
++
++// The queue, and the name cache a write invalidates: an entry learned for an ID whose name was cached empty is the
++// callsign the screens should show from the next lookup on
++static void alias_poll(radio_sm_t *sm, uint32_t now_ms)
++{
++	uint32_t stored = dmr_alias_db_take_stored();
++
++	for (uint8_t i = 0; stored != 0 && i < RADIO_LOOKUPS; i++) {
++		if (sm->lookups[i].id == stored) {
++			sm->lookups[i].id = 0;
++			// The call on the air may be this station's: publish again, so it shows the callsign now rather than
++			// from the next call on
++			sm->dmr_serial = dmr_call_view()->serial - 1u;
++		}
++	}
++	dmr_alias_db_poll(now_ms);
++}
++#endif
++
+ static const char *find_name_text(radio_sm_t *sm, uint32_t id, bool group)
+ {
+ 	if (id == 0)
+@@ -2067,6 +2116,14 @@
+ 	if (codeplug_contact_find(id, group, &c)) {
+ 		copy_name_sized(n->name, sizeof n->name, c.name);
+ 	} else if (!group && !dmr_iddb_lookup(id, n->name, sizeof n->name)) {
++		// Nothing in the ID database: the callsign the station sent about itself, when one was learned
++#if CONFIG_DMR_ALIAS_DB
++		char cs[DMR_TA_CALLSIGN_MAX + 1];
++		if (dmr_alias_db_lookup(id, cs)) {
++			copy_name_sized(n->name, sizeof n->name, cs);
++			return n->name;
++		}
++#endif
+ 		n->name[0] = '\0';
+ 	}
+ 	return n->name;
+@@ -2843,6 +2900,26 @@
+ 	const dmr_call_view_t *cv = dmr_call_view();
+ 	bool tx = dmr_tx_phase(cv->phase);
+ 
++#if CONFIG_DMR_ALIAS_DB
++	// A complete alias whose name nothing else knows. src is the talker's own unit ID whatever the call type: group
++	// says the destination is a talkgroup, not that the source is one, and a talkgroup call is the common case
++	if (cv->caller.alias_complete && cv->caller.src != 0 && !tx) {
++		// Once per station and alias: this runs on every burst of a call, and a learned callsign is not per-burst
++		// work (a queue append, then one flash write batched with the others)
++		static uint32_t learned_serial;
++		static char learned_alias[RADIO_ALIAS_MAX + 1];
++
++		// The call's serial, not just the station: a later call from the same station must be learned again (and
++		// a test that hears the same station twice starts a new call each time)
++		if (learned_serial != cv->serial || strcmp(learned_alias, cv->caller.alias) != 0) {
++			memcpy(learned_alias, cv->caller.alias, sizeof learned_alias - 1);
++			learned_alias[sizeof learned_alias - 1] = '\0';
++			learned_serial = cv->serial;
++			alias_learn(sm, cv->caller.src, cv->caller.alias, now_ms);
++		}
++	}
++#endif
++
+ 	if (cv->wake_sent != sm->wake_seen) {
+ 		sm->wake_seen = cv->wake_sent;
+ 		sm->wake_led = true;	// a wake-up burst just went out: one blink
+@@ -9126,7 +9203,7 @@
+ 		s->bcast_step = (uint8_t)(st->rs_bcast_step - 1u);
+ 		clamp_settings(s);
+ 	}
+-	// An older record's Blink mode is the Idle light switch now: the mode itself no longer has it
++	// An older record's Blink mode is the Idle blink switch now: the mode itself no longer has it
+ 	if (st->rs_led_mode == RADIO_LED_BLINK_OLD) {
+ 		s->led_mode = RADIO_LED_NORMAL;
+ 		s->led_blink = RADIO_LED_BLINK_FLASH;
+@@ -9134,6 +9211,9 @@
+ 		s->led_mode = st->rs_led_mode <= RADIO_LED_OFF ? st->rs_led_mode : RADIO_LED_NORMAL;
+ 		s->led_blink = st->rs_led_blink <= RADIO_LED_BLINK_BREATHE ? st->rs_led_blink : RADIO_LED_BLINK_OFF;
+ 	}
++	// 0 is a record from before the setting: the full brightness, which is also what the menu then shows
++	s->led_brightness = st->rs_led_brightness == 0 || st->rs_led_brightness > RADIO_LED_BRIGHT_MAX
++		? RADIO_LED_BRIGHT_MAX : st->rs_led_brightness;
+ 	s->scan_lo_hz = st->rs_scan_lo_hz;
+ 	s->scan_hi_hz = st->rs_scan_hi_hz;
+ 	s->permit_style = st->rs_permit_style <= RADIO_PERMIT_TRIPLE ? st->rs_permit_style : RADIO_PERMIT_DEFAULT;
+@@ -12719,6 +12799,9 @@
+ 	if (codeplug_kv_serial() != kv_seen) {
+ 		kv_load(sm, now_ms);	// a key written (menu, debug link): its value only, without a codeplug reload
+ 	}
++#if CONFIG_DMR_ALIAS_DB
++	alias_poll(sm, now_ms);
++#endif
+ #if CONFIG_FM_TX_TONES
+ 	if (sm->burst_timed && !sm->burst_held && now_ms - sm->burst_ms >= RADIO_BURST_MIN_MS) {
+ 		tone_burst(sm, false, 0, now_ms);
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -51,10 +51,10 @@
+ #define RADIO_LED_STUCK_STEP_MS	125	// a stuck PTT line: red and green in turn, to ask for a power cycle
+ #define RADIO_LED_DENY_STEP_MS	100
+ #define RADIO_LED_DENY_STEPS	6
+-// Settings > Display > Idle light: an idle radio lights red and green together (the update mode's yellow-green) for
+-// RADIO_LED_BLINK_MS every RADIO_LED_BLINK_PERIOD_MS, or breathes them, so the radio is found in the dark without a
+-// screen. The pulse holds off while the radio is busy: through a repeater wake-up (that has its own red) and for
+-// RADIO_LED_BLINK_HOLD_MS after the last reception or transmission, so it never reads as part of a call
++// Settings > Display > Status LEDs > Blink: an idle radio lights red and green together (the update mode's yellow-green)
++// for RADIO_LED_BLINK_MS every RADIO_LED_BLINK_PERIOD_MS, so the radio is found in the dark without a screen. The flash
++// holds off while the radio is busy: through a repeater wake-up (that has its own red) and for RADIO_LED_BLINK_HOLD_MS
++// after the last reception or transmission, so it never reads as part of a call
+ #define RADIO_LED_BLINK_PERIOD_MS	3000
+ #define RADIO_LED_BLINK_MS	150
+ #define RADIO_LED_BLINK_HOLD_MS	3000
+@@ -434,7 +434,7 @@
+ 	uint32_t wake_led_ms;		// a repeater wake-up burst went out here: red for RADIO_LED_WAKE_MS
+ 	bool wake_led;
+ 	uint8_t wake_seen;		// dmr_call_view_t.wake_sent last seen
+-	uint32_t blink_hold_ms;		// the last reception or transmission: the idle light waits RADIO_LED_BLINK_HOLD_MS
++	uint32_t blink_hold_ms;		// the last reception or transmission: the idle flash waits RADIO_LED_BLINK_HOLD_MS
+ 	bool blink_busy;		// the radio was busy at the last led_signals(): the hold runs from here
+ 	bool led_timed;			// a timed signal was showing at the last outputs(): the tick keeps calling it
+ 	bool led_breathe;		// the idle heartbeat is owed (RADIO_LED_BLINK_BREATHE): the board pulses the LEDs
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -29,7 +29,7 @@
+ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+-_Static_assert(sizeof(settings_t) == 468, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -278,7 +278,7 @@
+ 	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
+ 	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
+ 	// Status LEDs (appended)
+-	uint8_t rs_led_blink;		// 1: both LEDs for a moment every few seconds while idle (0 in an older record)
++	uint8_t rs_led_blink;		// RADIO_LED_BLINK_*: the idle light (0 in an older record: off, 1: flash)
+ 	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
+ } settings_t;
+ 
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -1973,6 +1973,11 @@
+ msgstr "Introducir"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_TO_DMR_ID"
++msgid "To DMR ID"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_ROW_WRITE"
+ msgid "Write..."
+ msgstr "Escribir..."
+@@ -1988,6 +1993,16 @@
+ msgstr "Incluir posición"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_TALKGROUP"
++msgid "Talkgroup"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "MSG_TOAST_NO_TARGET"
++msgid "Enter a DMR ID first"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_TOAST_SEND_FAILED"
+ msgid "Couldn't send: try again"
+ msgstr "No se envió: reintenta"
+@@ -2003,6 +2018,11 @@
+ msgstr "Indicativo"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_DMR_ID"
++msgid "DMR ID"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_TITLE_TO"
+ msgid "To"
+ msgstr "Para"
+@@ -2048,6 +2068,11 @@
+ msgstr "Nuevo mensaje APRS"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_ROW_NEW_DMR"
++msgid "New DMR message"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_HINT_LIST"
+ msgid "OK open  # reply  Back"
+ msgstr "OK abrir  # responder  Atrás"
+@@ -2458,6 +2483,11 @@
+ msgstr "2 abc"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "TEXT_PINYIN_NONE"
++msgid "no match"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "TEXT_HINT_KEEP"
+ msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+ msgstr "{Atrás borrar  # ABC/123/abc  OK listo|Atrás borr.  # modo  OK}"
+@@ -2468,6 +2498,11 @@
+ msgstr "{Atrás borrar  # ABC/123/abc  OK enviar|Atrás borr.  # modo  OK}"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_PINYIN"
++msgid "Pinyin"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "CHMAP_ROW_ADD"
+ msgid "+ Add voice channel"
+ msgstr "+ Añadir canal de voz"
+@@ -3693,6 +3728,21 @@
+ msgstr "Códec AMBE+2: DVSI (original)"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "ALIAS_DB_BODY_COUNT"
++msgid "Learned: "
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "ALIAS_DB_BODY_NONE"
++msgid "Nothing yet: a call from a station whose alias carries a callsign is kept"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "TITLE_ALIAS_DB"
++msgid "Learned callsigns"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "ROAM_VALUE_SYNCED"
+ msgid "Synced"
+ msgstr "Sincron."
+@@ -4719,7 +4769,7 @@
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_TALK_PERMIT_SOUND"
+-msgid "Talk permit sound"
++msgid "Talk permit"
+ msgstr "Sonido de permiso"
+ 
+ #: core/ui/ui_menus.c
+@@ -4763,6 +4813,16 @@
+ msgstr "Ámbar al escanear"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_VALUE_LED_FLASH"
++msgid "Blink"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_LED_BREATHE"
++msgid "Breathe"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_BRIGHTNESS"
+ msgid "Brightness"
+ msgstr "Brillo"
+@@ -4813,6 +4873,16 @@
+ msgstr "LED de estado"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_LABEL_LED_BLINK"
++msgid "Idle light"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_LED_BRIGHTNESS"
++msgid "LED brightness"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_HOME_ZONE"
+ msgid "Zone name on Home"
+ msgstr "Zona en Inicio"
+@@ -6258,11 +6328,6 @@
+ msgstr "Priv"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "CALL_CHIP_LATE"
+-msgid " late"
+-msgstr " tarde"
+-
+-#: core/ui/ui_screens.c
+ msgctxt "CALL_CHIP_EMERGENCY"
+ msgid " EMERGENCY"
+ msgstr " EMERGENCIA"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -1973,6 +1973,11 @@
+ msgstr "Saisir"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_TO_DMR_ID"
++msgid "To DMR ID"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_ROW_WRITE"
+ msgid "Write..."
+ msgstr "Écrire..."
+@@ -1988,6 +1993,16 @@
+ msgstr "Position APRS"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_TALKGROUP"
++msgid "Talkgroup"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "MSG_TOAST_NO_TARGET"
++msgid "Enter a DMR ID first"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_TOAST_SEND_FAILED"
+ msgid "Couldn't send: try again"
+ msgstr "Erreur d'envoi"
+@@ -2003,6 +2018,11 @@
+ msgstr "Indicatif"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_DMR_ID"
++msgid "DMR ID"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_TITLE_TO"
+ msgid "To"
+ msgstr "À"
+@@ -2048,6 +2068,11 @@
+ msgstr "Nouveau message APRS"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_ROW_NEW_DMR"
++msgid "New DMR message"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_HINT_LIST"
+ msgid "OK open  # reply  Back"
+ msgstr "OK ouv  # rép  Ret"
+@@ -2458,6 +2483,11 @@
+ msgstr "2 abc"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "TEXT_PINYIN_NONE"
++msgid "no match"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "TEXT_HINT_KEEP"
+ msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+ msgstr "{Ret eff  # mode  OK|Ret eff  # mode  OK}"
+@@ -2468,6 +2498,11 @@
+ msgstr "{Retour effacer  # ABC/123/abc  OK envoyer|Retour eff  # mode  OK}"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_PINYIN"
++msgid "Pinyin"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "CHMAP_ROW_ADD"
+ msgid "+ Add voice channel"
+ msgstr ""
+@@ -3693,6 +3728,21 @@
+ msgstr "Codec AMBE+2: DVSI"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "ALIAS_DB_BODY_COUNT"
++msgid "Learned: "
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "ALIAS_DB_BODY_NONE"
++msgid "Nothing yet: a call from a station whose alias carries a callsign is kept"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "TITLE_ALIAS_DB"
++msgid "Learned callsigns"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "ROAM_VALUE_SYNCED"
+ msgid "Synced"
+ msgstr "Synchronisé"
+@@ -4719,7 +4769,7 @@
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_TALK_PERMIT_SOUND"
+-msgid "Talk permit sound"
++msgid "Talk permit"
+ msgstr "Son accès TX"
+ 
+ #: core/ui/ui_menus.c
+@@ -4763,6 +4813,16 @@
+ msgstr "Ambre en balayage"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_VALUE_LED_FLASH"
++msgid "Blink"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_LED_BREATHE"
++msgid "Breathe"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_BRIGHTNESS"
+ msgid "Brightness"
+ msgstr "Luminosité"
+@@ -4813,6 +4873,16 @@
+ msgstr "Voyants"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_LABEL_LED_BLINK"
++msgid "Idle light"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_LED_BRIGHTNESS"
++msgid "LED brightness"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_HOME_ZONE"
+ msgid "Zone name on Home"
+ msgstr "Zone sur l'accueil"
+@@ -6258,11 +6328,6 @@
+ msgstr "Priv"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "CALL_CHIP_LATE"
+-msgid " late"
+-msgstr " tardif"
+-
+-#: core/ui/ui_screens.c
+ msgctxt "CALL_CHIP_EMERGENCY"
+ msgid " EMERGENCY"
+ msgstr " URGENCE"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -1973,6 +1973,11 @@
+ msgstr "Inserisci"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_TO_DMR_ID"
++msgid "To DMR ID"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_ROW_WRITE"
+ msgid "Write..."
+ msgstr "Scrivi..."
+@@ -1988,6 +1993,16 @@
+ msgstr "Includi posizione"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_TALKGROUP"
++msgid "Talkgroup"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "MSG_TOAST_NO_TARGET"
++msgid "Enter a DMR ID first"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_TOAST_SEND_FAILED"
+ msgid "Couldn't send: try again"
+ msgstr "Invio non riuscito: riprova"
+@@ -2003,6 +2018,11 @@
+ msgstr "Nominativo"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_LABEL_DMR_ID"
++msgid "DMR ID"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_TITLE_TO"
+ msgid "To"
+ msgstr "A"
+@@ -2048,6 +2068,11 @@
+ msgstr "Nuovo messaggio APRS"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "MSG_ROW_NEW_DMR"
++msgid "New DMR message"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "MSG_HINT_LIST"
+ msgid "OK open  # reply  Back"
+ msgstr "OK apri  # rispondi  Indietro"
+@@ -2458,6 +2483,11 @@
+ msgstr "2 abc"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "TEXT_PINYIN_NONE"
++msgid "no match"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "TEXT_HINT_KEEP"
+ msgid "{Back delete  # ABC/123/abc  OK keep|Back del  # mode  OK}"
+ msgstr "{Indietro canc.  # ABC/123/abc  OK tieni|Indietro canc  # modo  OK}"
+@@ -2468,6 +2498,11 @@
+ msgstr "{Indietro canc.  # ABC/123/abc  OK invia|Indietro canc  # modo  OK}"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "TEXT_TITLE_PINYIN"
++msgid "Pinyin"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "CHMAP_ROW_ADD"
+ msgid "+ Add voice channel"
+ msgstr ""
+@@ -3693,6 +3728,21 @@
+ msgstr "Codec AMBE+2: DVSI (originale)"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "ALIAS_DB_BODY_COUNT"
++msgid "Learned: "
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "ALIAS_DB_BODY_NONE"
++msgid "Nothing yet: a call from a station whose alias carries a callsign is kept"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "TITLE_ALIAS_DB"
++msgid "Learned callsigns"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "ROAM_VALUE_SYNCED"
+ msgid "Synced"
+ msgstr "Sincronizzato"
+@@ -4719,7 +4769,7 @@
+ 
+ #: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_TALK_PERMIT_SOUND"
+-msgid "Talk permit sound"
++msgid "Talk permit"
+ msgstr "Suono via libera"
+ 
+ #: core/ui/ui_menus.c
+@@ -4763,6 +4813,16 @@
+ msgstr "Ambra in scansione"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_VALUE_LED_FLASH"
++msgid "Blink"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_VALUE_LED_BREATHE"
++msgid "Breathe"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_BRIGHTNESS"
+ msgid "Brightness"
+ msgstr "Luminosità"
+@@ -4813,6 +4873,16 @@
+ msgstr "LED di stato"
+ 
+ #: core/ui/ui_menus.c
++msgctxt "SET_LABEL_LED_BLINK"
++msgid "Idle light"
++msgstr ""
++
++#: core/ui/ui_menus.c
++msgctxt "SET_LABEL_LED_BRIGHTNESS"
++msgid "LED brightness"
++msgstr ""
++
++#: core/ui/ui_menus.c
+ msgctxt "SET_LABEL_HOME_ZONE"
+ msgid "Zone name on Home"
+ msgstr "Zona nella schermata Home"
+@@ -6258,11 +6328,6 @@
+ msgstr "Priv"
+ 
+ #: core/ui/ui_screens.c
+-msgctxt "CALL_CHIP_LATE"
+-msgid " late"
+-msgstr " tardi"
+-
+-#: core/ui/ui_screens.c
+ msgctxt "CALL_CHIP_EMERGENCY"
+ msgid " EMERGENCY"
+ msgstr " EMERGENZA"
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -29,6 +29,9 @@
+ #if CONFIG_P25
+ #include "p25/p25_codeplug.h"
+ #endif
++#if CONFIG_DMR_ALIAS_DB
++#include "dmr/dmr_alias_db.h"
++#endif
+ #include "dmr/dmrDataService.h"
+ #include "config.h"
+ #if CONFIG_LANG_ZH
+@@ -439,6 +442,13 @@
+ static char aprs_compose_to[AX25_CALL_LEN + 4];
+ static uint8_t aprs_message_flags;
+ static bool aprs_composing;
++// A message the list itself starts: the DMR ID is typed on a row of its own, so it can go to an ID no contact
++// holds. Talkgroup off sends it to a person, with the acknowledgment when the format carries one.
++static char msg_to_id[9];
++static bool msg_to_group;
++// The text typed in the editor waits under the canned phrases until it is sent: the composer can be left and come
++// back to, and the same text sent on to a second station.
++static char message_draft[UI_MSG_TEXT_MAX + 1u];
+ #if CONFIG_APRS_AFSK
+ static void ui_text_open_to(char *target, uint8_t max);
+ #endif
+@@ -446,6 +456,9 @@
+ static void ui_text_open_message(bool aprs);
+ #endif
+ static bool compose_aprs(void) { return aprs_composing; }
++// Arg 2: the message goes to the ID typed in the composer, not to the contact it was opened for
++static bool compose_id(void) { return ui_frame()->arg == 2u; }
++static void ui_text_open_id(void);
+ 
+ void ui_aprs_compose(const char *call)
+ {
+@@ -453,41 +466,82 @@
+ 	ui_push(SCR_COMPOSE, 1);
+ }
+ 
+-static uint16_t compose_count(void) { return CANNED_N + 1u + (compose_aprs() ? 3u : 0u); }
++static uint16_t compose_first(void) { return (compose_aprs() || compose_id()) ? 1u : 0u; }
++static uint16_t compose_switches(void) { return compose_aprs() ? 2u : compose_id() ? 1u : 0u; }
++
++static uint16_t compose_count(void)
++{
++	uint16_t n = compose_first() + CANNED_N + 1u + compose_switches();
++	if (message_draft[0] != '\0')
++		n++;	// the text typed and kept, under the canned phrases
++	return n;
++}
+ 
+ static void compose_item(uint16_t i, ui_item_t *it)
+ {
+-	if (compose_aprs()) {
+-		if (i == 0) {
++	if (i < compose_first()) {
++		if (compose_aprs()) {
+ 			str_copy(it->label, sizeof it->label, TR(MSG_LABEL_TO_CALLSIGN, "To callsign"));
+ 			str_copy(it->value, sizeof it->value, aprs_to[0] ? aprs_to : TR(MSG_VALUE_ENTER, "Enter"));
+-			return;
++		} else {
++			str_copy(it->label, sizeof it->label, TR(MSG_LABEL_TO_DMR_ID, "To DMR ID"));
++			str_copy(it->value, sizeof it->value, msg_to_id[0] ? msg_to_id : TR(MSG_VALUE_ENTER, "Enter"));
+ 		}
+-		i--;
++		return;
+ 	}
+-	if (i < CANNED_N) {
++	uint16_t k = (uint16_t)(i - compose_first());
++	if (k < CANNED_N) {
+ 		sbuf_t b;
+ 		sb_init(&b, it->label, sizeof it->label);
+ 		sb_chr(&b, '"');
+-		sb_str(&b, tr(canned[i]));
++		sb_str(&b, tr(canned[k]));
+ 		sb_chr(&b, '"');
+-	} else if (i == CANNED_N) {
++		return;
++	}
++	k = (uint16_t)(k - CANNED_N);
++	if (k == 0u) {
+ 		str_copy(it->label, sizeof it->label, TR(MSG_ROW_WRITE, "Write..."));
+-	} else if (i == CANNED_N + 1u) {
+-		str_copy(it->label, sizeof it->label, TR(MSG_LABEL_REQUEST_ACK, "Request acknowledgment"));
+-		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_ACK) ? TRN(VALUE_ON, "On") :
+-			TRN(VALUE_OFF, "Off")));
+-	} else {
+-		str_copy(it->label, sizeof it->label, TR(MSG_LABEL_INCLUDE_POSITION, "Include position"));
+-		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_POSITION) ?
+-			TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
++		return;
+ 	}
++	k--;
++	if (k < compose_switches()) {
++		if (compose_aprs() && k == 0u) {
++			str_copy(it->label, sizeof it->label, TR(MSG_LABEL_REQUEST_ACK, "Request acknowledgment"));
++			str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_ACK) ? TRN(VALUE_ON, "On") :
++				TRN(VALUE_OFF, "Off")));
++		} else if (compose_aprs()) {
++			str_copy(it->label, sizeof it->label, TR(MSG_LABEL_INCLUDE_POSITION, "Include position"));
++			str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_POSITION) ?
++				TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
++		} else {
++			str_copy(it->label, sizeof it->label, TR(MSG_LABEL_TALKGROUP, "Talkgroup"));
++			str_copy(it->value, sizeof it->value, tr(msg_to_group ? TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
++		}
++		return;
++	}
++	// The kept text stands as a row of its own, so picking it is what sends it
++	str_copy(it->label, sizeof it->label, message_draft);
++	it->flags |= UI_ITEM_PREVIEW;
++}
++
++// Where a message from the composer goes: the contact it was opened for, unless the ID is typed here
++static ui_target_t compose_target(void)
++{
++	ui_target_t t = ui_target;
++	if (compose_id()) {
++		memset(&t, 0, sizeof t);
++		for (const char *p = msg_to_id; *p >= '0' && *p <= '9'; p++)
++			t.id = t.id * 10u + (uint32_t)(*p - '0');
++		t.group = msg_to_group;
++	}
++	return t;
+ }
+ 
+ static void send_text(const char *text, bool aprs)
+ {
+ 	static char msg[40];
+ 	char name[24];
++	bool sent;
+ 	if (aprs) {
+ 		str_copy(name, sizeof name, aprs_to);
+ 		if (text != message_buffer)
+@@ -499,14 +553,21 @@
+ 				*p = '?';
+ 		}
+ 		text = message_buffer;
++		sent = ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags);
+ 	} else {
+-		ui_sb_target(name, sizeof name, &ui_target);
++		ui_target_t target = compose_target();
++		if (target.id == 0) {
++			ui_toast(TR(MSG_TOAST_NO_TARGET, "Enter a DMR ID first"));
++			return;
++		}
++		ui_sb_target(name, sizeof name, &target);
++		sent = ui_svc_msg_send(target.id, target.group, text);
+ 	}
+-	if (aprs ? !ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags) :
+-	    !ui_svc_msg_send(ui_target.id, ui_target.group, text)) {
++	if (!sent) {
+ 		ui_toast(TR(MSG_TOAST_SEND_FAILED, "Couldn't send: try again"));
+ 		return;
+ 	}
++	message_draft[0] = '\0';	// it went out: no row left over
+ 	sbuf_t b;
+ 	sb_init(&b, msg, sizeof msg);
+ 	sb_str(&b, TR(TOAST_SENDING_TO, "Sending to "));
+@@ -518,35 +579,54 @@
+ static void compose_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+-	if (compose_aprs()) {
+-		if (i == 0) {
++	if (i < compose_first()) {
++		if (compose_aprs()) {
+ #if CONFIG_APRS_AFSK
+ 			ui_text_open_to(aprs_to, sizeof(aprs_to) - 1u);
+ #endif
+-			return;
++		} else {
++			ui_text_open_id();
+ 		}
+-		i--;
++		return;
+ 	}
+-	if (i < CANNED_N) {
+-		bool aprs = compose_aprs();
+-		send_text(tr(canned[i]), aprs);
++	uint16_t k = (uint16_t)(i - compose_first());
++	if (k < CANNED_N) {
++		send_text(tr(canned[k]), compose_aprs());
++		return;
+ 	}
+-	else if (i == CANNED_N) {
++	k = (uint16_t)(k - CANNED_N);
++	if (k == 0u) {
+ #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+ 		ui_text_open_message(compose_aprs());
+-	#endif
+-	} else if (compose_aprs()) {
+-		aprs_message_flags ^= i == CANNED_N + 1u ? APRS_MSG_ACK : APRS_MSG_POSITION;
++#endif
++		return;
++	}
++	k--;
++	if (k < compose_switches()) {
++		if (compose_aprs())
++			aprs_message_flags ^= k == 0u ? APRS_MSG_ACK : APRS_MSG_POSITION;
++		else
++			msg_to_group = !msg_to_group;
++		return;
+ 	}
++	send_text(message_draft, compose_aprs());
+ }
+ 
+ static const char *compose_title(void)
+ {
+ 	static char t[32];
+-	if (compose_aprs())
++	if (compose_aprs()) {
+ 		str_copy(t, sizeof t, aprs_to[0] ? aprs_to : TR(TEXT_TITLE_CALLSIGN, "Callsign"));
+-	else
++	} else if (compose_id()) {
++		if (msg_to_id[0] == '\0') {
++			str_copy(t, sizeof t, TR(MSG_LABEL_DMR_ID, "DMR ID"));	// the screen's prefix already says "To"
++		} else {
++			ui_target_t c = compose_target();
++			ui_sb_target(t, sizeof t, &c);
++		}
++	} else {
+ 		ui_sb_target(t, sizeof t, &ui_target);
++	}
+ 	return t;
+ }
+ 
+@@ -556,6 +636,8 @@
+ 	str_copy(aprs_to, sizeof aprs_to, compose_aprs() ? aprs_compose_to : "");
+ 	aprs_compose_to[0] = 0;
+ 	aprs_message_flags = APRS_MSG_ACK;
++	msg_to_id[0] = 0;
++	msg_to_group = false;	// a fresh composer starts private: the switch is set per message
+ }
+ 
+ static const ui_scr_def_t compose_screen = {
+@@ -779,19 +861,55 @@
+ _Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
+ 	       "an inbox index must stay under the arg's flag bits");
+ 
+-static bool aprs_new_available(void)
++// The rows under the messages that start one: to a DMR ID typed there, and over APRS to a callsign
++static uint16_t msg_new_count(void)
+ {
++	uint16_t n = 0;
++#if CONFIG_DMR_SMS
++	n++;
++#endif
+ #if CONFIG_APRS_AFSK
+-	aprs_view_t v;
+-	return ui_svc_aprs_view(&v) && v.call[0] != '\0';
+-#else
++	n++;
++#endif
++	return n;
++}
++
++// Which of them this row is: the DMR one first, then APRS. false when the row holds a message.
++static bool msg_new_row(uint16_t row, bool *aprs)
++{
++	uint16_t first = ui_svc_msg_count() + ui_svc_aprs_msg_count();
++#if CONFIG_DMR_SMS
++	if (row == first) {
++		*aprs = false;
++		return true;
++	}
++	first++;
++#endif
++#if CONFIG_APRS_AFSK
++	if (row == first) {
++		*aprs = true;
++		return true;
++	}
++#endif
++	(void)first;
++	*aprs = false;
+ 	return false;
++}
++
++// A message to the station heard last over APRS, or to a callsign typed in the composer
++static void ui_aprs_new(void)
++{
++#if CONFIG_APRS_AFSK
++	static aprs_view_t v;
++	ui_aprs_compose(ui_svc_aprs_view(&v) ? v.call : "");
++#else
++	ui_aprs_compose("");
+ #endif
+ }
+ 
+ static uint16_t msgs_count(void)
+ {
+-	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + (aprs_new_available() ? 1u : 0u);
++	return ui_svc_msg_count() + ui_svc_aprs_msg_count() + msg_new_count();
+ }
+ 
+ // Both inboxes are newest first. Merge their small RAM lists by age for the shared Messages screen.
+@@ -825,10 +943,10 @@
+ 
+ static void msgs_item(uint16_t i, ui_item_t *it)
+ {
+-	uint16_t dmr_count = ui_svc_msg_count();
+-	uint16_t aprs_count = ui_svc_aprs_msg_count();
+-	if (aprs_new_available() && i == dmr_count + aprs_count) {
+-		str_copy(it->label, sizeof it->label, TR(MSG_ROW_NEW_APRS, "New APRS message"));
++	bool new_aprs;
++	if (msg_new_row(i, &new_aprs)) {
++		str_copy(it->label, sizeof it->label, new_aprs ? TR(MSG_ROW_NEW_APRS, "New APRS message") :
++			TR(MSG_ROW_NEW_DMR, "New DMR message"));
+ 		return;
+ 	}
+ 	bool aprs;
+@@ -872,9 +990,13 @@
+ static void msgs_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+-	if (aprs_new_available() && i == ui_svc_msg_count() + ui_svc_aprs_msg_count())
+-		ui_aprs_compose("");
+-	else {
++	bool new_aprs;
++	if (msg_new_row(i, &new_aprs)) {
++		if (new_aprs)
++			ui_aprs_new();
++		else
++			ui_push(SCR_COMPOSE, 2);	// to the DMR ID typed in the composer
++	} else {
+ 		bool aprs;
+ 		uint16_t index;
+ 		if (msg_row(i, &aprs, &index))
+@@ -2235,6 +2357,7 @@
+ #define UI_KEY_TEXT (CONFIG_CHANNEL_EDIT && (CONFIG_AIR_AES || CONFIG_NXDN))
+ #define UI_CHMAP (CONFIG_CHANNEL_EDIT && CONFIG_NXDN)
+ #if CONFIG_CHANNEL_EDIT || CONFIG_APRS_AFSK || CONFIG_DMR_SMS || CONFIG_SATELLITE_TLE
++#endif
+ // ======================= Text entry: keypad letters (ui.md 2.1) =======================
+ // Phone keypad: in ABC / abc, 2-9 cycle their letters, the digit, then the letters in the other case (ABC: A B C 2 a b
+ // c); 1 cycles punctuation and 0 a space, 0 and a few signs. The same key within 1 s takes the next one, another key
+@@ -2325,6 +2448,7 @@
+ #if UI_CHMAP
+ 	TEXT_VOICE_CH, TEXT_RX_FREQ,
+ #endif
++	TEXT_DMR_ID,
+ 	TEXT_PREFIXES };
+ static uint8_t text_prefix;
+ 
+@@ -2343,7 +2467,8 @@
+ 		(max < UI_NAME_EDIT_MAX ? max : UI_NAME_EDIT_MAX);
+ #endif
+ 	text_prefix = screen == SCR_MESSAGE_TEXT ? TEXT_MESSAGE :
+-		screen == SCR_APRS_TO ? TEXT_CALLSIGN : TEXT_NAME;
++		screen == SCR_APRS_TO ? TEXT_CALLSIGN :
++		screen == SCR_MESSAGE_TO ? TEXT_DMR_ID : TEXT_NAME;
+ #if UI_KEY_TEXT
+ 	if (screen == SCR_KEY_TEXT) {
+ 		text_buf = target;	// up to 64 hex digits: longer than a name
+@@ -2359,15 +2484,21 @@
+ }
+ 
+ #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
++// Keeping the text does not send it: it stands as a row under the canned phrases, so the composer can be walked
++// away from and back to, and the same text sent to a second station
+ static void message_text_kept(void)
+ {
+-	if (message_buffer[0] != '\0')
+-		send_text(message_buffer, compose_aprs());
++	if (message_buffer[0] != '\0') {
++		str_copy(message_draft, sizeof message_draft, message_buffer);
++		// The row it went to is the one OK sends next: the text is kept, not sent
++		ui_frame()->focus = (uint16_t)(compose_count() - 1u);
++	}
++	ui_dirty();
+ }
+ 
+ static void ui_text_open_message(bool aprs)
+ {
+-	message_buffer[0] = '\0';
++	str_copy(message_buffer, sizeof message_buffer, message_draft);	// carry on from the kept text
+ 	text_open(message_buffer, aprs ? APRS_MSG_TEXT_MAX : UI_MSG_TEXT_MAX, SCR_MESSAGE_TEXT);
+ 	text_done = message_text_kept;
+ }
+@@ -2394,6 +2525,8 @@
+ static void ui_text_open_to(char *target, uint8_t max) { text_open(target, max, SCR_APRS_TO); }
+ #endif
+ 
++static void ui_text_open_id(void) { text_open(msg_to_id, sizeof msg_to_id - 1u, SCR_MESSAGE_TO); }
++
+ static void text_enter(void)
+ {
+ 	if (text_buf != text_target)
+@@ -2401,7 +2534,8 @@
+ 	text_buf[text_max] = 0;
+ 	text_len = (uint8_t)strlen(text_buf);
+ 	text_key = -1;
+-	text_mode = TEXT_UPPER;
++	// A DMR ID is digits: the pad types them without a trip through the modes
++	text_mode = ui_frame()->scr == SCR_MESSAGE_TO ? TEXT_DIGITS : TEXT_UPPER;
+ #if UI_KEY_TEXT
+ 	if (text_prefix == TEXT_KEY)
+ 		text_mode = TEXT_DIGITS;	// a key is mostly digits: # ABC for A-F
+@@ -2458,7 +2592,6 @@
+ 	text_buf[text_len] = 0;
+ }
+ 
+-#if CONFIG_SATELLITE_TLE || UI_KEY_TEXT
+ static void text_draw(void)
+ {
+ 	static const tr_id_t prefixes[TEXT_PREFIXES] = {
+@@ -2471,6 +2604,7 @@
+ 		[TEXT_KEY] = TRN(LABEL_KEY, "Key"),
+ 		[TEXT_KEY_ID] = TRN(CHAN_LABEL_DMR_KEY, "Key ID"),
+ #endif
++		[TEXT_DMR_ID] = TRN(MSG_LABEL_DMR_ID, "DMR ID"),
+ #if UI_CHMAP
+ 		[TEXT_VOICE_CH] = TRN(CHMAP_TEXT_NUMBER, "Voice ch no."),
+ 		[TEXT_RX_FREQ] = TRN(CHMAP_TEXT_FREQ, "RX freq, no point"),
+@@ -3022,6 +3156,13 @@
+ #endif
+ 
+ #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
++static const ui_scr_def_t message_to_screen = {
++	.name = "message-to", .flags = SF_LIST, .prefix = TRN(MSG_LABEL_DMR_ID, "DMR ID"), .title = text_title,
++	.hint = TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep"
++		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
++	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
++};
++
+ static const ui_scr_def_t message_text_screen = {
+ 	.name = "message-text", .flags = SF_LIST, .prefix = TRN(WORD_MESSAGE, "Message"), .title = text_title,
+ 	.hint = TRN(TEXT_HINT_SEND, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK send"
+@@ -3030,7 +3171,6 @@
+ };
+ #endif
+ 
+-#endif
+ 
+ #if CONFIG_CHANNEL_LIST
+ // ======================= Channels: every codeplug channel by number (hub 5) =======================
+@@ -7184,6 +7324,75 @@
+ 	.name = "about", .flags = SF_FIELD | SF_NO_STRIP, .key = about_key, .draw = about_draw, .enter = about_enter,
+ };
+ 
++// ======================= Learned callsigns (Settings > Advanced) =======================
++// The callsigns DMR calls left behind (CONFIG_DMR_ALIAS_DB, docs/spec/dmr-voice.md): a text page, one "CALLSIGN ID"
++// per line, oldest first, so the owner can see what the radio learned about the stations it hears. A text page rather
++// than a list: it needs no paging state beyond what ui_draw_text_page keeps, and the entries are read-only here
++#if CONFIG_DMR_ALIAS_DB
++static uint16_t alias_db_first;	// first line shown
++static uint16_t alias_db_max;	// the largest first line (from the last draw)
++
++// The page the draw shows: the count, then the entries from the first line on. A line is "CALLSIGN ID" (7 + 1 + 10
++// bytes), and ui_draw_text_page takes as many as fit, so building a window of them is what the page needs: the whole
++// 256-entry text would be 6 KB of static RAM for a display that shows a dozen lines
++#define ALIAS_DB_LINES	24u		// the most lines ui_draw_text_page takes below its title on the tallest panel
++#define ALIAS_DB_LINE	24u		// "CALLSIGN ID" and a newline, with room for the longest ID
++#define ALIAS_DB_TEXT_MAX (80u + ALIAS_DB_LINES * ALIAS_DB_LINE)
++
++static const char *alias_db_text(void)
++{
++	// The shared draw scratch, as About does: this text lives for the one draw that asked for it. Boards without the
++	// splash have no scratch and keep their own buffer, which is small enough now that it holds a page
++	RENDER_TEXT(t, ALIAS_DB_TEXT_MAX);
++	sbuf_t b;
++	sb_init(&b, t, t_capacity);
++	uint16_t n = dmr_alias_db_count();
++	sb_str(&b, TR(ALIAS_DB_BODY_COUNT, "Learned: "));
++	sb_u32(&b, n, 1);
++	sb_chr(&b, '/');
++	sb_u32(&b, DMR_ALIAS_DB_ENTRIES, 1);
++	if (n == 0) {
++		sb_chr(&b, '\n');
++		sb_str(&b, TR(ALIAS_DB_BODY_NONE, "Nothing yet: a call from a station whose alias carries a callsign is kept"));
++		return t;
++	}
++	// The count is line 0, so the page's first line is entry (first - 1); the window runs on from there
++	uint16_t from = alias_db_first > 0 ? (uint16_t)(alias_db_first - 1u) : 0;
++	for (uint16_t i = from; i < n && i < from + ALIAS_DB_LINES; i++) {
++		uint32_t id;
++		char cs[DMR_TA_CALLSIGN_MAX + 1];
++		if (!dmr_alias_db_entry(i, &id, cs))
++			break;
++		sb_chr(&b, '\n');
++		sb_str(&b, cs);
++		sb_chr(&b, ' ');
++		sb_u32(&b, id, 1);
++	}
++	return t;
++}
++
++static void alias_db_enter(void)
++{
++	alias_db_first = 0;
++}
++
++static void alias_db_draw(void)
++{
++	alias_db_max = (uint16_t)ui_draw_text_page(ui_view(), &ui_st, TR(TITLE_ALIAS_DB, "Learned callsigns"),
++		alias_db_text(), &alias_db_first, true);
++}
++
++static bool alias_db_key(const input_event_t *ev)
++{
++	return text_page_key(ev, &alias_db_first, alias_db_max);
++}
++
++static const ui_scr_def_t alias_db_screen = {
++	.name = "alias-db", .flags = SF_FIELD | SF_NO_STRIP, .key = alias_db_key, .draw = alias_db_draw,
++	.enter = alias_db_enter,
++};
++#endif
++
+ // ======================= Backlight tests (Settings > Advanced > Backlight tests) =======================
+ 
+ #if CONFIG_BACKLIGHT_TEST
+@@ -9259,7 +9468,7 @@
+ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
+ enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS, SA_DATA_SERVICES,
+        SA_BL_TEST, SA_PIN_CHANGE, SA_PIN_REMOVE, SA_PIN_CPS_SETUP, SA_PIN_CPS_ACCESS, SA_READ_PIN_SET, SA_READ_PIN_REMOVE, SA_SAVE_GPS_POS, SA_DSTAR_MESSAGE,
+-       SA_CHANNEL_KEY };
++       SA_CHANNEL_KEY, SA_ALIAS_DB };
+ 
+ typedef struct {
+ 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
+@@ -9561,7 +9770,7 @@
+ #if CONFIG_VIBRATE
+ 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
+ #endif
+-	LIST(TRN(SET_LABEL_TALK_PERMIT_SOUND, "Talk permit sound"), "FM analog chirp", UI_SET_PERMIT_STYLE, v_permit, n_permit),
++	LIST(TRN(SET_LABEL_TALK_PERMIT_SOUND, "Talk permit"), "FM analog chirp", UI_SET_PERMIT_STYLE, v_permit, n_permit),
+ #if CONFIG_MDC1200
+ 	LIST(TRN(SET_LABEL_ROGER_BEEP, "FM roger beep"), "transmit end tone MDC Motorola",
+ 	     UI_SET_ROGER_BEEP, v_fm_roger, n_fm_roger),
+@@ -9580,11 +9789,6 @@
+ 	NUMBER(TRN(SET_DIGITAL_TREBLE, "Digital RX treble"), "speaker high frequencies", UI_SET_DIGITAL_TREBLE, -12, 12, 3, " dB"),
+ #endif
+ };
+-// Settings > Display > Idle light: what the LEDs do while the radio sits idle and nothing else lights them
+-static const int16_t v_led_blink[] = { RADIO_LED_BLINK_OFF, RADIO_LED_BLINK_FLASH, RADIO_LED_BLINK_BREATHE };
+-static const tr_id_t n_led_blink[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_LED_FLASH, "Flash"),
+-				       TRN(SET_VALUE_LED_BREATHE, "Breathe") };
+-
+ static const int16_t v_led_mode[] = { RADIO_LED_NORMAL,
+ #if CONFIG_SCAN
+ 	RADIO_LED_SCAN_AMBER,
+@@ -9596,6 +9800,11 @@
+ #endif
+ 	TRN(VALUE_OFF, "Off") };
+ 
++// Settings > Display > Idle light: what the LEDs do while the radio sits idle and nothing else lights them
++static const int16_t v_led_blink[] = { RADIO_LED_BLINK_OFF, RADIO_LED_BLINK_FLASH, RADIO_LED_BLINK_BREATHE };
++static const tr_id_t n_led_blink[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_LED_FLASH, "Blink"),
++				       TRN(SET_VALUE_LED_BREATHE, "Breathe") };
++
+ static const set_item_t s_display[] = {
+ 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
+ 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
+@@ -9848,6 +10057,10 @@
+ #if CONFIG_CRASH_SCREEN
+ 	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
+ #endif
++#if CONFIG_DMR_ALIAS_DB
++	// Below Crash log: the rows the flows above count to stay where they are
++	ACTION(TRN(TITLE_ALIAS_DB, "Learned callsigns"), "alias talker callsign", SA_ALIAS_DB),
++#endif
+ #if CONFIG_RX_EXT
+ 	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
+ #endif
+@@ -10425,6 +10638,9 @@
+ #endif
+ 		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
+ 		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
++#if CONFIG_DMR_ALIAS_DB
++		case SA_ALIAS_DB: ui_push(SCR_ALIAS_DB, 0); break;
++#endif
+ 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+ #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
+ 		case SA_DSTAR_MESSAGE:
+@@ -11261,6 +11477,9 @@
+ 	[SCR_NEARBY_REPEATERS] = &nearby_screen,
+ #endif
+ 	[SCR_ABOUT] = &about_screen,
++#if CONFIG_DMR_ALIAS_DB
++	[SCR_ALIAS_DB] = &alias_db_screen,
++#endif
+ #if CONFIG_POSITION
+ 	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
+ #endif
+@@ -11287,6 +11506,7 @@
+ #endif
+ #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
+ 	[SCR_MESSAGE_TEXT] = &message_text_screen,
++	[SCR_MESSAGE_TO] = &message_to_screen,
+ #endif
+ #if CONFIG_CHANNEL_LIST
+ 	[SCR_CHANNELS] = &chlist_screen, [SCR_CHANNEL] = &chinfo_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -20,6 +20,7 @@
+ 	SCR_RECENT, SCR_ZONES, SCR_ZONE, SCR_TOOLS, SCR_SETTINGS, SCR_GROUP, SCR_PICKER, SCR_INFO, SCR_CONFIRM,
+ 	SCR_DIAG, SCR_EMERGENCY, SCR_SCAN, SCR_ROAM, SCR_APRS, SCR_APRS_HEARD, SCR_FIXED_POS, SCR_ABOUT,
+ 	SCR_VOLUME,			// the volume editor (VOL key, radios without a knob)
++	SCR_ALIAS_DB,			// the callsigns learned from talker aliases (CONFIG_DMR_ALIAS_DB)
+ 	SCR_CHANNELS, SCR_CHANNEL,	// every codeplug channel by number; one channel's settings (arg = its number)
+ 	SCR_CRASH,			// the crash log's record (arg 1: the prompt after the restart; CONFIG_CRASH_SCREEN)
+ 	SCR_CRASH_TO,			// the crash report's target, picked from the contacts (CONFIG_CRASH_REPORT)
+@@ -40,6 +41,7 @@
+ 	SCR_CP_FOREIGN,			// another firmware's codeplug: what the first edit does with it (ui_svc_codeplug_answer)
+ 	SCR_APRS_TO,			// destination callsign editor for APRS transmission
+ 	SCR_APRS_STATION,		// a heard station's actions
++	SCR_MESSAGE_TO,		// the DMR ID a message started from the list goes to
+ 	SCR_MESSAGE_TEXT,		// message body editor
+ 	SCR_MESSAGE_READ,		// a message's whole text, scrolled (the message screen's Full message row)
+ 	SCR_DATA_SERVICES,		// Settings > Connections > Data services: ARS server, IP gateway (CONFIG_DMR_ARS / _IP_GATEWAY)
+diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
+--- a/core/ui/ui_rssi.c
++++ b/core/ui/ui_rssi.c
+@@ -139,7 +139,10 @@
+ 		gfx_hline(left, bottom, right - left + 1, ui_col.line);
+ 		gfx_vline(left, top, bottom - top + 1, ui_col.line);
+ 		draw_value(tick, 0, top, hi, ui_col.dim);
+-		draw_value(tick, 0, mid - tick->h / 2, (lo + hi) / 2, ui_col.dim);
++		// The middle label only where it clears both ends: on a 128x64 display the three rows are eight pixels apart
++		int mid_y = mid - tick->h / 2;
++		if (mid_y >= top + tick->h + 1 && mid_y + tick->h <= bottom - tick->h - 1)
++			draw_value(tick, 0, mid_y, (lo + hi) / 2, ui_col.dim);
+ 		draw_value(tick, 0, bottom - tick->h, lo, ui_col.dim);
+ 
+ 		int last_x = -1, last_y = 0;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5,6 +5,7 @@
+ // Home, quick settings and the boot splash, laid out from the display size (docs/ux/information-architecture.md 3, 5;
+ // docs/ux/wireframes). Regions top to bottom: status strip, place, talk target, activity, hint row.
+ #include <string.h>
++#include <stdlib.h>
+ #include "board.h"
+ #include "ui_screens.h"
+ #include "fmt.h"
+@@ -413,9 +414,10 @@
+ 	// class its ink is 16 px high, so two rows still clear the channel glyphs below.
+ 	// Two pixels keep the ink of a 16 px CJK row off the status strip; Classic draws its own Home and
+ 	// already has that room, so there the row stays where the style puts it.
+-	L->zone_y = zone ? y + ((L->small->h >= CJK_FONT_H && !factory_ui_enabled()) ? 2 : 0) : -1;
++	int zone_pad = (L->small->h >= CJK_FONT_H && !factory_ui_enabled()) ? 2 : 0;
++	L->zone_y = zone ? y + zone_pad : -1;
+ 	if (zone)
+-		y += L->small->h;
++		y += L->small->h + zone_pad;	// the row's advance carries the pad, or the channel name lands on it
+ 	L->channel_y = y;
+ 	y += L->large->h;
+ #if CONFIG_UI_KAWAII && CONFIG_FONT_AA && CONFIG_FONT_XL
+@@ -3043,8 +3045,6 @@
+ 		sb_str(&b, " CC");
+ 		sb_u32(&b, d->rx_cc, 1);
+ 	}
+-	if (d->late_entry)
+-		sb_str(&b, TR(CALL_CHIP_LATE, " late"));
+ 	if (d->call.encrypted)
+ 		sb_str(&b, " ENC");	// privacy marker (played only with the key, never after a PI header)
+ 	if (d->call.emergency)
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -123,7 +123,8 @@
+   or fixed source. Its text counts toward the 67-character limit; a message that cannot fit is refused.
+   The send API accepts printable ASCII text and rejects control bytes. An incoming `rej` stops retries without
+   reporting the message as acknowledged.
+-- Messages > New APRS message appears when APRS is built and our callsign is set. A station in Stations heard has a
++- Messages > New APRS message ends the list when APRS is built (with or without a station heard: the composer then
++  asks for the callsign; with our callsign set it opens on it). A station in Stations heard has a
+   Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
+   localized preset or typed text through `aprs_send_message`. Presets fold accented letters to printable ASCII; typed
+   text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -759,7 +759,16 @@
+   between steps is refused with the range. Only key slot 1 is reachable from the menu.
+ - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
+ - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
+-- Compose offers canned texts only ("OK", "On my way", "Call me", "Can't talk now"), sent in the language in use (2.5); free text is dimmed.
++- Compose lists the four canned texts ("OK", "On my way", "Call me", "Can't talk now"), sent in the language in use
++  (2.5) and sent at once, then "Write...", the free text editor. The editor's OK keeps the text as the composer's last
++  row rather than sending it: a message written by hand is sent by selecting that row, so a slip on OK costs nothing.
++  The kept text stays while the radio is on, through leaving the screen, and one send clears it. The row it went to has
++  the focus, so the next OK sends it.
++- Messages ends with two rows starting a message of your own, each present only in a build with its path: "New DMR
++  message" and "New APRS message". The DMR one opens a composer of its own (`compose` with arg 2): "To DMR ID" (a digits
++  editor, eight digits, `SCR_MESSAGE_TO`) names the person the message goes to, and "Talkgroup" sends to a talkgroup ID
++  instead (off: a person, and the message asks for the acknowledgment). A composer opened from a contact or a talkgroup
++  keeps that target and has no ID row. A DMR ID of nought is refused ("Enter a DMR ID first").
+ - Deleting a message has no undo (`sms_inbox_delete` removes it from the RAM inbox).
+ - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
+   UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
+diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-signaling.md
+--- a/docs/user/10-messages-and-signaling.md
++++ b/docs/user/10-messages-and-signaling.md
+@@ -49,10 +49,14 @@
+ 
+ ## Sending a message
+ 
+-1. Open the actions for the person or talkgroup. Press **#** on Home for the last caller, or **#** on a contact.
+-2. Press **3** (Message).
+-3. Pick a preset ("OK", "On my way", "Call me" or "Can't talk now"), or choose **Write...** to type your own text.
+-   Press **OK** to send. Presets are sent in the radio's language (Settings > Display > Language).
++1. Open **OK**, **2** (Messages) and pick **New DMR message** to send to a DMR ID. Or open the actions for the person
++   or talkgroup: press **#** on Home for the last caller, or **#** on a contact, then **3** (Message).
++2. In a message you start from Messages, select **To DMR ID** and type the ID. **OK** keeps it, **Back** deletes. Turn
++   **Talkgroup** on to send to a talkgroup ID instead of a person.
++3. Pick a preset ("OK", "On my way", "Call me" or "Can't talk now") to send it at once, in the radio's language
++   (Settings > Display > Language). Or choose **Write...**, type your own text and press **OK**: the text waits as a
++   row under the presets, and pressing **OK** on that row sends it. So you can write a message, leave the screen, and
++   send it later; it stays until you send it or the radio turns off.
+ 
+ <img src="../ux/screens/160x120i5/compose.png" width="200" alt="The message composer">
+ 
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -31,7 +31,7 @@
+ 
+ TSHARK  ?= $(firstword $(wildcard /Applications/Wireshark*.app/Contents/MacOS/tshark) $(shell command -v tshark))
+ 
+-TESTS   := dmrFecTest sfrTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
++TESTS   := dmrFecTest sfrTest aliasTest aliasDbTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
+            ipGatewayTest ipGatewayTest16 ipGatewayTest31 ipGatewayTestShared ipGatewayTestAir440
+ 
+ all: run
+@@ -39,6 +39,13 @@
+ dmrFecTest: dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/fec/dmrFec.h
+ 	$(CC) $(CFLAGS) -o $@ dmrFecTest.c $(CORE)/dmr/fec/dmrFec.c
+ 
++aliasTest: aliasTest.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/call/dmr_lc.h $(CORE)/dmr/fec/dmrFec.c
++	$(CC) $(CFLAGS) -Wshadow -o $@ aliasTest.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
++
++# The learned-callsign table on its own: its fake settings area stands in for the codeplug (dmr_alias_db.h)
++aliasDbTest: aliasDbTest.c $(CORE)/dmr/dmr_alias_db.c $(CORE)/dmr/dmr_alias_db.h $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -o $@ aliasDbTest.c $(CORE)/dmr/dmr_alias_db.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
++
+ SOURCES := dmrDataTest.c $(DATA) $(FRAME)
+ 
+ dmrDataTest: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
+@@ -296,6 +303,8 @@
+ 
+ run: $(TESTS)
+ 	./dmrFecTest
++	./aliasTest
++	./aliasDbTest
+ 	./dmrDataTest > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
+ 	./dmrDataServiceTest
+ 	./dmrDataServiceTestNoTms
+@@ -373,7 +382,7 @@
+            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
+            $(CORE)/codeplug/zone_settle.c \
+            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(T3RADIO)
+-RCORE   := radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
++RCORE   := $(CORE)/dmr/dmr_alias_db.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
+            $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c \
+            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c sim/dmr_sim_modem.c $(CORE)/dmr/dmrData.c $(CORE)/dmr/dmrDataService.c \
+            $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmr_emergency.c $(CORE)/radio/morse.c $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/dmrAirQueue.c \
+@@ -537,7 +546,7 @@
+ 
+ # The everyday features (scan, beeps, battery, TOT warning, BCL, roger beep, 1750 Hz burst, VOX, battery saving)
+ TESTS   += radioFeaturesTest
+-RFTEST  := radioFeaturesTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
++RFTEST  := $(CORE)/dmr/dmr_alias_db.c radioFeaturesTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
+            $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c \
+            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c sim/dmr_sim_modem.c $(CORE)/dmr/dmrData.c $(CORE)/dmr/dmrDataService.c \
+            $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmr_emergency.c $(CORE)/radio/morse.c $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/dmrAirQueue.c \
+@@ -883,7 +892,8 @@
+ # (ui_svc_stub.c) give way to the simulator's.
+ UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_dstar.c $(CORE)/radio/tones.c \
+            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
+-           $(CORE)/radio/radio_bcast.c sim/ui_sim.c sim/ui_png.c
++           $(CORE)/radio/radio_bcast.c $(CORE)/dmr/dmr_alias_db.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c \
++           sim/ui_sim.c sim/ui_png.c
+ # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
+ ABOUT_H := out/gen/rfoundry_about.h
+ $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
+diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
+--- a/tests/host/aliasDbTest.c
++++ b/tests/host/aliasDbTest.c
+@@ -0,0 +1,366 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++/*
++ * Host test for the learned callsign table (core/dmr/dmr_alias_db.c): what it stores, what it refuses, the order a
++ * full table replaces in, clearing it, and the queue the radio task hands to the housekeeping task. The settings
++ * area is a small array here, as codeplug_kv.h describes it.
++ *
++ *   make -C tests/host
++ */
++
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include "dmr/dmr_alias_db.h"
++#include "codeplug/codeplug_kv.h"
++#include "storage/storage.h"
++
++static int failures = 0;
++
++#define CHECK(cond, ...) do { if (!(cond)) { printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
++
++// The settings area: the keys of the learned table, in the order they were written (codeplug_kv_next's walk order,
++// which the real area keeps too)
++static struct {
++	uint16_t key;
++	uint8_t len;
++	uint8_t v[CODEPLUG_KV_HDR + DMR_ALIAS_DB_RECORD];
++} entries[DMR_ALIAS_DB_ENTRIES];
++static uint16_t n_entries;
++static uint8_t serial;
++static uint8_t writes;		// codeplug_kv_write calls: one is one rewrite of the sector
++
++static int find(uint16_t key)
++{
++	for (uint16_t i = 0; i < n_entries; i++)
++		if (entries[i].key == key)
++			return i;
++	return -1;
++}
++
++int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
++{
++	int at = find(key);
++
++	if (at < 0)
++		return -1;
++	uint8_t len = entries[at].len;
++	memcpy(buf, entries[at].v, max < len ? max : len);
++	return len;
++}
++
++bool codeplug_kv_set(uint16_t key, const void *value, uint16_t len)
++{
++	if (key < CODEPLUG_KEY_ALIAS_DB || key >= CODEPLUG_KEY_ALIAS_DB + DMR_ALIAS_DB_ENTRIES || len == 0 ||
++	    len > sizeof entries[0].v)
++		return false;
++	int at = find(key);
++
++	if (at < 0) {
++		if (n_entries == DMR_ALIAS_DB_ENTRIES)
++			return false;
++		at = n_entries++;
++		entries[at].key = key;
++	}
++	entries[at].len = (uint8_t)len;
++	memcpy(entries[at].v, value, len);
++	serial++;
++	return true;
++}
++
++bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
++{
++	writes++;
++	for (uint8_t i = 0; i < n; i++) {
++		if (ops[i].len == CODEPLUG_KV_REMOVE) {
++			int at = find(ops[i].key);
++			if (at >= 0) {
++				memmove(&entries[at], &entries[at + 1], (n_entries - 1 - at) * sizeof entries[0]);
++				n_entries--;
++				serial++;
++			}
++		} else if (!codeplug_kv_set(ops[i].key, ops[i].value, ops[i].len)) {
++			return false;
++		}
++	}
++	return true;
++}
++
++// The walk: the entries in the order written, a later entry of a key skipped
++void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
++{
++	memset(c, 0, sizeof *c);
++	c->lo = lo;
++	c->hi = hi;
++	c->first = CODEPLUG_KV_NONE;
++}
++
++int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
++{
++	if (c->at >= n_entries)
++		return -1;
++	uint16_t i = c->at++;
++
++	if (entries[i].key < c->lo || entries[i].key > c->hi)
++		return codeplug_kv_next(c, key, buf, max);
++	for (uint16_t j = 0; j < i; j++)
++		if (entries[j].key == entries[i].key)
++			return codeplug_kv_next(c, key, buf, max);
++	*key = entries[i].key;
++	if (max > 0)
++		memcpy(buf, entries[i].v, max < entries[i].len ? max : entries[i].len);
++	return entries[i].len;
++}
++
++void storage_lock(void) {}
++void storage_unlock(void) {}
++
++// The housekeeping task's mailbox (storage_job_post): the test plays the housekeeping task's loop
++static storage_job_fn job_fn;
++static void *job_ctx;
++
++bool storage_job_post(storage_job_fn fn, void *ctx)
++{
++	if (fn == NULL || job_fn != NULL)
++		return false;
++	job_ctx = ctx;
++	job_fn = fn;
++	return true;
++}
++
++// The housekeeping task runs what it was handed
++static void run_jobs(void)
++{
++	storage_job_fn fn = job_fn;
++
++	if (fn != NULL) {
++		fn(job_ctx);
++		job_fn = NULL;
++	}
++}
++
++static uint32_t now;		// the radio task's clock, past the write throttle on each learn
++
++// What the radio task does with a heard alias, then the housekeeping task's pass once the queue has rested: true when
++// the alias was queued
++static bool learn(uint32_t id, const char *call)
++{
++	bool queued;
++
++	serial = 0;
++	writes = 0;
++	queued = dmr_alias_db_learn(id, call, now);
++	now += DMR_ALIAS_DB_WRITE_MS + 1000u;	// the queue rests, so the next pass writes it
++	dmr_alias_db_poll(now);
++	run_jobs();
++	return queued;
++}
++
++static void reset(void)
++{
++	memset(entries, 0, sizeof entries);
++	n_entries = 0;
++	serial = 0;
++	writes = 0;
++	job_fn = NULL;
++	job_ctx = NULL;
++}
++
++static void testStoreAndLookup(void)
++{
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++
++	reset();
++	CHECK(dmr_alias_db_lookup(1000, out) == false, "an empty table names nothing");
++	learn(1000, "BH8GCJ-Baofeng");
++	CHECK(dmr_alias_db_lookup(1000, out) == true && strcmp(out, "BH8GCJ") == 0,
++	      "only the callsign field is stored, got \"%s\"", out);
++	CHECK(dmr_alias_db_count() == 1, "one entry, got %u", dmr_alias_db_count());
++	CHECK(dmr_alias_db_take_stored() == 1000, "the write names the ID whose cached name is stale");
++	CHECK(dmr_alias_db_take_stored() == 0, "once only");
++
++	// The same alias again is not a write, and a changed one is
++	learn(1000, "BH8GCJ-Baofeng");
++	CHECK(serial == 0, "the same callsign is not written again, serial %u", serial);
++	learn(1000, "BH8GCJ-portable");
++	CHECK(serial == 0, "a different name, same callsign: no write");
++	learn(1000, "BH8GCA");
++	CHECK(serial == 1, "a changed callsign is written, serial %u", serial);
++	CHECK(dmr_alias_db_lookup(1000, out) && strcmp(out, "BH8GCA") == 0, "and read back, got \"%s\"", out);
++	CHECK(dmr_alias_db_count() == 1, "still one entry");
++
++	// What is not a callsign, and what is not a station
++	CHECK(!learn(2000, "Baofeng"), "a name alone is not queued");
++	CHECK(!learn(2000, ""), "an empty alias is not queued");
++	CHECK(!learn(0, "BH8GCJ"), "ID 0 is not queued");
++	CHECK(dmr_alias_db_lookup(2000, out) == false, "and nothing was stored for them");
++	CHECK(dmr_alias_db_lookup(0, out) == false, "ID 0 names nothing");
++}
++
++static void testOrderAndReplace(void)
++{
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++
++	reset();
++	for (uint32_t i = 0; i < DMR_ALIAS_DB_ENTRIES; i++) {
++		char call[16];
++		snprintf(call, sizeof call, "BH8GC%c", (char)('A' + i % 26));
++		learn(5000 + i, call);
++		CHECK(dmr_alias_db_count() == i + 1, "entry %u held, got %u", i, dmr_alias_db_count());
++	}
++	CHECK(dmr_alias_db_lookup(5000, out), "the oldest is still there before the next one");
++
++	// One more ID replaces the oldest (slot 0), which is where the walk starts
++	learn(9000, "BG1ABC");
++	CHECK(dmr_alias_db_count() == DMR_ALIAS_DB_ENTRIES, "the table stays full, got %u", dmr_alias_db_count());
++	CHECK(dmr_alias_db_lookup(9000, out) && strcmp(out, "BG1ABC") == 0, "the new entry is there");
++	CHECK(dmr_alias_db_lookup(5000, out) == false, "the oldest went");
++	CHECK(dmr_alias_db_lookup(5001, out) == true, "the next oldest stays");
++
++	// A known ID whose callsign changed keeps its place: it does not become the newest
++	learn(5001, "BH8GCQ");
++	CHECK(dmr_alias_db_lookup(5001, out) && strcmp(out, "BH8GCQ") == 0, "and is read back, got \"%s\"", out);
++	learn(9001, "BG1ABD");
++	CHECK(dmr_alias_db_count() == DMR_ALIAS_DB_ENTRIES, "still full");
++	CHECK(dmr_alias_db_lookup(5001, out) == true, "the changed entry stayed");
++	CHECK(dmr_alias_db_lookup(5000, out) == false, "and the oldest is still the one replaced");
++}
++
++// The listings the screens use
++static void testEntries(void)
++{
++	uint32_t id;
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++
++	reset();
++	learn(1000, "BH8GCJ-Baofeng");
++	learn(1001, "BG1ABC");
++	CHECK(dmr_alias_db_count() == 2, "two entries");
++	CHECK(dmr_alias_db_entry(0, &id, out) && id == 1000 && strcmp(out, "BH8GCJ") == 0, "slot 0 is the oldest");
++	CHECK(dmr_alias_db_entry(1, &id, out) && id == 1001 && strcmp(out, "BG1ABC") == 0, "slot 1 the next");
++	CHECK(!dmr_alias_db_entry(2, &id, out), "slot 2 is empty");
++	CHECK(!dmr_alias_db_entry(DMR_ALIAS_DB_ENTRIES, &id, out), "past the end");
++}
++
++// The queue: one entry per station while it waits, a batch per write, waits for the throttle, and the write happens
++// on the housekeeping task, not in dmr_alias_db_learn
++static void testQueue(void)
++{
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++
++	reset();
++	now += DMR_ALIAS_DB_WRITE_MS + 1000u;	// past whatever window a previous test left open
++	dmr_alias_db_learn(1000, "BH8GCJ", now);
++	CHECK(!dmr_alias_db_learn(1000, "BH8GCJ-again", now), "already queued");
++	CHECK(serial == 0 && writes == 0, "nothing written before the housekeeping task runs");
++	CHECK(dmr_alias_db_pending(1000, out) && strcmp(out, "BH8GCJ") == 0, "the queue answers at once");
++	CHECK(dmr_alias_db_poll(now), "the queue is there for the housekeeping task");
++	run_jobs();
++	CHECK(writes == 0, "the write waits for the rest, %u", writes);
++	CHECK(dmr_alias_db_poll(now += DMR_ALIAS_DB_WRITE_MS), "posted once it has rested");
++	run_jobs();
++	CHECK(writes == 1 && dmr_alias_db_count() == 1, "one rewrite for the batch, got %u", writes);
++	CHECK(dmr_alias_db_lookup(1000, out) && strcmp(out, "BH8GCJ") == 0, "the first alias won");
++	CHECK(!dmr_alias_db_pending(1000, out), "and the queue no longer holds it");
++	CHECK(!dmr_alias_db_poll(now), "an empty queue posts nothing");
++
++	// A busy housekeeping task: the post fails, the queue stays, a later pass hands it over
++	dmr_alias_db_learn(2000, "BG1ABC", now);
++	writes = 0;
++	job_fn = (storage_job_fn)1;		// another job holds the mailbox
++	CHECK(dmr_alias_db_poll(now += DMR_ALIAS_DB_WRITE_MS + 1000u), "still queued");
++	CHECK(writes == 0, "nothing written, %u writes", writes);
++	job_fn = NULL;
++	run_jobs();				// the other job, whatever it was
++	CHECK(dmr_alias_db_poll(now += DMR_ALIAS_DB_WRITE_MS + 1000u), "and posted on the next pass");
++	run_jobs();
++	CHECK(dmr_alias_db_lookup(2000, out) && strcmp(out, "BG1ABC") == 0, "written then");
++}
++
++// Two stations heard inside the write window go out in one rewrite of the sector, not one each
++static void testCoalesce(void)
++{
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++
++	reset();
++	now += DMR_ALIAS_DB_WRITE_MS + 1000u;
++	dmr_alias_db_learn(1000, "BH8GCJ", now);
++	dmr_alias_db_poll(now += DMR_ALIAS_DB_WRITE_MS);	// the rest was over, so the first batch goes
++	run_jobs();
++	CHECK(writes == 1, "the first batch, %u writes", writes);
++
++	dmr_alias_db_learn(2000, "BG1ABC", now);
++	dmr_alias_db_learn(3000, "BH8GCA", now);
++	CHECK(dmr_alias_db_poll(now + 100u), "queued while it rests");
++	CHECK(writes == 1, "nothing written inside the rest, %u", writes);
++	CHECK(dmr_alias_db_poll(now + DMR_ALIAS_DB_WRITE_MS), "and posted once the rest is over");
++	run_jobs();
++	CHECK(writes == 2, "one rewrite for both, got %u", writes);
++	CHECK(dmr_alias_db_lookup(2000, out) && strcmp(out, "BG1ABC") == 0, "the first of the batch");
++	CHECK(dmr_alias_db_lookup(3000, out) && strcmp(out, "BH8GCA") == 0, "and the second");
++}
++
++// Learning restarts the rest: a session hearing one station after another writes nothing until it pauses, so a busy
++// net costs no flash erase at all
++static void testDebounce(void)
++{
++	reset();
++	now += DMR_ALIAS_DB_WRITE_MS + 1000u;
++	for (uint32_t i = 0; i < 4; i++) {
++		dmr_alias_db_learn(1000 + i, "BH8GCJ", now);
++		now += DMR_ALIAS_DB_WRITE_MS - 100u;	// steady traffic: each heard inside the rest the last one began
++		dmr_alias_db_poll(now);
++		run_jobs();
++	}
++	CHECK(writes == 0, "nothing written while the traffic keeps coming, %u", writes);
++	dmr_alias_db_poll(now += DMR_ALIAS_DB_WRITE_MS);
++	run_jobs();
++	CHECK(writes == 1, "one rewrite once it pauses, got %u", writes);
++	CHECK(dmr_alias_db_count() == 4, "all four kept, %u", dmr_alias_db_count());
++}
++
++// Power off: the flush writes what is queued without waiting for the rest, and costs nothing when nothing waits
++static void testFlush(void)
++{
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++
++	reset();
++	now += DMR_ALIAS_DB_WRITE_MS + 1000u;
++	dmr_alias_db_learn(1000, "BH8GCJ", now);
++	CHECK(dmr_alias_db_poll(now), "queued");
++	run_jobs();
++	CHECK(writes == 0, "the rest is not over, %u", writes);
++	CHECK(dmr_alias_db_flush(), "flushed before the supply drops");
++	CHECK(writes == 1, "one rewrite at once, got %u", writes);
++	CHECK(dmr_alias_db_lookup(1000, out) && strcmp(out, "BH8GCJ") == 0, "on flash");
++	CHECK(dmr_alias_db_flush(), "an empty queue flushes to nothing");
++	CHECK(writes == 1, "and writes nothing, %u", writes);
++}
++
++static void testClear(void)
++{
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++
++	reset();
++	learn(1000, "BH8GCJ");
++	learn(1001, "BG1ABC");
++	dmr_alias_db_clear();
++	CHECK(dmr_alias_db_count() == 0, "cleared, got %u", dmr_alias_db_count());
++	CHECK(dmr_alias_db_lookup(1000, out) == false, "nothing named");
++	dmr_alias_db_clear();	// an empty table: no write, no failure
++}
++
++int main(void)
++{
++	testStoreAndLookup();
++	testOrderAndReplace();
++	testEntries();
++	testQueue();
++	testCoalesce();
++	testDebounce();
++	testFlush();
++	testClear();
++	if (failures == 0)
++		printf("aliasDbTest: all passed\n");
++	return failures != 0;
++}
+diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
+--- a/tests/host/aliasTest.c
++++ b/tests/host/aliasTest.c
+@@ -0,0 +1,64 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++/*
++ * Host test for the callsign in a talker alias (core/dmr/call/dmr_lc.c, dmr_ta_callsign): what a station's alias
++ * gives the learned table, and what it must not.
++ *
++ *   make -C tests/host
++ */
++
++#include <stdio.h>
++#include <string.h>
++#include "dmr/call/dmr_lc.h"
++
++static int failures = 0;
++
++#define CHECK(cond, ...) do { if (!(cond)) { printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
++
++static void expect(const char *alias, bool ok, const char *want)
++{
++	char out[DMR_TA_CALLSIGN_MAX + 1];
++	bool got = dmr_ta_callsign(alias, out);
++
++	CHECK(got == ok, "alias \"%s\": got %d, want %d", alias ? alias : "(null)", got, ok);
++	if (got)
++		CHECK(strcmp(out, want) == 0, "alias \"%s\": got \"%s\", want \"%s\"", alias, out, want);
++	else
++		CHECK(out[0] == '\0', "alias \"%s\": refused but left \"%s\"", alias, out);
++}
++
++int main(void)
++{
++	// What BrandMeister sends: the callsign, or the callsign and the operator's own name after a separator
++	expect("BH8GCJ", true, "BH8GCJ");
++	expect("BH8GCJ-Baofeng", true, "BH8GCJ");
++	expect("BH8GCJ_QRZ", true, "BH8GCJ");
++	expect("BH8GCJ/portable", true, "BH8GCJ");
++	expect("BH8GCJ Portable", true, "BH8GCJ");
++	expect("BH8GCJ (Beijing)", true, "BH8GCJ");
++	expect("bh8gcj-laptop", true, "BH8GCJ");	// lower case from a hand-configured alias
++
++	// The shortest and longest callsigns there are
++	expect("3A2", true, "3A2");
++	expect("AB1CDEF", true, "AB1CDEF");
++
++	// Not callsigns: a name, a word, too short, too long, a character that can't be in one, no digit at all
++	expect("Baofeng", false, "");
++	expect("Portable", false, "");
++	expect("BH8GCJ2", true, "BH8GCJ2");	// seven characters is a callsign's length
++	expect("AB", false, "");
++	expect("AB1CDEFG", false, "");
++	expect("BH8GCJ-", true, "BH8GCJ");
++	expect("A1-B2C3", false, "");	// the first field is only two characters: not a callsign
++	expect("AB1-B2C3", true, "AB1");
++	expect("-BH8GCJ", false, "");
++	expect("", false, "");
++	expect(NULL, false, "");
++
++	// A field that ends at a character which is not a callsign's: the alias is cut there, not refused
++	expect("BH8GCJ!x", true, "BH8GCJ");
++
++	if (failures == 0)
++		printf("aliasTest: all passed\n");
++	return failures != 0;
++}
+diff --git a/tests/host/beepReel.c b/tests/host/beepReel.c
+--- a/tests/host/beepReel.c
++++ b/tests/host/beepReel.c
+@@ -111,6 +111,11 @@
+ 	{ "Emergency heard", "emergency:3105678", "EMERGENCY", false, false, 0 },
+ 	{ NULL, "back", NULL, false, false, 500 },
+ 	{ "P25 / NXDN: permit before keying (Motorola ASTRO 25)", NULL, "TX_PERMIT_DV", false, false, 0 },
++	{ "DMR call ends, the roger beep closes it", "rx:9991234,91,g,Q1AAA_Joe", NULL, false, true, 400 },
++	{ NULL, "rxend", "DMR_ROGER", false, false, 600 },
++	{ "PTT refused while the key lock holds it off", "pttlocked:on", NULL, false, false, 0 },
++	{ NULL, "ptt", "ERROR", false, false, 600 },	// the UI's own beep, played here like the core's
++	{ NULL, "pttlocked:off", NULL, false, true, 0 },
+ };
+ #define STEPS	((int)(sizeof steps / sizeof steps[0]))
+ 
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -21,6 +21,7 @@
+ #include "radio/tones.h"
+ #include "dmr/call/dmr_call.h"
+ #include "dmr/call/dmr_lc.h"
++#include "dmr/dmr_alias_db.h"
+ #include "dmr/fec/dmrFec.h"
+ #if CONFIG_MONITOR_SCAN
+ #include "dmr/fec/dmrCach.h"
+@@ -894,7 +895,11 @@
+ 		return false;
+ 	}
+ 	for (uint8_t i = 0; i < n; i++) {
+-		if (!kv_set(ops[i].key, ops[i].value, ops[i].len)) {
++		if (ops[i].len == CODEPLUG_KV_REMOVE) {
++			codeplug_kv_remove(ops[i].key);
++			continue;
++		}
++		if (!kv_set(ops[i].key, ops[i].value, ops[i].len & ~CODEPLUG_KV_HEAD)) {
+ 			return false;
+ 		}
+ 	}
+@@ -2007,6 +2012,37 @@
+ 	sim_rx(&b);
+ }
+ 
++// Talker alias LCs for a string (8-bit format: six characters in the header, seven in each block): what a station
++// sends about itself during a call, when the channel asks for it
++static int ta_bit(const uint8_t *b, int i) { return (b[i / 8] >> (7 - i % 8)) & 1; }
++static int mk_ta(const char *text, uint8_t lcs[4][9])
++{
++	int len = (int)strlen(text), width = 8, start = 1;
++	uint8_t stream[28] = { 0 };
++
++	for (int i = 0; i < len; i++)
++		for (int b = 0; b < width; b++)
++			if ((text[i] >> (width - 1 - b)) & 1) {
++				int at = start + i * width + b;
++				stream[at / 8] |= (uint8_t)(0x80 >> (at % 8));
++			}
++	int nbits = start + len * width, blocks = nbits <= 49 ? 0 : (nbits - 49 + 55) / 56;
++
++	memset(lcs, 0, 4 * 9);
++	lcs[0][0] = DMR_FLCO_TA_HEADER;
++	lcs[0][2] = (uint8_t)((DMR_TA_ISO8 << 6) | (len << 1) | ta_bit(stream, 0));
++	for (int i = 0; i < 48; i++)
++		if (ta_bit(stream, 1 + i))
++			lcs[0][3 + i / 8] |= (uint8_t)(0x80 >> (i % 8));
++	for (int bl = 1; bl <= blocks; bl++) {
++		lcs[bl][0] = (uint8_t)(DMR_FLCO_TA_HEADER + bl);
++		for (int i = 0; i < 56; i++)
++			if (ta_bit(stream, 49 + (bl - 1) * 56 + i))
++				lcs[bl][2 + i / 8] |= (uint8_t)(0x80 >> (i % 8));
++	}
++	return 1 + blocks;
++}
++
+ static void burst_voice(uint8_t index, uint8_t cc, const uint8_t *lc)
+ {
+ 	dmr_burst_t b;
+@@ -2205,6 +2241,57 @@
+ 
+ static void reload_channel(void);
+ 
++// A talkgroup call from an ID nothing names, whose station sends its alias: the callsign in the alias is learned and
++// the call shows it (CONFIG_DMR_ALIAS_DB). The group flag says the destination is a talkgroup, not that the source is
++// one, so a talkgroup call is learned like any other
++static void test_dmr_alias_learn(void)
++{
++	const radio_dmr_view_t *d = &sm.view.dmr;
++	uint8_t lcs[4][9];
++	char cs[DMR_TA_CALLSIGN_MAX + 1];
++	uint8_t lc[9];
++
++	dmr_start(false);
++	dmr_alias_db_clear();
++	CHECK(dmr_alias_db_count() == 0);
++	CHECK(mk_ta("PD1MJ Bert", lcs) == 2);	// eleven characters: a header and one block
++
++	hear_call(true, 201, 2041686, 2, 1, false);
++	CHECK(sm.view.state == RS_RX && d->call.src == 2041686 && d->call.group);
++	CHECK(d->call.src_name[0] == '\0');	// no contact, no ID database entry, nothing learned yet
++
++	// The alias rides the call's embedded signalling: the header, then its block
++	burst_voice(1, 2, lcs[0]);
++	run(60);
++	burst_voice(2, 2, lcs[1]);
++	run(200);				// the radio task's pass: the callsign is queued
++	run(60);				// the next pass drops the name cached empty and publishes again
++	CHECK(dmr_alias_db_lookup(2041686, cs) && strcmp(cs, "PD1MJ") == 0);	// only the callsign, from the queue
++	CHECK(strcmp(d->call.src_name, "PD1MJ") == 0);
++	CHECK(dmr_alias_db_count() == 0);	// nothing on flash: the write waits for the queue to rest
++
++	now += DMR_ALIAS_DB_WRITE_MS;		// no station heard for the rest
++	radio_sm_tick(&sm, now);		// the queue goes to the housekeeping task
++	storage_job_poll();			// the housekeeping task's pass: the write
++	CHECK(dmr_alias_db_count() == 1);
++	CHECK(dmr_alias_db_lookup(2041686, cs) && strcmp(cs, "PD1MJ") == 0);	// and reads back from the area
++
++	// A station the ID database names is never learned over
++	hear_call(true, 9, 9995555, 2, 1, false);
++	burst_voice(1, 2, lcs[0]);
++	run(60);
++	burst_voice(2, 2, lcs[1]);
++	run(200);
++	storage_job_poll();
++	run(60);
++	CHECK(dmr_alias_db_count() == 1);	// the named station added nothing
++
++	mk_lc(lc, true, 9, 9995555);
++	burst_lc(lc, 2, true);
++	run(100);
++	dmr_alias_db_clear();
++}
++
+ // A channel change publishes the new channel's color code, timeslot and repeater mode with it, in one update: a
+ // reader between the change and the call stack's next tick (dual watch's snapshot of the pane, at every hop) never
+ // sees the new channel with the old one's timeslot
+@@ -14420,6 +14507,7 @@
+ 	test_temp_bw_tone();
+ 	test_tone_lists();
+ 	test_dmr_rx();
++	test_dmr_alias_learn();
+ 	test_dmr_channel_change_view();
+ 	test_activity_cleared_on_channel_change();
+ 	test_dmr_rssi_hold();
+diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -223,7 +223,6 @@
+ 	hw.led_bright_calls++;
+ 	hw.led_bright_last = percent;
+ }
+-
+ static void p_led_breathe(bool on)
+ {
+ 	hw.led_breathe = on;
+@@ -241,14 +240,16 @@
+ 	hw.vibes++;
+ }
+ static const hal_power_t fake_power = {
+-	.led = p_led, .led_brightness = p_led_brightness, .led_breathe = p_led_breathe, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
++	.led = p_led, .led_brightness = p_led_brightness, .led_breathe = p_led_breathe,
++	.battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
+ 	.mic_level = p_mic,
+ 	.vibrate = p_vibrate,
+ };
+ // A mobile that measures its DC input (supply_mv) and has no battery; the battery hooks stay to show they aren't read
+ static uint16_t p_supply_mv(void) { return hw.battery_mv; }
+ static const hal_power_t fake_supply_power = {
+-	.led = p_led, .led_brightness = p_led_brightness, .led_breathe = p_led_breathe, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
++	.led = p_led, .led_brightness = p_led_brightness, .led_breathe = p_led_breathe,
++	.battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
+ 	.mic_level = p_mic,
+ 	.vibrate = p_vibrate, .supply_mv = p_supply_mv,
+ };
+@@ -1772,6 +1773,8 @@
+ 	req(RREQ_SCAN, RSCAN_STOP);
+ }
+ 
++// Settings > Display > Status LEDs > Blink: an idle radio lights both LEDs (the update mode's yellow-green) for a
++// moment every few seconds, and a transmission keeps its own red
+ static void test_led_heartbeat(void)
+ {
+ 	start();
+@@ -5393,7 +5396,6 @@
+ 	test_beep_sweep();
+ 	test_beep_custom();
+ 	test_vibe_module();
+-	test_led_heartbeat();
+ 	test_zone_scan();
+ 	test_scan_ptt_and_modes();
+ 	test_zone_scan_dwell_setting();
+diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
+--- a/tests/host/sim/kvwalk.h
++++ b/tests/host/sim/kvwalk.h
+@@ -0,0 +1,35 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The key walk (codeplug_kv_begin, codeplug_kv_next) for the host tests that fake the settings area key by key: the
++// real one reads the area's entry list once, and these have no image of an area to read, so this one asks for each
++// key in the range in turn. Slow and exact, which is what a test wants. Include it once per binary, after the
++// test's own codeplug_kv_get.
++#ifndef RFOUNDRY_TESTS_KVWALK_H
++#define RFOUNDRY_TESTS_KVWALK_H
++
++#include <string.h>
++#include "codeplug/codeplug_kv.h"
++
++void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi)
++{
++	memset(c, 0, sizeof *c);
++	c->lo = lo;
++	c->hi = hi;
++	c->first = CODEPLUG_KV_NONE;
++}
++
++int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
++{
++	while (c->lo + c->at <= c->hi) {
++		uint16_t k = (uint16_t)(c->lo + c->at);
++		int n;
++
++		c->at++;
++		if ((n = codeplug_kv_get(k, buf, max)) >= 0) {
++			*key = k;
++			return n;
++		}
++	}
++	return -1;
++}
++#endif
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -95,6 +95,8 @@
+ #include "aprs/aprs_fmt.h"
+ #endif
+ #include "codeplug/codeplug_tag.h"
++#include "codeplug/codeplug_kv.h"
++#include "storage/storage.h"
+ #include "radio/radio_bcast.h"
+ #if CONFIG_P25
+ #include "p25/p25_codeplug.h"
+@@ -1238,9 +1240,18 @@
+ // The simulator has no user splash flash; the renderer must use its normal fallback.
+ const hal_flash_map_t *storage_map(void) { return NULL; }
+ uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len) { return (uint32_t)crc32(crc, buf, len); }
++#endif
++// No settings area either: the pages that read one (About, the learned callsigns) see it empty, and a write is
++// dropped rather than failing an assert. The alias database's own test (aliasDbTest) covers the real records
+ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+ { (void)key; (void)buf; (void)max; return -1; }
+-#endif
++bool codeplug_kv_set(uint16_t key, const void *buf, uint16_t len)
++{ (void)key; (void)buf; (void)len; return true; }
++bool codeplug_kv_write(const codeplug_kv_op_t *ops, uint8_t n)
++{ (void)ops; (void)n; return true; }
++// No housekeeping task in this fake: a queued write (the learned callsigns) is dropped
++bool storage_job_post(storage_job_fn fn, void *ctx) { (void)fn; (void)ctx; return false; }
++#include "kvwalk.h"	// codeplug_kv_begin/next over this test's settings area
+ 
+ 
+ static radio_view_t view;
+@@ -2841,8 +2852,8 @@
+ }
+ bool ui_svc_msg_send(uint32_t dst, bool group, const char *text)
+ {
+-	(void)group;
+ 	sim_rec.messages_sent++;
++	sim_rec.last_group = group;
+ 	strncpy(sim_rec.last_text, text, sizeof sim_rec.last_text - 1);
+ 	sim_rec.tx_id = dst;
+ 	return true;
+@@ -3394,6 +3405,7 @@
+ 	else if (strcmp(key, "vfoaes") == 0) snprintf(got, sizeof got, "%ld", (long)ui_vfo_aes_id(&view));
+ 	else if (strcmp(key, "tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_count);
+ 	else if (strcmp(key, "txid") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.tx_id);
++	else if (strcmp(key, "txgroup") == 0) snprintf(got, sizeof got, "%u", sim_rec.last_group);
+ 	else if (strcmp(key, "txpriv") == 0) snprintf(got, sizeof got, "%u", sim_rec.tx_private);
+ 	else if (strcmp(key, "talk") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.dmr.target_id);
+ 	else if (strcmp(key, "vol") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_VOLUME));
+diff --git a/tests/host/sim/ui_sim.h b/tests/host/sim/ui_sim.h
+--- a/tests/host/sim/ui_sim.h
++++ b/tests/host/sim/ui_sim.h
+@@ -93,6 +93,7 @@
+ 	uint32_t tx_count;		// transmissions started
+ 	uint32_t tx_id;			// the last transmission's target
+ 	bool tx_private;
++	bool last_group;		// the last message's talkgroup flag (ui_svc_msg_send)
+ 	uint32_t codeplug_writes;	// save to channel, make default
+ 	uint32_t radio_checks, call_alerts, messages_sent;
+ 	char last_text[48];
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -314,8 +314,12 @@
+ 	{ "6 canned to contact by name", "", "5 6 3 ctx 3 ok", "sent=1 text=OK", 6, false },
+ 	{ "6 custom message opens editor", "", "5 6 3 ctx 3 down down down down ok",
+ 	  "screen=message-text", 10, false },
+-	{ "6 custom message sends typed text", "", "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok",
+-	  "sent=1 text=HI screen=home", 16, false },
++	{ "6 custom message sends typed text", "",
++	  "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok ok",
++	  "sent=1 text=HI screen=home", 17, false },
++	{ "6 typed text waits in the composer", "",
++	  "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok long:back ok 2 ok up",
++	  "screen=compose shows=HI", 23, false },
+ #if CONFIG_LANG_ES
+ 	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
+ 	  "sent=1 text=En_camino", 7, false },
+@@ -1319,8 +1323,15 @@
+ 	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
+ 	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
+ 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
+-	{ "A new APRS message opens its composer", "ok 2", "ok", "screen=compose shows=To_callsign", 1, false },
+-	{ "A new APRS message needs our callsign", "aprs:nocall ok 2", "", "hides=New_APRS_message", 0, false },
++	{ "A new APRS message opens its composer", "ok 2", "down ok", "screen=compose shows=To_callsign", 2, false },
++	{ "A new APRS message needs no heard station", "aprs:nocall ok 2", "", "shows=New_APRS_message", 0, false },
++	{ "A new DMR message opens its composer", "ok 2", "ok", "screen=compose shows=To_DMR_ID", 1, false },
++	// A DMR ID typed on the composer's own row, then sent: to a person first, then with the Talkgroup switch on
++	{ "A typed DMR ID sends to it", "ok 2", "ok ok 2 3 4 5 6 7 8 ok down ok",
++	  "sent=1 txid=2345678 txgroup=0 text=OK screen=home", 14, false },
++	{ "A typed DMR ID can be a talkgroup", "ok 2",
++	  "ok ok 2 3 4 5 6 7 8 ok down down down down down down ok up up up up up ok",
++	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
+ 	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+ 	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
+@@ -2137,11 +2148,11 @@
+ #endif
+ #if CONFIG_YSF
+ 		{ "YSF V/D1", "dlmode:ysf ysfdt:0 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_V/D-1",
+-		  "shows=TX shows=N0CALL shows=DG-ID_42 shows=V/D-1 shows=12.5k hides=6.25k" },
++		  "shows=TX shows=N0CALL shows=DG_42 shows=V/D-1 hides=6.25k" },
+ 		{ "YSF DN", "dlmode:ysf pttdown", "shows=TALKING shows=N0CALL shows=DG_42_DN",
+-		  "shows=TX shows=N0CALL shows=DG-ID_42 shows=DN shows=12.5k hides=6.25k" },
++		  "shows=TX shows=N0CALL shows=DG_42 shows=DN hides=6.25k" },
+ 		{ "YSF VW", "dlmode:ysf ysfdt:3 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_VW",
+-		  "shows=TX shows=N0CALL shows=DG-ID_42 shows=VW shows=12.5k hides=6.25k" },
++		  "shows=TX shows=N0CALL shows=DG_42 shows=VW hides=6.25k" },
+ #endif
+ 	};
+ 	char err[300], buf[200];

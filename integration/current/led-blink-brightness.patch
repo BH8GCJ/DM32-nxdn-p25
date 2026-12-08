@@ -1,3 +1,179 @@
+--- /dev/null
++++ b/platform/hrc7000/led_pwm.c
+@@ -0,0 +1,129 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The status LEDs' software PWM: one step per RTOS tick at 2 kHz (125 Hz over sixteen levels, above the rate the eye
++// fuses for a status LED) gives the ten brightnesses Settings > Display > LED brightness offers, and the idle
++// heartbeat, which ramps the level up and down once every few seconds. Writing a pin is a read-modify-write of its
++// bank with interrupts off, so a level is written only when it changes
++#include "platform.h"
++#include "led_pwm.h"
++
++#define LED_PWM_STEPS	16u
++// The idle heartbeat: one level every LED_BREATH_STEP_TICKS, up then down (2 * LED_PWM_STEPS levels, 960 ms at the
++// 2 kHz tick), then dark until LED_BREATH_PHASES (4 s from one pulse to the next)
++#define LED_BREATH_STEP_TICKS	60u	// 30 ms a level
++#define LED_BREATH_PHASES	((2u * LED_PWM_STEPS) + 101u)	// 133 * 30 ms = 4 s, the dark tail included
++
++static uint8_t pins[HRC_LED_PWM_MAX];
++static bool wanted[HRC_LED_PWM_MAX];	// what led() asked for
++static bool driven[HRC_LED_PWM_MAX];	// what the pin is now
++static uint8_t count;
++static uint8_t duty_max = LED_PWM_STEPS;	// Settings > Display > LED brightness, in steps
++static uint8_t duty = LED_PWM_STEPS;		// the duty the PWM uses now: the heartbeat's level, else duty_max
++static uint8_t step;
++static bool breathe;				// the core asked for the idle heartbeat
++static uint8_t breathe_phase;			// 0..LED_BREATH_PHASES - 1
++static uint8_t breathe_ticks;			// ticks into the current level
++
++static void drive(uint8_t i, bool level)
++{
++	if (driven[i] != level) {
++		driven[i] = level;
++		hrc_pin_write(pins[i], level);
++	}
++}
++
++void hrc_led_pwm_init(const uint8_t *p, uint8_t n)
++{
++	count = n > HRC_LED_PWM_MAX ? HRC_LED_PWM_MAX : n;
++	step = 0;
++	duty = duty_max = LED_PWM_STEPS;
++	breathe = false;
++	breathe_phase = 0;
++	breathe_ticks = 0;
++	for (uint8_t i = 0; i < count; i++) {
++		pins[i] = p[i];
++		wanted[i] = false;
++		driven[i] = false;
++		hrc_pin_out(pins[i], false);
++	}
++}
++
++void hrc_led_pwm_on(uint8_t index, bool on)
++{
++	if (index >= count) {
++		return;
++	}
++	wanted[index] = on;
++	if (duty == LED_PWM_STEPS) {
++		drive(index, on);
++	}
++}
++
++void hrc_led_pwm_brightness(uint8_t percent)
++{
++	duty_max = percent >= 100 ? LED_PWM_STEPS : (uint8_t)(((uint16_t)percent * LED_PWM_STEPS + 50u) / 100u);
++	if (breathe) {
++		return;	// the heartbeat owns the level: its next step ramps to the new peak, and nothing drives now
++	}
++	duty = duty_max;
++	step = 0;
++	// Full brightness lights what was asked for at once; below it the next tick starts the cycle from its first step
++	for (uint8_t i = 0; i < count; i++) {
++		drive(i, duty == LED_PWM_STEPS && wanted[i]);
++	}
++}
++
++void hrc_led_pwm_breathe(bool on)
++{
++	if (on == breathe) {
++		return;
++	}
++	breathe = on;
++	breathe_phase = 0;
++	breathe_ticks = 0;
++	step = 0;
++	// Starting dark, so the pulse rises from nothing; ending lights what led() asked for, as brightness() would
++	duty = on ? 0 : duty_max;
++	for (uint8_t i = 0; i < count; i++) {
++		drive(i, duty == LED_PWM_STEPS && wanted[i]);
++	}
++}
++
++// The heartbeat's level for this tick: 0..LED_PWM_STEPS, a ramp up, a ramp down, then dark until the next pulse
++static void breathe_tick(void)
++{
++	if (++breathe_ticks < LED_BREATH_STEP_TICKS) {
++		return;
++	}
++	breathe_ticks = 0;
++	if (++breathe_phase >= LED_BREATH_PHASES) {
++		breathe_phase = 0;
++	}
++	uint8_t p = breathe_phase;
++	uint8_t level;
++	if (p < LED_PWM_STEPS) {
++		level = p;						// up: 0..15
++	} else if (p < 2u * LED_PWM_STEPS) {
++		level = (uint8_t)(2u * LED_PWM_STEPS - 1u - p);		// down: 15..0
++	} else {
++		level = 0;						// dark between pulses
++	}
++	duty = level > duty_max ? duty_max : level;
++}
++
++void hrc_led_pwm_tick(void)
++{
++	if (count == 0) {
++		return;
++	}
++	if (breathe) {
++		breathe_tick();
++	} else if (duty == LED_PWM_STEPS) {
++		return;
++	}
++	step = (uint8_t)((step + 1u) % LED_PWM_STEPS);
++	bool level = step < duty;
++	for (uint8_t i = 0; i < count; i++) {
++		drive(i, wanted[i] && level);
++	}
++}
+--- /dev/null
++++ b/platform/hrc7000/led_pwm.h
+@@ -0,0 +1,26 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Software PWM for the status LEDs (docs/spec/hardware-dm32.md 6.4): their pins are plain GPIO with no PWM channel, so
++// brightness is a duty cycle counted in the RTOS tick (2 kHz). A board names its pins; the core sets one brightness
++// for all, and asks for the idle heartbeat, which the engine shapes itself
++#ifndef HRC_LED_PWM_H
++#define HRC_LED_PWM_H
++
++#include <stdint.h>
++#include <stdbool.h>
++
++#define HRC_LED_PWM_MAX		4	// LEDs the engine drives
++
++// The board's LEDs, in the order its led() indexes them: set as outputs, off, at full brightness
++void hrc_led_pwm_init(const uint8_t *pins, uint8_t count);
++// What the board's led() means by on: the engine keeps it and, at full brightness, drives the pin at once
++void hrc_led_pwm_on(uint8_t index, bool on);
++// 1..100 percent of the on brightness; 100 drives the pins straight, with no duty cycle
++void hrc_led_pwm_brightness(uint8_t percent);
++// The idle heartbeat: while on, an LED asked on rises and falls instead of lighting steadily, so an idle radio pulses
++// rather than blinking. On a board it cannot dim this stays off. The engine shapes the pulse; the core only says when
++void hrc_led_pwm_breathe(bool on);
++// The 2 kHz tick (vApplicationTickHook): one step of the duty cycle
++void hrc_led_pwm_tick(void);
++
++#endif
+--- a/hal/hal_power.h
++++ b/hal/hal_power.h
+@@ -22,6 +22,12 @@
+ 	// False once the user has switched the radio off (the core then saves and calls latch(false))
+ 	bool (*switch_on)(void);
+ 	void (*led)(uint8_t which, bool on);
++	// Optional: dim both LEDs to this percent of their on brightness, 1..100 (Settings > Display > LED brightness).
++	// NULL when the board's LEDs are not on pins it can dim, and then the setting has no effect
++	void (*led_brightness)(uint8_t percent);
++	// Optional: while on, an LED asked on pulses up and down instead of lighting steadily (Settings > Display > Idle
++	// light, breathe). NULL when the board's LEDs cannot be dimmed, and the core then flashes them
++	void (*led_breathe)(bool on);
+ 	// Optional: microphone level 0..100, logarithmic (about 0.7 dB per step, 0 = silence), for VOX
+ 	uint8_t (*mic_level)(void);
+ 	// Optional: run the vibration motor for ms milliseconds and return at once (a call while it runs restarts the time);
 --- a/boards/dm32/power_dm32.c
 +++ b/boards/dm32/power_dm32.c
 @@ -7,6 +7,7 @@
@@ -26,7 +202,7 @@
  }
  
  static void latch(bool on)
-@@ -68,7 +73,12 @@
+@@ -68,7 +73,17 @@
  
  static void led(uint8_t which, bool on)
  {
@@ -37,328 +213,26 @@
 +static void led_brightness(uint8_t percent)
 +{
 +	hrc_led_pwm_brightness(percent);
++}
++
++static void led_breathe(bool on)
++{
++	hrc_led_pwm_breathe(on);
  }
  
  const hal_power_t dm32_power = {
-@@ -79,6 +89,7 @@
+@@ -79,6 +94,8 @@
  	.volume = volume,
  	.switch_on = switch_on,
  	.led = led,
 +	.led_brightness = led_brightness,
++	.led_breathe = led_breathe,
  #if CONFIG_VOX && CONFIG_DMR
  	.mic_level = dm32_vox_level,
  #endif
---- a/core/radio/radio.h
-+++ b/core/radio/radio.h
-@@ -92,7 +92,9 @@
- 	RADIO_LED_NORMAL,
- 	RADIO_LED_SCAN_AMBER,
- 	RADIO_LED_OFF,
--	RADIO_LED_BLINK,	// Settings > Display > Status LEDs > Blink: both LEDs for a moment every few seconds
-+	// No longer a mode: Settings > Display > Idle blink has its own switch (radio_settings_t.led_blink) and a record
-+	// written before it keeps this value, which settings_to_radio turns into RADIO_LED_NORMAL with the blink on
-+	RADIO_LED_BLINK_OLD,
- } radio_led_mode_t;
- typedef enum { RADIO_PERMIT_DEFAULT, RADIO_PERMIT_CHIRP, RADIO_PERMIT_TRIPLE } radio_permit_style_t;
- enum { RADIO_FM_ROGER_OFF, RADIO_FM_ROGER_CLASSIC, RADIO_FM_ROGER_MDC };
-@@ -153,8 +155,15 @@
- 	uint8_t sfr_cwid;	// our SFR repeater's CW ID interval: 0 off, 1 5 min, 2 10, 3 15, 4 30 (CONFIG_SFR_CWID)
- 	// Broadcast FM (CONFIG_BCAST_FM)
- 	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
-+	// Status LEDs (Settings > Display)
-+	bool led_blink;		// both LEDs for a moment every few seconds while nothing else lights them
-+	uint8_t led_brightness;	// percent of their on brightness, 0 = the full one of a record from before the setting
- } radio_settings_t;
- 
-+// radio_settings_t.led_brightness: the ten the menu offers, and what an older record means
-+#define RADIO_LED_BRIGHT_MAX	100u
-+#define RADIO_LED_BRIGHT_STEP	10u
-+
- // radio_settings_t.bcast_step: 200 kHz between the odd tenths (88.1, 88.3 MHz: the broadcast channels of the
- // Americas), or every 100 kHz. Either way a frequency typed in may be any 100 kHz point
- #define RADIO_BCAST_STEP_200_ODD	0u
---- a/core/radio/radio_sm.c
-+++ b/core/radio/radio_sm.c
-@@ -254,6 +254,7 @@
- 	s->rpt_beacon = false;		// transmits: off until the user turns it on (P7)
- 	s->sfr_rx = 0;			// DMR_SFR_RX_REPEATER
- 	s->sfr_cwid = 0;		// transmits: off until the user turns it on
-+	s->led_brightness = RADIO_LED_BRIGHT_MAX;	// the LEDs' full brightness, what a record before the setting had
- }
- 
- static void activity(radio_sm_t *sm, uint32_t now_ms)
-@@ -681,7 +682,7 @@
- // The LEDs' timed signals over what the state shows (RADIO_LED_*_MS). A stuck PTT line flashes red and green fast.
- // A deny flashes red, green, ... once: a radio without a screen has no other way to say PTT was refused. While the
- // radio waits for a repeater to wake, red shows each wake-up burst going out, not the whole wait, which is mostly
--// listening. Status LEDs > Blink makes an idle radio flash both, its heartbeat
-+// listening. Idle blink makes an idle radio flash both, its heartbeat
- static void led_signals(radio_sm_t *sm, bool *red, bool *green)
- {
- 	uint32_t now = sm->led_now;
-@@ -726,10 +727,10 @@
- 		timed = true;
- 	}
- #endif
--	// Settings > Display > Status LEDs > Blink: the radio shows the update mode's yellow-green for a moment every few
--	// seconds. Only while nothing else lights the LEDs, so a call, a transmission or a scan keeps its own signal; the
--	// tick calls outputs() through the pulse and once past it, and stays quiet in between
--	if (sm->set.led_mode == RADIO_LED_BLINK && !*red && !*green) {
-+	// Settings > Display > Idle blink: the radio shows the update mode's yellow-green for a moment every few seconds.
-+	// Only while nothing else lights the LEDs, so a call, a transmission or a scan keeps its own signal; the tick calls
-+	// outputs() through the pulse and once past it, and stays quiet in between
-+	if (sm->set.led_blink && !*red && !*green) {
- 		uint32_t phase = now % RADIO_LED_BLINK_PERIOD_MS;
- 		*red = *green = phase < RADIO_LED_BLINK_MS;
- 		timed = phase < RADIO_LED_BLINK_MS + RADIO_TICK_MS;
-@@ -894,6 +895,15 @@
- 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
- 	}
- 	led_signals(sm, &red, &green);
-+	// Settings > Display > LED brightness: the board dims its own pins (hal_power_t.led_brightness); a record from
-+	// before the setting reads 0, which is the full brightness it had
-+	if (sm->led_brightness_out != sm->set.led_brightness) {
-+		sm->led_brightness_out = sm->set.led_brightness;
-+		if (board.power->led_brightness != NULL) {
-+			board.power->led_brightness(sm->set.led_brightness == 0 ? RADIO_LED_BRIGHT_MAX
-+									       : sm->set.led_brightness);
-+		}
-+	}
- 	if (sm->green_out != (int8_t)green) {
- 		sm->green_out = (int8_t)green;
- 		board.power->led(LED_GREEN, green);
-@@ -9027,7 +9037,17 @@
- 		s->bcast_step = (uint8_t)(st->rs_bcast_step - 1u);
- 		clamp_settings(s);
- 	}
--	s->led_mode = st->rs_led_mode <= RADIO_LED_BLINK ? st->rs_led_mode : RADIO_LED_NORMAL;
-+	// An older record's Blink mode is the Idle blink switch now: the mode itself no longer has it
-+	if (st->rs_led_mode == RADIO_LED_BLINK_OLD) {
-+		s->led_mode = RADIO_LED_NORMAL;
-+		s->led_blink = true;
-+	} else {
-+		s->led_mode = st->rs_led_mode <= RADIO_LED_OFF ? st->rs_led_mode : RADIO_LED_NORMAL;
-+		s->led_blink = st->rs_led_blink != 0;
-+	}
-+	// 0 is a record from before the setting: the full brightness, which is also what the menu then shows
-+	s->led_brightness = st->rs_led_brightness == 0 || st->rs_led_brightness > RADIO_LED_BRIGHT_MAX
-+		? RADIO_LED_BRIGHT_MAX : st->rs_led_brightness;
- 	s->scan_lo_hz = st->rs_scan_lo_hz;
- 	s->scan_hi_hz = st->rs_scan_hi_hz;
- 	s->permit_style = st->rs_permit_style <= RADIO_PERMIT_TRIPLE ? st->rs_permit_style : RADIO_PERMIT_DEFAULT;
-@@ -9087,6 +9107,8 @@
- 	st->zone_scan_dwell_25ms = (uint8_t)(s->zone_scan_dwell_ms / 25u);
- 	st->rs_beep_level = s->beep_level;
- 	st->rs_led_mode = s->led_mode;
-+	st->rs_led_blink = s->led_blink;
-+	st->rs_led_brightness = s->led_brightness;
- 	st->rs_scan_lo_hz = s->scan_lo_hz;
- 	st->rs_scan_hi_hz = s->scan_hi_hz;
- 	st->rs_permit_style = s->permit_style;
-@@ -9129,8 +9151,10 @@
- #endif
- 	sm->set = *s;
- 	clamp_settings(&sm->set);
--	if (sm->set.led_mode > RADIO_LED_BLINK)
-+	if (sm->set.led_mode > RADIO_LED_OFF)
- 		sm->set.led_mode = RADIO_LED_NORMAL;
-+	if (sm->set.led_brightness > RADIO_LED_BRIGHT_MAX)
-+		sm->set.led_brightness = RADIO_LED_BRIGHT_MAX;
- 	if (sm->set.permit_style > RADIO_PERMIT_TRIPLE)
- 		sm->set.permit_style = RADIO_PERMIT_DEFAULT;
- 	outputs(sm);
-@@ -9341,6 +9365,7 @@
- 	sm->bcast_volume_out = -1;
- #endif
- 	sm->red_out = -1;
-+	sm->led_brightness_out = 0xFF;
- #if CONFIG_DUAL_WATCH
- 	sm->rx2_audio_out = -1;
- #endif
---- a/core/radio/radio_sm.h
-+++ b/core/radio/radio_sm.h
-@@ -403,6 +403,7 @@
- #endif
- 	int8_t green_out;
- 	int8_t red_out;
-+	uint8_t led_brightness_out;	// the brightness last given to the board, 0xFF = none yet
- 	// The LEDs' timed signals (outputs()): led_now is the time of the entry point that runs last (poll, tick,
- 	// request), since outputs() is called from everywhere without one
- 	uint32_t led_now;
---- a/core/settings/settings.h
-+++ b/core/settings/settings.h
-@@ -281,7 +281,9 @@
- 	int8_t utc_offset;		// hours the clock runs ahead of UTC, -12..+14 (0 in an older record: UTC)
- 	uint8_t sig_style;	// SIG_STYLE_*: the signal reading, 0 (an older record) the S meter
- 	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
--	uint8_t reserved_vfo_privacy[2];
-+	// Status LEDs (appended; were reserved_vfo_privacy)
-+	uint8_t rs_led_blink;		// 1: both LEDs for a moment every few seconds while idle (0 in an older record)
-+	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
- } settings_t;
- 
- // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
---- a/core/ui/ui_menus.c
-+++ b/core/ui/ui_menus.c
-@@ -9225,13 +9225,11 @@
- #if CONFIG_SCAN
- 	RADIO_LED_SCAN_AMBER,
- #endif
--	RADIO_LED_BLINK,
- 	RADIO_LED_OFF };
- static const tr_id_t n_led_mode[] = { TRN(VALUE_DEFAULT, "Default"),
- #if CONFIG_SCAN
- 	TRN(SET_VALUE_SCAN_AMBER, "Scan amber"),
- #endif
--	TRN(SET_VALUE_LED_BLINK, "Blink"),
- 	TRN(VALUE_OFF, "Off") };
- 
- // Settings > Display > Battery: the reading is the icon, the figure, or both (the figure left of the icon)
-@@ -9278,7 +9276,9 @@
- 	     n_batt_style),
- 	LIST(TRN(SET_LABEL_SIG_READING, "Signal"), "s meter dbm rssi strength", UI_SET_SIG_STYLE, v_sig_style,
- 	     n_sig_style),
--	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber blink scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
-+	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
-+	TOGGLE(TRN(SET_LABEL_LED_BLINK, "Idle blink"), "light flash heartbeat idle", UI_SET_RADIO_LED_BLINK),
-+	NUMBER(TRN(SET_LABEL_LED_BRIGHTNESS, "LED brightness"), "light dim", UI_SET_RADIO_LED_BRIGHT, 10, 100, 10, "%"),
- 	TOGGLE(TRN(SET_LABEL_HOME_ZONE, "Zone name on Home"), "display current zone name", UI_SET_HOME_ZONE),
- #if CONFIG_UI_COLOR
- 	LIST(TRN(SET_LABEL_HOME_TEXT_COLOR, "Home text color"), "home foreground", UI_SET_HOME_TEXT_COLOR, v_accent, n_accent),
---- a/core/ui/ui_screens.c
-+++ b/core/ui/ui_screens.c
-@@ -2212,6 +2212,9 @@
- 		gfx_text(f, x, y, buf, ui_col.fg);
- }
- 
-+// The bezel covers more than CONFIG_DISPLAY_INSET on some units, so the reading sits one glyph inside the edge.
-+#define SIG_EDGE_MARGIN(f) ((f)->w)
-+
- // RX signal meter: nine segments for -120 .. -60 dBm, so the reading on its right keeps the room it needs
- static void draw_meter(int x, int y, int w, int h, int16_t dbm)
- {
-@@ -3008,8 +3011,9 @@
- 		const char *sig = sig_text(dbm, dbm != 0 || d->state == RDMR_RX || d->state == RDMR_RX_OTHER,
- 					   s->sig_style, buf, sizeof buf);
- 		int tw = gfx_text_width(L->small, sig);
--		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
--		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w / 2, L->small->h / 2, dbm);
-+		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
-+		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
-+		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, dbm);
- 
- 		y += L->small->h + 2;
- 	}
-@@ -3357,8 +3361,9 @@
- 		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm != 0 || v->state == RS_RX, s->sig_style, buf,
- 					   sizeof buf);
- 		int tw = gfx_text_width(L->small, sig);
--		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
--		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w / 2, L->small->h / 2, v->rssi_dbm);
-+		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
-+		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
-+		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, v->rssi_dbm);
- 		y += L->small->h + 2;
- 	}
- 	if (w >= 200 && gfx_height() >= 300 && y + 2 + L->small->h <= L->hint_y) {
-@@ -3434,8 +3439,9 @@
- 		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm != 0 || v->state == RS_RX, s->sig_style, buf,
- 					   sizeof buf);
- 		int tw = gfx_text_width(big, sig);
--		gfx_text(big, w - tw, y, sig, ui_col.fg);
--		draw_meter(0, y + big->h / 4, w - tw - big->w / 2, big->h / 2, v->rssi_dbm);
-+		int sig_x = w - SIG_EDGE_MARGIN(big) - tw;
-+		gfx_text(big, sig_x, y, sig, ui_col.fg);
-+		draw_meter(0, y + big->h / 4, sig_x - big->w / 8, big->h / 2, v->rssi_dbm);
- 		if (!two)
- 			break;
- #if CONFIG_M17
-@@ -3471,7 +3477,7 @@
- 		}
- 		sb_mmss(&b, v->tx_elapsed_ms / 1000u);
- 		int tw = gfx_text_width(big, buf);
--		gfx_text(big, w - tw, y, buf, ui_col.fg);
-+		gfx_text(big, w - SIG_EDGE_MARGIN(big) - tw, y, buf, ui_col.fg);
- 		gfx_text(big, 0, y, sending_data(v) ? TR(STATE_SENDING, "SENDING") : TR(STATE_TALKING, "TALKING"),
- 			ui_col.tx);
- 		if (two) {
-@@ -3880,8 +3886,9 @@
- 		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm != 0 || v->state == RS_RX, s->sig_style, buf,
- 					   sizeof buf);
- 		int tw = gfx_text_width(L->small, sig);
--		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
--		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w / 2, L->small->h / 2, v->rssi_dbm);
-+		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
-+		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
-+		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, v->rssi_dbm);
- 		y += L->small->h + 2;
- 		if (v->ysf.dest[0]) {
- 			sb_init(&b, buf, sizeof buf);
-@@ -4342,8 +4349,9 @@
-     int16_t dbm = receiving ? v->rssi_dbm : 0;
-     const char *sig = sig_text(dbm, receiving, s->sig_style, buf, sizeof buf);
-     int tw = gfx_text_width(sm, buf);
--    gfx_text(sm, w - tw, y, sig, ui_col.fg);
--    draw_meter(0, y + sm->h / 4, w - tw - sm->w / 2, sm->h / 2, dbm ? dbm : -140);
-+    int sig_x = w - SIG_EDGE_MARGIN(sm) - tw;
-+    gfx_text(sm, sig_x, y, sig, ui_col.fg);
-+    draw_meter(0, y + sm->h / 4, sig_x - sm->w / 8, sm->h / 2, dbm ? dbm : -140);
-     y += sm->h + 3;
-     sb_init(&b, buf, sizeof buf); sb_str(&b, mode_word(v)); sb_str(&b, "  ");
-     if (v->am || v->ch.rx_only) sb_str(&b, "RX only");
---- a/core/ui/ui_svc.h
-+++ b/core/ui/ui_svc.h
-@@ -505,6 +505,8 @@
- 	UI_SET_CLASSIC_STYLE,	// UI_STYLE_* visual style (CONFIG_UI_KAWAII)
- 	UI_SET_HOME_NAME_FIRST,	// primary text on Pink Home (CONFIG_UI_KAWAII)
- 	UI_SET_RADIO_LED_MODE,	// radio_led_mode_t (Settings > Display)
-+	UI_SET_RADIO_LED_BLINK,	// 1: both LEDs for a moment every few seconds while idle
-+	UI_SET_RADIO_LED_BRIGHT,	// percent of their on brightness, 0 = the full one
- 	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
- 	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
- 	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
---- a/core/ui/ui_svc_radio.c
-+++ b/core/ui/ui_svc_radio.c
-@@ -704,6 +704,12 @@
- 	case UI_SET_RADIO_LED_MODE:
- 		rs.led_mode = (uint8_t)v16;
- 		break;
-+	case UI_SET_RADIO_LED_BLINK:
-+		rs.led_blink = value != 0;
-+		break;
-+	case UI_SET_RADIO_LED_BRIGHT:
-+		rs.led_brightness = v16 <= RADIO_LED_BRIGHT_MAX ? (uint8_t)v16 : RADIO_LED_BRIGHT_MAX;
-+		break;
- 	case UI_SET_ZONE_SCAN_DWELL:
- 		rs.zone_scan_dwell_ms = v16;
- 		break;
---- a/core/ui/ui_svc_storage.c
-+++ b/core/ui/ui_svc_storage.c
-@@ -392,6 +392,12 @@
- 	case UI_SET_RADIO_LED_MODE:
- 		radio_get_settings(&rs);
- 		return rs.led_mode;
-+	case UI_SET_RADIO_LED_BLINK:
-+		radio_get_settings(&rs);
-+		return rs.led_blink;
-+	case UI_SET_RADIO_LED_BRIGHT:
-+		radio_get_settings(&rs);
-+		return rs.led_brightness;
- 	case UI_SET_ZONE_SCAN_DWELL:
- 		radio_get_settings(&rs);
- 		return rs.zone_scan_dwell_ms;
-@@ -534,6 +540,8 @@
- 	case UI_SET_TALK_PERMIT:
- 	case UI_SET_SCAN_TONE:
- 	case UI_SET_RADIO_LED_MODE:
-+	case UI_SET_RADIO_LED_BLINK:
-+	case UI_SET_RADIO_LED_BRIGHT:
- 	case UI_SET_PERMIT_STYLE:
- 	case UI_SET_ROGER_BEEP:
- 	case UI_SET_FM_ROGER_MDC_ID:
 --- a/docs/spec/hardware-dm32.md
 +++ b/docs/spec/hardware-dm32.md
-@@ -601,8 +601,9 @@
+@@ -602,8 +602,9 @@
  
  ### 6.4 LEDs and backlights
  
@@ -370,62 +244,163 @@
  
  ### 6.5 Power
  
---- a/docs/spec/radio-features.md
-+++ b/docs/spec/radio-features.md
-@@ -754,10 +754,14 @@
- | Waking a repeater (DMR, PTT through a repeater that isn't up) | red once per wake-up burst sent, `RADIO_LED_WAKE_MS` (100 ms) each, dark while the radio listens for the answer. The call stack counts the bursts (`dmr_call_view_t.wake_sent`) |
- | A TX deny, every reason (`RS_TX_DENIED`), and a repeater that didn't wake after a short press was let go | red, green, red, green, red, green, `RADIO_LED_DENY_STEP_MS` (100 ms) each, once, with the deny tone (none for a busy channel, 3.1); then what the state shows. A transmission that starts during it ends it |
- | The PTT line stuck low, which only a power cycle releases ([gotchas.md](gotchas.md) 16.5) | red and green in turn, 125 ms each, until the power cycle |
--| Settings > Display > Status LEDs > Blink, on an idle radio | red and green together, the update mode's yellow-green, `RADIO_LED_BLINK_MS` (100 ms) every `RADIO_LED_BLINK_PERIOD_MS` (3 s): the radio is found in the dark without a screen. A call, a transmission or a scan keeps its own light |
-+| Settings > Display > Idle blink, on an idle radio | red and green together, the update mode's yellow-green, `RADIO_LED_BLINK_MS` (100 ms) every `RADIO_LED_BLINK_PERIOD_MS` (3 s): the radio is found in the dark without a screen. A call, a transmission or a scan keeps its own light |
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -56,6 +56,10 @@
+ 	int tx_off_calls;
+ 	bool audio;
+ 	bool led[2];
++	uint8_t led_bright_calls;	// hal_power_t.led_brightness
++	uint8_t led_bright_last;
++	bool led_breathe;		// hal_power_t.led_breathe: the idle heartbeat the core asked for
++	unsigned led_breathe_calls;
+ 	uint16_t tone_hz;	// tx_tone
+ 	bool side;		// tx_tone_side
+ 	bool key_down;		// tx_tone_key: the tone is on (a tx_tone call turns it on), false = a silent carrier
+@@ -214,6 +218,17 @@
+ };
  
--Settings > Display > Status LEDs: Default, Scan amber, Blink (the idle heartbeat above) or Off, which disables both
--indicators. Scan amber lights red and green together for 125 ms per second while a zone or VFO scan searches,
-+Settings > Display > Status LEDs: Default, Scan amber or Off, which disables both indicators. The idle heartbeat is
-+its own switch, Settings > Display > Idle blink: both LEDs together for `RADIO_LED_BLINK_MS` (100 ms) every
-+`RADIO_LED_BLINK_PERIOD_MS` (3 s) while the radio is idle, a call, a transmission or a scan keeping its own light.
-+Settings > Display > LED brightness: 10 to 100 percent in steps of ten, a duty cycle in the platform's software PWM
-+(`platform/hrc7000/led_pwm.c`, one step per RTOS tick at 2 kHz, so ten levels refresh at 200 Hz and the eye sees a steady level) for a board that sets
-+`hal_power_t.led_brightness`; a board without it keeps the LEDs at full brightness. Scan amber lights red and green together for 125 ms per second while a zone or VFO scan searches,
- yielding to receive, transmit and timed PTT indications.
+ static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
++static void p_led_brightness(uint8_t percent)
++{
++	hw.led_bright_calls++;
++	hw.led_bright_last = percent;
++}
++
++static void p_led_breathe(bool on)
++{
++	hw.led_breathe = on;
++	hw.led_breathe_calls++;
++}
+ static uint16_t p_battery_mv(void) { return hw.battery_mv; }
+ static uint8_t p_battery_pct(void) { return hw.battery_mv >= 7400 ? 50 : 5; }
+ static uint8_t p_mic(void) { return hw.mic; }
+@@ -226,13 +241,15 @@
+ 	hw.vibes++;
+ }
+ static const hal_power_t fake_power = {
+-	.led = p_led, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct, .mic_level = p_mic,
++	.led = p_led, .led_brightness = p_led_brightness, .led_breathe = p_led_breathe, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
++	.mic_level = p_mic,
+ 	.vibrate = p_vibrate,
+ };
+ // A mobile that measures its DC input (supply_mv) and has no battery; the battery hooks stay to show they aren't read
+ static uint16_t p_supply_mv(void) { return hw.battery_mv; }
+ static const hal_power_t fake_supply_power = {
+-	.led = p_led, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct, .mic_level = p_mic,
++	.led = p_led, .led_brightness = p_led_brightness, .led_breathe = p_led_breathe, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
++	.mic_level = p_mic,
+ 	.vibrate = p_vibrate, .supply_mv = p_supply_mv,
+ };
  
- Once the repeater answers and the voice goes out, red is solid as for any transmission. The tick and the poll keep
---- a/docs/spec/settings-store.md
-+++ b/docs/spec/settings-store.md
-@@ -172,7 +172,7 @@
- | FM MDC-1200 PTT ID | Page 1: `rs_fm_roger_mdc_id` is the radio-wide unit ID. `rs_fm_mdc_when` at the end of the record selects the start (bit 0), end (bit 1) or both. Older records keep their roger ID with the new timing option off. |
- | Tier III kill | Page 1, appended after `t3_stun`: `t3_kill`, bit 0 (`SETTINGS_T3_KILLED`) a kill taken ([dmr-trunking.md](dmr-trunking.md) 7.9): no DMR at all, in any build, until a factory reset clears it; bits 1-7 reserved (0). Then `air_epoch` (16 bits, was `reserved10[2]`): the start's number for the air modes' encryption ([air-encryption.md](air-encryption.md) 1), raised by one at every boot. 0 (an older record) = not killed |
- | crash report | packed into spare bits, so an older record reads as off with no target: the mode (0 off, 1 ask, 2 send at once) in `accent` bits 4-5; the target's codeplug contact number (0 none, else 1..1024, 11 bits) bits 0-5 in `theme` bits 2-7 and bits 6-10 in `updown_home` bits 2-6. `theme` and `updown_home` keep their value in bits 0-1; read and write them through `settings_theme` / `settings_updown_home` and `settings_crash_*` (`settings.h`). Firmware from before reads a `theme` or `updown_home` with these bits as out of range: the dark theme and Up/Down = channel ([crash-log.md](crash-log.md) 5.2) |
--| scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, blink, off; the values only grow) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
-+| scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, off; the values only grow), `rs_led_blink` (1: the idle heartbeat) and `rs_led_brightness` (10 to 100 percent in steps of ten; 0 is a record from before the setting, full brightness), plus both optional VFO limits in Hz. A record that saved the old third `rs_led_mode` value, blink, loads as default with the heartbeat on. Zero keeps the original indicators and scans the entire current band. |
- | status strip | Page 1 appends `clock_on`, `clock_24h` and `batt_style` (0 the icon alone, 1 the figure alone, 2 both; an older record's 0 is the icon alone), then `utc_offset` and `sig_style` (0 the S meter, 1 dBm; 0 an older record). The last byte was `reserved_clock[1]`, the record's padding, so the record keeps its size and an older record reads as the S meter. |
- | VFO DMR privacy | Page 1 appends the Basic/Enhanced type for each VFO. Older saves use the legacy selection. |
- | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
---- a/docs/user/17-settings.md
-+++ b/docs/user/17-settings.md
-@@ -77,7 +77,9 @@
- | UTC offset | -12 to 14 | 0 | The hours your local time is ahead of UTC. A GPS fix carries UTC, so this turns it into the time the clock keeps. | As Clock |
- | Battery | Icon, Percentage, Icon and percentage | Icon | The status line shows the battery as an icon, as its percentage in figures, or as both, the figures left of the icon. Fitting the figures beside the icon takes the room of the clock and the bars when the strip is narrow | Works |
- | Signal | S meter, dBm | S meter | The reading beside the signal meter on Home and the call page: the S meter's scale (`S9+20`), or the strength in dBm (`-93 dBm`) as a measurement tool shows it | Works |
--| Status LEDs | Default, Scan amber, Blink, Off | Default | Gives an amber blink while a zone or VFO scan is searching, flashes both LEDs (the yellow-green of update mode) for a moment every few seconds so the radio is found in the dark, or turns the indicators off | Works |
-+| Status LEDs | Default, Scan amber, Off | Default | Gives an amber blink while a zone or VFO scan is searching, or turns the indicators off | Works |
-+| Idle blink | On, Off | Off | Flashes both LEDs (the yellow-green of update mode) for a moment every few seconds, so the radio is found in the dark without a screen. A call, a transmission or a scan keeps its own light | Works |
-+| LED brightness | 10% to 100%, in steps of 10% | 100% | How bright the two LEDs are. Their pins have no dimmer of their own, so the firmware switches them fast enough that the eye sees a steady level | Works |
- | Hint row | On, Off | On | The bottom line with key hints | Works |
- | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
- | Language | English, Español, Italiano | English, or the Radio language picked in the web installer | The language of the menus and messages. A factory reset goes back to that default. The list shows every language RadioFoundry has; one that isn't in your firmware is dimmed. Pick it when you install with the web flasher to get it ([Installing](02-installing.md)). Names, callsigns and the standard radio abbreviations (TG, CC, VFO) stay as they are | Works |
---- a/hal/hal_power.h
-+++ b/hal/hal_power.h
-@@ -22,6 +22,9 @@
- 	// False once the user has switched the radio off (the core then saves and calls latch(false))
- 	bool (*switch_on)(void);
- 	void (*led)(uint8_t which, bool on);
-+	// Optional: dim both LEDs to this percent of their on brightness, 1..100 (Settings > Display > LED brightness).
-+	// NULL when the board's LEDs are not on pins it can dim, and then the setting has no effect
-+	void (*led_brightness)(uint8_t percent);
- 	// Optional: microphone level 0..100, logarithmic (about 0.7 dB per step, 0 = silence), for VOX
- 	uint8_t (*mic_level)(void);
- 	// Optional: run the vibration motor for ms milliseconds and return at once (a call while it runs restarts the time);
+@@ -1755,6 +1772,67 @@
+ 	req(RREQ_SCAN, RSCAN_STOP);
+ }
+ 
++static void test_led_heartbeat(void)
++{
++	start();
++	radio_settings_t s = sm.set;
++	s.led_mode = RADIO_LED_NORMAL;
++	s.led_blink = RADIO_LED_BLINK_FLASH;	// its own setting (Settings > Display > Idle light), not a mode
++	radio_sm_set_settings(&sm, &s, now);
++	bool lit = false, dark = false;
++	uint32_t lit_ms = 0;
++	for (unsigned i = 0; i < 320; i++) {	// a little over one period
++		run(RADIO_TICK_MS);
++		CHECK(hw.led[LED_RED] == hw.led[LED_GREEN]);
++		lit |= hw.led[LED_RED];
++		dark |= !hw.led[LED_RED];
++		lit_ms += hw.led[LED_RED] ? RADIO_TICK_MS : 0;
++	}
++	CHECK(lit && dark);
++	CHECK(lit_ms >= RADIO_LED_BLINK_MS - RADIO_TICK_MS && lit_ms <= RADIO_LED_BLINK_MS);
++	// The transmission's own light, not the heartbeat's: red, and no green
++	req(RREQ_PTT, 1);
++	run(RADIO_LED_BLINK_PERIOD_MS);	// a whole period: a pulse would fall inside it
++	CHECK(sm.view.state == RS_TX && hw.led[LED_RED] && !hw.led[LED_GREEN]);
++	req(RREQ_PTT, 0);
++	run(500);
++	// Off with the blink on: the mode wins, and no heartbeat behind it
++	s.led_mode = RADIO_LED_OFF;
++	radio_sm_set_settings(&sm, &s, now);
++	run(RADIO_LED_BLINK_PERIOD_MS);
++	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN]);
++	// The blink off is dark: the mode alone no longer flashes
++	s.led_mode = RADIO_LED_NORMAL;
++	s.led_blink = RADIO_LED_BLINK_OFF;
++	radio_sm_set_settings(&sm, &s, now);
++	run(RADIO_LED_BLINK_PERIOD_MS);
++	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN]);
++	// Breathe: the board ramps the pins on its own clock, so the core keeps them on and only says when
++	s.led_blink = RADIO_LED_BLINK_BREATHE;
++	radio_sm_set_settings(&sm, &s, now);
++	run(RADIO_TICK_MS * 3);
++	CHECK(hw.led_breathe && hw.led[LED_RED] && hw.led[LED_GREEN]);
++	// A transmission takes the LEDs back and stops the pulse
++	req(RREQ_PTT, 1);
++	run(RADIO_LED_BLINK_PERIOD_MS);
++	CHECK(!hw.led_breathe && sm.view.state == RS_TX && hw.led[LED_RED] && !hw.led[LED_GREEN]);
++	req(RREQ_PTT, 0);
++	run(RADIO_LED_BLINK_HOLD_MS + RADIO_LED_BLINK_PERIOD_MS);
++	CHECK(hw.led_breathe && hw.led[LED_RED] && hw.led[LED_GREEN]);
++	// The brightness reaches the board on a change, not every tick, and 0 is full: no board dims to nothing
++	s.led_brightness = 50;
++	radio_sm_set_settings(&sm, &s, now);
++	run(RADIO_TICK_MS);
++	CHECK(hw.led_bright_last == 50);
++	uint8_t calls = hw.led_bright_calls;
++	run(20 * RADIO_TICK_MS);
++	CHECK(hw.led_bright_calls == calls);
++	s.led_brightness = 0;
++	radio_sm_set_settings(&sm, &s, now);
++	run(RADIO_TICK_MS);
++	CHECK(hw.led_bright_last == RADIO_LED_BRIGHT_MAX);
++}
++
+ #if CONFIG_FM && CONFIG_BEEP
+ static void test_fm_permit(void)
+ {
+@@ -5315,6 +5393,7 @@
+ 	test_beep_sweep();
+ 	test_beep_custom();
+ 	test_vibe_module();
++	test_led_heartbeat();
+ 	test_zone_scan();
+ 	test_scan_ptt_and_modes();
+ 	test_zone_scan_dwell_setting();
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -4487,7 +4487,7 @@
+ void hostlink_settings_changed(void) { }
+ static int32_t ram[UI_SET_COUNT];
+ int32_t ui_svc_ram_get(uint8_t id) { return id < UI_SET_COUNT ? ram[id] : 0; }
+-bool ui_svc_ram_set(uint8_t id, int32_t v) { if (id >= UI_SET_COUNT) return false; ram[id] = v; return true; }
++bool ui_svc_ram_set(uint8_t id, int32_t v) { if (id >= UI_SET_RAM_COUNT) return false; ram[id] = v; return true; }
+ static ui_event_t last_ev;
+ static int n_ev;
+ bool ui_notify(const ui_event_t *ev) { last_ev = *ev; n_ev++; return true; }
+@@ -14354,8 +14354,20 @@
+ }
+ #endif
+ 
++// Settings > Display: the three LED rows are ids the radio core owns and saves, so ui_svc_setting_set's list of
++// those ids has to name each one. An id missing from it falls through to ui_svc_ram_set, which refuses it, and the
++// menu then toasts "Couldn't save: try again" without the value ever reaching the radio.
++static void test_led_settings_accepted(void)
++{
++	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_MODE, RADIO_LED_NORMAL));
++	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_BLINK, 1));
++	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_BRIGHT, 25));
++	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_BRIGHT, RADIO_LED_BRIGHT_MAX));
++}
++
+ int main(int argc, char **argv)
+ {
++	test_led_settings_accepted();
+ #if CONFIG_CW
+ 	test_cw_rssi_edges();
+ 	test_cw_tool();
 --- a/platform/hrc7000/time.c
 +++ b/platform/hrc7000/time.c
 @@ -4,7 +4,7 @@
@@ -452,218 +427,6 @@
 +	hrc_led_pwm_tick();
  	hrc_irq_stack_check();
  }
---- a/tests/host/radioFeaturesTest.c
-+++ b/tests/host/radioFeaturesTest.c
-@@ -55,6 +55,8 @@
- 	int tx_off_calls;
- 	bool audio;
- 	bool led[2];
-+	uint8_t led_bright_calls;	// hal_power_t.led_brightness
-+	uint8_t led_bright_last;
- 	uint16_t tone_hz;	// tx_tone
- 	bool side;		// tx_tone_side
- 	bool key_down;		// tx_tone_key: the tone is on (a tx_tone call turns it on), false = a silent carrier
-@@ -213,6 +215,11 @@
- };
- 
- static void p_led(uint8_t which, bool on) { hw.led[which] = on; }
-+static void p_led_brightness(uint8_t percent)
-+{
-+	hw.led_bright_calls++;
-+	hw.led_bright_last = percent;
-+}
- static uint16_t p_battery_mv(void) { return hw.battery_mv; }
- static uint8_t p_battery_pct(void) { return hw.battery_mv >= 7400 ? 50 : 5; }
- static uint8_t p_mic(void) { return hw.mic; }
-@@ -225,13 +232,15 @@
- 	hw.vibes++;
- }
- static const hal_power_t fake_power = {
--	.led = p_led, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct, .mic_level = p_mic,
-+	.led = p_led, .led_brightness = p_led_brightness, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
-+	.mic_level = p_mic,
- 	.vibrate = p_vibrate,
- };
- // A mobile that measures its DC input (supply_mv) and has no battery; the battery hooks stay to show they aren't read
- static uint16_t p_supply_mv(void) { return hw.battery_mv; }
- static const hal_power_t fake_supply_power = {
--	.led = p_led, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct, .mic_level = p_mic,
-+	.led = p_led, .led_brightness = p_led_brightness, .battery_mv = p_battery_mv, .battery_pct = p_battery_pct,
-+	.mic_level = p_mic,
- 	.vibrate = p_vibrate, .supply_mv = p_supply_mv,
- };
- 
-@@ -1678,7 +1687,8 @@
- {
- 	start();
- 	radio_settings_t s = sm.set;
--	s.led_mode = RADIO_LED_BLINK;
-+	s.led_mode = RADIO_LED_NORMAL;
-+	s.led_blink = true;	// its own switch (Settings > Display > Idle blink), not a mode
- 	radio_sm_set_settings(&sm, &s, now);
- 	bool lit = false, dark = false;
- 	uint32_t lit_ms = 0;
-@@ -1697,11 +1707,29 @@
- 	CHECK(sm.view.state == RS_TX && hw.led[LED_RED] && !hw.led[LED_GREEN]);
- 	req(RREQ_PTT, 0);
- 	run(500);
--	// Off is off, with no heartbeat behind it
-+	// Off with the blink on: the mode wins, and no heartbeat behind it
- 	s.led_mode = RADIO_LED_OFF;
- 	radio_sm_set_settings(&sm, &s, now);
- 	run(RADIO_LED_BLINK_PERIOD_MS);
- 	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN]);
-+	// The blink off is dark: the mode alone no longer flashes
-+	s.led_mode = RADIO_LED_NORMAL;
-+	s.led_blink = false;
-+	radio_sm_set_settings(&sm, &s, now);
-+	run(RADIO_LED_BLINK_PERIOD_MS);
-+	CHECK(!hw.led[LED_RED] && !hw.led[LED_GREEN]);
-+	// The brightness reaches the board on a change, not every tick, and 0 is full: no board dims to nothing
-+	s.led_brightness = 50;
-+	radio_sm_set_settings(&sm, &s, now);
-+	run(RADIO_TICK_MS);
-+	CHECK(hw.led_bright_last == 50);
-+	uint8_t calls = hw.led_bright_calls;
-+	run(20 * RADIO_TICK_MS);
-+	CHECK(hw.led_bright_calls == calls);
-+	s.led_brightness = 0;
-+	radio_sm_set_settings(&sm, &s, now);
-+	run(RADIO_TICK_MS);
-+	CHECK(hw.led_bright_last == RADIO_LED_BRIGHT_MAX);
- }
- 
- #if CONFIG_FM && CONFIG_BEEP
---- a/tests/host/radioCoreTest.c
-+++ b/tests/host/radioCoreTest.c
-@@ -4370,7 +4370,7 @@
- void hostlink_settings_changed(void) { }
- static int32_t ram[UI_SET_COUNT];
- int32_t ui_svc_ram_get(uint8_t id) { return id < UI_SET_COUNT ? ram[id] : 0; }
--bool ui_svc_ram_set(uint8_t id, int32_t v) { if (id >= UI_SET_COUNT) return false; ram[id] = v; return true; }
-+bool ui_svc_ram_set(uint8_t id, int32_t v) { if (id >= UI_SET_RAM_COUNT) return false; ram[id] = v; return true; }
- static ui_event_t last_ev;
- static int n_ev;
- bool ui_notify(const ui_event_t *ev) { last_ev = *ev; n_ev++; return true; }
-@@ -13688,8 +13688,20 @@
- }
- #endif
- 
-+// Settings > Display: the three LED rows are ids the radio core owns and saves, so ui_svc_setting_set's list of
-+// those ids has to name each one. An id missing from it falls through to ui_svc_ram_set, which refuses it, and the
-+// menu then toasts "Couldn't save: try again" without the value ever reaching the radio.
-+static void test_led_settings_accepted(void)
-+{
-+	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_MODE, RADIO_LED_NORMAL));
-+	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_BLINK, 1));
-+	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_BRIGHT, 25));
-+	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_BRIGHT, RADIO_LED_BRIGHT_MAX));
-+}
-+
- int main(int argc, char **argv)
- {
-+	test_led_settings_accepted();
- #if CONFIG_CW
- 	test_cw_rssi_edges();
- 	test_cw_tool();
---- /dev/null
-+++ b/platform/hrc7000/led_pwm.c
-@@ -0,0 +1,70 @@
-+// SPDX-License-Identifier: MIT
-+// Copyright (c) 2026 The RadioFoundry Authors
-+// The status LEDs' software PWM: one step per RTOS tick at 2 kHz (200 Hz, above the rate the eye fuses for a status LED)
-+// give the ten brightnesses Settings > Display > LED brightness offers. Writing a pin is a read-modify-write of its
-+// bank with interrupts off, so a level is written only when it changes
-+#include "platform.h"
-+#include "led_pwm.h"
-+
-+#define LED_PWM_STEPS	10u
-+
-+static uint8_t pins[HRC_LED_PWM_MAX];
-+static bool wanted[HRC_LED_PWM_MAX];	// what led() asked for
-+static bool driven[HRC_LED_PWM_MAX];	// what the pin is now
-+static uint8_t count;
-+static uint8_t duty = LED_PWM_STEPS;	// of LED_PWM_STEPS; full brightness is no duty cycle at all
-+static uint8_t step;
-+
-+static void drive(uint8_t i, bool level)
-+{
-+	if (driven[i] != level) {
-+		driven[i] = level;
-+		hrc_pin_write(pins[i], level);
-+	}
-+}
-+
-+void hrc_led_pwm_init(const uint8_t *p, uint8_t n)
-+{
-+	count = n > HRC_LED_PWM_MAX ? HRC_LED_PWM_MAX : n;
-+	step = 0;
-+	duty = LED_PWM_STEPS;
-+	for (uint8_t i = 0; i < count; i++) {
-+		pins[i] = p[i];
-+		wanted[i] = false;
-+		driven[i] = false;
-+		hrc_pin_out(pins[i], false);
-+	}
-+}
-+
-+void hrc_led_pwm_on(uint8_t index, bool on)
-+{
-+	if (index >= count) {
-+		return;
-+	}
-+	wanted[index] = on;
-+	if (duty == LED_PWM_STEPS) {
-+		drive(index, on);
-+	}
-+}
-+
-+void hrc_led_pwm_brightness(uint8_t percent)
-+{
-+	duty = percent >= 100 ? LED_PWM_STEPS : (uint8_t)(((uint16_t)percent * LED_PWM_STEPS + 50u) / 100u);
-+	step = 0;
-+	// Full brightness lights what was asked for at once; below it the next tick starts the cycle from its first step
-+	for (uint8_t i = 0; i < count; i++) {
-+		drive(i, duty == LED_PWM_STEPS && wanted[i]);
-+	}
-+}
-+
-+void hrc_led_pwm_tick(void)
-+{
-+	if (count == 0 || duty == LED_PWM_STEPS) {
-+		return;
-+	}
-+	step = (uint8_t)((step + 1u) % LED_PWM_STEPS);
-+	bool level = step < duty;
-+	for (uint8_t i = 0; i < count; i++) {
-+		drive(i, wanted[i] && level);
-+	}
-+}
---- /dev/null
-+++ b/platform/hrc7000/led_pwm.h
-@@ -0,0 +1,22 @@
-+// SPDX-License-Identifier: MIT
-+// Copyright (c) 2026 The RadioFoundry Authors
-+// Software PWM for the status LEDs (docs/spec/hardware-dm32.md 6.4): their pins are plain GPIO with no PWM channel, so
-+// brightness is a duty cycle counted in the 1 kHz tick. A board names its pins; the core sets one brightness for all
-+#ifndef HRC_LED_PWM_H
-+#define HRC_LED_PWM_H
-+
-+#include <stdint.h>
-+#include <stdbool.h>
-+
-+#define HRC_LED_PWM_MAX		4	// LEDs the engine drives
-+
-+// The board's LEDs, in the order its led() indexes them: set as outputs, off, at full brightness
-+void hrc_led_pwm_init(const uint8_t *pins, uint8_t count);
-+// What the board's led() means by on: the engine keeps it and, at full brightness, drives the pin at once
-+void hrc_led_pwm_on(uint8_t index, bool on);
-+// 1..100 percent of the on brightness; 100 drives the pins straight, with no duty cycle
-+void hrc_led_pwm_brightness(uint8_t percent);
-+// The 1 kHz tick (vApplicationTickHook): one step of the duty cycle
-+void hrc_led_pwm_tick(void);
-+
-+#endif
 --- a/platform/hrc7000/FreeRTOSConfig.h
 +++ b/platform/hrc7000/FreeRTOSConfig.h
 @@ -15,7 +15,7 @@
@@ -675,3 +438,326 @@
  #define configMAX_PRIORITIES			7
  #if CONFIG_CRASH_LOG
  #define configMINIMAL_STACK_SIZE		144	// the idle task: a configASSERT in the kernel captures on it (make stack-check)
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -87,7 +87,23 @@
+ #define RADIO_ZONE_SCAN_DWELL_MS	RADIO_ZONE_SCAN_DWELL_MIN_MS
+ #define RADIO_ZONE_SCAN_DWELL_MAX_MS	500u
+ 
+-typedef enum { RADIO_LED_NORMAL, RADIO_LED_SCAN_AMBER, RADIO_LED_OFF } radio_led_mode_t;
++// The values are stored in the settings record (rs_led_mode): append, never reorder
++typedef enum {
++	RADIO_LED_NORMAL,
++	RADIO_LED_SCAN_AMBER,
++	RADIO_LED_OFF,
++	// No longer a mode: Settings > Display > Idle light has its own switch (radio_settings_t.led_blink) and a
++	// record written before it keeps this value, which settings_to_radio turns into RADIO_LED_NORMAL with the
++	// light on
++	RADIO_LED_BLINK_OLD,
++} radio_led_mode_t;
++// radio_settings_t.led_blink: what an idle radio's LEDs do when nothing else lights them. Stored in the settings
++// record (rs_led_blink): append, never reorder, so a record that held 1 for "blink" keeps flashing
++typedef enum {
++	RADIO_LED_BLINK_OFF,
++	RADIO_LED_BLINK_FLASH,		// both LEDs for a moment every few seconds
++	RADIO_LED_BLINK_BREATHE,	// both LEDs pulse up and down, the heartbeat a charging radio shows
++} radio_led_blink_t;
+ typedef enum { RADIO_PERMIT_DEFAULT, RADIO_PERMIT_CHIRP, RADIO_PERMIT_TRIPLE } radio_permit_style_t;
+ enum { RADIO_FM_ROGER_OFF, RADIO_FM_ROGER_CLASSIC, RADIO_FM_ROGER_MDC };
+ 
+@@ -147,8 +163,15 @@
+ 	uint8_t sfr_cwid;	// our SFR repeater's CW ID interval: 0 off, 1 5 min, 2 10, 3 15, 4 30 (CONFIG_SFR_CWID)
+ 	// Broadcast FM (CONFIG_BCAST_FM)
+ 	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
++	// Status LEDs (Settings > Display)
++	uint8_t led_blink;		// RADIO_LED_BLINK_*: the idle light, off, flashing or breathing
++	uint8_t led_brightness;	// percent of their on brightness, 0 = the full one of a record from before the setting
+ } radio_settings_t;
+ 
++// radio_settings_t.led_brightness: the ten the menu offers, and what an older record means
++#define RADIO_LED_BRIGHT_MAX	100u
++#define RADIO_LED_BRIGHT_STEP	10u
++
+ // radio_settings_t.bcast_step: 200 kHz between the odd tenths (88.1, 88.3 MHz: the broadcast channels of the
+ // Americas), or every 100 kHz. Either way a frequency typed in may be any 100 kHz point
+ #define RADIO_BCAST_STEP_200_ODD	0u
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -258,6 +258,7 @@
+ 	s->rpt_beacon = false;		// transmits: off until the user turns it on (P7)
+ 	s->sfr_rx = 0;			// DMR_SFR_RX_REPEATER
+ 	s->sfr_cwid = 0;		// transmits: off until the user turns it on
++	s->led_brightness = RADIO_LED_BRIGHT_MAX;	// the LEDs' full brightness, what a record before the setting had
+ }
+ 
+ static void activity(radio_sm_t *sm, uint32_t now_ms)
+@@ -735,6 +736,35 @@
+ 		timed = true;
+ 	}
+ #endif
++	// Settings > Display > Idle light: the radio shows the update mode's yellow-green for a moment every few seconds.
++	// Only while nothing else lights the LEDs, so a call, a transmission or a scan keeps its own signal. A busy radio
++	// keeps the light away: through a reception, a transmission (a repeater wake-up included, which has its own red) and
++	// RADIO_LED_BLINK_HOLD_MS after the last of them, so the pulse never reads as part of a call
++	bool busy = sm->view.state == RS_RX || sm->view.state == RS_TX;
++#if CONFIG_DMR
++	busy = busy || waking;
++#endif
++	if (busy) {
++		sm->blink_hold_ms = now;
++		sm->blink_busy = true;
++	}
++	bool held = busy || (sm->blink_busy && now - sm->blink_hold_ms < RADIO_LED_BLINK_HOLD_MS);
++	// Breathing hands the pulse to the board, which ramps the pins on its own clock: the core only says when, so a busy
++	// UI task cannot make the heartbeat stutter. A board that cannot dim falls back to the flash
++	bool breathe = false;
++	if (sm->set.led_blink != RADIO_LED_BLINK_OFF && !*red && !*green && !held) {
++		if (sm->set.led_blink == RADIO_LED_BLINK_BREATHE && board.power->led_breathe != NULL) {
++			*red = *green = true;
++			breathe = true;
++		} else {
++			uint32_t phase = now % RADIO_LED_BLINK_PERIOD_MS;
++			*red = *green = phase < RADIO_LED_BLINK_MS;
++			timed = phase < RADIO_LED_BLINK_MS + RADIO_TICK_MS;
++		}
++	}
++	// Past a call the hold runs down: the tick has to come back for the light to start
++	timed = timed || (sm->blink_busy && now - sm->blink_hold_ms < RADIO_LED_BLINK_HOLD_MS);
++	sm->led_breathe = breathe;
+ 	sm->led_timed = timed;
+ }
+ 
+@@ -908,6 +938,19 @@
+ 		green = false;	// a broadcast station playing isn't a call: the LED stays dark (after dual watch's use above)
+ 	}
+ 	led_signals(sm, &red, &green);
++	// Settings > Display > LED brightness: the board dims its own pins (hal_power_t.led_brightness); a record from
++	// before the setting reads 0, which is the full brightness it had
++	if (sm->led_brightness_out != sm->set.led_brightness) {
++		sm->led_brightness_out = sm->set.led_brightness;
++		if (board.power->led_brightness != NULL) {
++			board.power->led_brightness(sm->set.led_brightness == 0 ? RADIO_LED_BRIGHT_MAX
++									       : sm->set.led_brightness);
++		}
++	}
++	if (sm->led_breathe_out != sm->led_breathe && board.power->led_breathe != NULL) {
++		sm->led_breathe_out = sm->led_breathe;
++		board.power->led_breathe(sm->led_breathe);
++	}
+ 	if (sm->green_out != (int8_t)green) {
+ 		sm->green_out = (int8_t)green;
+ 		board.power->led(LED_GREEN, green);
+@@ -9083,7 +9126,14 @@
+ 		s->bcast_step = (uint8_t)(st->rs_bcast_step - 1u);
+ 		clamp_settings(s);
+ 	}
+-	s->led_mode = st->rs_led_mode <= RADIO_LED_OFF ? st->rs_led_mode : RADIO_LED_NORMAL;
++	// An older record's Blink mode is the Idle light switch now: the mode itself no longer has it
++	if (st->rs_led_mode == RADIO_LED_BLINK_OLD) {
++		s->led_mode = RADIO_LED_NORMAL;
++		s->led_blink = RADIO_LED_BLINK_FLASH;
++	} else {
++		s->led_mode = st->rs_led_mode <= RADIO_LED_OFF ? st->rs_led_mode : RADIO_LED_NORMAL;
++		s->led_blink = st->rs_led_blink <= RADIO_LED_BLINK_BREATHE ? st->rs_led_blink : RADIO_LED_BLINK_OFF;
++	}
+ 	s->scan_lo_hz = st->rs_scan_lo_hz;
+ 	s->scan_hi_hz = st->rs_scan_hi_hz;
+ 	s->permit_style = st->rs_permit_style <= RADIO_PERMIT_TRIPLE ? st->rs_permit_style : RADIO_PERMIT_DEFAULT;
+@@ -9143,6 +9193,8 @@
+ 	st->zone_scan_dwell_25ms = (uint8_t)(s->zone_scan_dwell_ms / 25u);
+ 	st->rs_beep_level = s->beep_level;
+ 	st->rs_led_mode = s->led_mode;
++	st->rs_led_blink = s->led_blink;
++	st->rs_led_brightness = s->led_brightness;
+ 	st->rs_scan_lo_hz = s->scan_lo_hz;
+ 	st->rs_scan_hi_hz = s->scan_hi_hz;
+ 	st->rs_permit_style = s->permit_style;
+@@ -9398,6 +9450,7 @@
+ 	sm->bcast_volume_out = -1;
+ #endif
+ 	sm->red_out = -1;
++	sm->led_brightness_out = 0xFF;
+ #if CONFIG_DUAL_WATCH
+ 	sm->rx2_audio_out = -1;
+ #endif
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -51,6 +51,13 @@
+ #define RADIO_LED_STUCK_STEP_MS	125	// a stuck PTT line: red and green in turn, to ask for a power cycle
+ #define RADIO_LED_DENY_STEP_MS	100
+ #define RADIO_LED_DENY_STEPS	6
++// Settings > Display > Idle light: an idle radio lights red and green together (the update mode's yellow-green) for
++// RADIO_LED_BLINK_MS every RADIO_LED_BLINK_PERIOD_MS, or breathes them, so the radio is found in the dark without a
++// screen. The pulse holds off while the radio is busy: through a repeater wake-up (that has its own red) and for
++// RADIO_LED_BLINK_HOLD_MS after the last reception or transmission, so it never reads as part of a call
++#define RADIO_LED_BLINK_PERIOD_MS	3000
++#define RADIO_LED_BLINK_MS	150
++#define RADIO_LED_BLINK_HOLD_MS	3000
+ #define RADIO_TOT_DEFAULT_S	180	// TX time-out
+ #define RADIO_SQUELCH_DEFAULT	5
+ #define RADIO_SQUELCH_MAX	9
+@@ -417,6 +424,7 @@
+ #endif
+ 	int8_t green_out;
+ 	int8_t red_out;
++	uint8_t led_brightness_out;	// the brightness last given to the board, 0xFF = none yet
+ 	// The LEDs' timed signals (outputs()): led_now is the time of the entry point that runs last (poll, tick,
+ 	// request), since outputs() is called from everywhere without one
+ 	uint32_t led_now;
+@@ -426,7 +434,11 @@
+ 	uint32_t wake_led_ms;		// a repeater wake-up burst went out here: red for RADIO_LED_WAKE_MS
+ 	bool wake_led;
+ 	uint8_t wake_seen;		// dmr_call_view_t.wake_sent last seen
++	uint32_t blink_hold_ms;		// the last reception or transmission: the idle light waits RADIO_LED_BLINK_HOLD_MS
++	bool blink_busy;		// the radio was busy at the last led_signals(): the hold runs from here
+ 	bool led_timed;			// a timed signal was showing at the last outputs(): the tick keeps calling it
++	bool led_breathe;		// the idle heartbeat is owed (RADIO_LED_BLINK_BREATHE): the board pulses the LEDs
++	bool led_breathe_out;		// what the board was last told
+ 	bool hotspot;			// hotspot mode: the host link owns the modem
+ #if CONFIG_AIR
+ 	// An air-framed mode (P25, NXDN; radio_air.h)
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -277,6 +277,9 @@
+ 	uint8_t dstar_tx_eq;	// DSTAR_TX_EQ_*; was zero-filled reserved_fm_mdc (Normal)
+ 	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
+ 	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
++	// Status LEDs (appended)
++	uint8_t rs_led_blink;		// 1: both LEDs for a moment every few seconds while idle (0 in an older record)
++	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -384,6 +384,12 @@
+ 	case UI_SET_RADIO_LED_MODE:
+ 		radio_get_settings(&rs);
+ 		return rs.led_mode;
++	case UI_SET_RADIO_LED_BLINK:
++		radio_get_settings(&rs);
++		return rs.led_blink;
++	case UI_SET_RADIO_LED_BRIGHT:
++		radio_get_settings(&rs);
++		return rs.led_brightness;
+ 	case UI_SET_ZONE_SCAN_DWELL:
+ 		radio_get_settings(&rs);
+ 		return rs.zone_scan_dwell_ms;
+@@ -527,6 +533,8 @@
+ 	case UI_SET_TALK_PERMIT:
+ 	case UI_SET_SCAN_TONE:
+ 	case UI_SET_RADIO_LED_MODE:
++	case UI_SET_RADIO_LED_BLINK:
++	case UI_SET_RADIO_LED_BRIGHT:
+ 	case UI_SET_PERMIT_STYLE:
+ 	case UI_SET_ROGER_BEEP:
+ 	case UI_SET_FM_ROGER_MDC_ID:
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -498,6 +498,8 @@
+ 	UI_SET_CLASSIC_STYLE,	// UI_STYLE_* visual style (CONFIG_UI_KAWAII)
+ 	UI_SET_HOME_NAME_FIRST,	// primary text on Pink Home (CONFIG_UI_KAWAII)
+ 	UI_SET_RADIO_LED_MODE,	// radio_led_mode_t (Settings > Display)
++	UI_SET_RADIO_LED_BLINK,	// 1: both LEDs for a moment every few seconds while idle
++	UI_SET_RADIO_LED_BRIGHT,	// percent of their on brightness, 0 = the full one
+ 	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
+ 	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
+ 	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -703,6 +703,12 @@
+ 	case UI_SET_RADIO_LED_MODE:
+ 		rs.led_mode = (uint8_t)v16;
+ 		break;
++	case UI_SET_RADIO_LED_BLINK:
++		rs.led_blink = v16 <= RADIO_LED_BLINK_BREATHE ? (uint8_t)v16 : RADIO_LED_BLINK_OFF;
++		break;
++	case UI_SET_RADIO_LED_BRIGHT:
++		rs.led_brightness = v16 <= RADIO_LED_BRIGHT_MAX ? (uint8_t)v16 : RADIO_LED_BRIGHT_MAX;
++		break;
+ 	case UI_SET_ZONE_SCAN_DWELL:
+ 		rs.zone_scan_dwell_ms = v16;
+ 		break;
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2248,6 +2248,9 @@
+ 	}
+ 	if (hwopt_state(o) == HWOPT_ST_RESTART) {
+ 		sb_str(b, TR(HW_BODY_RESTART_TO_APPLY, "Restart to apply"));
++// The bezel covers more than CONFIG_DISPLAY_INSET on some units, so the reading sits one glyph inside the edge.
++#define SIG_EDGE_MARGIN(f) ((f)->w)
++
+ 		return;
+ 	}
+ 	sb_str(b, TR(HW_BODY_SET, "Set: "));
+@@ -2992,8 +2995,9 @@
+ 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
+ 		const char *sig = s_meter(dbm, buf, sizeof buf);
+ 		int tw = gfx_text_width(L->small, sig);
+-		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
+-		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, dbm);
++		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
++		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
++		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, dbm);
+ 
+ 		y += L->small->h + 2;
+ 	}
+@@ -3340,8 +3344,9 @@
+ 	if (y + L->small->h <= L->hint_y) {
+ 		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
+ 		int tw = gfx_text_width(L->small, sig);
+-		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
+-		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, v->rssi_dbm);
++		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
++		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
++		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, v->rssi_dbm);
+ 		y += L->small->h + 2;
+ 	}
+ 	if (w >= 200 && gfx_height() >= 300 && y + 2 + L->small->h <= L->hint_y) {
+@@ -3453,7 +3458,7 @@
+ 		}
+ 		sb_mmss(&b, v->tx_elapsed_ms / 1000u);
+ 		int tw = gfx_text_width(big, buf);
+-		gfx_text(big, w - tw, y, buf, ui_col.fg);
++		gfx_text(big, w - SIG_EDGE_MARGIN(big) - tw, y, buf, ui_col.fg);
+ 		gfx_text(big, 0, y, sending_data(v) ? TR(STATE_SENDING, "SENDING") : TR(STATE_TALKING, "TALKING"),
+ 			ui_col.tx);
+ 		if (two) {
+@@ -3870,8 +3875,9 @@
+ 	if (rx && y + L->small->h <= L->hint_y) {
+ 		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
+ 		int tw = gfx_text_width(L->small, sig);
+-		gfx_text(L->small, w - tw, y, sig, ui_col.fg);
+-		draw_meter(0, y + L->small->h / 4, w - tw - L->small->w, L->small->h / 2, v->rssi_dbm);
++		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
++		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
++		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, v->rssi_dbm);
+ 		y += L->small->h + 2;
+ 		if (v->ysf.dest[0]) {
+ 			sb_init(&b, buf, sizeof buf);
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9717,6 +9717,11 @@
+ 	NUMBER(TRN(SET_DIGITAL_TREBLE, "Digital RX treble"), "speaker high frequencies", UI_SET_DIGITAL_TREBLE, -12, 12, 3, " dB"),
+ #endif
+ };
++// Settings > Display > Idle light: what the LEDs do while the radio sits idle and nothing else lights them
++static const int16_t v_led_blink[] = { RADIO_LED_BLINK_OFF, RADIO_LED_BLINK_FLASH, RADIO_LED_BLINK_BREATHE };
++static const tr_id_t n_led_blink[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_LED_FLASH, "Flash"),
++				       TRN(SET_VALUE_LED_BREATHE, "Breathe") };
++
+ static const int16_t v_led_mode[] = { RADIO_LED_NORMAL,
+ #if CONFIG_SCAN
+ 	RADIO_LED_SCAN_AMBER,
+@@ -9748,7 +9753,10 @@
+ 		v_style, n_style),
+ 	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
+ #endif
+-	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber blink scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
++	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
++	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
++	     v_led_blink, n_led_blink),
++	NUMBER(TRN(SET_LABEL_LED_BRIGHTNESS, "LED brightness"), "light dim", UI_SET_RADIO_LED_BRIGHT, 10, 100, 10, "%"),
+ 	TOGGLE(TRN(SET_LABEL_HOME_ZONE, "Zone name on Home"), "display current zone name", UI_SET_HOME_ZONE),
+ #if CONFIG_UI_COLOR
+ 	LIST(TRN(SET_LABEL_HOME_TEXT_COLOR, "Home text color"), "home foreground", UI_SET_HOME_TEXT_COLOR, v_accent, n_accent),

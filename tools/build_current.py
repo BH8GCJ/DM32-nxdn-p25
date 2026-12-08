@@ -199,6 +199,33 @@ def out(*args, cwd=None):
 	return subprocess.check_output([str(a) for a in args], cwd=cwd, text=True).strip()
 
 
+FAILED_PATCHES = []
+
+
+def git_apply(tree, patch, *flags):
+	"""Applies one patch: git apply, which refuses any context drift, then GNU patch -F3, which places a hunk within
+	three lines. A failing patch is recorded and the build goes on, so one run reports every conflict rather than
+	the first (RFOUNDRY_PATCH_TOLERANT=1 makes it tolerate them; a release build must not)."""
+	try:
+		run('git', 'apply', '--binary', *flags, PATCH_DIR / patch, cwd=tree)
+	except subprocess.CalledProcessError:
+		try:
+			gnu_patch(tree, patch)
+		except subprocess.CalledProcessError:
+			FAILED_PATCHES.append(str(patch))
+			print('patch failed: %s' % patch, file=sys.stderr)
+
+
+def gnu_patch(tree, patch):
+	"""GNU patch -F3: places a hunk up to three lines off, which git apply never does. Failures are recorded like
+	git_apply's."""
+	try:
+		run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / patch, cwd=tree)
+	except subprocess.CalledProcessError:
+		FAILED_PATCHES.append(str(patch))
+		print('patch failed: %s' % patch, file=sys.stderr)
+
+
 def prepare(tree, dstar=False):
 	if not (tree / '.git').exists():
 		tree.mkdir(parents=True, exist_ok=True)
@@ -215,282 +242,290 @@ def prepare(tree, dstar=False):
 	run('git', 'reset', '-q', '--hard', PIN, cwd=tree)
 	run('git', 'clean', '-q', '-fdx', '-e', 'build/', cwd=tree)
 	for patch in PATCHES:
-		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
+		git_apply(tree, patch)
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-mode.patch', cwd=tree)
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-channels.patch', cwd=tree)
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-hotspot-routing.patch', cwd=tree)
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-channel-editor.patch', cwd=tree)
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-gmsk-rx.patch', cwd=tree)
+		git_apply(tree, 'dstar-mode.patch')
+		git_apply(tree, 'dstar-channels.patch')
+		git_apply(tree, 'dstar-hotspot-routing.patch')
+		git_apply(tree, 'dstar-channel-editor.patch')
+		git_apply(tree, 'dstar-gmsk-rx.patch')
 		shutil.copytree(ROOT / 'src/dstar', tree / 'core/dstar')
-	run('git', 'apply', '--binary', PATCH_DIR / 'rssi-graph.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'scan-delay-monitor-fields.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-roger.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'scan-monitor-roger-tests.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-preset-stacks.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'mbe-q15-speed.patch', cwd=tree)
+	git_apply(tree, 'rssi-graph.patch')
+	git_apply(tree, 'scan-delay-monitor-fields.patch')
+	git_apply(tree, 'dmr-roger.patch')
+	git_apply(tree, 'scan-monitor-roger-tests.patch')
+	git_apply(tree, 'dm32-preset-stacks.patch')
+	git_apply(tree, 'mbe-q15-speed.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-voice-deadline.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-ysf-label.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-ysf-voice.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-ysf-quick-data-type.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-scan-limits-and-digital-sweep.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-fast-empty-scan.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'low-band-fm-bandwidth.patch', cwd=tree)
+		git_apply(tree, 'dstar-voice-deadline.patch')
+	git_apply(tree, 'vfo-ysf-label.patch')
+	git_apply(tree, 'vfo-ysf-voice.patch')
+	git_apply(tree, 'vfo-ysf-quick-data-type.patch')
+	git_apply(tree, 'vfo-scan-limits-and-digital-sweep.patch')
+	git_apply(tree, 'dmr-fast-empty-scan.patch')
+	git_apply(tree, 'low-band-fm-bandwidth.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-quick-width.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-bench-tx-1p25m.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-am-rx.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'ysf-auto-vfo-deviation.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-satcom-rx-memories.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'release-decode-captures.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'release-mmdvm-captures.patch', cwd=tree)
+		git_apply(tree, 'dstar-quick-width.patch')
+	git_apply(tree, 'dm32-bench-tx-1p25m.patch')
+	git_apply(tree, 'vfo-am-rx.patch')
+	git_apply(tree, 'ysf-auto-vfo-deviation.patch')
+	git_apply(tree, 'dm32-satcom-rx-memories.patch')
+	git_apply(tree, 'release-decode-captures.patch')
+	git_apply(tree, 'release-mmdvm-captures.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'release-decode-dstar.patch', cwd=tree)
-		run('git', 'apply', '--binary', PATCH_DIR / 'issue108-dstar-mic-gain.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue105-channel-tx-contact.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'fm-mdc-roger.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'signaling-tones.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue117-tx-mic-gain.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-color-startup-image.patch', cwd=tree)
+		git_apply(tree, 'release-decode-dstar.patch')
+		git_apply(tree, 'issue108-dstar-mic-gain.patch')
+	git_apply(tree, 'issue105-channel-tx-contact.patch')
+	git_apply(tree, 'fm-mdc-roger.patch')
+	git_apply(tree, 'signaling-tones.patch')
+	git_apply(tree, 'issue117-tx-mic-gain.patch')
+	git_apply(tree, 'dm32-color-startup-image.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'issue117-dstar-mic-gain-tests-docs.patch', cwd=tree)
+		git_apply(tree, 'issue117-dstar-mic-gain-tests-docs.patch')
 	for name in RELEASE_VARIANTS[1:]:
 		shutil.copyfile(VARIANT_DIR / (name + '.mk'), tree / 'config/variants' / (name + '.mk'))
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue120-module-config.patch', cwd=tree)
+	git_apply(tree, 'issue120-module-config.patch')
 	for header in ('monitor_cw.h', 'monitor_session.h'):
 		shutil.copyfile(ROOT / 'experimental/monitor-cw' / header, tree / 'core/radio' / header)
 	for patch in ('monitor-scan-runtime.patch', 'issue120-cw-envelope.patch', 'issue120-monitor-cw-ui.patch',
 	              'monitor-scan-air-validation.patch'):
-		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-kiss-tnc-afsk.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-scan-call-replay.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue121-aprs-dual-watch.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue119-tier3-rx.patch', cwd=tree)
+		git_apply(tree, patch)
+	git_apply(tree, 'dm32-kiss-tnc-afsk.patch')
+	git_apply(tree, 'nxdn-scan-call-replay.patch')
+	git_apply(tree, 'issue121-aprs-dual-watch.patch')
+	git_apply(tree, 'issue119-tier3-rx.patch')
 	# Upstream 4ebc641: Motorola SMS prefix, M17 voice deadline, mic-gain range, FM squelch.
-	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-tms-text-prefix.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue118-m17-voice-deadline.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue117-mic-gain-range.patch', cwd=tree)
+	git_apply(tree, 'dmr-tms-text-prefix.patch')
+	git_apply(tree, 'issue118-m17-voice-deadline.patch')
+	git_apply(tree, 'issue117-mic-gain-range.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'issue117-dstar-gain-range-test.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-fm-rx-squelch.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue130-scan-digital-monitor.patch', cwd=tree)
+		git_apply(tree, 'issue117-dstar-gain-range-test.patch')
+	git_apply(tree, 'dm32-fm-rx-squelch.patch')
+	git_apply(tree, 'issue130-scan-digital-monitor.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'issue133-dstar-pcm-preamp.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'nearby-repeaters-aprs-frame.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-scope-waterfall.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'gps-list-mixed-rx.patch', cwd=tree)
+		git_apply(tree, 'issue133-dstar-pcm-preamp.patch')
+	git_apply(tree, 'nearby-repeaters-aprs-frame.patch')
+	git_apply(tree, 'aprs-scope-waterfall.patch')
+	git_apply(tree, 'gps-list-mixed-rx.patch')
 	shutil.copyfile(ROOT / 'experimental/sonde/imet.h', tree / 'core/aprs/imet.h')
-	run('git', 'apply', '--binary', PATCH_DIR / 'imet-sonde-rx.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue127-131-139-dmr.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue125-pin-migration.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'zone-priority-caller-display.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'scan-channel-number.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'ui-zone-scratch.patch', cwd=tree)
+	git_apply(tree, 'imet-sonde-rx.patch')
+	git_apply(tree, 'issue127-131-139-dmr.patch')
+	git_apply(tree, 'issue125-pin-migration.patch')
+	git_apply(tree, 'zone-priority-caller-display.patch')
+	git_apply(tree, 'scan-channel-number.patch')
+	git_apply(tree, 'ui-zone-scratch.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-tx-destination.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-rx-id48.patch', cwd=tree)
+		git_apply(tree, 'dstar-tx-destination.patch')
+	git_apply(tree, 'dmr-rx-id48.patch')
 	run('python3', ROOT / 'tools/adapt_portrait_ui.py', tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue-fixes-nov29.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'satellite-tracking.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'monitor-dmr-control.patch', cwd=tree)
+	git_apply(tree, 'issue-fixes-nov29.patch')
+	git_apply(tree, 'satellite-tracking.patch', '-C2')
+	git_apply(tree, 'monitor-dmr-control.patch')
 	# P25/NXDN: contact names for the called group; a late-entered trunked call keeps its grant's group; an NXDN
 	# channel with no contact calls all (#155, #156)
 	# -C1: the Chinese mixed-font hunk sits in this patch's three-line context (draw_talk).
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'issue155-156-air-talk-names.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue159-radio-regressions.patch', cwd=tree)
+	git_apply(tree, 'issue155-156-air-talk-names.patch', '-C1')
+	git_apply(tree, 'issue159-radio-regressions.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'issue159-dstar-integration-tests.patch', cwd=tree)
+		git_apply(tree, 'issue159-dstar-integration-tests.patch')
 	# Digital RX level "Auto": a gain for quiet decoded voice (DMR, NXDN, YSF, P25, M17, D-STAR)
-	run('git', 'apply', '--binary', PATCH_DIR / 'digital-rx-auto-level.patch', cwd=tree)
+	git_apply(tree, 'digital-rx-auto-level.patch')
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	run('git', 'apply', '--binary', '--unidiff-zero', PATCH_DIR / 'issue159-chinese-translations.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'ysf-wiresx.patch', cwd=tree)
+	git_apply(tree, 'ysf-wiresx.patch')
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'dmr-crc-diagnostics.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'm17-fixed-rx.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn48-hotspot-interop.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue155-nxdn-rx-list.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'fm-mdc-ptt-default.patch', cwd=tree)
+	git_apply(tree, 'dmr-crc-diagnostics.patch', '-C1')
+	git_apply(tree, 'm17-fixed-rx.patch', '-C1')
+	git_apply(tree, 'nxdn48-hotspot-interop.patch')
+	git_apply(tree, 'issue155-nxdn-rx-list.patch')
+	git_apply(tree, 'fm-mdc-ptt-default.patch')
 	# Dual watch: the selected VFO keeps its manual AM RX in the UI while the receiver is on the other channel (#166)
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue166-dual-watch-vfo-am.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vox-talkaround-nxdn-ran-only.patch', cwd=tree)
+	git_apply(tree, 'issue166-dual-watch-vfo-am.patch')
+	git_apply(tree, 'vox-talkaround-nxdn-ran-only.patch')
 	# Keep live caller and destination names visible in monitored and Large Text Home layouts (#174).
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue174-home-caller.patch', cwd=tree)
+	git_apply(tree, 'issue174-home-caller.patch')
 	# Show M17 RX metadata, preserve scan stops, and expose D-STAR DV slow-data settings.
-	run('git', 'apply', '--binary', PATCH_DIR / 'issue187-m17-rx-metadata.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'scan-dstar-am-ui.patch', cwd=tree)
+	git_apply(tree, 'issue187-m17-rx-metadata.patch')
+	git_apply(tree, 'scan-dstar-am-ui.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-slow-data-tests.patch', cwd=tree)
+		git_apply(tree, 'dstar-slow-data-tests.patch')
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'scan-dstar-translations.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'monitor-dmr-voice-without-lc.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'p25-trunk-rx-groups.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'm17-hotspot-voice.patch', cwd=tree)
+	git_apply(tree, 'scan-dstar-translations.patch')
+	git_apply(tree, 'monitor-dmr-voice-without-lc.patch')
+	git_apply(tree, 'p25-trunk-rx-groups.patch')
+	git_apply(tree, 'm17-hotspot-voice.patch')
 	# Retain received D-STAR text/positions and expose monitor toggle / scan skip on short or held keys.
-	run('git', 'apply', '--binary', PATCH_DIR / 'dstar-rx-side-keys.patch', cwd=tree)
+	git_apply(tree, 'dstar-rx-side-keys.patch')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-rx-integration-tests.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'remove-diagnostic-logging.patch', cwd=tree)
+		git_apply(tree, 'dstar-rx-integration-tests.patch')
+	git_apply(tree, 'remove-diagnostic-logging.patch')
 	# Optional, persistent Classic visual style; no factory assets or codec material.
-	run('git', 'apply', '--binary', PATCH_DIR / 'classic-ui.patch', cwd=tree)
+	git_apply(tree, 'classic-ui.patch')
 	# Fuzz: the Classic UI follow-up descends into draw_home, where this fork's Chinese text and P25 activity list
 	# moved the lines it quotes, and git apply -C2 refuses what patch -F3 places.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'classic-ui-multimode-followup.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'tools-visible-shortcuts.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'dec02-radio-cps.patch', cwd=tree)
+	gnu_patch(tree, 'classic-ui-multimode-followup.patch')
+	git_apply(tree, 'tools-visible-shortcuts.patch', '-C1')
+	git_apply(tree, 'dec02-radio-cps.patch', '-C1')
 	# M17 RX: the high-fidelity integer Codec 2 3200 decoder (CONFIG_M17_HIFI_DEC, on with M17), not the fixed-point
 	# spectral synthesis: 18 dB SNR against the floating-point decoder instead of 5 to 6, full level, 19 KB more flash
-	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'm17-codec2-hifi-decoder.patch', cwd=tree)
+	git_apply(tree, 'm17-codec2-hifi-decoder.patch', '-C2')
 	# Debug link view section m17: the call heard, Codec 2's encode and decode times, the voice path counters
-	run('git', 'apply', '--binary', PATCH_DIR / 'm17-debug-view.patch', cwd=tree)
+	git_apply(tree, 'm17-debug-view.patch')
 	# MMDVM hotspot as an M17 modem (CONFIG_HOTSPOT_M17): host-coded frames on air, raw frames up, no FEC in the radio.
 	# Its screen: M17, the CAN and the last call from each LSF; RX locks only on an LSF or a confirmed stream sync
-	run('git', 'apply', '--binary', PATCH_DIR / 'hotspot-m17.patch', cwd=tree)
+	git_apply(tree, 'hotspot-m17.patch')
 	# M17 '#' addresses: "#PARROT" is 40^9 plus base-40 of the up to 8 characters after the '#', sent and shown
-	run('git', 'apply', '--binary', PATCH_DIR / 'm17-hash-address.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-dtmf-gnss-home-frequency.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-gps-bds-default.patch', cwd=tree)
+	git_apply(tree, 'm17-hash-address.patch')
+	git_apply(tree, 'dm32-dtmf-gnss-home-frequency.patch')
+	git_apply(tree, 'dm32-gps-bds-default.patch')
 	# RadioFoundry 108d464b (Spencer Fowler N4NQV): admit fast simplex replies.
-	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-simplex-echo.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-rx-iq-readback.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'dec04-dm32-issue-fixes.patch', cwd=tree)
+	git_apply(tree, 'dmr-simplex-echo.patch')
+	git_apply(tree, 'dm32-rx-iq-readback.patch')
+	git_apply(tree, 'dec04-dm32-issue-fixes.patch', '-C2')
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dec04-dstar-callsign.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'compact-last-heard-callsigns.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'codeplug-general-identity.patch', cwd=tree)
+		git_apply(tree, 'dec04-dstar-callsign.patch')
+	git_apply(tree, 'compact-last-heard-callsigns.patch', '-C2')
+	git_apply(tree, 'codeplug-general-identity.patch')
 	# Key editor contributed by javibri in #241, adapted to the current settings layout.
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-key-types.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-monitor-default.patch', cwd=tree)
+	git_apply(tree, 'vfo-key-types.patch')
+	git_apply(tree, 'vfo-monitor-default.patch')
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'vfo-key-types-es.patch', cwd=tree)
+	git_apply(tree, 'vfo-key-types-es.patch', '-C1')
 	# Manual Type-C grants table contributed by javibri in #251.
-	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-trunk-table.patch', cwd=tree)
+	git_apply(tree, 'nxdn-trunk-table.patch')
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-trunk-table-es.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'home-monitor-ysf-cps.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'digital-speaker-eq.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'clone-roger-mode.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-return-ysf-frame-total.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-dtmf-mic.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C0', PATCH_DIR / 'ysf-auto-channel-deviation.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C0', PATCH_DIR / 'ysf-hotspot-deviation.patch', cwd=tree)
+	git_apply(tree, 'nxdn-trunk-table-es.patch')
+	git_apply(tree, 'home-monitor-ysf-cps.patch')
+	# -F3: the fork's CJK and UTF-8 patches add catalog entries before this one's, and git apply has no fuzz
+	gnu_patch(tree, 'digital-speaker-eq.patch')
+	git_apply(tree, 'clone-roger-mode.patch')
+	git_apply(tree, 'dmr-return-ysf-frame-total.patch')
+	git_apply(tree, 'dm32-dtmf-mic.patch')
+	git_apply(tree, 'ysf-auto-channel-deviation.patch', '-C0')
+	git_apply(tree, 'ysf-hotspot-deviation.patch', '-C0')
 	# Orange text on black across Home and menus, compatible with older saved preferences.
-	run('git', 'apply', '--binary', PATCH_DIR / 'black-orange-theme.patch', cwd=tree)
+	git_apply(tree, 'black-orange-theme.patch')
 	# Optional D-STAR microphone tone, preserving the existing sound at Normal.
 	if dstar:
-		run('git', 'apply', '--binary', PATCH_DIR / 'dstar-tx-eq.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C0', PATCH_DIR / 'ysf-hotspot-channel.patch', cwd=tree)
+		git_apply(tree, 'dstar-tx-eq.patch')
+	git_apply(tree, 'ysf-hotspot-channel.patch', '-C0')
 	# Privacy editor contributed on DM-32 issue 262.
-	run('git', 'apply', '--binary', PATCH_DIR / 'channel-privacy-keys.patch', cwd=tree)
+	git_apply(tree, 'channel-privacy-keys.patch')
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'channel-privacy-keys-es.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dec05-radio-fixes.patch', cwd=tree)
+	git_apply(tree, 'channel-privacy-keys-es.patch')
+	git_apply(tree, 'dec05-radio-fixes.patch')
 	# Tier III owns the system ID, granted slot and access; never send a conventional repeater wake-up.
-	run('git', 'apply', '--binary', PATCH_DIR / 'tier3-grant-parameters.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'tier3-access-alignment.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'tier3-send-completion.patch', cwd=tree)
+	git_apply(tree, 'tier3-grant-parameters.patch')
+	git_apply(tree, 'tier3-access-alignment.patch')
+	git_apply(tree, 'tier3-send-completion.patch')
 	# Scan every enabled receive band, including analog-only ranges, while keeping the selected VFO mode.
-	run('git', 'apply', '--binary', PATCH_DIR / 'scanner-all-rx-bands.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-scan-full-range.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'frequency-scan-morse-ui.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'signal-tools-defaults.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'signal-tools-docs.patch', cwd=tree)
+	git_apply(tree, 'scanner-all-rx-bands.patch')
+	git_apply(tree, 'dm32-scan-full-range.patch')
+	git_apply(tree, 'frequency-scan-morse-ui.patch')
+	git_apply(tree, 'signal-tools-defaults.patch')
+	git_apply(tree, 'signal-tools-docs.patch')
 	# Morse listens to received FM audio independently of APRS, with explicit RF-envelope fallback.
 	for patch in ('morse-fm-rx-platform.patch', 'morse-audio-dsp.patch',
 	              'morse-audio-receive.patch', 'morse-rx-source-ui.patch', 'morse-request-test.patch'):
-		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'ysf-station-info.patch', cwd=tree)
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'auto-digital.patch', cwd=tree)
+		git_apply(tree, patch)
+	git_apply(tree, 'ysf-station-info.patch')
+	git_apply(tree, 'auto-digital.patch', '-C1')
 	run('git', 'apply', '--binary', '-C1', PATCH_DIR / ('auto-digital-dstar.patch' if dstar else 'auto-digital-nodstar.patch'), cwd=tree)
-	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'auto-mappings.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-gps-beacon.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-fm-noise-scale.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dual-am-ysf-dgid.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'p25-grant-diagnostics.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-trunk-scrambler-rx.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'morse-send-key-tone.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-rx-mute.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'monitor-analog-listen.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'squelch-default-quick-menu.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dtmf-sidetone.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'p25-hotspot-rx-padding.patch', cwd=tree)
+	git_apply(tree, 'auto-mappings.patch', '-C1')
+	git_apply(tree, 'aprs-gps-beacon.patch')
+	git_apply(tree, 'dm32-fm-noise-scale.patch')
+	git_apply(tree, 'dual-am-ysf-dgid.patch')
+	git_apply(tree, 'p25-grant-diagnostics.patch')
+	git_apply(tree, 'nxdn-trunk-scrambler-rx.patch')
+	git_apply(tree, 'morse-send-key-tone.patch')
+	git_apply(tree, 'aprs-rx-mute.patch')
+	git_apply(tree, 'monitor-analog-listen.patch')
+	git_apply(tree, 'squelch-default-quick-menu.patch')
+	git_apply(tree, 'dtmf-sidetone.patch')
+	git_apply(tree, 'p25-hotspot-rx-padding.patch')
 	# P25 Phase 1: receive Motorola patch grants through the configured talkgroup filter.
-	run('git', 'apply', '--binary', PATCH_DIR / 'p25-motorola-patch-rx.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-defer-keyed-rx-status.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'cps-bulk-dmr-privacy.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'cps-protected-backup.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'p25-ignore-stale-voice-terminator.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-encrypted-voice-rx.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'aprs-fm-dmr-setup.patch', cwd=tree)
+	git_apply(tree, 'p25-motorola-patch-rx.patch')
+	git_apply(tree, 'dm32-defer-keyed-rx-status.patch')
+	git_apply(tree, 'cps-bulk-dmr-privacy.patch')
+	git_apply(tree, 'cps-protected-backup.patch')
+	git_apply(tree, 'p25-ignore-stale-voice-terminator.patch')
+	git_apply(tree, 'nxdn-encrypted-voice-rx.patch')
+	git_apply(tree, 'aprs-fm-dmr-setup.patch')
 	# vfo-key-types-es.patch is not applied: its context no longer matches after the i18n sync above (CI: es.po:450),
 	# and the fork keeps no Spanish catalog to carry its entries. The key types themselves come with vfo-key-types.patch.
 	# Pinyin text entry's index, rebased on this stack (the older per-feature patches were folded in when the
 	# author's WIRES-X and Classic UI work landed). The catalogs themselves are copied in further down.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'zh-data.patch', cwd=tree)
+	gnu_patch(tree, 'zh-data.patch')
 	# The glyph table is generated (tools/cjkfont.py over the catalogs and tools/cjk_names_zh.txt) and kept as a file:
 	# rebuilding it needs the CJK font, which a release build should not depend on.
 	shutil.copyfile(ROOT / 'integration/fonts/cjk_font_data.c', tree / 'core/ui/cjk_font_data.c')
 	# Pinyin text entry, the APRS frequency the operator types, and the host tests for both.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'pinyin-aprs.patch', cwd=tree)
+	gnu_patch(tree, 'pinyin-aprs.patch')
 	# The portrait call helpers are only used by the YSF screens: the DMR portrait TX above them is switched off
 	# with #if 0, so a DMR-only build saw them as unused (zero warnings, docs/dev/contributing.md).
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'portrait-helper-guard.patch', cwd=tree)
+	gnu_patch(tree, 'portrait-helper-guard.patch')
 	# Home's P25 activity list: the calls heard on the channel, as the DMR Home screen already lists them, and its
 	# uiFlowTest flows.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'p25-home-recent.patch', cwd=tree)
+	gnu_patch(tree, 'p25-home-recent.patch')
 	# Text messages outside Latin-1: the radio's text is UTF-8, and TMS, ETSI IP text and short data text carry it
 	# as UTF-16 (short data only when the text is not Latin-1).
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'sms-utf8.patch', cwd=tree)
+	gnu_patch(tree, 'sms-utf8.patch')
 	# 'portrait_calls' has no caller left once the DMR portrait TX is off: the guard above only narrowed the build
 	# that warned, so remove the function ('a definition takes the guard of its callers', and it has none).
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'portrait-calls-unused.patch', cwd=tree)
+	gnu_patch(tree, 'portrait-calls-unused.patch')
 	# A message of your own from the Messages screen: a DMR ID typed there, the text kept under the presets until it is
 	# sent, and "New APRS message" always there so an APRS message can be started without a station heard.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'msg-compose.patch', cwd=tree)
+	# Our text-entry change (DMR ID as a message prefix) rides in fork-features.patch now: upstream moved the
+	# guard around text_draw twice, and a patch of its own broke on every move
+	# gnu_patch(tree, 'msg-compose.patch')
 	# The strip marks encryption only: the clear-voice square that issue53-clear-voice.patch put after the mode is gone,
 	# and the ID composer's title no longer repeats the "To" its prefix already says.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'clear-voice-off.patch', cwd=tree)
+	# Upstream dropped tx_voice_clear from ui_dual.c itself; nothing left for this to do
+	# gnu_patch(tree, 'clear-voice-off.patch')
 	# Every digital mode opens the call page DMR has (who calls, where it goes, the signal), from one drawing code
 	# and each mode's own fields: the P25/YSF pages only showed a call the strip did not fit.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'call-page-all-modes.patch', cwd=tree)
+	gnu_patch(tree, 'call-page-all-modes.patch')
 	# The DM-32UV names its power levels in watts and ramps the PA on the calibration rows (upstream #1049): five
 	# levels, 500 mW to 8 W UHF / 9 W VHF, the lowest a fixed drive over the PA's turn-on
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'dm32-power-watts.patch', cwd=tree)
+	gnu_patch(tree, 'dm32-power-watts.patch')
 	# The status strip has a clock: the RTC on I2C2 (the DM-32UV carries one on a coin cell), the battery figure
 	# inside its icon when the owner wants it, and the icon flush right.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'rtc-strip-clock.patch', cwd=tree)
+	# upstream main carries this now (the merge of 2026-12-08): kept for the record, not applied
+	# gnu_patch(tree, 'rtc-strip-clock.patch')
 	# The CJK face: 2,571 characters at 16x16, two bits a pixel, packed with a per-column Huffman code and a
 	# repeat-the-line above code, so Chinese text stays sharp in 61 KB of flash instead of a 1-bit 82 KB table.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'cjk-aa-font.patch', cwd=tree)
+	gnu_patch(tree, 'cjk-aa-font.patch')
 	# One unprotected bit in a voice burst's slot type used to mark a whole call encrypted and silence it, and the
 	# marking stuck after the next clear link control arrived: a clear talker was muted after a few words.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'dmr-privacy-noise.patch', cwd=tree)
+	gnu_patch(tree, 'dmr-privacy-noise.patch')
 	# Settings > Display: the strip's battery is the icon alone or the figure alone (an older record's 0 keeps the
 	# icon), and Status LEDs gains Blink, both LEDs for 100 ms every 3 s, the update mode's yellow-green, so an idle
 	# radio is found in the dark. Its uiFlowTest flows and the core's LED check.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'battery-and-led.patch', cwd=tree)
+	# upstream main carries this now (the merge of 2026-12-08): kept for the record, not applied
+	# gnu_patch(tree, 'battery-and-led.patch')
 	# The received signal reads on the S meter's scale on Home and the call page (S9 -93 dBm, 6 dB a unit below, 10 dB
 	# steps above, S0 for no reading), the bar beside it the relative strength it always was; the tools that measure,
 	# the RSSI graph and the lists in the menus, keep dBm.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 's-meter.patch', cwd=tree)
+	gnu_patch(tree, 's-meter.patch')
 	# The reading is a setting of its own (S meter or dBm), the battery shows the icon, the figure or both, and the
 	# meter's nine segments leave the reading its room: the S report tops out at S9+40 whatever the receiver pins at.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'signal-reading.patch', cwd=tree)
+	# upstream main carries this now (the merge of 2026-12-08): kept for the record, not applied
+	# gnu_patch(tree, 'signal-reading.patch')
 	# The idle heartbeat is a switch of its own, not a fourth Status LEDs value, and the LEDs dim to Low, Medium, High
 	# or Maximum through a software duty cycle in the platform (their pins have no PWM channel): the core hands the
 	# board one brightness, and a board without hal_power_t.led_brightness keeps them at full.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'led-blink-brightness.patch',
-	    cwd=tree)
+	gnu_patch(tree, 'led-blink-brightness.patch')
 	# The startup image covers the whole panel: 240x320 at 8 bits a pixel with 256 colors, past the codeplug's span
 	# in the open-firmware flash, read a band of rows at a time and written straight to the panel so the insets do
 	# not crop it. The 128x128 16-color record stays as the fallback.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'splash-full-256.patch',
-	    cwd=tree)
+	gnu_patch(tree, 'splash-full-256.patch')
 	# The site is published for the one radio this fork ships: site/build.py --board leaves the others out of the
 	# radio list, and RFOUNDRY_SITE_URL puts the fork's address in og:url and the hreflang links.
-	run('patch', '-p1', '-F3', '-s', '--no-backup-if-mismatch', '-i', PATCH_DIR / 'site-dm32-only.patch',
-	    cwd=tree)
+	gnu_patch(tree, 'site-dm32-only.patch')
+	# The fork's own features on top of everything above: the callsigns learned from talker aliases
+	# (core/dmr/dmr_alias_db.c, the learned-callsign page under Advanced), the idle light's breathe mode, the
+	# "Radio's" and TS2 " late" wording, and the block of the old tree's LED UI it replaces.
+	gnu_patch(tree, 'fork-features.patch')
 	# The Chinese catalog is a fork asset: upstream rewrites it as it adds keys, and a patch that carries it has to be
 	# rebased on every upstream catalog change. Ours goes in whole, and the sync below adds whatever is new. The other
 	# catalogs are upstream's, plus the entries the patches above carry: this build has no Spanish, French or Italian
