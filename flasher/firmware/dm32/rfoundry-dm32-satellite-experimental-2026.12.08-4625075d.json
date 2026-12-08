@@ -2,18 +2,18 @@
   "format": "rfoundry-release/1",
   "board": "dm32",
   "board_name": "Baofeng DM-32UV",
-  "version": "2026.12.08-43da0c03",
-  "git": "43da0c03",
-  "git_full": "43da0c034137ad4ecd7d94497fe25f89a3f98447",
+  "version": "2026.12.08-4625075d",
+  "git": "4625075d",
+  "git_full": "4625075d3ed579022fa8254c16c178a6d216dbd4",
   "image": {
-    "file": "rfoundry-dm32-satellite-experimental-2026.12.08-43da0c03.bin",
-    "size": 847708,
-    "sha256": "66b4664ca0c570061a5975b0045118f1a360969f42ab1fd7a9b3798f04d5c440"
+    "file": "rfoundry-dm32-satellite-experimental-2026.12.08-4625075d.bin",
+    "size": 848136,
+    "sha256": "22dd28c3b5929a04d1e218f1502973129301758de2273a09c0881e2a0229b3a3"
   },
   "ranges": [
     {
       "addr": "0x0300C000",
-      "size": 847708
+      "size": 848136
     }
   ],
   "sectors": [
