@@ -3277,7 +3277,7 @@ msgstr "热点"
 #: core/ui/ui_menus.c
 msgctxt "TITLE_BATTERY"
 msgid "Battery"
-msgstr ""
+msgstr "电池"
 
 #: core/ui/ui_menus.c
 msgctxt "TITLE_ABOUT"
@@ -3322,7 +3322,7 @@ msgstr "中继台（ERDM 式）"
 #: core/ui/ui_menus.c
 msgctxt "TITLE_SUPPLY"
 msgid "Supply"
-msgstr ""
+msgstr "供电"
 
 #: core/ui/ui_menus.c
 msgctxt "POS_BODY_NO_GPS_OR_OFF"
@@ -4517,7 +4517,7 @@ msgstr "晚间（红色）"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_BLACK_ORANGE"
 msgid "Black/orange"
-msgstr ""
+msgstr "黑橙"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_DEFAULT"
@@ -4802,12 +4802,12 @@ msgstr "数字接收音量"
 #: core/ui/ui_menus.c
 msgctxt "SET_DIGITAL_BASS"
 msgid "Digital RX bass"
-msgstr ""
+msgstr "数字接收低音"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_DIGITAL_TREBLE"
 msgid "Digital RX treble"
-msgstr ""
+msgstr "数字接收高音"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SCAN_AMBER"
@@ -4822,12 +4822,12 @@ msgstr "两者"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BATTERY_ICON"
 msgid "Icon"
-msgstr ""
+msgstr "图标"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BATTERY_PERCENT"
 msgid "Percentage"
-msgstr ""
+msgstr "百分比"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_LED_FLASH"
@@ -4912,7 +4912,7 @@ msgstr "UTC 偏移"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_BATTERY"
 msgid "Battery"
-msgstr ""
+msgstr "电池"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_STATUS_LEDS"
@@ -4957,17 +4957,17 @@ msgstr "语言"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_DSTAR_TONE_NORMAL"
 msgid "Normal"
-msgstr ""
+msgstr "标准"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_DSTAR_TONE_LOW_CUT"
 msgid "Low cut"
-msgstr ""
+msgstr "低切"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_DSTAR_TONE_BRIGHT"
 msgid "Bright"
-msgstr ""
+msgstr "明亮"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_REPLY_WINDOW"
@@ -5057,12 +5057,12 @@ msgstr "VOX 延时"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DSTAR_TX_TONE"
 msgid "D-STAR TX tone"
-msgstr ""
+msgstr "D-STAR 发射音"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_CHANNEL_KEY"
 msgid "This channel's key"
-msgstr ""
+msgstr "本信道密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
@@ -5122,7 +5122,7 @@ msgstr "在 DMR 通话中发送"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SEND_IN_YSF_CALLS"
 msgid "Send in YSF calls"
-msgstr ""
+msgstr "YSF 呼叫中发送"
 
 #: core/ui/ui_menus.c
 msgctxt "SAVE_GPS_POSITION"
@@ -5342,7 +5342,7 @@ msgstr "高级"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VFO_KEY"
 msgid "The VFO's key"
-msgstr ""
+msgstr "VFO 密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "HINT_0_9_OPEN_BACK"
@@ -5352,42 +5352,42 @@ msgstr "0-9 打开  返回"
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_VFO_AES"
 msgid "The VFO uses its own: NXDN AES"
-msgstr ""
+msgstr "VFO 使用自己的：NXDN AES"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_CHANNEL_AES"
 msgid "This channel uses its own: NXDN AES"
-msgstr ""
+msgstr "本信道使用自己的：NXDN AES"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_VFO_P25"
 msgid "The VFO uses its own: P25 key"
-msgstr ""
+msgstr "VFO 使用自己的：P25 密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_CHANNEL_P25"
 msgid "This channel uses its own: P25 key"
-msgstr ""
+msgstr "本信道使用自己的：P25 密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_DMR_ONLY"
 msgid "Only DMR channels use it"
-msgstr ""
+msgstr "仅 DMR 信道使用"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_VFO"
 msgid "The VFO uses its own: "
-msgstr ""
+msgstr "VFO 使用自己的："
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_CHANNEL"
 msgid "This channel uses its own: "
-msgstr ""
+msgstr "本信道使用自己的："
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_KEY_NO_MODE"
 msgid "No key in this mode"
-msgstr ""
+msgstr "此模式无密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_PERMIT_TONE_NOT_IN_BUILD"
@@ -5412,7 +5412,7 @@ msgstr "颜色仅用于彩屏"
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_BLACK_ORANGE_PALETTE"
 msgid "Black/orange sets these colors"
-msgstr ""
+msgstr "黑橙由这套配色决定"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NIGHT_RED_ONLY"
@@ -5472,12 +5472,12 @@ msgstr "DMR 定位：本版本无"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_PRIVACY_VFO"
 msgid "VFO's"
-msgstr ""
+msgstr "VFO 的"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_PRIVACY_CHANNEL"
 msgid "Channel's"
-msgstr ""
+msgstr "信道的"
 
 #: core/ui/ui_menus.c
 msgctxt "GPS_POSITION_SAVED"
