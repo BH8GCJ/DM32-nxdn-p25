@@ -5377,12 +5377,12 @@ msgstr "仅 DMR 信道使用"
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_VFO"
 msgid "The VFO uses its own: "
-msgstr "VFO 使用自己的："
+msgstr "VFO 使用自己的： "
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_PRIVACY_CHANNEL"
 msgid "This channel uses its own: "
-msgstr "本信道使用自己的："
+msgstr "本信道使用自己的： "
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_KEY_NO_MODE"
