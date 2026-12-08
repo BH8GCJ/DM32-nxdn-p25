@@ -144,7 +144,7 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.c	2026-12-08 09:28:20.836666699 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-08 11:00:09.038629698 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -427,7 +427,7 @@ new file mode 100644
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.h	2026-12-08 09:28:20.836752279 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-08 11:00:09.038666711 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -1317,7 +1317,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 -		str_copy(it->value, sizeof it->value, tr((aprs_message_flags & APRS_MSG_POSITION) ?
 -			TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
 +		return;
-+	}
+ 	}
 +	k--;
 +	if (k < compose_switches()) {
 +		if (compose_aprs() && k == 0u) {
@@ -1333,7 +1333,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +			str_copy(it->value, sizeof it->value, tr(msg_to_group ? TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
 +		}
 +		return;
- 	}
++	}
 +	// The kept text stands as a row of its own, so picking it is what sends it
 +	str_copy(it->label, sizeof it->label, message_draft);
 +	it->flags |= UI_ITEM_PREVIEW;
@@ -1421,7 +1421,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 -		aprs_message_flags ^= i == CANNED_N + 1u ? APRS_MSG_ACK : APRS_MSG_POSITION;
 +#endif
 +		return;
- 	}
++	}
 +	k--;
 +	if (k < compose_switches()) {
 +		if (compose_aprs())
@@ -1429,7 +1429,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +		else
 +			msg_to_group = !msg_to_group;
 +		return;
-+	}
+ 	}
 +	send_text(message_draft, compose_aprs());
  }
  
@@ -1799,25 +1799,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
  	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
  	     v_led_blink, n_led_blink),
-@@ -9833,17 +10053,6 @@
- 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version release build date", SA_FIRMWARE),
- };
- static const set_item_t s_advanced[] = {
--#if CONFIG_RTC
--	// The status strip's clock: the RTC keeps the time while the radio is off
--	TOGGLE(TRN(SET_LABEL_CLOCK, "Clock"), "time status bar strip", UI_SET_CLOCK),
--	TOGGLE(TRN(SET_LABEL_CLOCK_24H, "24-hour clock"), "time format am pm", UI_SET_CLOCK_24H),
--	NUMBER(TRN(SET_LABEL_CLOCK_HOUR, "Clock hour"), "time set rtc", UI_SET_CLOCK_HOUR, 0, 23, 1, NULL),
--	NUMBER(TRN(SET_LABEL_CLOCK_MINUTE, "Clock minute"), "time set rtc", UI_SET_CLOCK_MIN, 0, 59, 1, NULL),
--	// The satellite gives UTC and the owner lives somewhere: this is what the clock is set ahead by when a fix
--	// carries a time, and what the manual setting above is expressed in
--	NUMBER(TRN(SET_LABEL_TZ, "UTC offset"), "time zone gps", UI_SET_TZ, -12, 14, 1, NULL),
--#endif
--	TOGGLE(TRN(SET_LABEL_BATT_PCT_ICON, "Battery % in the icon"), "percentage gauge power", UI_SET_BATT_PCT_ICON),
- 	ACTION(TRN(TITLE_ABOUT, "About"), "firmware version license authors", SA_FIRMWARE),
- 	ACTION(TRN(TITLE_CODEPLUG, "Codeplug"), NULL, SA_CODEPLUG),
- #if CONFIG_DIAG
-@@ -9859,6 +10068,10 @@
+@@ -9848,6 +10068,10 @@
  #if CONFIG_CRASH_SCREEN
  	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
  #endif
@@ -1828,7 +1810,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_RX_EXT
  	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
  #endif
-@@ -10436,6 +10649,9 @@
+@@ -10425,6 +10649,9 @@
  #endif
  		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
  		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
@@ -1838,7 +1820,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
  #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
  		case SA_DSTAR_MESSAGE:
-@@ -11272,6 +11488,9 @@
+@@ -11261,6 +11488,9 @@
  	[SCR_NEARBY_REPEATERS] = &nearby_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -1848,7 +1830,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_POSITION
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
-@@ -11298,6 +11517,7 @@
+@@ -11287,6 +11517,7 @@
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -2056,7 +2038,7 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasDbTest.c	2026-12-08 09:28:20.844981637 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-08 11:00:09.043500710 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2427,7 +2409,7 @@ new file mode 100644
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasTest.c	2026-12-08 09:28:20.845053445 +0800
++++ b/tests/host/aliasTest.c	2026-12-08 11:00:09.043561004 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2697,7 +2679,7 @@ diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/sim/kvwalk.h	2026-12-08 09:28:20.849261749 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-08 11:00:09.045427806 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2848,7 +2830,6 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	char err[300], buf[200];
 diff --git a/tests/host/uiSim b/tests/host/uiSim
 new file mode 100644
-二进制文件 /dev/null 和 build/current/tests/host/uiSim 不同
 diff --git a/tools/__pycache__/gen_webctl_assets.cpython-314.pyc b/tools/__pycache__/gen_webctl_assets.cpython-314.pyc
 new file mode 100644
 二进制文件 /dev/null 和 build/current/tools/__pycache__/gen_webctl_assets.cpython-314.pyc 不同
@@ -2869,16 +2850,13 @@ new file mode 100644
 二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/codecmap.cpython-314.pyc 不同
 diff --git a/tools/rfoundry/rfoundry/__pycache__/debuglink.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/debuglink.cpython-314.pyc
 new file mode 100644
-二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/debuglink.cpython-314.pyc 不同
 diff --git a/tools/rfoundry/rfoundry/__pycache__/manifest.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/manifest.cpython-314.pyc
 new file mode 100644
-二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/manifest.cpython-314.pyc 不同
 diff --git a/tools/rfoundry/rfoundry/__pycache__/names.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/names.cpython-314.pyc
 new file mode 100644
 二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/names.cpython-314.pyc 不同
 diff --git a/tools/rfoundry/rfoundry/__pycache__/serialflash.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/serialflash.cpython-314.pyc
 new file mode 100644
-二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/serialflash.cpython-314.pyc 不同
 diff --git a/tools/rfoundry/rfoundry/__pycache__/stockfw.cpython-314.pyc b/tools/rfoundry/rfoundry/__pycache__/stockfw.cpython-314.pyc
 new file mode 100644
 二进制文件 /dev/null 和 build/current/tools/rfoundry/rfoundry/__pycache__/stockfw.cpython-314.pyc 不同

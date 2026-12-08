@@ -489,27 +489,6 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
  #if CONFIG_ZONE_EDIT
  	ui_svc_zone_poll();
  #endif
-diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
---- a/core/ui/ui_menus.c
-+++ b/core/ui/ui_menus.c
-@@ -9825,6 +9825,17 @@
- 		v_style, n_style),
- 	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
- #endif
-+#if CONFIG_RTC
-+	// The status strip's clock: the RTC keeps the time while the radio is off
-+	TOGGLE(TRN(SET_LABEL_CLOCK, "Clock"), "time status bar strip", UI_SET_CLOCK),
-+	TOGGLE(TRN(SET_LABEL_CLOCK_24H, "24-hour clock"), "time format am pm", UI_SET_CLOCK_24H),
-+	NUMBER(TRN(SET_LABEL_CLOCK_HOUR, "Clock hour"), "time set rtc", UI_SET_CLOCK_HOUR, 0, 23, 1, NULL),
-+	NUMBER(TRN(SET_LABEL_CLOCK_MINUTE, "Clock minute"), "time set rtc", UI_SET_CLOCK_MIN, 0, 59, 1, NULL),
-+	// The satellite gives UTC and the owner lives somewhere: this is what the clock is set ahead by when a fix
-+	// carries a time, and what the manual setting above is expressed in
-+	NUMBER(TRN(SET_LABEL_TZ, "UTC offset"), "time zone gps", UI_SET_TZ, -12, 14, 1, NULL),
-+#endif
-+	TOGGLE(TRN(SET_LABEL_BATT_PCT_ICON, "Battery % in the icon"), "percentage gauge power", UI_SET_BATT_PCT_ICON),
- 	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
- 	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
- 	     v_led_blink, n_led_blink),
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
