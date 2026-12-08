@@ -169,7 +169,7 @@ diff --git a/core/config.h b/core/config.h
 +// A Chinese build: the glyph table, the text entry that composes characters, and the 16 px line. Guard these by this,
 +// not by one of the two switches, so neither language needs its own copy of the machinery
 +#define CONFIG_LANG_CJK			(CONFIG_LANG_ZH || CONFIG_LANG_ZH_TW)
-+#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_CJK)
++#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_ZH || CONFIG_LANG_ZH_TW)
  // The language the radio starts in until the user picks one (CONFIG_LANG_DEFAULT_<CODE>, needs its CONFIG_LANG_<CODE>):
  // all 0 = English
  #ifndef CONFIG_LANG_DEFAULT_ES
