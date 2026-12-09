@@ -4529,6 +4529,11 @@ msgctxt "SET_VALUE_THEME_BLACK_ORANGE"
 msgid "Black/orange"
 msgstr "黑橙"
 
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_PLASMA"
+msgid "Amber plasma"
+msgstr "单色橙"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
@@ -4563,6 +4568,81 @@ msgstr "浅蓝"
 msgctxt "SET_VALUE_ACCENT_PURPLE"
 msgid "Purple"
 msgstr "紫"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_WHITE"
+msgid "White"
+msgstr "白"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_SILVER"
+msgid "Silver"
+msgstr "银"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_GRAY"
+msgid "Gray"
+msgstr "灰"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_CREAM"
+msgid "Cream"
+msgstr "米色"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_GOLD"
+msgid "Gold"
+msgstr "金黄"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_AMBER"
+msgid "Amber"
+msgstr "橙黄"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_ORANGE"
+msgid "Orange"
+msgstr "橙"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_RED"
+msgid "Red"
+msgstr "红"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_PINK"
+msgid "Pink"
+msgstr "粉"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_PURPLE"
+msgid "Purple"
+msgstr "紫"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_BLUE"
+msgid "Blue"
+msgstr "蓝"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_SKY"
+msgid "Sky blue"
+msgstr "天蓝"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_CYAN"
+msgid "Cyan"
+msgstr "青"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_GREEN"
+msgid "Green"
+msgstr "绿"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_LIME"
+msgid "Lime"
+msgstr "黄绿"
 
 #: core/ui/ui_menus.c
 msgctxt "VALUE_3_MIN"

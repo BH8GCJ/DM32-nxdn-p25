@@ -243,8 +243,8 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
  //
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.c	2026-12-09 01:27:08.382047443 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-09 23:14:31.701338878 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -526,8 +526,8 @@ new file mode 100644
 +#endif
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.h	2026-12-09 01:27:08.382123383 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-09 23:14:31.701419454 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -875,7 +875,7 @@ diff --git a/core/settings/settings.c b/core/settings/settings.c
 diff --git a/core/settings/settings.h b/core/settings/settings.h
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -277,15 +277,15 @@
+@@ -277,22 +277,24 @@
  	uint8_t dstar_tx_eq;	// DSTAR_TX_EQ_*; was zero-filled reserved_fm_mdc (Normal)
  	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
  	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
@@ -895,7 +895,34 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
  // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field
  // allows 16 pages (3776 bytes)
  #define SETTINGS_HOME_NO_ZONE		0x01u
-@@ -479,6 +479,7 @@
+ #define SETTINGS_HOME_COMPACT_DUAL	0x02u
+ #define SETTINGS_HOME_NO_SCAN_NUMBER	0x04u
+ #define SETTINGS_HOME_ORANGE_THEME	0x08u	// fifth theme; the original theme byte also holds crash-contact bits
++#define SETTINGS_HOME_PLASMA_THEME	0x10u	// sixth theme: one amber phosphor, as an amber panel signs its own labels
+ #define SETTINGS_THEME_BLACK_ORANGE	4u
++#define SETTINGS_THEME_PLASMA		5u
+ #define SETTINGS_PAGE_BYTES	236u
+ #define SETTINGS_PAGES_MAX	16u
+ #define SETTINGS_PAGES		((sizeof(settings_t) + SETTINGS_PAGE_BYTES - 1u) / SETTINGS_PAGE_BYTES)
+@@ -377,12 +379,15 @@
+ #define SETTINGS_HOME_LABEL_FIRST	0x80u
+ static inline uint8_t settings_theme(const settings_t *s)
+ {
++	if (s->home_flags & SETTINGS_HOME_PLASMA_THEME)
++		return SETTINGS_THEME_PLASMA;
+ 	return s->home_flags & SETTINGS_HOME_ORANGE_THEME ? SETTINGS_THEME_BLACK_ORANGE : s->theme & SETTINGS_SMALL_MASK;
+ }
+ static inline void settings_set_theme(settings_t *s, uint8_t theme)
+ {
+-	s->home_flags = (uint8_t)((s->home_flags & ~SETTINGS_HOME_ORANGE_THEME) |
+-		(theme == SETTINGS_THEME_BLACK_ORANGE ? SETTINGS_HOME_ORANGE_THEME : 0));
++	s->home_flags = (uint8_t)((s->home_flags & ~(SETTINGS_HOME_ORANGE_THEME | SETTINGS_HOME_PLASMA_THEME)) |
++		(theme == SETTINGS_THEME_BLACK_ORANGE ? SETTINGS_HOME_ORANGE_THEME : 0) |
++		(theme == SETTINGS_THEME_PLASMA ? SETTINGS_HOME_PLASMA_THEME : 0));
+ 	// Older firmware sees Dark for the new theme. The crash contact's upper bits stay intact.
+ 	s->theme = (uint8_t)((s->theme & ~SETTINGS_SMALL_MASK) | (theme <= SETTINGS_SMALL_MASK ? theme : 0));
+ }
+@@ -479,6 +484,7 @@
  #define SETTINGS_CLOCK_24H_SET	0x04u	// the owner chose the format: the default below no longer applies
  #define SETTINGS_CLOCK_BATT_SHIFT	4		// bits 4-5: BATT_STYLE_*, the strip's battery (Settings > Display)
  #define SETTINGS_CLOCK_BATT_BITS	0x30u
@@ -1123,6 +1150,15 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
  #if CONFIG_SCAN
  					  UI_SET_SCAN_CHANNEL_NUMBER,
  #endif
+@@ -2745,7 +2745,7 @@
+ #if CONFIG_SCAN
+ 	case UI_SET_SCAN_CHANNEL_NUMBER: ui_st.home_no_scan_number = v == 0; break;
+ #endif
+-	case UI_SET_HOME_TEXT_COLOR: ui_st.home_text_color = v >= 0 && v < UI_ACCENT_COUNT ? (uint8_t)v : 0; break;
++	case UI_SET_HOME_TEXT_COLOR: ui_st.home_text_color = v >= 0 && v < UI_TEXT_COUNT ? (uint8_t)v : 0; break;
+ 	case UI_SET_HOME_COMPACT_DUAL: ui_st.home_compact_dual = v != 0; break;
+ 	case UI_SET_CLOCK: ui_st.clock_on = v != 0; break;
+ 	case UI_SET_CLOCK_24H: ui_st.clock_24h = v != 0; break;
 @@ -2754,6 +2754,7 @@
  		break;
  	case UI_SET_BATT_STYLE: ui_st.batt_style = v == BATT_STYLE_ICON ? BATT_STYLE_ICON
@@ -1997,7 +2033,41 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  typedef struct {
  	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
-@@ -9561,7 +9823,7 @@
+@@ -9303,7 +9565,7 @@
+ 	TRN(SET_VALUE_STYLE_CENTERED, "Centered Home"), TRX(SET_VALUE_STYLE_FACTORY, "Factory Classic") };
+ #endif
+ static const int16_t v_theme[] = { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT,
+-	UI_THEME_BLACK_ORANGE };
++	UI_THEME_BLACK_ORANGE, UI_THEME_PLASMA };
+ static const tr_id_t n_theme[] = {
+ #if CONFIG_UI_KAWAII
+ 	TRN(SET_VALUE_ACCENT_PINK, "Pink"),
+@@ -9312,13 +9574,23 @@
+ #endif
+ 	TRN(SET_VALUE_THEME_LIGHT, "Light"),
+ 	TRN(SET_VALUE_THEME_HIGH_CONTRAST, "High contrast"), TRN(SET_VALUE_THEME_NIGHT, "Night (red)"),
+-	TRN(SET_VALUE_THEME_BLACK_ORANGE, "Black/orange") };
++	TRN(SET_VALUE_THEME_BLACK_ORANGE, "Black/orange"), TRN(SET_VALUE_THEME_PLASMA, "Amber plasma") };
+ static const int16_t v_accent[] = { UI_ACCENT_DEFAULT, UI_ACCENT_RED, UI_ACCENT_ORANGE, UI_ACCENT_YELLOW, UI_ACCENT_TEAL,
+ 				     UI_ACCENT_BLUE, UI_ACCENT_PURPLE, UI_ACCENT_PINK };
+ static const tr_id_t n_accent[] = { TRN(VALUE_DEFAULT, "Default"), TRN(SET_VALUE_ACCENT_RED, "Red"),
+ 	TRN(SET_VALUE_ACCENT_ORANGE, "Orange"), TRN(SET_VALUE_ACCENT_YELLOW, "Yellow"),
+ 	TRN(SET_VALUE_ACCENT_TEAL, "Teal"), TRN(SET_VALUE_ACCENT_LIGHT_BLUE, "Light blue"),
+ 	TRN(SET_VALUE_ACCENT_PURPLE, "Purple"), TRN(SET_VALUE_ACCENT_PINK, "Pink") };
++// Home's text color: the panel's palette (UI_TEXT_*), sixteen names
++static const int16_t v_text_color[] = { UI_TEXT_THEME, UI_TEXT_WHITE, UI_TEXT_SILVER, UI_TEXT_GRAY, UI_TEXT_CREAM,
++	UI_TEXT_GOLD, UI_TEXT_AMBER, UI_TEXT_ORANGE, UI_TEXT_RED, UI_TEXT_PINK, UI_TEXT_PURPLE, UI_TEXT_BLUE,
++	UI_TEXT_SKY, UI_TEXT_CYAN, UI_TEXT_GREEN, UI_TEXT_LIME };
++static const tr_id_t n_text_color[] = { TRN(VALUE_DEFAULT, "Default"), TRN(SET_VALUE_TEXT_WHITE, "White"),
++	TRN(SET_VALUE_TEXT_SILVER, "Silver"), TRN(SET_VALUE_TEXT_GRAY, "Gray"), TRN(SET_VALUE_TEXT_CREAM, "Cream"),
++	TRN(SET_VALUE_TEXT_GOLD, "Gold"), TRN(SET_VALUE_TEXT_AMBER, "Amber"), TRN(SET_VALUE_TEXT_ORANGE, "Orange"),
++	TRN(SET_VALUE_TEXT_RED, "Red"), TRN(SET_VALUE_TEXT_PINK, "Pink"), TRN(SET_VALUE_TEXT_PURPLE, "Purple"),
++	TRN(SET_VALUE_TEXT_BLUE, "Blue"), TRN(SET_VALUE_TEXT_SKY, "Sky blue"), TRN(SET_VALUE_TEXT_CYAN, "Cyan"),
++	TRN(SET_VALUE_TEXT_GREEN, "Green"), TRN(SET_VALUE_TEXT_LIME, "Lime") };
+ #endif
+ static const int16_t v_tot[] = { 0, 30, 60, 120, 180, 300, 600 };
+ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
+@@ -9561,7 +9833,7 @@
  #if CONFIG_VIBRATE
  	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
  #endif
@@ -2006,7 +2076,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_MDC1200
  	LIST(TRN(SET_LABEL_ROGER_BEEP, "FM roger beep"), "transmit end tone MDC Motorola",
  	     UI_SET_ROGER_BEEP, v_fm_roger, n_fm_roger),
-@@ -9580,11 +9842,6 @@
+@@ -9580,11 +9852,6 @@
  	NUMBER(TRN(SET_DIGITAL_TREBLE, "Digital RX treble"), "speaker high frequencies", UI_SET_DIGITAL_TREBLE, -12, 12, 3, " dB"),
  #endif
  };
@@ -2018,7 +2088,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const int16_t v_led_mode[] = { RADIO_LED_NORMAL,
  #if CONFIG_SCAN
  	RADIO_LED_SCAN_AMBER,
-@@ -9596,6 +9853,19 @@
+@@ -9596,6 +9863,19 @@
  #endif
  	TRN(VALUE_OFF, "Off") };
  
@@ -2038,7 +2108,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
  	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
-@@ -9616,6 +9886,20 @@
+@@ -9616,13 +9896,28 @@
  		v_style, n_style),
  	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
  #endif
@@ -2059,7 +2129,16 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
  	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
  	     v_led_blink, n_led_blink),
-@@ -9848,6 +10132,10 @@
+ 	NUMBER(TRN(SET_LABEL_LED_BRIGHTNESS, "LED brightness"), "light dim", UI_SET_RADIO_LED_BRIGHT, 10, 100, 10, "%"),
+ 	TOGGLE(TRN(SET_LABEL_HOME_ZONE, "Zone name on Home"), "display current zone name", UI_SET_HOME_ZONE),
+ #if CONFIG_UI_COLOR
+-	LIST(TRN(SET_LABEL_HOME_TEXT_COLOR, "Home text color"), "home foreground", UI_SET_HOME_TEXT_COLOR, v_accent, n_accent),
++	LIST(TRN(SET_LABEL_HOME_TEXT_COLOR, "Home text color"), "home foreground", UI_SET_HOME_TEXT_COLOR, v_text_color,
++	     n_text_color),
+ #endif
+ #if CONFIG_DUAL_WATCH
+ 	TOGGLE(TRN(SET_LABEL_HOME_COMPACT_DUAL, "Hide second watch pane"), "compact display dual watch", UI_SET_HOME_COMPACT_DUAL),
+@@ -9848,6 +10143,10 @@
  #if CONFIG_CRASH_SCREEN
  	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
  #endif
@@ -2070,7 +2149,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_RX_EXT
  	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
  #endif
-@@ -10425,6 +10713,9 @@
+@@ -10425,6 +10724,9 @@
  #endif
  		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
  		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
@@ -2080,7 +2159,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
  #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
  		case SA_DSTAR_MESSAGE:
-@@ -11261,6 +11552,9 @@
+@@ -11261,6 +11563,9 @@
  	[SCR_NEARBY_REPEATERS] = &nearby_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -2090,7 +2169,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_POSITION
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
-@@ -11287,6 +11581,7 @@
+@@ -11287,6 +11592,7 @@
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -2172,7 +2251,71 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	return gfx_text_has_wide(s);
  #else
  	(void)s;
-@@ -389,7 +390,7 @@
+@@ -193,6 +194,27 @@
+ 	[UI_ACCENT_PINK] = RGB565(255, 136, 200),
+ };
+ 
++// Home's text color (UI_TEXT_*), the panel's palette by name. All are light enough to read on the dark themes and are
++// darkened for the light ones the same way the accents are (ui_draw_home)
++static const color_t text_col[UI_TEXT_COUNT] = {
++	[UI_TEXT_THEME] = RGB565(0, 0, 0),	// unreachable: ui_draw_home keeps the theme's own for it
++	[UI_TEXT_WHITE] = RGB565(255, 255, 255),
++	[UI_TEXT_SILVER] = RGB565(200, 200, 208),
++	[UI_TEXT_GRAY] = RGB565(148, 148, 148),
++	[UI_TEXT_CREAM] = RGB565(255, 248, 200),
++	[UI_TEXT_GOLD] = RGB565(255, 214, 96),
++	[UI_TEXT_AMBER] = RGB565(255, 168, 0),
++	[UI_TEXT_ORANGE] = RGB565(255, 120, 40),
++	[UI_TEXT_RED] = RGB565(255, 80, 80),
++	[UI_TEXT_PINK] = RGB565(255, 136, 200),
++	[UI_TEXT_PURPLE] = RGB565(190, 150, 255),
++	[UI_TEXT_BLUE] = RGB565(104, 160, 255),
++	[UI_TEXT_SKY] = RGB565(96, 208, 255),
++	[UI_TEXT_CYAN] = RGB565(72, 230, 220),
++	[UI_TEXT_GREEN] = RGB565(80, 224, 120),
++	[UI_TEXT_LIME] = RGB565(180, 240, 80),
++};
++
+ // The highlight color over the theme's own (Settings > Display), one shade per color for both the filled status strip
+ // (reverse video: the color as background, text and icons black) and the focus highlight (black text), so the two
+ // match; also Home's channel number. All are light shades: black on each is at least 7.5:1 after RGB565 rounding.
+@@ -210,9 +232,11 @@
+ 		ui_col.strip_warn = ui_col.focus_fg = ui_col.bg;
+ 		return;
+ 	}
+-	if (ui_theme == UI_THEME_BLACK_ORANGE) {
++	if (ui_theme == UI_THEME_BLACK_ORANGE || ui_theme == UI_THEME_PLASMA) {
+ 		ui_col.chnum = ui_col.strip_warn = ui_col.fg;
+ 		ui_col.strip_bg = ui_col.bg;
++		if (ui_theme == UI_THEME_PLASMA)
++			ui_col.focus_fg = ui_col.bg;	// an amber focus bar carries black, like the reference panel's labels
+ 		return;
+ 	}
+ 	// Warnings on the filled strip (SCAN, MON, ROAM, unread, the lock, a low battery): dark amber where it reads, dark
+@@ -311,6 +335,22 @@
+ 		ui_col.hint_bg = ui_col.bg;
+ 		ui_col.pill_fg = ui_col.bg; // active pills and dual-watch tags have an orange fill
+ 	}
++	if (ui_theme == UI_THEME_PLASMA) {
++		// Plasma: one amber phosphor on a black tube, the way an amber panel signs its own labels. TX and RX differ in
++		// brightness rather than hue, and each still says which it is
++		ui_col.bg = RGB565(8, 6, 4);
++		ui_col.fg = RGB565(255, 176, 0);
++		ui_col.dim = RGB565(184, 116, 0);
++		ui_col.line = RGB565(120, 72, 0);
++		ui_col.tx = RGB565(255, 200, 96);
++		ui_col.rx = RGB565(224, 144, 0);
++		ui_col.warn = RGB565(255, 220, 128);
++		ui_col.idle = RGB565(96, 58, 0);
++		ui_col.focus = RGB565(255, 176, 0);
++		ui_col.hint_bg = RGB565(24, 16, 4);
++		ui_col.priv = RGB565(255, 208, 128);
++		ui_col.pill_fg = ui_col.bg;	// an active pill has an amber fill, so its text is the tube's black
++	}
+ #if CONFIG_UI_KAWAII
+ 	if (kawaii() && ui_theme != 2) {
+ 		ui_col.bg = ROSE_PAPER;
+@@ -389,7 +429,7 @@
  		L->tiny = &font_5x8; L->small = &font_5x8; L->medium = f6; L->large = f8;
  	}
  
@@ -2181,7 +2324,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	// A CJK character is 16 px tall (core/ui/cjk_font.h), so a line that may hold Chinese needs a 16 px font. Where the
  	// layout already draws its words in one (the 240 px class), only the smallest font, which text pages use, moves up to
  	// it - and only while the language in use is a wide one, so English and Spanish keep their layout in the same build.
-@@ -413,9 +414,10 @@
+@@ -413,9 +453,10 @@
  	// class its ink is 16 px high, so two rows still clear the channel glyphs below.
  	// Two pixels keep the ink of a 16 px CJK row off the status strip; Classic draws its own Home and
  	// already has that room, so there the row stays where the style puts it.
@@ -2194,7 +2337,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	L->channel_y = y;
  	y += L->large->h;
  #if CONFIG_UI_KAWAII && CONFIG_FONT_AA && CONFIG_FONT_XL
-@@ -555,17 +557,30 @@
+@@ -555,17 +596,30 @@
  // The reading as an S meter, the scale every operator's S report is on: S9 is -93 dBm, the IARU's reference for
  // VHF and UHF, a unit 6 dB below it (S1 -141), and above S9 the reading in 10 dB steps (S9+20). A radio with no
  // reading is S0, as many do. The bar beside it stays a relative strength: its scale predates the S reading.
@@ -2227,7 +2370,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  			sb_chr(&b, '+');
  			sb_u32(&b, (uint32_t)(over / 10 * 10), 1);
  		}
-@@ -2315,18 +2330,20 @@
+@@ -2315,18 +2369,20 @@
  		gfx_text(f, x, y, buf, ui_col.fg);
  }
  
@@ -2251,7 +2394,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
      if (factory_ui_enabled() && w >= 40 && h >= 6) {
          if (dbm == 0) lit = 0;
          for (int i = 0; i < seg; ++i) {
-@@ -3066,8 +3083,6 @@
+@@ -3066,8 +3122,6 @@
  		sb_str(&b, " CC");
  		sb_u32(&b, d->rx_cc, 1);
  	}
@@ -2260,7 +2403,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	if (d->call.encrypted)
  		sb_str(&b, " ENC");	// privacy marker (played only with the key, never after a PI header)
  	if (d->call.emergency)
-@@ -3109,7 +3124,7 @@
+@@ -3109,7 +3163,7 @@
  	}
  	if (y + L->small->h <= L->hint_y) {
  		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
@@ -2269,7 +2412,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  		int tw = gfx_text_width(L->small, sig);
  		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
  		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
-@@ -3458,7 +3473,7 @@
+@@ -3458,7 +3512,7 @@
  	if (t->extra[0] != '\0' && y + L->small->h <= L->hint_y)
  		y = call_line(L->small, y, t->extra, ui_col.fg);
  	if (y + L->small->h <= L->hint_y) {
@@ -2278,7 +2421,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  		int tw = gfx_text_width(L->small, sig);
  		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
  		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
-@@ -3535,10 +3550,11 @@
+@@ -3535,10 +3589,11 @@
  				break;
  		}
  #endif
@@ -2293,7 +2436,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  		if (!two)
  			break;
  #if CONFIG_M17
-@@ -3989,7 +4005,7 @@
+@@ -3989,7 +4044,7 @@
  	sb_str(&b, " 12.5k");
  	y = call_line(L->small, y, buf, ui_col.dim) + 2;
  	if (rx && y + L->small->h <= L->hint_y) {
@@ -2302,7 +2445,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  		int tw = gfx_text_width(L->small, sig);
  		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
  		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
-@@ -4452,10 +4468,11 @@
+@@ -4452,10 +4507,11 @@
      y = next;
      // Always reserve signal and power/air fields, not just after a decoded frame.
      int16_t dbm = receiving ? v->rssi_dbm : 0;
@@ -2317,7 +2460,22 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
      y += sm->h + 3;
      sb_init(&b, buf, sizeof buf); sb_str(&b, mode_word(v)); sb_str(&b, "  ");
      if (v->am || v->ch.rx_only) sb_str(&b, "RX only");
-@@ -5449,7 +5466,7 @@
+@@ -4619,12 +4675,12 @@
+ {
+ 	uint8_t a = s->home_text_color;
+ 	if (!CONFIG_UI_COLOR || gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT || ui_theme == UI_THEME_BLACK_ORANGE ||
+-	    a == UI_ACCENT_DEFAULT || a >= UI_ACCENT_COUNT) {
++	    a == UI_TEXT_THEME || a >= UI_TEXT_COUNT) {
+ 		draw_home(v, s);
+ 		return;
+ 	}
+ 	color_t fg = ui_col.fg, dim = ui_col.dim, chnum = ui_col.chnum;
+-	color_t c = acc[a];
++	color_t c = text_col[a];
+ 	// Light and Pink are light backgrounds. A darker tint keeps the chosen hue legible on both.
+ 	if (ui_theme == 1 || (kawaii() && ui_theme != 2))
+ 		c = RGB565((c >> 11) * 8u * 5u / 12u,
+@@ -5449,7 +5505,7 @@
  // word longer than the line, never shortening), returns where the next line starts
  static const char *wrap_line(const font_t *f, const char *t, int max_w, char *line, size_t cap)
  {
@@ -2326,7 +2484,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	// A character at a time: a CJK character may end a line as well as a space, and the width is measured on whole
  	// characters, so a line never holds half of one
  	int n = 0, cut = 0;
-@@ -5600,7 +5617,7 @@
+@@ -5600,7 +5656,7 @@
  // message), where the start is what matters
  static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len)
  {
@@ -2335,7 +2493,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	// Chinese has no spaces to break at, and a character is not one byte: a line with a wide character is cut by whole
  	// characters at the end; Latin text keeps the word cut below
  	gfx_text_fit_end(f, s, max_w, out, len);
-@@ -5630,7 +5647,7 @@
+@@ -5630,7 +5686,7 @@
  #ifdef GFX_FIT_TRACE
  	gfx_fit_trace(s, out);
  #endif
@@ -2355,6 +2513,16 @@ diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
  	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
  	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
  	bool entry;			// VFO frequency entry in progress
+@@ -226,7 +227,8 @@
+ } ui_colors_t;
+ extern ui_colors_t ui_col;
+ // Color theme on color displays (Settings > Display): 0 dark, 1 light, 2 high contrast. After ui_layout_init
+-enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_BLACK_ORANGE, UI_THEME_COUNT };
++enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_BLACK_ORANGE,
++       UI_THEME_PLASMA, UI_THEME_COUNT };
+ void ui_theme_set(uint8_t theme);
+ uint8_t ui_theme_get(void);
+ #if CONFIG_UI_KAWAII
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
@@ -2378,9 +2546,31 @@ diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
  	UI_SET_DIGITAL_RX_TRIM,	// decoded digital voice level (Settings > Sound), in dB
  	UI_SET_DMR_REPLAY,	// session-only recording opt-in
  	UI_SET_SCAN_DELAY_MS,	// Tools > Zone scan speed: wait after a received call
+@@ -535,6 +539,12 @@
+ 	UI_ACCENT_DEFAULT, UI_ACCENT_RED, UI_ACCENT_ORANGE, UI_ACCENT_YELLOW, UI_ACCENT_TEAL, UI_ACCENT_BLUE,
+ 	UI_ACCENT_PURPLE, UI_ACCENT_PINK, UI_ACCENT_COUNT
+ };
++// Home's text color (Settings > Display; settings_t.home_text_color): UI_TEXT_THEME keeps the theme's own, then the
++// panel's palette as named colors. It tints Home's words, not its TX and RX pills, which keep the theme's meaning
++// colors; a hue theme keeps its own (ui_draw_home)
++enum { UI_TEXT_THEME, UI_TEXT_WHITE, UI_TEXT_SILVER, UI_TEXT_GRAY, UI_TEXT_CREAM, UI_TEXT_GOLD, UI_TEXT_AMBER,
++       UI_TEXT_ORANGE, UI_TEXT_RED, UI_TEXT_PINK, UI_TEXT_PURPLE, UI_TEXT_BLUE, UI_TEXT_SKY, UI_TEXT_CYAN,
++       UI_TEXT_GREEN, UI_TEXT_LIME, UI_TEXT_COUNT };
+ int32_t ui_svc_setting_get(uint8_t id);
+ bool ui_svc_setting_set(uint8_t id, int32_t value);
+ // The RAM table behind the stub (defaults until set): for the settings no package stores
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
+@@ -339,7 +339,7 @@
+ #endif
+ 	case UI_SET_HOME_TEXT_COLOR:
+ 		settings_read(&st);
+-		return st.home_text_color < UI_ACCENT_COUNT ? st.home_text_color : UI_ACCENT_DEFAULT;
++		return st.home_text_color < UI_TEXT_COUNT ? st.home_text_color : UI_TEXT_THEME;
+ 	case UI_SET_CLOCK:
+ 		settings_read(&st);
+ 		return (st.clock_flags & SETTINGS_CLOCK_ON) != 0;
 @@ -351,6 +351,9 @@
  		int16_t style = (int16_t)((st.clock_flags & SETTINGS_CLOCK_BATT_BITS) >> SETTINGS_CLOCK_BATT_SHIFT);
  		return style <= BATT_STYLE_PERCENT ? style : BATT_STYLE_BOTH;	// an older record: 0, both
@@ -2391,6 +2581,15 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
  	case UI_SET_TZ:
  		settings_read(&st);
  		return (int16_t)st.utc_offset;
+@@ -647,7 +650,7 @@
+ #endif
+ 	case UI_SET_HOME_TEXT_COLOR:
+ 		st = settings_begin();
+-		st->home_text_color = (uint8_t)clamp16(value, 0, UI_ACCENT_COUNT - 1);
++		st->home_text_color = (uint8_t)clamp16(value, 0, UI_TEXT_COUNT - 1);
+ 		settings_end(hal_millis());
+ 		return true;
+ 	case UI_SET_CLOCK:
 @@ -678,6 +681,12 @@
  		settings_end(hal_millis());
  		return true;
@@ -2404,10 +2603,19 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
  	case UI_SET_TZ:
  		st = settings_begin();
  		st->utc_offset = (int8_t)(value < -12 ? -12 : (value > 14 ? 14 : value));
+@@ -711,7 +720,7 @@
+ 	case UI_SET_AUTO_OFF_MIN:
+ 		st = settings_begin();
+ 		if (id == UI_SET_THEME) {
+-			settings_set_theme(st, (uint8_t)clamp16(value, 0, SETTINGS_THEME_BLACK_ORANGE));
++			settings_set_theme(st, (uint8_t)clamp16(value, 0, SETTINGS_THEME_PLASMA));
+ 		} else if (id == UI_SET_ACCENT) {
+ 			st->accent = (uint8_t)((st->accent & ~SETTINGS_ACCENT_COLOR) |
+ 					       clamp16(value, 0, SETTINGS_ACCENT_COLOR));
 diff --git a/core/ui/zhuyin.c b/core/ui/zhuyin.c
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/ui/zhuyin.c	2026-12-09 01:27:08.389691162 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/core/ui/zhuyin.c	2026-12-09 23:14:31.710720097 +0800
 @@ -0,0 +1,39 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2450,8 +2658,8 @@ new file mode 100644
 +#endif	// CONFIG_LANG_ZH_TW
 diff --git a/core/ui/zhuyin_data.c b/core/ui/zhuyin_data.c
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/ui/zhuyin_data.c	2026-12-09 01:27:08.389759548 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/core/ui/zhuyin_data.c	2026-12-09 23:14:31.710784640 +0800
 @@ -0,0 +1,1011 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -3466,8 +3674,8 @@ new file mode 100644
 +#endif	// CONFIG_LANG_ZH_TW
 diff --git a/core/ui/zhuyin_data.h b/core/ui/zhuyin_data.h
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/ui/zhuyin_data.h	2026-12-09 01:27:08.390160671 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/core/ui/zhuyin_data.h	2026-12-09 23:14:31.711220378 +0800
 @@ -0,0 +1,25 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -3523,14 +3731,16 @@ diff --git a/docs/spec/hardware-dm32.md b/docs/spec/hardware-dm32.md
 diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
 --- a/docs/spec/settings-store.md
 +++ b/docs/spec/settings-store.md
-@@ -175,6 +175,7 @@
+@@ -175,7 +175,9 @@
  | scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, off) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
  | VFO DMR privacy | Page 1 appends the Basic/Enhanced type for each VFO. Older saves use the legacy selection. |
  | D-STAR TX tone | Page 1 reuses `reserved_fm_mdc` as `dstar_tx_eq`: 0 Normal, 1 Low cut, 2 Bright. Zero in older records and unknown values use Normal. The field stays present without D-STAR; its size and every following offset are unchanged. |
 +| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone, bit 6 `SETTINGS_CLOCK_SIG_DBM` the reading beside the meter in dBm rather than on the S meter's scale) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
  | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
++| Amber plasma theme | `home_flags` bit 4 selects theme 5, the same way bit 3 selects theme 4: the original theme byte keeps Dark, so an older record still reads a valid theme. |
  | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
  | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
+ | talk permit style | The appended `rs_permit_style` byte lets the owner pick a chirp or three beeps across modes. Zero keeps each mode's original behavior. The existing flags still store talk-permit enable and FM roger beep. |
 diff --git a/docs/spec/ui.md b/docs/spec/ui.md
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
@@ -3547,7 +3757,19 @@ diff --git a/docs/spec/ui.md b/docs/spec/ui.md
    adds its receive frequency and the calls heard on the channel; the others show what their mode carries, as the
    DG-ID of a YSF call, the CAN of an M17 call and the text of a D-STAR call. Digital monitor keeps the strip
    instead, because it shows every call that passes and the access code it heard.
-@@ -481,7 +483,7 @@
+@@ -106,6 +108,11 @@
+ selected; the centered and Factory Classic layouts keep their geometry. Selecting another theme restores the
+ chosen visual style and colors. The Night theme remains red.
+ Emergency alerts keep the black background and orange text; the emergency label, caller and alarm remain present.
++The Amber plasma theme is the same idea one shade warmer: a near-black background with a single amber foreground, the
++way an industrial amber panel signs its own labels. Transmit and receive differ in brightness (the transmit shade is
++lighter) rather than in hue, and each pill keeps its own text. Its status strip stays black with amber labels, its
++focused rows are amber with black text, and the signal meter and channel number are amber. Home text color applies
++over it; Highlight color and Filled status bar do not, as on black/orange.
+ Centered Home uses the standard boot artwork and themes. On large color panels, it centers the zone, channel and
+ talk target where they fit, gives the status strip more height, and draws a thicker highlight divider. Its larger
+ battery and signal icons give way when unread or lock indicators need space. The Zone name on Home setting applies
+@@ -481,7 +488,7 @@
  idle, the bars and the battery (icon and percent) give way, so the title is centered across the whole row; the lock
  and the unread count stay. Home shows the battery, and the low battery banner warns on any screen. With Settings > Display > Clock on, a radio
  with a clock chip (`board.rtc`) draws the time where the battery icon was (the icon sits at the right edge, the
@@ -3556,7 +3778,16 @@ diff --git a/docs/spec/ui.md b/docs/spec/ui.md
  cell is taken in the order unread, lock, clock, bars, battery. The clock is read once a second, shown as `hh:mm`
  (`h:mm` and an `A` or `P` only from 200 px wide), and takes its time from the chip; `position_utc_clock()` turns a
  fresh GPS fix's UTC into the owner's zone (Settings > Display > UTC offset, -12..14 hours) as days since
-@@ -768,7 +770,16 @@
+@@ -747,7 +754,7 @@
+ - Freq trim (Advanced, the last row: Up from the top) is shown only on a radio whose board has `hal_radio_t.ref_trim`
+   (`UI_FEAT_REF_TRIM`). The row shows the trim in ppm and opens the Freq Trim page (`freq-trim`, section 2).
+ - Voice prompts are dimmed ("Voice prompts aren't built yet: no recorded speech").
+-- Theme switches the color palette (dark, light, high contrast, night red, black/orange). Highlight color (Default, Red, Orange, Yellow, Teal,
++- Theme switches the color palette (dark, light, high contrast, night red, black/orange, amber plasma). Highlight color (Default, Red, Orange, Yellow, Teal,
+   Light blue, Purple, Pink) and Filled status bar (Settings > Display, `settings_t.accent`) are for color displays
+   too. On a 1 bpp display the three rows are dimmed ("Colors are for color screens"); a build without
+   `CONFIG_UI_COLOR` (section 5) has no such rows. A color other than
+@@ -768,7 +775,16 @@
    between steps is refused with the range. Only key slot 1 is reachable from the menu.
  - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
  - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
@@ -3615,7 +3846,23 @@ diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-
 diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
 --- a/docs/user/17-settings.md
 +++ b/docs/user/17-settings.md
-@@ -75,7 +75,8 @@
+@@ -61,7 +61,7 @@
+ |---|---|---|---|---|
+ | Brightness | 10 to 100 %, steps of 10 | 100 % | Backlight brightness. Also in quick settings, tile 9 | Works |
+ | Backlight Dim/Off | 5s/20s, 10s/40s, 30s/2m, 1m/4m, 2m/8m, 10s/dim, 30s/dim, 1m/dim, 2m/dim, Never | 30s/2m | Without a key press, the backlight dims to a fifth after the first time and goes off after the second. The "dim" choices dim and never go off | Works |
+-| Theme | Dark, Light, High contrast, Night (red), Black/orange | Dark | The screen colors. Black/orange gives black backgrounds with orange text and numbers, including menus. It uses a plain status bar and its own highlight and Home colors; the previous choices return when another theme is selected. Not on radios with a monochrome screen | Works |
++| Theme | Dark, Light, High contrast, Night (red), Black/orange, Amber plasma | Dark | The screen colors. Black/orange gives black backgrounds with orange text and numbers, including menus. It uses a plain status bar and its own highlight and Home colors; the previous choices return when another theme is selected. Not on radios with a monochrome screen | Works |
+ | Highlight color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | The color of the selected row or tile and of the channel number on Home. Not on radios with a monochrome screen | Works |
+ | Filled status bar | On, Off | On | Fills the top status line with the highlight color (light gray with Default, white in the high-contrast theme) and draws its text black. Not on radios with a monochrome screen | Works |
+ | Visual style | Pink, RadioFoundry, Centered Home | Pink | Available on supported large color screens. Centered Home uses the existing themes and emphasizes the channel and talk target | Works |
+@@ -69,13 +69,14 @@
+ | Large channel name | On, Off | Off | On Pink Home, emphasizes a stored channel’s name and keeps the frequency visible | Works |
+ | Zone name on Home | On, Off | On | Shows the active zone when there is room. The VFO still shows its frequency information. | Works |
+ | Scan channel number | On, Off | On | Shows the number before the name on Home during a zone scan. Turn it off to give the name more space. | Scan builds |
+-| Home text color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | Changes the Home foreground without replacing transmit, receive or warning colors. The display adjusts the tint for the chosen background. | Color screens |
++| Home text color | Default, White, Silver, Gray, Cream, Gold, Amber, Orange, Red, Pink, Purple, Blue, Sky blue, Cyan, Green, Lime | Default | Changes the Home foreground without replacing transmit, receive or warning colors. The display adjusts the tint for the chosen background. | Color screens |
+ | Hide second watch pane | On, Off | Off | Home shows the selected channel and the DUAL or DW indicator. Both channels remain in the watch. | Dual watch builds |
+ | Clock | On, Off | Off | The status line shows the time from the radio's clock chip, in place of the battery icon. The signal bars give way to it. | Works where the radio has a clock chip |
  | 24-hour clock | On, Off | On | 24-hour time, or 12-hour with A or P on a screen wide enough for it | As Clock |
  | Clock hour, Clock minute | Clock hour 0 to 23, Clock minute 0 to 59 | 0:00 | Sets the clock by hand. A GPS fix sets it too, in the zone below. | As Clock |
  | UTC offset | -12 to 14 | 0 | The hours your local time is ahead of UTC. A GPS fix carries UTC, so this turns it into the time the clock keeps. | As Clock |
@@ -3703,8 +3950,8 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
  $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasDbTest.c	2026-12-09 01:27:08.391858145 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-09 23:14:31.713208532 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -4074,8 +4321,8 @@ new file mode 100644
 +}
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasTest.c	2026-12-09 01:27:08.391928009 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/tests/host/aliasTest.c	2026-12-09 23:14:31.713301721 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -4407,8 +4654,8 @@ diff --git a/tests/host/radioListenBandsTest.c b/tests/host/radioListenBandsTest
  	ptt(false);
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/sim/kvwalk.h	2026-12-09 01:27:08.395720411 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-09 23:14:31.718263211 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -4448,6 +4695,15 @@ new file mode 100644
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
+@@ -60,7 +60,7 @@
+ //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
+ //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
+ //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
+-//   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast)
++//   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night, black_orange, plasma)
+ //   splash              draw the boot screen (put it last: nothing redraws over it)
+ //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
+ //   shot:<name>         save the screen (sim_set_shot_dir)
 @@ -95,6 +95,8 @@
  #include "aprs/aprs_fmt.h"
  #endif
@@ -4560,7 +4816,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
  		board.hwopts = sim_hwopts;
  		board.hwopt_count = 2;
-@@ -4598,9 +4636,21 @@
+@@ -4598,9 +4636,30 @@
  		advance(100);
  		return true;
  	}
@@ -4577,6 +4833,15 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 +		advance(100);
 +		return true;
 +	}
++	if (strcmp(t, "textcolor") == 0 && arg != NULL) {	// "textcolor:3": Home's text color, UI_TEXT_* number
++		int16_t n = (int16_t)atoi(arg);
++
++		ui_svc_setting_set(UI_SET_HOME_TEXT_COLOR, n);
++		ui_apply_setting(UI_SET_HOME_TEXT_COLOR, n);
++		changed();
++		advance(100);
++		return true;
++	}
 +	if (strcmp(t, "sigstyle") == 0 && arg != NULL) {	// "sigstyle:dbm": dBm, else the S meter's scale
 +		int16_t style = strcmp(arg, "dbm") == 0 ? SIG_STYLE_DBM : SIG_STYLE_S;
 +
@@ -4585,9 +4850,28 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  		changed();
  		advance(100);
  		return true;
+@@ -4608,7 +4667,8 @@
+ 	return press(t, false, err, len);
+ }
+ 
+-const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "high_contrast", "night", "black_orange" };	// ui_theme_set's order
++const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "high_contrast", "night", "black_orange",
++	"plasma" };	// ui_theme_set's order
+ 
+ int sim_theme_find(const char *name)
+ {
 diff --git a/tests/host/sim/ui_sim.h b/tests/host/sim/ui_sim.h
 --- a/tests/host/sim/ui_sim.h
 +++ b/tests/host/sim/ui_sim.h
+@@ -51,7 +51,7 @@
+ bool sim_run(const char *script, char *err, size_t err_len);
+ // Color themes (Settings > Display), as ui_theme_set numbers them: "dark", "light", "high_contrast"; theme: in a
+ // script. sim_theme_find: the number, or -1
+-#define SIM_THEME_COUNT	5
++#define SIM_THEME_COUNT	6
+ extern const char *const sim_themes[SIM_THEME_COUNT];
+ int sim_theme_find(const char *name);
+ // A highlight color by its gallery name (red, light_blue, ...; color: in a script): UI_ACCENT_*, or -1
 @@ -93,6 +93,7 @@
  	uint32_t tx_count;		// transmissions started
  	uint32_t tx_id;			// the last transmission's target
@@ -4738,7 +5022,46 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #endif
  	};
  	char err[300], buf[200];
-@@ -2798,10 +2825,10 @@
+@@ -2692,6 +2719,38 @@
+ }
+ #endif
+ 
++#if CONFIG_UI_COLOR
++// The amber plasma theme: one phosphor on black, the palette the reference panel showed. Its focus bar is the amber
++// itself, so the text on it is the background; Home's text color overrides the words and leaves the pills alone
++static void plasma_checks(void)
++{
++	static const char *const sizes[] = { "160x120i5", "240x320i10x5" };
++	char err[256], issues[1][160];
++
++	for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
++		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
++		issues[0][0] = '\0';
++		if (!sim_run("theme:plasma rx:9991234,91,g,Q1AAA_Joe", err, sizeof err) ||
++		    ui_col.fg != RGB565(255, 176, 0) || ui_col.tx == ui_col.rx || ui_col.focus_fg != ui_col.bg ||
++		    sim_layout_issues(issues, 1)) {
++			printf("FAIL Amber plasma [%s]: %s %s\n", sizes[i], err, issues[0]); fails++;
++		}
++		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
++		issues[0][0] = '\0';
++		if (!sim_run("theme:plasma textcolor:14", err, sizeof err) || sim_layout_issues(issues, 1) ||
++		    ui_svc_setting_get(UI_SET_HOME_TEXT_COLOR) != 14) {
++			printf("FAIL Amber plasma text color [%s]: %s %s\n", sizes[i], err, issues[0]); fails++;
++		}
++		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
++		if (!sim_run("theme:dark textcolor:0", err, sizeof err) ||
++		    ui_svc_setting_get(UI_SET_HOME_TEXT_COLOR) != UI_TEXT_THEME) {
++			printf("FAIL Home text color back to the theme [%s]: %s\n", sizes[i], err); fails++;
++		}
++	}
++	printf("# Amber plasma theme and Home's text colors checked\n");
++}
++#endif
++
+ #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR
+ static void home_name_layout_checks(void)
+ {
+@@ -2798,10 +2857,10 @@
                  } else printf("# PASS Classic menu return %s %s %s\n", sizes[g], modes[m].mode, paths[nav]);
              }
              if (m == 0) {
@@ -4751,6 +5074,14 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
                      printf("FAIL Classic DMR monitor RX %s: %s\n", sizes[g], err); fails++;
                  } else printf("# PASS Classic DMR monitor RX %s\n", sizes[g]);
                  if (!sim_run("rxend quick 5 back expect:hearall=0", err, sizeof err)) { printf("FAIL Classic DMR monitor reset: %s\n", err); fails++; }
+@@ -3167,6 +3226,7 @@
+ #endif
+ #if CONFIG_UI_COLOR
+ 	black_orange_checks();
++	plasma_checks();
+ #endif
+ 	scan_and_dv_checks();
+ #if CONFIG_DSTAR
 diff --git a/tools/cjkfont.py b/tools/cjkfont.py
 --- a/tools/cjkfont.py
 +++ b/tools/cjkfont.py
@@ -4789,8 +5120,8 @@ diff --git a/tools/i18n.py b/tools/i18n.py
                  if not name.strip():
 diff --git a/tools/zhuyin_data.py b/tools/zhuyin_data.py
 new file mode 100644
---- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tools/zhuyin_data.py	2026-12-09 01:27:08.397284620 +0800
+--- /dev/null	2026-12-09 20:06:40.349294972 +0800
++++ b/tools/zhuyin_data.py	2026-12-09 23:14:31.720908437 +0800
 @@ -0,0 +1,92 @@
 +#!/usr/bin/env python3
 +# SPDX-License-Identifier: MIT

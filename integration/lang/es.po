@@ -4527,6 +4527,11 @@ msgctxt "SET_VALUE_THEME_BLACK_ORANGE"
 msgid "Black/orange"
 msgstr "Negro/naranja"
 
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_THEME_PLASMA"
+msgid "Amber plasma"
+msgstr ""
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"
@@ -4561,6 +4566,81 @@ msgstr "Celeste"
 msgctxt "SET_VALUE_ACCENT_PURPLE"
 msgid "Purple"
 msgstr "Morado"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_WHITE"
+msgid "White"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_SILVER"
+msgid "Silver"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_GRAY"
+msgid "Gray"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_CREAM"
+msgid "Cream"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_GOLD"
+msgid "Gold"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_AMBER"
+msgid "Amber"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_ORANGE"
+msgid "Orange"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_RED"
+msgid "Red"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_PINK"
+msgid "Pink"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_PURPLE"
+msgid "Purple"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_BLUE"
+msgid "Blue"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_SKY"
+msgid "Sky blue"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_CYAN"
+msgid "Cyan"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_GREEN"
+msgid "Green"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_TEXT_LIME"
+msgid "Lime"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "VALUE_3_MIN"
