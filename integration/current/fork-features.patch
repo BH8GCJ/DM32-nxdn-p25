@@ -244,7 +244,7 @@ diff --git a/core/dmr/call/dmr_lc.h b/core/dmr/call/dmr_lc.h
 diff --git a/core/dmr/dmr_alias_db.c b/core/dmr/dmr_alias_db.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.c	2026-12-09 01:07:33.901530385 +0800
++++ b/core/dmr/dmr_alias_db.c	2026-12-09 01:27:08.382047443 +0800
 @@ -0,0 +1,278 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -527,7 +527,7 @@ new file mode 100644
 diff --git a/core/dmr/dmr_alias_db.h b/core/dmr/dmr_alias_db.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/dmr/dmr_alias_db.h	2026-12-09 01:07:33.901633290 +0800
++++ b/core/dmr/dmr_alias_db.h	2026-12-09 01:27:08.382123383 +0800
 @@ -0,0 +1,70 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -602,7 +602,18 @@ new file mode 100644
 diff --git a/core/radio/radio.h b/core/radio/radio.h
 --- a/core/radio/radio.h
 +++ b/core/radio/radio.h
-@@ -92,9 +92,8 @@
+@@ -4,6 +4,10 @@
+ // The radio core: owns the channel / VFO state, squelch, PTT and the TX timer, and drives board.radio.
+ // It runs in its own task. The UI reads a snapshot and posts requests; it never touches the hardware.
+ #ifndef RADIO_CORE_H
++// Where a received level tops out: S9+60 beside the meter's scale (S9 -93 dBm, 6 dB a unit). The chips' own scales
++// run past it, and a reading of 0 dBm or above would reach the screens as "no reading" (S0), so the radio core caps
++// every level it hands out here (radio_sm.c, and the broadcast receiver's units in radio_bcast.h)
++#define RADIO_RSSI_MAX_DBM	(-33)
+ #define RADIO_CORE_H
+ 
+ #include <stdint.h>
+@@ -92,9 +96,8 @@
  	RADIO_LED_NORMAL,
  	RADIO_LED_SCAN_AMBER,
  	RADIO_LED_OFF,
@@ -614,7 +625,7 @@ diff --git a/core/radio/radio.h b/core/radio/radio.h
  	RADIO_LED_BLINK_OLD,
  } radio_led_mode_t;
  // radio_settings_t.led_blink: what an idle radio's LEDs do when nothing else lights them. Stored in the settings
-@@ -164,7 +163,7 @@
+@@ -164,7 +167,7 @@
  	// Broadcast FM (CONFIG_BCAST_FM)
  	uint8_t bcast_step;	// the VFO's automatic step there: RADIO_BCAST_STEP_200_ODD or RADIO_BCAST_STEP_100
  	// Status LEDs (Settings > Display)
@@ -623,19 +634,6 @@ diff --git a/core/radio/radio.h b/core/radio/radio.h
  	uint8_t led_brightness;	// percent of their on brightness, 0 = the full one of a record from before the setting
  } radio_settings_t;
  
-diff --git a/core/radio/radio_bcast.h b/core/radio/radio_bcast.h
---- a/core/radio/radio_bcast.h
-+++ b/core/radio/radio_bcast.h
-@@ -21,6 +21,9 @@
- #define RADIO_BCAST_SQL_REF	97
- // dBm from the receiver's units for the signal meter: 0 dBuV across 50 ohms is -107 dBm
- #define RADIO_BCAST_DBUV_DBM	(-107)
-+// The strongest reading the meter shows (S9+60): the receiver's units run past the dBuV window, and a reading of
-+// 0 dBm or above would reach the meter as "no reading" (S0) on the strongest stations
-+#define RADIO_BCAST_MAX_DBM	(-33)
- // The receiver's volume while it plays when the radio has no volume of its own to follow (an analog knob after the
- // amplifier): near the top of hal_bcast.h's scale, leaving the knob the control
- #define RADIO_BCAST_VOLUME_FIXED	12
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
@@ -694,8 +692,8 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +	// No reading is 0, which the meter shows as S0; and the receiver's units run past the dBuV window, so a station
 +	// loud enough to come out at 0 dBm or above is held at the top of the scale rather than read as no reading
 +	int16_t dbm = (int16_t)(rssi + RADIO_BCAST_DBUV_DBM);
-+	if (dbm > RADIO_BCAST_MAX_DBM)
-+		dbm = RADIO_BCAST_MAX_DBM;
++	if (dbm > RADIO_RSSI_MAX_DBM)
++		dbm = RADIO_RSSI_MAX_DBM;
 +	st->rssi_dbm = got ? dbm : 0;
  	st->noise = radio_bcast_noise(rssi);
  	st->carrier = false;
@@ -812,7 +810,20 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  	s->scan_lo_hz = st->rs_scan_lo_hz;
  	s->scan_hi_hz = st->rs_scan_hi_hz;
  	s->permit_style = st->rs_permit_style <= RADIO_PERMIT_TRIPLE ? st->rs_permit_style : RADIO_PERMIT_DEFAULT;
-@@ -12719,6 +12804,9 @@
+@@ -12438,7 +12523,11 @@
+ 	if ((ambeVoiceReplayFlags() & AMBE_REPLAY_PLAYING) && replay_carrier(sm, &st))
+ 		ambeVoiceReplayCancel();
+ #endif
+-	sm->view.rssi_dbm = rssi_held(sm, st.rssi_dbm);
++	// The chip's scale runs past S9+60 on a strong station (fd6818.h: reg 0x67 / 2 - 160), and the screens read a
++	// level of 0 or more as "no reading": cap what the chip measures above the ceiling where the meter tops out, so a
++	// loud signal never drops to S0. A level of 0 itself stays 0: that is the boards' "not measured"
++	int16_t held = st.rssi_dbm > 0 ? RADIO_RSSI_MAX_DBM : st.rssi_dbm;
++	sm->view.rssi_dbm = rssi_held(sm, held);
+ #if CONFIG_RSSI_GRAPH
+ 	if (own_rx && !sm->hotspot && !sm->view.scan && sm->view.state != RS_TX && st.rssi_dbm < 0) {
+ 		sm->view.rssi_sample_hz = sm->view.ch.rx_hz;
+@@ -12719,6 +12808,9 @@
  	if (codeplug_kv_serial() != kv_seen) {
  		kv_load(sm, now_ms);	// a key written (menu, debug link): its value only, without a codeplug reload
  	}
@@ -884,6 +895,14 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
  // needs are written, each with its own length, so settings_t grows by appending fields; the record's page field
  // allows 16 pages (3776 bytes)
  #define SETTINGS_HOME_NO_ZONE		0x01u
+@@ -479,6 +479,7 @@
+ #define SETTINGS_CLOCK_24H_SET	0x04u	// the owner chose the format: the default below no longer applies
+ #define SETTINGS_CLOCK_BATT_SHIFT	4		// bits 4-5: BATT_STYLE_*, the strip's battery (Settings > Display)
+ #define SETTINGS_CLOCK_BATT_BITS	0x30u
++#define SETTINGS_CLOCK_SIG_DBM		0x40u	// the reading beside the meter is dBm, not the S meter (Settings > Display > Signal)
+ // settings_t.ds_ip_cnf bits 4-5 (0: the confirmed rules, the default)
+ #define SETTINGS_DS_IPC_SHIFT		4
+ #define SETTINGS_DS_IPC_OFF		1u
 diff --git a/core/ui/cjk_font.c b/core/ui/cjk_font.c
 --- a/core/ui/cjk_font.c
 +++ b/core/ui/cjk_font.c
@@ -1095,7 +1114,24 @@ diff --git a/core/ui/pinyin_data.c b/core/ui/pinyin_data.c
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2803,8 +2803,8 @@
+@@ -2623,7 +2623,7 @@
+ 					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
+ 					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
+ 					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE, UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR,
+-					  UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_TZ,
++					  UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_SIG_STYLE, UI_SET_TZ,
+ #if CONFIG_SCAN
+ 					  UI_SET_SCAN_CHANNEL_NUMBER,
+ #endif
+@@ -2754,6 +2754,7 @@
+ 		break;
+ 	case UI_SET_BATT_STYLE: ui_st.batt_style = v == BATT_STYLE_ICON ? BATT_STYLE_ICON
+ 		: (v == BATT_STYLE_PERCENT ? BATT_STYLE_PERCENT : BATT_STYLE_BOTH); break;
++	case UI_SET_SIG_STYLE: ui_st.sig_style = v == SIG_STYLE_DBM ? SIG_STYLE_DBM : SIG_STYLE_S; break;
+ 	case UI_SET_AUTO_LOCK_S: ui_st.auto_lock_s = clamp_u16(v); break;
+ 	case UI_SET_ALIAS_SHOW: ui_st.alias_show = v != 0; break;
+ 	case UI_SET_HEAR_ALL_DEFAULT:
+@@ -2803,8 +2804,8 @@
  		break;
  	case UI_SET_LANGUAGE:
  		if (!lang_set(lang_find(v)))
@@ -1982,7 +2018,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const int16_t v_led_mode[] = { RADIO_LED_NORMAL,
  #if CONFIG_SCAN
  	RADIO_LED_SCAN_AMBER,
-@@ -9596,6 +9853,16 @@
+@@ -9596,6 +9853,19 @@
  #endif
  	TRN(VALUE_OFF, "Off") };
  
@@ -1992,6 +2028,9 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +static const tr_id_t n_batt_style[] = { TRN(SET_VALUE_BATTERY_BOTH, "Both"),
 +					TRN(SET_VALUE_BATTERY_ICON, "Icon"),
 +					TRN(SET_VALUE_BATTERY_PERCENT, "Percentage") };
++// Settings > Display > Signal: the reading beside the meter, the S meter's scale or dBm
++static const int16_t v_sig_style[] = { SIG_STYLE_S, SIG_STYLE_DBM };
++static const tr_id_t n_sig_style[] = { TRN(SET_VALUE_SIG_S, "S meter"), TRN(SET_VALUE_SIG_DBM, "dBm") };
 +static const int16_t v_led_blink[] = { RADIO_LED_BLINK_OFF, RADIO_LED_BLINK_FLASH, RADIO_LED_BLINK_BREATHE };
 +static const tr_id_t n_led_blink[] = { TRN(VALUE_OFF, "Off"), TRN(SET_VALUE_LED_FLASH, "Blink"),
 +				       TRN(SET_VALUE_LED_BREATHE, "Breathe") };
@@ -1999,7 +2038,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
  	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
-@@ -9616,6 +9883,18 @@
+@@ -9616,6 +9886,20 @@
  		v_style, n_style),
  	TOGGLE(TRN(SET_LABEL_LARGE_CHANNEL_NAME, "Large channel name"), "Home Pink frequency name", UI_SET_HOME_NAME_FIRST),
  #endif
@@ -2015,10 +2054,12 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +#endif
 +	LIST(TRN(SET_LABEL_BATTERY, "Battery"), "icon percentage gauge power", UI_SET_BATT_STYLE, v_batt_style,
 +	     n_batt_style),
++	LIST(TRN(SET_LABEL_SIG_READING, "Signal"), "s meter dbm rssi strength", UI_SET_SIG_STYLE, v_sig_style,
++	     n_sig_style),
  	LIST(TRN(SET_LABEL_STATUS_LEDS, "Status LEDs"), "light amber scan", UI_SET_RADIO_LED_MODE, v_led_mode, n_led_mode),
  	LIST(TRN(SET_LABEL_LED_BLINK, "Idle light"), "light flash heartbeat breathe idle", UI_SET_RADIO_LED_BLINK,
  	     v_led_blink, n_led_blink),
-@@ -9848,6 +10127,10 @@
+@@ -9848,6 +10132,10 @@
  #if CONFIG_CRASH_SCREEN
  	ACTION(TRN(SET_ROW_CRASH_LOG, "Crash log"), "crash report fault debug", SA_CRASH),
  #endif
@@ -2029,7 +2070,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_RX_EXT
  	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
  #endif
-@@ -10425,6 +10708,9 @@
+@@ -10425,6 +10713,9 @@
  #endif
  		case SA_FIRMWARE: ui_push(SCR_ABOUT, 0); break;
  		case SA_CODEPLUG: ui_push(SCR_INFO, INFO_CODEPLUG); break;
@@ -2039,7 +2080,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
  #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
  		case SA_DSTAR_MESSAGE:
-@@ -11261,6 +11547,9 @@
+@@ -11261,6 +11552,9 @@
  	[SCR_NEARBY_REPEATERS] = &nearby_screen,
  #endif
  	[SCR_ABOUT] = &about_screen,
@@ -2049,7 +2090,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #if CONFIG_POSITION
  	[SCR_FIXED_POS] = &ui_fixed_pos_screen,
  #endif
-@@ -11287,6 +11576,7 @@
+@@ -11287,6 +11581,7 @@
  #endif
  #if CONFIG_DMR_SMS || CONFIG_APRS_AFSK
  	[SCR_MESSAGE_TEXT] = &message_text_screen,
@@ -2153,7 +2194,64 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	L->channel_y = y;
  	y += L->large->h;
  #if CONFIG_UI_KAWAII && CONFIG_FONT_AA && CONFIG_FONT_XL
-@@ -3066,8 +3068,6 @@
+@@ -555,17 +557,30 @@
+ // The reading as an S meter, the scale every operator's S report is on: S9 is -93 dBm, the IARU's reference for
+ // VHF and UHF, a unit 6 dB below it (S1 -141), and above S9 the reading in 10 dB steps (S9+20). A radio with no
+ // reading is S0, as many do. The bar beside it stays a relative strength: its scale predates the S reading.
+-static const char *s_meter(int16_t dbm, char *buf, size_t len)
++// Settings > Display > Signal asks for dBm instead. An S report tops out at S9+60 whatever the receiver pins at, so
++// the figure keeps its room on the narrowest strip.
++static const char *sig_text(int16_t dbm, bool valid, uint8_t style, char *buf, size_t len)
+ {
+ 	sbuf_t b;
+ 	sb_init(&b, buf, len);
++	if (style == SIG_STYLE_DBM) {
++		if (!valid) {
++			sb_str(&b, "--");
++			return buf;
++		}
++		sb_i32(&b, dbm > 0 ? 0 : dbm);
++		sb_str(&b, " dBm");
++		return buf;
++	}
+ 	sb_chr(&b, 'S');
+-	if (dbm >= 0) {		// no reading: the receiver has not measured anything
++	if (!valid) {		// no reading: the receiver has not measured anything
+ 		sb_u32(&b, 0, 1);
+ 	} else if (dbm >= -93) {
+ 		int over = dbm + 93;
+ 		sb_u32(&b, 9, 1);
+ 		if (over >= 10) {
++			if (over > 60)
++				over = 60;
+ 			sb_chr(&b, '+');
+ 			sb_u32(&b, (uint32_t)(over / 10 * 10), 1);
+ 		}
+@@ -2315,18 +2330,20 @@
+ 		gfx_text(f, x, y, buf, ui_col.fg);
+ }
+ 
+-// RX signal meter: segments for -120 .. -60 dBm
++// RX signal meter: nine segments for -120 .. -60 dBm, so the reading on its right keeps the room it needs
+ static void draw_meter(int x, int y, int w, int h, int16_t dbm)
+ {
+-	int seg = 10;
++	int seg = 9;
+ 	int pitch = w / seg;
++	if (w <= 0)
++		return;		// the reading took the room the meter had
+ 	int lit = (dbm + 120) * seg / 60;
+ 	if (lit < 0) lit = 0;
+ 	if (lit > seg) lit = seg;
+ 	if (dbm > -120 && lit == 0)
+ 		lit = 1;
+     /* Classic signal ladder.
+-     * Original 10 segments, dBm thresholds, bounds and RX color retained. */
++     * Its segments, dBm thresholds, bounds and RX color are the ones it shipped with, one fewer of them. */
+     if (factory_ui_enabled() && w >= 40 && h >= 6) {
+         if (dbm == 0) lit = 0;
+         for (int i = 0; i < seg; ++i) {
+@@ -3066,8 +3083,6 @@
  		sb_str(&b, " CC");
  		sb_u32(&b, d->rx_cc, 1);
  	}
@@ -2162,9 +2260,30 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	if (d->call.encrypted)
  		sb_str(&b, " ENC");	// privacy marker (played only with the key, never after a PI header)
  	if (d->call.emergency)
-@@ -3537,8 +3537,9 @@
+@@ -3109,7 +3124,7 @@
+ 	}
+ 	if (y + L->small->h <= L->hint_y) {
+ 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
+-		const char *sig = s_meter(dbm, buf, sizeof buf);
++		const char *sig = sig_text(dbm, dbm < 0, s->sig_style, buf, sizeof buf);
+ 		int tw = gfx_text_width(L->small, sig);
+ 		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
+ 		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
+@@ -3458,7 +3473,7 @@
+ 	if (t->extra[0] != '\0' && y + L->small->h <= L->hint_y)
+ 		y = call_line(L->small, y, t->extra, ui_col.fg);
+ 	if (y + L->small->h <= L->hint_y) {
+-		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
++		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf, sizeof buf);
+ 		int tw = gfx_text_width(L->small, sig);
+ 		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
+ 		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
+@@ -3535,10 +3550,11 @@
+ 				break;
+ 		}
  #endif
- 		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
+-		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
++		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf, sizeof buf);
  		int tw = gfx_text_width(big, sig);
 -		gfx_text(big, w - tw, y, sig, ui_col.fg);
 -		draw_meter(0, y + big->h / 4, w - tw - big->w, big->h / 2, v->rssi_dbm);
@@ -2174,9 +2293,21 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  		if (!two)
  			break;
  #if CONFIG_M17
-@@ -4454,8 +4455,9 @@
+@@ -3989,7 +4005,7 @@
+ 	sb_str(&b, " 12.5k");
+ 	y = call_line(L->small, y, buf, ui_col.dim) + 2;
+ 	if (rx && y + L->small->h <= L->hint_y) {
+-		const char *sig = s_meter(v->rssi_dbm, buf, sizeof buf);
++		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf, sizeof buf);
+ 		int tw = gfx_text_width(L->small, sig);
+ 		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
+ 		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
+@@ -4452,10 +4468,11 @@
+     y = next;
+     // Always reserve signal and power/air fields, not just after a decoded frame.
      int16_t dbm = receiving ? v->rssi_dbm : 0;
-     const char *sig = s_meter(dbm, buf, sizeof buf);
+-    const char *sig = s_meter(dbm, buf, sizeof buf);
++    const char *sig = sig_text(dbm, dbm < 0, s->sig_style, buf, sizeof buf);
      int tw = gfx_text_width(sm, buf);
 -    gfx_text(sm, w - tw, y, sig, ui_col.fg);
 -    draw_meter(0, y + sm->h / 4, w - tw - sm->w, sm->h / 2, dbm ? dbm : -140);
@@ -2186,7 +2317,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
      y += sm->h + 3;
      sb_init(&b, buf, sizeof buf); sb_str(&b, mode_word(v)); sb_str(&b, "  ");
      if (v->am || v->ch.rx_only) sb_str(&b, "RX only");
-@@ -5449,7 +5451,7 @@
+@@ -5449,7 +5466,7 @@
  // word longer than the line, never shortening), returns where the next line starts
  static const char *wrap_line(const font_t *f, const char *t, int max_w, char *line, size_t cap)
  {
@@ -2195,7 +2326,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	// A character at a time: a CJK character may end a line as well as a space, and the width is measured on whole
  	// characters, so a line never holds half of one
  	int n = 0, cut = 0;
-@@ -5600,7 +5602,7 @@
+@@ -5600,7 +5617,7 @@
  // message), where the start is what matters
  static void fit_end(const font_t *f, const char *s, int max_w, char *out, size_t len)
  {
@@ -2204,7 +2335,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	// Chinese has no spaces to break at, and a character is not one byte: a line with a wide character is cut by whole
  	// characters at the end; Latin text keeps the word cut below
  	gfx_text_fit_end(f, s, max_w, out, len);
-@@ -5630,7 +5632,7 @@
+@@ -5630,7 +5647,7 @@
  #ifdef GFX_FIT_TRACE
  	gfx_fit_trace(s, out);
  #endif
@@ -2213,10 +2344,70 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  }
  
  // A row's label (left) and value (right, may hold text alternates). The label says what the row is, so it is kept
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -123,6 +123,7 @@
+ 	uint8_t clock_h, clock_m;
+ 	int8_t utc_offset;	// hours the clock runs ahead of UTC (Settings > Display > UTC offset)
+ 	uint8_t batt_style;	// BATT_STYLE_*: the strip's battery, icon and figure, icon alone, or figure alone
++	uint8_t sig_style;	// SIG_STYLE_*: the reading beside the meter, an S meter or dBm
+ 	bool no_battery;		// the radio has no battery: no icon, percentage or battery pages (board_has_battery)
+ 	bool dmr_off;			// the DMR channel's modem has been off a while (ui_app.c), not just a moment
+ 	bool entry;			// VFO frequency entry in progress
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -240,6 +240,9 @@
+ // Settings > Display > Battery: the strip shows the icon and the figure, the icon alone, or the figure alone
+ // (0 is what an older record holds, and what the strip drew before the row existed)
+ enum { BATT_STYLE_BOTH, BATT_STYLE_ICON, BATT_STYLE_PERCENT };
++
++// Settings > Display > Signal: the reading beside the meter, the S meter's scale or dBm
++enum { SIG_STYLE_S, SIG_STYLE_DBM };
+ void ui_svc_vibrate(uint8_t vibe);
+ // PTT while the keys are locked (Settings > Key lock > PTT when locked): blocked = the input layer doesn't hand PTT
+ // presses to the radio core (a PTT already held is still released). Weak no-op without the input layer
+@@ -511,7 +514,8 @@
+ 	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
+ 	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
+ 	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
+-	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_TZ,	// the strip (CONFIG_RTC)
++	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_SIG_STYLE,
++	UI_SET_TZ,	// the strip (CONFIG_RTC)
+ 	UI_SET_DIGITAL_RX_TRIM,	// decoded digital voice level (Settings > Sound), in dB
+ 	UI_SET_DMR_REPLAY,	// session-only recording opt-in
+ 	UI_SET_SCAN_DELAY_MS,	// Tools > Zone scan speed: wait after a received call
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -351,6 +351,9 @@
+ 		int16_t style = (int16_t)((st.clock_flags & SETTINGS_CLOCK_BATT_BITS) >> SETTINGS_CLOCK_BATT_SHIFT);
+ 		return style <= BATT_STYLE_PERCENT ? style : BATT_STYLE_BOTH;	// an older record: 0, both
+ 	}
++	case UI_SET_SIG_STYLE:
++		settings_read(&st);
++		return (st.clock_flags & SETTINGS_CLOCK_SIG_DBM) != 0 ? SIG_STYLE_DBM : SIG_STYLE_S;
+ 	case UI_SET_TZ:
+ 		settings_read(&st);
+ 		return (int16_t)st.utc_offset;
+@@ -678,6 +681,12 @@
+ 		settings_end(hal_millis());
+ 		return true;
+ 	}
++	case UI_SET_SIG_STYLE:
++		st = settings_begin();
++		st->clock_flags = (uint8_t)(value == SIG_STYLE_DBM ? (st->clock_flags | SETTINGS_CLOCK_SIG_DBM)
++						       : (st->clock_flags & ~SETTINGS_CLOCK_SIG_DBM));
++		settings_end(hal_millis());
++		return true;
+ 	case UI_SET_TZ:
+ 		st = settings_begin();
+ 		st->utc_offset = (int8_t)(value < -12 ? -12 : (value > 14 ? 14 : value));
 diff --git a/core/ui/zhuyin.c b/core/ui/zhuyin.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/ui/zhuyin.c	2026-12-09 01:07:33.911254908 +0800
++++ b/core/ui/zhuyin.c	2026-12-09 01:27:08.389691162 +0800
 @@ -0,0 +1,39 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -2260,7 +2451,7 @@ new file mode 100644
 diff --git a/core/ui/zhuyin_data.c b/core/ui/zhuyin_data.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/ui/zhuyin_data.c	2026-12-09 01:07:33.911332693 +0800
++++ b/core/ui/zhuyin_data.c	2026-12-09 01:27:08.389759548 +0800
 @@ -0,0 +1,1011 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -3276,7 +3467,7 @@ new file mode 100644
 diff --git a/core/ui/zhuyin_data.h b/core/ui/zhuyin_data.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/core/ui/zhuyin_data.h	2026-12-09 01:07:33.912106218 +0800
++++ b/core/ui/zhuyin_data.h	2026-12-09 01:27:08.390160671 +0800
 @@ -0,0 +1,25 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -3336,14 +3527,27 @@ diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
  | scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, off) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
  | VFO DMR privacy | Page 1 appends the Basic/Enhanced type for each VFO. Older saves use the legacy selection. |
  | D-STAR TX tone | Page 1 reuses `reserved_fm_mdc` as `dstar_tx_eq`: 0 Normal, 1 Low cut, 2 Bright. Zero in older records and unknown values use Normal. The field stays present without D-STAR; its size and every following offset are unchanged. |
-+| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
++| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone, bit 6 `SETTINGS_CLOCK_SIG_DBM` the reading beside the meter in dBm rather than on the S meter's scale) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
  | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
  | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
  | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
 diff --git a/docs/spec/ui.md b/docs/spec/ui.md
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -481,7 +481,7 @@
+@@ -88,8 +88,10 @@
+   large, the destination as its title (for example, "TG 91", "Private to you" or "Private to Joe Smith"), the
+   destination and the mode's own detail, then the signal as an S reading, `S9` or `S9+20`, and `S0` when the
+   receiver has no reading. S9 is −93 dBm, the IARU's reference for VHF and UHF, a unit 6 dB below it (S1 −141),
+-  and above S9 the reading in 10 dB steps. The bar beside it is the relative strength the meter always drew, not
+-  a second scale: its segments stay at −120 through −60 dBm. A talker alias takes two lines when it needs them. DMR
++  and above S9 the reading in 10 dB steps, `S9+60` the top whatever the receiver pins at. Settings > Display >
++  Signal shows dBm instead (`-93 dBm`, `--` with no reading), which is what the tools that measure keep. The bar
++  beside it is the relative strength the meter always drew, not a second scale: its nine segments stay at −120
++  through −60 dBm, so the reading keeps its room on the narrowest panel. A talker alias takes two lines when it needs them. DMR
+   adds its receive frequency and the calls heard on the channel; the others show what their mode carries, as the
+   DG-ID of a YSF call, the CAN of an M17 call and the text of a D-STAR call. Digital monitor keeps the strip
+   instead, because it shows every call that passes and the access code it heard.
+@@ -481,7 +483,7 @@
  idle, the bars and the battery (icon and percent) give way, so the title is centered across the whole row; the lock
  and the unread count stay. Home shows the battery, and the low battery banner warns on any screen. With Settings > Display > Clock on, a radio
  with a clock chip (`board.rtc`) draws the time where the battery icon was (the icon sits at the right edge, the
@@ -3352,7 +3556,7 @@ diff --git a/docs/spec/ui.md b/docs/spec/ui.md
  cell is taken in the order unread, lock, clock, bars, battery. The clock is read once a second, shown as `hh:mm`
  (`h:mm` and an `A` or `P` only from 200 px wide), and takes its time from the chip; `position_utc_clock()` turns a
  fresh GPS fix's UTC into the owner's zone (Settings > Display > UTC offset, -12..14 hours) as days since
-@@ -768,7 +768,16 @@
+@@ -768,7 +770,16 @@
    between steps is refused with the range. Only key slot 1 is reachable from the menu.
  - Switching USB to network has no confirmation (P7: reversible); the info page says what stops and how to get back.
  - A failed message isn't kept for a retry: the banner says "Not delivered: send it again".
@@ -3370,6 +3574,22 @@ diff --git a/docs/spec/ui.md b/docs/spec/ui.md
  - Deleting a message has no undo (`sms_inbox_delete` removes it from the RAM inbox).
  - Save to channel and the permanent talk target write the codeplug as a storage job on the housekeeping task, so the
    UI no longer stalls for the flash write. A permanent target must be a stored contact: a typed ID is set for now at
+diff --git a/docs/user/06-home-screen.md b/docs/user/06-home-screen.md
+--- a/docs/user/06-home-screen.md
++++ b/docs/user/06-home-screen.md
+@@ -63,8 +63,10 @@
+ - the signal as an S reading, `S7`, `S9+20`, or `S0` when the receiver has no reading, with the bar beside it;
+   in DMR the reading is the peak of the last 120 ms, so the empty timeslot doesn't show as a drop.
+ 
+-S9 is −93 dBm, each unit below it is 6 dB, and above S9 the reading is in 10 dB steps. The radio's own
+-calibration is rough, so a strong station can read higher than your handheld's meter for the same signal.
++S9 is −93 dBm, each unit below it is 6 dB, and above S9 the reading is in 10 dB steps, stopping at S9+60 however
++strong the station. The radio's own calibration is rough, so a strong station can read higher than your handheld's
++meter for the same signal. **Settings > Display > Signal** shows the reading in dBm instead, for aligning an
++antenna or comparing against a measurement receiver; the bar beside it stays the relative strength either way.
+ 
+ <img src="../ux/screens/160x120i5/rx_group.png" width="200" alt="Receiving a group call">
+ <img src="../ux/screens/160x120i5/rx_private.png" width="200" alt="Receiving a private call">
 diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-signaling.md
 --- a/docs/user/10-messages-and-signaling.md
 +++ b/docs/user/10-messages-and-signaling.md
@@ -3395,12 +3615,13 @@ diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-
 diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
 --- a/docs/user/17-settings.md
 +++ b/docs/user/17-settings.md
-@@ -75,7 +75,7 @@
+@@ -75,7 +75,8 @@
  | 24-hour clock | On, Off | On | 24-hour time, or 12-hour with A or P on a screen wide enough for it | As Clock |
  | Clock hour, Clock minute | Clock hour 0 to 23, Clock minute 0 to 59 | 0:00 | Sets the clock by hand. A GPS fix sets it too, in the zone below. | As Clock |
  | UTC offset | -12 to 14 | 0 | The hours your local time is ahead of UTC. A GPS fix carries UTC, so this turns it into the time the clock keeps. | As Clock |
 -| Battery % in the icon | On, Off | Off | The battery percentage replaces the battery icon; the icon is drawn at the right edge either way | Works |
 +| Battery | Both, Icon, Percentage | Both | Both draws the icon with the percentage beside it; Icon drops the percentage, Percentage drops the icon | Works |
++| Signal | S meter, dBm | S meter | The reading beside the signal meter on Home and the call page: the S meter's scale (`S9+20`, topping out at `S9+60`), or the strength in dBm (`-93 dBm`) as a measurement tool shows it | Works |
  | Status LEDs | Default, Scan amber, Off | Default | Gives an amber blink while a zone or VFO scan is searching, or turns the indicators off | Works |
  | Hint row | On, Off | On | The bottom line with key hints | Works |
  | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
@@ -3483,7 +3704,7 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
 diff --git a/tests/host/aliasDbTest.c b/tests/host/aliasDbTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasDbTest.c	2026-12-09 01:07:33.914073511 +0800
++++ b/tests/host/aliasDbTest.c	2026-12-09 01:27:08.391858145 +0800
 @@ -0,0 +1,366 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -3854,7 +4075,7 @@ new file mode 100644
 diff --git a/tests/host/aliasTest.c b/tests/host/aliasTest.c
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/aliasTest.c	2026-12-09 01:07:33.914224656 +0800
++++ b/tests/host/aliasTest.c	2026-12-09 01:27:08.391928009 +0800
 @@ -0,0 +1,64 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -4172,7 +4393,7 @@ diff --git a/tests/host/radioListenBandsTest.c b/tests/host/radioListenBandsTest
 +	// that loud is held at the top of the scale instead
 +	bc.rssi = 120;
 +	run(100);
-+	CHECK(sm.view.rssi_dbm == RADIO_BCAST_MAX_DBM);
++	CHECK(sm.view.rssi_dbm == RADIO_RSSI_MAX_DBM);
  
  	// Receive only, whatever the codeplug says
  	ptt(true);
@@ -4187,7 +4408,7 @@ diff --git a/tests/host/radioListenBandsTest.c b/tests/host/radioListenBandsTest
 diff --git a/tests/host/sim/kvwalk.h b/tests/host/sim/kvwalk.h
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tests/host/sim/kvwalk.h	2026-12-09 01:07:33.918247413 +0800
++++ b/tests/host/sim/kvwalk.h	2026-12-09 01:27:08.395720411 +0800
 @@ -0,0 +1,35 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
@@ -4339,7 +4560,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  	if (strcmp(t, "hwopt") == 0) {		// this radio has hardware options (sim_hwopts)
  		board.hwopts = sim_hwopts;
  		board.hwopt_count = 2;
-@@ -4598,9 +4636,12 @@
+@@ -4598,9 +4636,21 @@
  		advance(100);
  		return true;
  	}
@@ -4352,6 +4573,15 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 +
 +		ui_svc_setting_set(UI_SET_BATT_STYLE, style);
 +		ui_apply_setting(UI_SET_BATT_STYLE, style);
++		changed();
++		advance(100);
++		return true;
++	}
++	if (strcmp(t, "sigstyle") == 0 && arg != NULL) {	// "sigstyle:dbm": dBm, else the S meter's scale
++		int16_t style = strcmp(arg, "dbm") == 0 ? SIG_STYLE_DBM : SIG_STYLE_S;
++
++		ui_svc_setting_set(UI_SET_SIG_STYLE, style);
++		ui_apply_setting(UI_SET_SIG_STYLE, style);
  		changed();
  		advance(100);
  		return true;
@@ -4384,7 +4614,21 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #if CONFIG_LANG_ES
  	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
  	  "sent=1 text=En_camino", 7, false },
-@@ -539,9 +543,9 @@
+@@ -355,6 +359,13 @@
+ 	{ "Encrypted DMR RX does not inherit the channel clear marker", "", "rx:9991234,201,e", "nomarkbefore=Joe shows=Encrypted:", 0, false },
+ 	{ "DMR encrypted RX without a usable cipher warns", "cipher:ready", "rx:9991234,201,e", "nomarkbefore=Joe shows=Encrypted:", 0, false },
+ 	{ "DMR clear RX ignores the transmit key", "cipher:ready", "rx:9991234,201,g", "nomarkbefore=Joe hides=Encrypted:", 0, false },
++	// Settings > Display > Signal: the reading in dBm, the S meter's own top, and no reading
++#if CONFIG_RSSI_GRAPH	// the simulator's rssi: with no graph
++	{ "Call page signal in dBm", "sigstyle:dbm rssi:-84", "dlmode:ysf ysfrx:K1ABC", "shows=-84_dBm", 0, false },
++	{ "Call page signal back on the S meter", "sigstyle:s rssi:-84", "dlmode:ysf ysfrx:K1ABC", "shows=S9", 0, false },
++	{ "The S meter stops at S9+60", "sigstyle:s rssi:-20", "dlmode:ysf ysfrx:K1ABC", "shows=S9+60", 0, false },
++	{ "The S meter shows no reading as S0", "sigstyle:s rssi:0", "dlmode:ysf ysfrx:K1ABC", "shows=S0", 0, false },
++#endif
+ #if CONFIG_TONE_SCAN
+ 	{ "11 tone search opens on FM", "down tone-search", TOOLS_LAST_EXISTING " ok", "screen=tonescan shows=Search_CTCSS", 4 + CONFIG_RSSI_GRAPH, false },
+ 	{ "11 tone search shows the detected DCS code", "down tone-search " TOOLS_LAST_EXISTING " ok", "down ok",
+@@ -539,9 +550,9 @@
  	{ "11 dual watch: # sets B VFO frequency", "quick 7 ctx 1 vfokey tune:a expect:sel=B expect:screen=home expect:bvfo=1", "1 4 6 5 5 0 0 expect:entry=1465500 ctx wait:1000",
  	  "dual=1 sel=B bvfo=1 bfreq=146550000 screen=home entry=none", 8, false },
  	{ "11 dual watch: B VFO shows typed frequency", "quick 7 ctx 1 vfokey tune:a", "1 4 6 5",
@@ -4396,7 +4640,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #if CONFIG_YSF
  	{ "YSF caller on Large text Home", "ok 7 2 down down down down down ok long:back dlmode:ysf ysfrx:K1ABC", "",
  	  "screen=home shows=K1ABC", 0, false },
-@@ -575,7 +579,7 @@
+@@ -575,7 +586,7 @@
  #endif
  #endif
  	{ "11 dual watch: Large text shows typed B VFO frequency", "ok 7 2 down down down down down ok long:back quick 7 ctx 1 vfokey",
@@ -4405,7 +4649,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	// Up / Down with nothing to step to says why
  	{ "11 dual watch: one channel in the zone", "zonesize:1,1 quick 7 ctx 1 zone+", "up",
  	  "dual=1 sel=B toast=Only_one_channel", 1, false },
-@@ -1025,6 +1029,9 @@
+@@ -1025,6 +1036,9 @@
  	// back and with none typed leaves it; 0 is refused
  	{ "S DMR ID opens", "", "ok 7 0 ok", "screen=dmr-id shows=DMR_ID", 4, false },
  	{ "S About from My radio", "", "ok 7 0 down ok", "screen=about shows=Build:", 5, false },
@@ -4415,7 +4659,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "S DMR ID typed and saved", "ok 7 0 ok", "9 9 9 9 9 9 9 ok", "set76=9999999 toast=DMR_ID_saved", 8, false },
  	{ "S DMR ID: BACK takes a digit back", "ok 7 0 ok", "3 1 back ok", "set76=3 toast=DMR_ID_saved", 4, false },
  	{ "S DMR ID: BACK with none typed leaves it", "ok 7 0 ok 9 9 9 9 9 9 9 ok", "3 1 back back back",
-@@ -1259,9 +1266,11 @@
+@@ -1259,9 +1273,11 @@
  	  "aprs_region=6 aprs_freq=144950000 shows=144.95", 7, false },
  	{ "A cancel custom frequency", "ok 6 " SIM_TOOLS_APRS " down down long:ok", "1 4 4 back",
  	  "screen=aprs aprs_region=0 aprs_freq=0", 4, false },
@@ -4430,7 +4674,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A regions with a custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3", "3", "aprs_region=6", 1, false },
  	{ "A Brazil after a configured custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "3",
  	  "aprs_region=7 shows=Brazil shows=145.57", 1, false },
-@@ -1320,8 +1329,15 @@
+@@ -1320,8 +1336,15 @@
  	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
  	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
  	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
@@ -4448,7 +4692,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
  	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
  	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
-@@ -1523,6 +1539,10 @@
+@@ -1523,6 +1546,10 @@
  static const flow_t flows_clock[] = {
  	{ "The clock can be 12-hour", "clock:15:07,12h", "wait:1200", "screen=home shows=3:07", 0, false },
  	{ "Home shows the clock where the battery was", "clock:12:34", "wait:1200", "screen=home shows=12:34", 0, false },
@@ -4459,7 +4703,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  };
  
  // A chip that holds no time leaves the strip without a clock
-@@ -1676,8 +1696,8 @@
+@@ -1676,8 +1703,8 @@
  	// P25 and NXDN have digital monitor too (every NAC or RAN, every call): the same key, toast, chip and quick tile
  	{ "K monitor key on P25: digital monitor", "p25 dlmode:p25", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
  	// (on a small panel the toast covers the chips for a moment)
@@ -4470,7 +4714,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	  false },
  	{ "K P25 monitor shows received NAC and TG", "p25 dlmode:p25 mon wait:4000",
  	  "p25rx:3101234,3100,e", "shows=NAC_2A7_TG_3100", 0, false },
-@@ -1686,7 +1706,7 @@
+@@ -1686,7 +1713,7 @@
  #endif
  #if CONFIG_NXDN
  	{ "K monitor key on NXDN: digital monitor", "nxdn dlmode:nxdn", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
@@ -4479,7 +4723,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	{ "K NXDN monitor shows a stored talkgroup name and the RAN",
  	  "nxdn dlmode:nxdn mon wait:4000", "nxdnrx:22,3100 airdst:Dispatch",
  	  "shows=RAN_22_TG_Dispatch", 0, false },
-@@ -2151,11 +2171,11 @@
+@@ -2151,11 +2178,11 @@
  #endif
  #if CONFIG_YSF
  		{ "YSF V/D1", "dlmode:ysf ysfdt:0 pttdown", "shows=TALKING shows=N0CALL shows=DG_42_V/D-1",
@@ -4494,7 +4738,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  #endif
  	};
  	char err[300], buf[200];
-@@ -2798,10 +2818,10 @@
+@@ -2798,10 +2825,10 @@
                  } else printf("# PASS Classic menu return %s %s %s\n", sizes[g], modes[m].mode, paths[nav]);
              }
              if (m == 0) {
@@ -4546,7 +4790,7 @@ diff --git a/tools/i18n.py b/tools/i18n.py
 diff --git a/tools/zhuyin_data.py b/tools/zhuyin_data.py
 new file mode 100644
 --- /dev/null	2026-12-08 00:20:52.322201236 +0800
-+++ b/tools/zhuyin_data.py	2026-12-09 01:07:33.920141902 +0800
++++ b/tools/zhuyin_data.py	2026-12-09 01:27:08.397284620 +0800
 @@ -0,0 +1,92 @@
 +#!/usr/bin/env python3
 +# SPDX-License-Identifier: MIT

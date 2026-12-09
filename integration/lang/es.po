@@ -2498,6 +2498,11 @@ msgid "{Back delete  # ABC/123/abc  OK send|Back del  # mode  OK}"
 msgstr "{Atrás borrar  # ABC/123/abc  OK enviar|Atrás borr.  # modo  OK}"
 
 #: core/ui/ui_menus.c
+msgctxt "TEXT_TITLE_ZHUYIN"
+msgid "Zhuyin"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "TEXT_TITLE_PINYIN"
 msgid "Pinyin"
 msgstr ""
@@ -4833,6 +4838,16 @@ msgid "Percentage"
 msgstr "Porcentaje"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SIG_S"
+msgid "S meter"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SET_VALUE_SIG_DBM"
+msgid "dBm"
+msgstr ""
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_LED_FLASH"
 msgid "Blink"
 msgstr ""
@@ -4916,6 +4931,11 @@ msgstr "Desfase UTC"
 msgctxt "SET_LABEL_BATTERY"
 msgid "Battery"
 msgstr "Batería"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_SIG_READING"
+msgid "Signal"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_STATUS_LEDS"

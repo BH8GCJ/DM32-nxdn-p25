@@ -496,19 +496,10 @@ def prepare(tree, dstar=False):
 	# One unprotected bit in a voice burst's slot type used to mark a whole call encrypted and silence it, and the
 	# marking stuck after the next clear link control arrived: a clear talker was muted after a few words.
 	gnu_patch(tree, 'dmr-privacy-noise.patch')
-	# Settings > Display: the strip's battery is the icon alone or the figure alone (an older record's 0 keeps the
-	# icon), and Status LEDs gains Blink, both LEDs for 100 ms every 3 s, the update mode's yellow-green, so an idle
-	# radio is found in the dark. Its uiFlowTest flows and the core's LED check.
-	# upstream main carries this now (the merge of 2026-12-08): kept for the record, not applied
-	# gnu_patch(tree, 'battery-and-led.patch')
 	# The received signal reads on the S meter's scale on Home and the call page (S9 -93 dBm, 6 dB a unit below, 10 dB
 	# steps above, S0 for no reading), the bar beside it the relative strength it always was; the tools that measure,
 	# the RSSI graph and the lists in the menus, keep dBm.
 	gnu_patch(tree, 's-meter.patch')
-	# The reading is a setting of its own (S meter or dBm), the battery shows the icon, the figure or both, and the
-	# meter's nine segments leave the reading its room: the S report tops out at S9+40 whatever the receiver pins at.
-	# upstream main carries this now (the merge of 2026-12-08): kept for the record, not applied
-	# gnu_patch(tree, 'signal-reading.patch')
 	# The idle heartbeat is a switch of its own, not a fourth Status LEDs value, and the LEDs dim to Low, Medium, High
 	# or Maximum through a software duty cycle in the platform (their pins have no PWM channel): the core hands the
 	# board one brightness, and a board without hal_power_t.led_brightness keeps them at full.
