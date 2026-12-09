@@ -167,12 +167,12 @@ msgstr " 已回应提示"
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_CHANNEL_FROM"
 msgid "⤓ Channel from "
-msgstr "⤓ 信道来自 "
+msgstr "信道来自 "
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_ZONE_FROM"
 msgid "⤓ Zone from "
-msgstr "⤓ 区域来自 "
+msgstr "区域来自 "
 
 #: core/ui/ui_app.c
 msgctxt "SHARE_BANNER_NOT_SENT_TO"
@@ -952,7 +952,7 @@ msgstr "0-9 输入  OK 编辑/保存  返回"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_HINT_REGION_CUSTOM"
 msgid "OK region  Hold custom"
-msgstr "OK 区域  长按 自定义"
+msgstr "OK 地区  长按 自定义"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_EDIT_BACK"
@@ -1567,7 +1567,7 @@ msgstr "设置"
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "MSCAN_TITLE"
 msgid "Frequency Scan"
-msgstr "近距离扫描"
+msgstr "频率扫描"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "MORSE_TOOL_TITLE"
@@ -1982,7 +1982,7 @@ msgstr "至 DMR ID"
 #: core/ui/ui_menus.c
 msgctxt "MSG_ROW_WRITE"
 msgid "Write..."
-msgstr "编写……"
+msgstr "编写..."
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_LABEL_REQUEST_ACK"
@@ -1992,7 +1992,7 @@ msgstr "请求确认"
 #: core/ui/ui_menus.c
 msgctxt "MSG_LABEL_INCLUDE_POSITION"
 msgid "Include position"
-msgstr "APRS 位置"
+msgstr "附带位置"
 
 #: core/ui/ui_menus.c
 msgctxt "MSG_LABEL_TALKGROUP"
@@ -2222,12 +2222,12 @@ msgstr "区域选项"
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_ZONE_TO"
 msgid "⤒ Share zone to..."
-msgstr "⤒ 共享区域至……"
+msgstr "共享区域至..."
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_ROW_CHANNEL_TO"
 msgid "⤒ Share channel to..."
-msgstr "⤒ 共享信道至……"
+msgstr "共享信道至..."
 
 #: core/ui/ui_menus.c
 msgctxt "WHY_ZONE_SHARING_NOT_IN_BUILD"
@@ -2307,7 +2307,7 @@ msgstr "正在保存：请重试"
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_IMPORTING"
 msgid "Importing..."
-msgstr "正在导入……"
+msgstr "正在导入..."
 
 #: core/ui/ui_menus.c core/ui/ui_svc_zone.c
 msgctxt "SHARE_ERR_NO_CHANNEL_IN_BANDS"
@@ -2352,12 +2352,12 @@ msgstr " 个集群信道不可用：系统未设置"
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TITLE_CHANNEL_RECEIVED"
 msgid "{Channel Share Received ⤓|Ch Share Received ⤓|Ch Received ⤓|Ch Received}"
-msgstr "{收到信道共享 ⤓|收到信道共享 ⤓|收到信道 ⤓|收到信道}"
+msgstr "{收到信道共享|收到信道共享|收到信道|收到信道}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_TITLE_ZONE_RECEIVED"
 msgid "{Zone Share Received ⤓|Zone Received ⤓|Zone Received}"
-msgstr "{收到区域共享 ⤓|收到区域 ⤓|收到区域}"
+msgstr "{收到区域共享|收到区域|收到区域}"
 
 #: core/ui/ui_menus.c
 msgctxt "SHARE_EMPTY_NO_SHARE_WAITING"
@@ -3032,7 +3032,7 @@ msgstr "通话组"
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
-msgstr "信道的"
+msgstr "跟随信道"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -3752,7 +3752,7 @@ msgstr "还没有：收到带有呼号的别名时，呼号会记在这里"
 #: core/ui/ui_menus.c
 msgctxt "TITLE_ALIAS_DB"
 msgid "Learned callsigns"
-msgstr "学习的呼号"
+msgstr "已学呼号"
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_VALUE_SYNCED"
@@ -3787,7 +3787,7 @@ msgstr "需区域内两个同通话组站点。"
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_SEARCHING"
 msgid "Searching sites..."
-msgstr "正在搜索站点……"
+msgstr "正在搜索站点..."
 
 #: core/ui/ui_menus.c
 msgctxt "ROAM_BODY_SITE"
@@ -4702,12 +4702,12 @@ msgstr "通话结束后恢复扫描"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_PERMIT_CHIRP"
 msgid "Chirp"
-msgstr "提示音"
+msgstr "短鸣"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_PERMIT_TRIPLE"
 msgid "Triple beep"
-msgstr "3 声提示"
+msgstr "三声提示"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_FM_ROGER_CLASSIC"
@@ -4782,7 +4782,7 @@ msgstr "振动"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_TALK_PERMIT_SOUND"
 msgid "Talk permit"
-msgstr "发射许可提示音"
+msgstr "通话许可音类型"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_ROGER_BEEP"
@@ -4807,7 +4807,7 @@ msgstr "DMR Motorola 结束提示音"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_DIGITAL_RX_LEVEL"
 msgid "Digital RX level"
-msgstr "数字接收音量"
+msgstr "数字接收电平"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_DIGITAL_BASS"
@@ -4822,7 +4822,7 @@ msgstr "数字接收高音"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_SCAN_AMBER"
 msgid "Scan amber"
-msgstr "扫描提示"
+msgstr "扫描橙"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_BATTERY_BOTH"
@@ -4957,7 +4957,7 @@ msgstr "LED 亮度"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOME_ZONE"
 msgid "Zone name on Home"
-msgstr "主页区域"
+msgstr "主页区域名"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_HOME_TEXT_COLOR"
@@ -4972,7 +4972,7 @@ msgstr "只显示当前信道"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_SCAN_CHANNEL_NUMBER"
 msgid "Scan channel number"
-msgstr "扫描时显示频道号"
+msgstr "扫描时显示信道号"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_LANGUAGE"
@@ -5092,12 +5092,12 @@ msgstr "本信道密钥"
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY_TYPE"
 msgid "Global type"
-msgstr "密钥类型"
+msgstr "全局密钥类型"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_PRIVACY_KEY"
 msgid "Global key"
-msgstr "密钥"
+msgstr "全局密钥"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_AUTO_LOCK"
@@ -5437,7 +5437,7 @@ msgstr "颜色仅用于彩屏"
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_BLACK_ORANGE_PALETTE"
 msgid "Black/orange sets these colors"
-msgstr "黑橙由这套配色决定"
+msgstr "黑橙主题固定这套颜色"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_WHY_NIGHT_RED_ONLY"
@@ -5497,12 +5497,12 @@ msgstr "DMR 定位：本版本无"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_PRIVACY_VFO"
 msgid "VFO's"
-msgstr "VFO 的"
+msgstr "VFO"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_PRIVACY_CHANNEL"
 msgid "Channel's"
-msgstr "信道的"
+msgstr "本信道"
 
 #: core/ui/ui_menus.c
 msgctxt "GPS_POSITION_SAVED"
@@ -5592,12 +5592,12 @@ msgstr "监听"
 #: core/ui/ui_menus.c
 msgctxt "PICKER_ROW_DIAL_NUMBER"
 msgid "Dial a number..."
-msgstr "拨打号码…"
+msgstr "拨打号码..."
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_ROW_SELECT_CONTACT"
 msgid "Select contact..."
-msgstr "选择联系人……"
+msgstr "选择联系人..."
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_TITLE"
@@ -6082,7 +6082,7 @@ msgstr "正在注册"
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
 msgid "Control channel"
-msgstr "等待呼叫"
+msgstr "控制信道"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_FOLLOW"
@@ -6507,7 +6507,7 @@ msgstr "{返回：VFO 通话目标|返回 默认目标}"
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_TALK_TARGET_CHANNEL"
 msgid "{Back: channel's talkgroup|Back default target}"
-msgstr "{返回：信道通话组|返回 默认目标}"
+msgstr "{返回：本信道通话组|返回 默认目标}"
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_HINT_VFO"
@@ -6742,7 +6742,7 @@ msgstr "颜色"
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_DMON"
 msgid "{Digital monitor|DMon}"
-msgstr "{数字监听|数听}"
+msgstr "{数字监听|数监}"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_PRIVACY"
