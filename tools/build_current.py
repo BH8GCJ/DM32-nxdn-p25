@@ -515,6 +515,11 @@ def prepare(tree, dstar=False):
 	# (core/dmr/dmr_alias_db.c, the learned-callsign page under Advanced), the idle light's breathe mode, the
 	# "Radio's" and TS2 " late" wording, and the block of the old tree's LED UI it replaces.
 	gnu_patch(tree, 'fork-features.patch')
+	# The Home strip's plasma polish: the selected tab a quarter dimmer than the text so the black labels read on the
+	# tube, the GPS dish redrawn at the panel's own resolution (the fork drew it from lines, which muddle below five
+	# rows), and the gate icon's color test. It sits after every patch that writes a catalog, so it rewrites zh.po in
+	# the tree the sync below accepts.
+	gnu_patch(tree, 'plasma-strip-polish.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

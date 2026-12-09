@@ -4532,7 +4532,7 @@ msgstr "黑橙"
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_PLASMA"
 msgid "Amber plasma"
-msgstr "单色橙"
+msgstr "琥珀橙"
 
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_DEFAULT"

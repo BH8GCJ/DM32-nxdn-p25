@@ -2,7 +2,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 index a1a81cb..1f0c75b 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -3139,6 +3139,155 @@ static bool draw_dstar_message(const radio_view_t *v, const font_t *f, int y, bo
+@@ -3139,6 +3139,154 @@ static bool draw_dstar_message(const radio_view_t *v, const font_t *f, int y, bo
  }
  #endif
  
@@ -19,9 +19,8 @@ index a1a81cb..1f0c75b 100644
 +	bool enc;		// the call is protected
 +} call_page_t;
 +
-+static call_page_t home_page;	// the UI task's stack is tight: one page, not one per call
-+
 +#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR
++static call_page_t home_page;	// the UI task's stack is tight: one page, not one per call
 +static bool call_page_text(const radio_view_t *v, const ui_state_t *s, call_page_t *t)
 +{
 +	sbuf_t b;

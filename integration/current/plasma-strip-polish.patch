@@ -1,0 +1,236 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -346,7 +346,7 @@
+ 		ui_col.rx = RGB565(224, 144, 0);
+ 		ui_col.warn = RGB565(255, 220, 128);
+ 		ui_col.idle = RGB565(96, 58, 0);
+-		ui_col.focus = RGB565(255, 176, 0);
++		ui_col.focus = RGB565(191, 132, 0);	// a quarter dimmer than fg: the black labels read on the tube
+ 		ui_col.hint_bg = RGB565(24, 16, 4);
+ 		ui_col.priv = RGB565(255, 208, 128);
+ 		ui_col.pill_fg = ui_col.bg;	// an active pill has an amber fill, so its text is the tube's black
+@@ -746,21 +746,39 @@
+ 	return lx + gfx_text_width(f, word) + 2 * f->w <= rx;
+ }
+ 
+-// Small dish, feed and two radio waves, scaled by the normal status font.
++// The GPS dish: a 45-degree rim and a bowl mirrored about its perpendicular bisector, drawn at the panel's native
++// resolution (13 rows, the signal bars' height) — a dish drawn from lines muddies below that. Searching shows the
++// dish alone, a fix joins the two radio waves
+ #if CONFIG_GPS
+-static void draw_gps(const font_t *f, int x, int y, color_t color)
++#define GPS_ICON_W 14
++static void draw_gps(const font_t *f, int x, int y, bool fixed, color_t color)
+ {
+-	int d = f->h >= 16 ? 2 : 1;
+-	int top = y + (f->h - 7 * d) / 2;
+-	gfx_fill(x + d, top + 2 * d, d, 3 * d, color);
+-	gfx_fill(x + 2 * d, top + 5 * d, 3 * d, d, color);
+-	gfx_fill(x + 3 * d, top + 3 * d, d, 2 * d, color);
+-	gfx_fill(x + 4 * d, top + 2 * d, d, d, color);
+-	gfx_fill(x + 5 * d, top, 2 * d, d, color);
+-	gfx_fill(x + 7 * d, top + d, d, 2 * d, color);
++	(void)f;
++	static const uint16_t dish[] = {
++		0x0018, 0x0034, 0x0024, 0x0042, 0x0186, 0x0306, 0x0206,
++		0x0402, 0x1804, 0x3004, 0x2008, 0x1bb0, 0x07c0,
++	};
++	static const uint16_t waves[] = {
++		0x0700, 0x0800, 0x1000, 0x2600, 0x2800, 0x2800, 0x2000,
++	};
++	for (int r = 0; r < 13; r++) {
++		uint16_t row = dish[r] | (fixed && r < 7 ? waves[r] : 0u);
++		for (int c = 0; c < GPS_ICON_W; c++)
++			if (row & (1u << c))
++				gfx_pixel(x + c, y + r, color);
++	}
+ }
+ #endif
+ 
++// A shade of c: 0 is black, 1000 keeps all of it. The panel takes RGB565, so the three channels round down
++static color_t shade_of(color_t c, uint16_t permille)
++{
++	uint32_t r = (uint32_t)((c >> 11) & 0x1Fu) * permille / 1000u;
++	uint32_t g = (uint32_t)((c >> 5) & 0x3Fu) * permille / 1000u;
++	uint32_t b = (uint32_t)(c & 0x1Fu) * permille / 1000u;
++	return (color_t)((r << 11) | (g << 5) | b);
++}
++
+ // The pill shows st instead of v->state: the hotspot screen shows what the hotspot does without a copy of the whole
+ // view on the UI task's stack (the UI task's deepest path, stack check). mode, when not NULL, is the mode word instead
+ // of the channel's (the hotspot's M17 mode, while the radio core still has the board in DMR)
+@@ -778,6 +796,12 @@
+ 	bool scan_pill = !titled && s->scanning && s->home_no_scan_number && st == RS_IDLE && !v->monitor;
+ 	const char *word = scan_pill ? "SCAN" : "IDLE";	// the status chip speaks the same few English words in every language
+ 	bool warm = ui_theme == UI_THEME_NIGHT || ui_theme == UI_THEME_BLACK_ORANGE;
++	// Settings > Display > Home text color colors this strip as well: its words and figures take the chosen color and
++	// its background a ramp of the same hue, darkest at the top, which is what the panel's 65,536 colors are for. The
++	// default leaves the strip the theme's own
++	bool tinted = CONFIG_UI_COLOR && gfx_bpp() >= 4 && s->home_text_color < UI_TEXT_COUNT &&
++		      s->home_text_color != UI_TEXT_THEME && ui_theme != UI_THEME_BLACK_ORANGE;
++	color_t tcol = tinted ? text_col[s->home_text_color] : ui_col.fg;
+ 	color_t pbg = ui_col.idle, pfg = warm ? ui_col.fg : ui_col.pill_fg;
+ 	// FM with the monitor holding the squelch open shows RX, as the green LED does (radio_sm.c outputs()); MON stays
+ 	// beside the mode
+@@ -799,9 +823,17 @@
+ 		pfg = ui_col.pill_dark_fg;
+ 	// A filled strip (Settings > Display) draws on its own background in black, warnings in a dark shade that reads on
+ 	// it (accent_apply); the idle pill turns inverse on it, RX / TX / NO TX keep their colors and words (P5)
+-	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1 && ui_theme != UI_THEME_BLACK_ORANGE;
++	// Black/orange and plasma draw their own tube colors on black: a filled strip in the strip's light text color
++	// would hide every word it carries (the accent sets the strip to the theme's background)
++	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1 &&
++		      ui_theme != UI_THEME_BLACK_ORANGE && ui_theme != UI_THEME_PLASMA;
+ 	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
+ 	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
++	if (tinted) {
++		sbg = shade_of(tcol, 300);	// the ramp's middle, which the pill code uses as the strip
++		sfg = tcol;
++		swarn = shade_of(tcol, 420);	// a warning still stands apart from the words
++	}
+ 	if (filled && st == RS_IDLE) {
+ 		pbg = sfg;
+ 		pfg = sbg;
+@@ -812,7 +844,17 @@
+ 		}
+ #endif
+ 	}
+-	gfx_fill(0, 0, w, L->strip_h, sbg);
++	if (tinted) {
++		// Six steps, the top darkest: the ramp reads as a lit bar on the panel's color depth
++		const int steps = 6;
++		for (int i = 0; i < steps; i++) {
++			int y0 = L->strip_h * i / steps, y1 = L->strip_h * (i + 1) / steps;
++			gfx_fill(0, y0, w, y1 - y0, shade_of(tcol, (uint16_t)(220u + 55u * (unsigned)i)));
++		}
++		gfx_hline(0, L->strip_h - 1, w, shade_of(tcol, 800));
++	} else {
++		gfx_fill(0, 0, w, L->strip_h, sbg);
++	}
+ 	int x = 0;
+ 	if (!merged || st != RS_IDLE) {
+ 		if (filled) {
+@@ -1037,10 +1079,10 @@
+ 	}
+ #endif
+ #if CONFIG_GPS
+-	int gps_width = f->h >= 16 ? 16 : 8;
+-	if (!titled && s->gps_status != UI_GPS_OFF && lx + f->w + gps_width <= rx &&
++	if (!titled && s->gps_status != UI_GPS_OFF && lx + f->w + GPS_ICON_W <= rx &&
+ 	    (s->gps_status == UI_GPS_FIX || (s->now_ms / 1000u) % 2u == 0))
+-		draw_gps(f, lx + f->w / 2, ty, s->gps_status == UI_GPS_FIX ? sfg : swarn);
++		draw_gps(f, lx + f->w / 2, ty, s->gps_status == UI_GPS_FIX,
++			 s->gps_status == UI_GPS_FIX ? sfg : swarn);
+ #endif
+ 	if (!titled)
+ 		return L->strip_h;
+@@ -2376,7 +2418,11 @@
+ 	int pitch = w / seg;
+ 	if (w <= 0)
+ 		return;		// the reading took the room the meter had
+-	int lit = (dbm + 120) * seg / 60;
++	// One segment per S unit (S1..S9, S9 is -93 dBm and a unit is 6 dB below it), so the bar and the figure tell
++	// the same story: S0 lights nothing, S9+ lights all nine
++	int lit = 0;
++	if (dbm < 0 && dbm >= -141)
++		lit = dbm >= -93 ? seg : seg - (-93 - dbm) / 6;
+ 	if (lit < 0) lit = 0;
+ 	if (lit > seg) lit = seg;
+ 	if (dbm > -120 && lit == 0)
+@@ -4826,6 +4872,16 @@
+ 	}
+ }
+ 
++// c lifted 300/1000 of the way toward light: the same hue, one step brighter (the panel saturates, so a light of
++// 1000 on an already-bright color is that color back)
++static color_t shade_up(color_t c, color_t light, uint16_t lift)
++{
++	uint32_t r = (uint32_t)((c >> 11) & 0x1Fu) + ((uint32_t)((light >> 11) & 0x1Fu) - (int32_t)((c >> 11) & 0x1Fu)) * lift / 1000;
++	uint32_t g = (uint32_t)((c >> 5) & 0x3Fu) + ((int32_t)((light >> 5) & 0x3Fu) - (int32_t)((c >> 5) & 0x3Fu)) * lift / 1000;
++	uint32_t b = (uint32_t)(c & 0x1Fu) + ((int32_t)(light & 0x1Fu) - (int32_t)(c & 0x1Fu)) * lift / 1000;
++	return (color_t)((r << 11) | (g << 5) | b);
++}
++
+ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y, int h, int pad, const dual_fit_t *ft)
+ {
+ 	const ui_layout_t *L = &ui_layout;
+@@ -4860,8 +4916,16 @@
+ 		tbg = ui_col.rx;
+ 		tfg = colored_pill_fg();
+ 	} else if (sel) {
+-		tbg = ui_col.fg;
+-		tfg = ui_col.bg;
++		// The one-hue tube (plasma) signs the mere selection quietly: the IDLE pill's fill a step brighter, its ink
++		// the tube's black, so a call's bright RX tag stands out from the selection. The color themes keep the plain
++		// bright tag: there the hues already tell a call from a selection
++		if (ui_theme == UI_THEME_PLASMA) {
++			tbg = shade_up(ui_col.idle, ui_col.fg, 300);
++			tfg = ui_col.pill_fg;
++		} else {
++			tbg = ui_col.fg;
++			tfg = ui_col.bg;
++		}
+ 	}
+ 	bool busy = p->busy && !rx && !tx;
+ 	if (tbg != ui_col.bg)
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -108,6 +108,10 @@
+ selected; the centered and Factory Classic layouts keep their geometry. Selecting another theme restores the
+ chosen visual style and colors. The Night theme remains red.
+ Emergency alerts keep the black background and orange text; the emergency label, caller and alarm remain present.
++Home text color also colors the status strip: its words, the battery, the signal bars and the clock take the chosen
++color, and the strip's background becomes a vertical ramp of the same hue (six steps, darkest at the top, a bright
++line at its foot), which the panel's 65,536 colors carry without banding at this height. Choosing Default brings the
++theme's own strip back. Black/orange keeps its own palette whatever the saved color.
+ The Amber plasma theme is the same idea one shade warmer: a near-black background with a single amber foreground, the
+ way an industrial amber panel signs its own labels. Transmit and receive differ in brightness (the transmit shade is
+ lighter) rather than in hue, and each pill keeps its own text. Its status strip stays black with amber labels, its
+diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
+--- a/docs/user/17-settings.md
++++ b/docs/user/17-settings.md
+@@ -69,7 +69,7 @@
+ | Large channel name | On, Off | Off | On Pink Home, emphasizes a stored channel’s name and keeps the frequency visible | Works |
+ | Zone name on Home | On, Off | On | Shows the active zone when there is room. The VFO still shows its frequency information. | Works |
+ | Scan channel number | On, Off | On | Shows the number before the name on Home during a zone scan. Turn it off to give the name more space. | Scan builds |
+-| Home text color | Default, White, Silver, Gray, Cream, Gold, Amber, Orange, Red, Pink, Purple, Blue, Sky blue, Cyan, Green, Lime | Default | Changes the Home foreground without replacing transmit, receive or warning colors. The display adjusts the tint for the chosen background. | Color screens |
++| Home text color | Default, White, Silver, Gray, Cream, Gold, Amber, Orange, Red, Pink, Purple, Blue, Sky blue, Cyan, Green, Lime | Default | Changes the Home foreground and the status strip (its words, figures and background shade) without replacing transmit, receive or warning colors. The display adjusts the tint for the chosen background. | Color screens |
+ | Hide second watch pane | On, Off | Off | Home shows the selected channel and the DUAL or DW indicator. Both channels remain in the watch. | Dual watch builds |
+ | Clock | On, Off | Off | The status line shows the time from the radio's clock chip, in place of the battery icon. The signal bars give way to it. | Works where the radio has a clock chip |
+ | 24-hour clock | On, Off | On | 24-hour time, or 12-hour with A or P on a screen wide enough for it | As Clock |
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2741,9 +2741,29 @@
+ 		    ui_svc_setting_get(UI_SET_HOME_TEXT_COLOR) != 14) {
+ 			printf("FAIL Amber plasma text color [%s]: %s %s\n", sizes[i], err, issues[0]); fails++;
+ 		}
++		// The strip takes the color as well: its corner is a shade of the green chosen, and the default brings the
++		// page's own background back
++		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
++		if (!sim_run("theme:dark textcolor:14", err, sizeof err)) {
++			printf("FAIL Home text color on the strip [%s]: %s\n", sizes[i], err); fails++;
++		} else {
++			// Most of the strip's upper rows are the green ramp (the pill and the words sit on it)
++			int green = 0, rows = 0;
++			int h = gfx_height() < 130 ? 6 : 8;
++			for (int y = 0; y < h; y++)
++				for (int x = 0; x < gfx_width(); x++, rows++) {
++					color_t px = gfx_get_pixel(x, y);
++					green += ((px >> 5) & 0x3Fu) > ((px >> 11) & 0x1Fu);
++				}
++			if (green * 2 < rows) {
++				printf("FAIL Home text color on the strip [%s]: %d of %d pixels are green\n", sizes[i], green, rows);
++				fails++;
++			}
++		}
+ 		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
+ 		if (!sim_run("theme:dark textcolor:0", err, sizeof err) ||
+-		    ui_svc_setting_get(UI_SET_HOME_TEXT_COLOR) != UI_TEXT_THEME) {
++		    ui_svc_setting_get(UI_SET_HOME_TEXT_COLOR) != UI_TEXT_THEME ||
++		    gfx_get_pixel(0, 0) != ui_col.bg) {
+ 			printf("FAIL Home text color back to the theme [%s]: %s\n", sizes[i], err); fails++;
+ 		}
+ 	}
