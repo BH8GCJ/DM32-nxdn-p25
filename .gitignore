@@ -11,3 +11,11 @@ __pycache__/
 experiments/codec/out/
 tmp/
 backups/
+out/
+dist/
+dist-full/
+dist-experimental/
+dist-satellite/
+dist-sat-exp/
+font-editor.py
+font-editor.sh
