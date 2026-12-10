@@ -5,36 +5,33 @@
 // written back to the radio. Everything runs in the page; the codeplug never leaves it unless the user puts it in a
 // bug report (report.js). The working codeplug is kept in this browser (IndexedDB) so a reload doesn't lose edits.
 
-import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js?v=b9c5f1491f";
-import { equal } from "../flasher/bytes.js?v=b13dcbcbc9";
-import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey, knownRadioPort } from "../flasher/link.js?v=577aa8a177";
-import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=2a70261a72";
-import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=a784746386";
-import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=6c9e709f18";
-import {
-	BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite,
-	BOOT_FULL_W, BOOT_FULL_H, packBootFull, bootFullForWrite,
-} from "../codeplug/bootimage.js?v=e7888a3895";
-import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=360d58a8c9";
-import { FastError } from "../codeplug/fastlink.js?v=ff159c8412";
-import { areaForWrite, KEYS, RECORD_KEYS, SIG_STEPS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, recordValid, sameRecord } from "../codeplug/kv.js?v=070917c82c";
-import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js?v=0efd865d15";
-import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js?v=bd5b99bcd4";
-import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=400f839208";
-import { FakeCpsRadio } from "../codeplug/fakecps.js?v=351a084ef7";
-import { Grid } from "./grid.js?v=39ce096a2a";
-import { History } from "./undo.js?v=ead3e34739";
-import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=3de6203717";
-import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=e26642d431";
-import { drawBootPreview, BOOT_PREVIEW_WIDTH, BOOT_PREVIEW_HEIGHT } from "./bootpreview.js?v=d2aeb049bb";
-import { syncModes, withoutSecrets, MODE_KEY } from "../codeplug/channelmodes.js?v=d127f6b21d";
-import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=04a9946d0b";
-import { extensions } from "./extensions.js?v=f1b127df20";
-import "./parts.js?v=5d7f5d6f97";
-import * as diag from "../diag.js?v=9d12d6e6c4";
-import { initReporting, reportedLine } from "../report.js?v=24c7185bf3";
-import { updateFor } from "../flasher/version.js?v=74058fdb2b";
-
+import { h, t, ROOT, HOME, button, notice, download, progressBar, num as fmtNum, date as fmtDate } from "../flasher/dom.js?v=c16ffd9bbf";
+import { equal } from "../flasher/bytes.js?v=c16ffd9bbf";
+import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey, knownRadioPort } from "../flasher/link.js?v=c16ffd9bbf";
+import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=c16ffd9bbf";
+import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=1fd60e66a2";
+import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=4a6f63fa1c";
+import { BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite } from "../codeplug/bootimage.js?v=e2482525d8";
+import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=c646c8ea83";
+import { FastError } from "../codeplug/fastlink.js?v=d7aaac3b33";
+import { areaForWrite, KEYS, RECORD_KEYS, SIG_STEPS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, recordValid, sameRecord } from "../codeplug/kv.js?v=ad0b2d983d";
+import { toSerial, CLICK_WAIT_MS } from "../flasher/netmode.js?v=c16ffd9bbf";
+import { convert as convertDb, readHeader as dbHeader } from "../codeplug/iddb.js?v=c16ffd9bbf";
+import { convertIddb, iddbEnd } from "../codeplug/sources/output.js?v=57be309ad3";
+import { FakeCpsRadio } from "../codeplug/fakecps.js?v=f2317c7c75";
+import { Grid } from "./grid.js?v=d3b7e6377e";
+import { holdChannels, canPasteChannels, planChannelPaste } from "./channelclipboard.js?v=d515e574f9";
+import { History } from "./undo.js?v=c16ffd9bbf";
+import { bulkColumns, columns, channelForm, formDialog, membersDialog, refLabel, parseAreaKey } from "./views.js?v=023abcf07e";
+import { systemsTab, systemsShown, modeSettingsPart, keyringPart } from "./modesview.js?v=121b47d6ea";
+import { drawBootPreview, BOOT_PREVIEW_WIDTH, BOOT_PREVIEW_HEIGHT } from "./bootpreview.js?v=e2482525d8";
+import { syncModes, withoutSecrets, MODE_KEY } from "../codeplug/channelmodes.js?v=dfce712279";
+import { openFile, saveBytes, secretFreeBytes, stockAesAreaForWrite, tftpBytes, datedName, FileError, imageFrom, saveDraft, loadDraft, clearDraft } from "./files.js?v=4cdafb8752";
+import { extensions } from "./extensions.js?v=c16ffd9bbf";
+import "./parts.js?v=5ee27a7c00";
+import * as diag from "../diag.js?v=c16ffd9bbf";
+import { initReporting, reportedLine } from "../report.js?v=c16ffd9bbf";
+import { updateFor } from "../flasher/version.js?v=c16ffd9bbf";
 const CABLES = [0x0403, 0x1A86, 0x10C4, 0x067B].map((usbVendorId) => ({ usbVendorId }));
 const TABS = ["radio", "channels", "zones", "contacts", "rxLists", "dtmfContacts", "aprs", "systems", "iddb", "problems"];
 const TABLE_MAX = { channels: LIMITS.channels, zones: LIMITS.zones, contacts: LIMITS.contacts, rxLists: LIMITS.rxLists, dtmfContacts: LIMITS.dtmfContacts, aprs: LIMITS.aprs };
@@ -46,6 +43,7 @@ const S = {
 	dirty: false,
 	tab: location.hash === "#startup-image" ? "radio" : "channels",
 	grid: null,
+	channelClipboard: null,
 	radios: [],
 	conn: null,		// {transport, radio, image: the radio's bytes as last read or written, cable}
 	lastRadioImage: null,	// the last connection's image, for a bug report after it closed
@@ -65,6 +63,7 @@ const messages = h("div", { class: "ed-messages", "aria-live": "polite" });
 
 function load(model, name, { fromRadio = false, stockAes = false } = {}) {
 	S.model = model;
+	S.channelClipboard = null;
 	S.stockAes = stockAes;
 	S.fromRadio = fromRadio;
 	S.fileName = name;
@@ -207,6 +206,11 @@ function renderView(p) {
 		},
 		onSelect: () => S.grid?.update(),
 		onOpen: tab === "channels" || tab === "zones" || tab === "rxLists" ? (r) => openRecord(tab, r) : null,
+		onShortcut: tab === "channels" ? (key) => {
+			if (key === "x" || key === "c") return stageChannels(g, key === "x");
+			if (key === "v") return pasteChannels(g);
+			return false;
+		} : null,
 	});
 	g.filter = S.filter[tab] || "";
 	g.render();
@@ -224,16 +228,22 @@ function renderView(p) {
 
 function tableActions(tab, g) {
 	const sel = g.selection();
+	const hasTarget = g.targets().length > 0;
 	const full = S.model[tab].length >= TABLE_MAX[tab];
 	const numbered = tab !== "zones";
 	const out = [
 		// first, so it sits above the row checkboxes it acts on; not on a table with nothing it can set (zones, RX lists)
 		bulkColumns(tab, S.model, t, { features: features() }).length ? button(sel.length ? t("editor.bulk_edit_n", { n: sel.length }) : t("editor.bulk_edit"), () => bulkSet(tab, g), { disabled: sel.length < 2 }) : null,
 		button(t("editor.add"), () => addRecord(tab, g), { disabled: full }),
-		button(t("editor.duplicate"), () => duplicate(tab, g), { disabled: full || !g.targets().length }),
-		button(t("editor.delete"), () => del(tab, g), { disabled: !g.targets().length, danger: true }),
-		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !g.targets().length, quiet: true }),
-		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !g.targets().length, quiet: true }),
+		button(t("editor.duplicate"), () => duplicate(tab, g), { disabled: full || !hasTarget }),
+		...(tab === "channels" ? [
+			button(t("editor.channels.cut"), () => stageChannels(g, true), { disabled: !hasTarget, quiet: true }),
+			button(t("editor.channels.copy"), () => stageChannels(g, false), { disabled: !hasTarget, quiet: true }),
+			button(t("editor.channels.paste_before"), () => pasteChannels(g), { disabled: !canPasteChannels(S.model, S.channelClipboard), quiet: true }),
+		] : []),
+		button(t("editor.delete"), () => del(tab, g), { disabled: !hasTarget, danger: true }),
+		button(t("editor.move_up"), () => move(tab, g, -1), { disabled: !hasTarget, quiet: true }),
+		button(t("editor.move_down"), () => move(tab, g, 1), { disabled: !hasTarget, quiet: true }),
 	].filter(Boolean);
 	if (numbered) out.push(button(t("editor.renumber"), () => renumber(tab), { quiet: true }));
 	out.push(...extensions.tableActions(tab, api()));
@@ -241,6 +251,31 @@ function tableActions(tab, g) {
 }
 
 // --- Table actions ---
+
+function stageChannels(g, cut) {
+	const rows = g.targets();
+	if (!rows.length) return false;
+	S.channelClipboard = holdChannels(rows, cut);
+	S.grid.update();
+	say(t(cut ? "editor.channels.cut_ready" : "editor.channels.copy_ready", { n: rows.length }));
+	return true;
+}
+
+function pasteChannels(g) {
+	const clipboard = S.channelClipboard;
+	const before = g.view[g.focus.row] ?? null;
+	const apply = planChannelPaste(S.model, clipboard, before);
+	if (!apply) return false;
+	let first;
+	change(t(clipboard.cut ? "editor.undo.move" : "editor.channels.paste_before"), () => {
+		first = apply();
+		if (clipboard.cut) S.channelClipboard = null;
+		g.sort = null;
+		g.selected.clear();
+	});
+	g.focusRow(first);
+	return true;
+}
 
 function blank(tab) {
 	const n = (base) => {

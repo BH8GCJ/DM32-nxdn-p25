@@ -10,7 +10,7 @@ const feature = (id) => id === "satellite" ? "SATELLITE_TLE" : id.toUpperCase().
 const featureSet = (value) => new Set(Array.isArray(value) ? value : String(value ?? "").split(","));
 
 // Old firmware doesn't know these options. Updates keep a tool on only when
-// the connected build reports it on. New custom selections leave both off.
+// the connected build reports it on. New custom selections leave experimental modules off.
 export function moduleOmissions(off, features) {
 	const disabled = featureSet(off);
 	const enabled = featureSet(features);
@@ -25,14 +25,14 @@ export function availableModules(releases) {
 }
 
 export function moduleMissingDependency(id, omitted) {
-	const satellite = !omitted.has("satellite");
-	return (id === "dstar" && (omitted.has("p25") || satellite)) ||
-		(id === "m17" && (satellite || ["p25", "nxdn", "ysf"].every((mode) => omitted.has(mode)))) ||
+	return ((id === "m17" || id === "dstar") && !omitted.has("satellite")) ||
+		(id === "dstar" && omitted.has("p25")) ||
+		(id === "m17" && ["p25", "nxdn", "ysf"].every((mode) => omitted.has(mode))) ||
 		(id === "mdc1200" && omitted.has("aprs"));
 }
 
 export const moduleEnabled = (id, omitted) => !omitted.has(id) && !moduleMissingDependency(id, omitted);
-export const isStandardPreset = (id) => ["full", "multimode", "dmr-fm", "experimental", "satellite", "satellite-experimental"].includes(id);
+export const isStandardPreset = (id) => ["full", "multimode", "dmr-fm"].includes(id);
 
 export function customFirmwareRelease(releases, omitted) {
 	return releases.find((release) => {
