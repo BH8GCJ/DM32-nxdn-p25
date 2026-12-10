@@ -1,0 +1,217 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# Dual watch: the Tier III and the VFO digits, and the talk target on dual Home
+# (upstream eb12f849a's display half, 47a750831's ui_dual.c half, 34e7bddbe,
+# 55b1af63e). shown_mode() names a Tier III channel's record's DMR instead of
+# falling to P25 (defensive: the watch refuses a trunked channel on both
+# layers, the UI service and the radio core); the view a key acts on is the
+# selected channel's even when the receiver just moved (#1013; our ui.c already
+# re-reads the view by serial, this pins it); Up/Down set to Talk target steps
+# the selected DMR channel's talk targets on dual Home as on the single one.
+# The tests carry the Tier III refusal (radioCoreTest.c) and the hop
+# cases (uiFlowTest.c, with the hop:a|b sim directive).
+
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -202,11 +202,25 @@
+ 		return c->mode;
+ 	if (c->kind == CODEPLUG_KIND_DPMR)
+ 		return RADIO_MODE_NXDN;
+-	// The kinds a build runs: P25 (trunked too), NXDN and YSF
+ 	if (c->kind == CODEPLUG_KIND_DSTAR)
+ 		return RADIO_MODE_DSTAR;
+-	return c->kind == CODEPLUG_KIND_NXDN || c->kind == CODEPLUG_KIND_NXDN_SCRAMBLER ? RADIO_MODE_NXDN :
+-	       c->kind == CODEPLUG_KIND_YSF ? RADIO_MODE_YSF : c->kind == CODEPLUG_KIND_M17 ? RADIO_MODE_M17 : RADIO_MODE_P25;
++	// A Tier III channel runs on its record's DMR: its kind is not a mode the pane can name (upstream #1069)
++	if (c->kind == CODEPLUG_KIND_DMR_TRUNK)
++		return c->mode;
++	switch (c->kind) {
++	case CODEPLUG_KIND_P25:
++	case CODEPLUG_KIND_P25_TRUNK:
++		return RADIO_MODE_P25;
++	case CODEPLUG_KIND_NXDN:
++	case CODEPLUG_KIND_NXDN_SCRAMBLER:
++		return RADIO_MODE_NXDN;
++	case CODEPLUG_KIND_YSF:
++		return RADIO_MODE_YSF;
++	case CODEPLUG_KIND_M17:
++		return RADIO_MODE_M17;
++	default:
++		return c->mode;
++	}
+ }
+ 
+ static void pane_fill(uint8_t i)
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -227,7 +227,10 @@
+ bool ui_dual_tick(const radio_view_t *v, uint32_t now);	// true: redraw
+ const radio_view_t *ui_dual_view(const radio_view_t *v);	// the view with the selected channel's settings
+ void ui_dual_back(void);			// Back on Home with nothing to clear: twice stops the watch
+-bool ui_dual_vfo_key(void);			// the VFO key: the selected channel to / from the VFO (false: off)
++bool ui_dual_vfo_key(void);
++#if CONFIG_DMR
++bool ui_talk_step(int dir);	// Up / Down set to Talk target: the next talk target (false: nothing to step through)
++#endif			// the VFO key: the selected channel to / from the VFO (false: off)
+ #endif
+ 
+ // Filtered lists: row i -> raw index; the filter text
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1157,8 +1157,9 @@
+ 
+ #if CONFIG_DMR
+ // Up / Down on Home set to "Talk target" (Settings > Keys): the channel's default talkgroup, then its listen list,
+-// each a temporary talk target (the default ends it). False when there is nothing to step through
+-static bool talk_step(int dir)
++// each a temporary talk target (the default ends it). False when there is nothing to step through. In dual watch the
++// view and the request are the selected channel's (ui_dual_view, RQ_SELECTED), so the dual watch Home uses it too
++bool ui_talk_step(int dir)
+ {
+ 	static listen_list_t l;		// static: not on the task's stack
+ 	static uint16_t idx[CODEPLUG_LIST_LEN + 1];
+@@ -1222,7 +1223,7 @@
+ 			return true;
+ 		}
+ #if CONFIG_DMR
+-		if (arrows && !view->vfo && ui_st.updown == 2 && view->ch.mode == RADIO_MODE_DMR && talk_step(nav_dir(ev)))
++		if (arrows && !view->vfo && ui_st.updown == 2 && view->ch.mode == RADIO_MODE_DMR && ui_talk_step(nav_dir(ev)))
+ 			return true;
+ #endif
+ 		for (int i = steps(ev); i > 0; i--) {
+@@ -2861,8 +2862,20 @@
+ bool ui_key_is_injected(void) { return injected_action; }
+ #endif
+ 
++#if CONFIG_DUAL_WATCH
++static const radio_view_t *tick_view;	// the radio's view as the last tick had it (the UI task refreshes it in place)
++#endif
++
++
+ void ui_app_key(const input_event_t *ev)
+ {
++#if CONFIG_DUAL_WATCH
++	// The UI task refreshes the radio's view before a key, in place: where the last tick left the view on it (the
++	// receiver was on the selected channel), the receiver may be on the other one now. The selected channel's
++	// settings again, so VFO digits typed on B don't open Find while the receiver is on A's channel (#1013)
++	if (tick_view != NULL)
++		view = ui_dual_view(tick_view);
++#endif
+ #if CONFIG_STARTUP_PIN
+ 	injected_action = ev->injected;
+ 	if (ev->injected && stack[sp].scr == SCR_PIN)
+@@ -3261,6 +3274,7 @@
+ 	static uint8_t battery_seen;
+ #if CONFIG_DUAL_WATCH
+ 	view = ui_dual_view(v);	// in dual watch, the selected channel's settings wherever the receiver is
++	tick_view = v;
+ #else
+ 	view = v;
+ #endif
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -12057,6 +12057,27 @@
+ 	t3_site_code = 0;
+ }
+ 
++#if CONFIG_DUAL_WATCH
++// A Tier III channel is never one of dual watch's two (radio-features.md 2.1): the UI's service refuses it at once on
++// either side, and a request that gets past it starts nothing in the radio core; the system goes on as it was
++static void test_t3_dual(void)
++{
++	t3_cp_zone(T3_OPT_PRIVATE, 0, 0, NULL);
++	req(RREQ_ZONE, 2);			// "Ops A"
++	t3_site_run(600);
++	CHECK(radio_t3v.state == T3_CAMPED);
++	const ui_dual_ref_t t3 = { false, 2, 0 }, conv = { false, 0, 0 };
++	const ui_dual_ref_t as_a[2] = { t3, conv }, as_b[2] = { conv, t3 };
++	CHECK(!ui_svc_dual(as_a, 0) && !ui_svc_dual(as_a, 1) && !ui_svc_dual(as_b, 0) && !ui_svc_dual(as_b, 1));
++	CHECK(sm.view.scan == SCAN_OFF && radio_t3v.on);
++	const radio_dual_ref_t r[2] = { { false, 2, 0 }, { false, 0, 0 } };
++	radio_req_dual(r, 1);
++	t3_site_run(300);
++	CHECK(sm.view.scan == SCAN_OFF && sm.view.channel_number == 7 && radio_t3v.state == T3_CAMPED);
++	t3_cp_done();
++}
++#endif
++
+ // A trunked channel transmits only when its tag allows it and its system is one the radio runs with a transmit side
+ // (channel-modes.md 3 and 4): a receive-only channel and a system without the transmit flag camp and listen, send
+ // nothing on the control channel and refuse PTT; a channel that names no system, or one with no record, is unavailable
+@@ -14554,6 +14575,9 @@
+ 	test_t3_mbc_rx();
+ 	test_t3_follow_all();
+ 	test_t3_learn_syscode();
++#if CONFIG_DUAL_WATCH
++	test_t3_dual();
++#endif
+ #endif
+ 	test_dmr_stalled();
+ 	test_dmr_list_talk_target();
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -416,6 +416,12 @@
+ 	{ "11 dual watch: again with the last B", "quick 7 ctx 3 5 ok back back", "quick 7", "dual=1 sel=A", 2, false },
+ 	{ "11 dual watch: B in another zone", "", "quick 7 ctx 1 zone+", "dual=1 sel=B bzone=1 screen=home", 5, false },
+ 	{ "11 dual watch: B on the VFO", "", "quick 7 ctx 1 vfokey", "dual=1 bvfo=1 sel=B", 5, false },
++	// #1013: the receiver hops to A's channel between the UI's passes, just before a digit: the digit still goes to
++	// B's VFO entry, not to Find
++	{ "11 dual watch: a digit just after a hop to the channel", "quick 7 ctx 1 vfokey tune:b", "hop:a 1",
++	  "dual=1 sel=B bvfo=1 screen=home entry=1", 1, false },
++	{ "11 dual watch: digits across hops to the channel", "quick 7 ctx 1 vfokey tune:b", "hop:a 1 hop:b 4 hop:a 6",
++	  "dual=1 sel=B bvfo=1 screen=home entry=146", 3, false },
+ #if CONFIG_NXDN
+ 	{ "11 dual watch: the NXDN VFO keeps its mode label", "nxdn vfokey dlmode:nxdn vfokey quick 7 ctx 1 vfokey",
+ 	  "wait:1000", "dual=1 bvfo=1 sel=B shows=VFO_NXDN hides=VFO_FM", 0, false },
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -20,6 +20,8 @@
+ //   receivers:2         a receiver per dual watch channel; rxa:/rxb:<src>,<dst>,g|p a call on A's / B's own,
+ //                       rxaend / rxbend its end
+ //   tune:a|b            dual watch: the receiver moves to channel A or B (a call there holds it)
++//   hop:a|b             the same just before the next key, with no UI pass between: the key reads the
++//                       view as the radio left it
+ //   busy:a|b|none       dual watch: the radio's mark for a signal found on A / B in the wait after a call
+ //   dlpos:<n>           another task (the debug link) asks the radio for position n of the zone
+ //   dldual:<n>          the debug link's scan dual: the radio watches the channel it is on (A) and position n
+@@ -2740,6 +2742,8 @@
+ // keys act on it); `tune:a` / `tune:b` move it to a channel, as the alternating receiver does when a call holds it
+ // Each channel keeps its changes for now while the receiver is on the other (as radio_sm.c's dual_keep)
+ static uint8_t sim_at = 0xFF;		// the pane the receiver is on
++static int8_t hop_next = -1;		// hop:a|b: the pane the receiver moves to just before the next key (-1: none)
++static void sim_tune(int pane);
+ static radio_view_t sim_keep[2];
+ static uint32_t sim_keep_target[2];
+ static bool sim_keep_ok[2];
+@@ -3303,6 +3307,7 @@
+ 	ui_svc_setting_set(UI_SET_DUAL_B, 0);
+ 	memset(sim_dual, 0, sizeof sim_dual);
+ 	sim_at = 0xFF;
++	hop_next = -1;
+ 	sim_keep_ok[0] = sim_keep_ok[1] = false;
+ #endif
+ 	sim_am_mask = 0;
+@@ -3375,6 +3380,10 @@
+ 					     (uint8_t)(lng ? GESTURE_LONG : GESTURE_PRESS), 0, false };
+ 			presses++;
+ 			advance(lng ? LONG_MS : PRESS_MS / 2);
++		if (hop_next >= 0) {	// the radio moved while the UI task waited: the view it reads first (ui.c)
++			sim_tune(hop_next);
++			hop_next = -1;
++		}
+ 			ui_app_key(&ev);
+ 			advance(PRESS_MS / 2);
+ 			return true;
+@@ -4071,6 +4080,10 @@
+ 		advance(100);
+ 		return true;
+ 	}
++	if (strcmp(t, "hop") == 0 && arg != NULL && (arg[0] == 'a' || arg[0] == 'b')) {	// the same, just before the
++		hop_next = arg[0] == 'b';	// next key: the UI reads the view the radio left, with no pass between (ui.c)
++		return true;
++	}
+ 	if (strcmp(t, "busy") == 0 && arg != NULL) {	// dual watch: the looks in the wait found a signal there
+ 		view.dual_busy = arg[0] == 'a' ? 1 : arg[0] == 'b' ? 2 : 0;
+ 		changed();

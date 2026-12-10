@@ -538,6 +538,11 @@ def prepare(tree, dstar=False):
 	# Dual watch Home: no DW strip chip (Home's A/B blocks say the watch), and a pane with a call
 	# lights its whole block in the RX color; a busy pane with no call decoded keeps its colors
 	gnu_patch(tree, 'dual-watch-ui.patch')
+	# Dual watch fixes backported from upstream: shown_mode() names a Tier III channel's record's DMR (defensive;
+	# the watch refuses a trunked channel on both layers), the view a key acts on is the selected channel's even
+	# when the receiver just moved (#1013), and Up/Down set to Talk target steps the talk targets on dual Home.
+	# The tests carry the Tier III refusal and the hop cases (the hop:a|b sim directive).
+	gnu_patch(tree, 'dw3-fixes.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
