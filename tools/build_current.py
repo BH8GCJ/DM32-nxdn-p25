@@ -531,6 +531,10 @@ def prepare(tree, dstar=False):
 	# PCM route over, and the debug link's beep.preempted/beep.skipped view lines. The host tests
 	# (tests/host/radioFeaturesTest.c, tests/host/ambeVoiceTest.c) carry the rollback-verified cases.
 	gnu_patch(tree, 'beep-timing.patch')
+	# Busy channel lockout sees the open squelch (upstream #1372, 2e8d41eb0): ptt_down() ran tx_check()
+	# after end_reception(), so carrier-mode BCL keyed over the call the radio was playing. The host test
+	# carries the noise-between-lines and the squelch-0 cases.
+	gnu_patch(tree, 'bcl-open-squelch.patch')
 	# Dual watch Home: no DW strip chip (Home's A/B blocks say the watch), and a pane with a call
 	# lights its whole block in the RX color; a busy pane with no call decoded keeps its colors
 	gnu_patch(tree, 'dual-watch-ui.patch')

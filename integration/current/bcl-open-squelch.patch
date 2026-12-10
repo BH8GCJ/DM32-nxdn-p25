@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# Radio: busy channel lockout sees the open squelch (upstream #1372, 2e8d41eb0).
+# ptt_down() ended the reception before tx_check(), so bcl_busy() never saw the
+# RX state on the PTT path: an open squelch is a carrier whatever the last noise
+# reading (it holds above the line it opens at, and through a voice peak), and
+# level 0 is always open, so there the reading decides alone. The host test
+# (tests/host/radioFeaturesTest.c) carries the noise-between-lines and the
+# squelch-0 cases.
+
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 9db5a4d30..21e1bdec4 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1502,7 +1502,9 @@ static bool bcl_busy(const radio_sm_t *sm)
+ 	if (sm->view.ch.mode != RADIO_MODE_FM || sm->set.bcl == RADIO_BCL_OFF) {
+ 		return false;
+ 	}
+-	bool carrier = sm->view.state == RS_RX || carrier_heard(sm, sm->view.noise);
++	// An open squelch is a carrier whatever the last reading (it holds above the line it opens at, and through a
++	// voice peak). Level 0 is always open, so there the reading decides alone
++	bool carrier = (sm->view.state == RS_RX && sm->view.squelch != 0) || carrier_heard(sm, sm->view.noise);
+ 	if (sm->set.bcl == RADIO_BCL_CARRIER) {
+ 		return carrier;
+ 	}
+@@ -6983,9 +6985,9 @@ static void ptt_down(radio_sm_t *sm, uint32_t now_ms)
+ 	}
+ #endif
+ 	bool was_rx = sm->view.state == RS_RX;
++	uint8_t reason = tx_check(sm);	// before the reception ends: busy channel lockout asks if the squelch is open
+ 	end_reception(sm, now_ms);
+ 
+-	uint8_t reason = tx_check(sm);
+ 	if (reason != TXDENY_NONE) {
+ 		if (reason == TXDENY_INHIBIT && !sm->set.tx_inhibit) {
+ 			tx_limit_refused(sm->view.ch.tx_hz);	// counted here: tx_check is also a plain test elsewhere
+
+--- a/tests/host/radioFeaturesTest.c	2026-12-11 00:24:03.966564045 +0800
++++ b/tests/host/radioFeaturesTest.c	2026-12-11 00:24:03.966134715 +0800
+@@ -3598,6 +3598,33 @@
+ 	req(RREQ_PTT, 0);
+ 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+ 	run(100);
++	// The squelch holds open a little above the line it opens at. A reception whose last noise reading is in
++	// between is still a busy channel
++	hw.sig[0].hz = 146520000;
++	run(100);
++	hw.sig[0].noise = (uint8_t)(radio_sm_squelch_open_below(sm.view.squelch) + 1);
++	run(200);
++	CHECK(sm.view.state == RS_RX && hw.audio);
++	req(RREQ_PTT, 1);
++	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BUSY && hw.tx_calls == 0 && hw.audio);
++	req(RREQ_PTT, 0);
++	hw.sig[0].hz = 0;
++	hw.sig[0].noise = 30;
++	run(300);
++	CHECK(sm.view.state == RS_IDLE);
++	// Squelch level 0 is always open: it is no sign of a carrier, the noise reading alone decides
++	uint8_t sq = sm.view.squelch;
++	int keyed = hw.tx_calls;
++	req(RREQ_SQUELCH, -9);
++	run(100);
++	CHECK(sm.view.squelch == 0 && sm.view.state == RS_RX);
++	req(RREQ_PTT, 1);
++	CHECK(sm.view.state == RS_TX && hw.tx_calls == keyed + 1);
++	req(RREQ_PTT, 0);
++	run(600);
++	req(RREQ_SQUELCH, sq);
++	run(300);
++	CHECK(sm.view.squelch == sq && sm.view.state == RS_IDLE);
+ 	// Another refusal still has its tone
+ 	settings(set_inhibit);
+ 	beep_get_stats(&b0);
