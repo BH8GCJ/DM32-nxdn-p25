@@ -520,6 +520,17 @@ def prepare(tree, dstar=False):
 	# rows), and the gate icon's color test. It sits after every patch that writes a catalog, so it rewrites zh.po in
 	# the tree the sync below accepts.
 	gnu_patch(tree, 'plasma-strip-polish.patch')
+	# The beep timing work: a pattern's rate from the audio driver's own drop count (the radio task's poll and the
+	# audio blocks are different clocks), the stream-lost handshake so a stopped stream ends its pattern cleanly
+	# (core/radio/beep.c beep_stream_lost, called from ambeVoice.c's stop paths), the voice stream taking the beep's
+	# PCM route over, and the debug link's beep.preempted/beep.skipped view lines. The host tests
+	# (tests/host/radioFeaturesTest.c, tests/host/ambeVoiceTest.c) carry the rollback-verified cases.
+	# The beep timing work: a pattern's rate from the audio driver's own drop count (the radio task's poll and the
+	# audio blocks are different clocks), the stream-lost handshake so a stopped stream ends its pattern cleanly
+	# (core/radio/beep.c beep_stream_lost, called from ambeVoice.c's stop paths), the voice stream taking the beep's
+	# PCM route over, and the debug link's beep.preempted/beep.skipped view lines. The host tests
+	# (tests/host/radioFeaturesTest.c, tests/host/ambeVoiceTest.c) carry the rollback-verified cases.
+	gnu_patch(tree, 'beep-timing.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

@@ -1,0 +1,479 @@
+diff --git a/core/debuglink/debuglink_view_radio.c b/core/debuglink/debuglink_view_radio.c
+index 0bee1f463..142c50f08 100644
+--- a/core/debuglink/debuglink_view_radio.c
++++ b/core/debuglink/debuglink_view_radio.c
+@@ -63,8 +63,9 @@ void debuglink_view_audio(dl_text_t *t)
+ #if CONFIG_BEEP
+ 	beep_stats_t b;
+ 	beep_get_stats(&b);
+-	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.warm=%u\nbeep.warms=%u\n", (unsigned)b.shared, (unsigned)b.leads,
+-		beep_warm_on(), (unsigned)b.warms);
++	dl_text(t, "beep.shared=%u\nbeep.leads=%u\nbeep.warm=%u\nbeep.warms=%u\nbeep.preempted=%u\nbeep.skipped=%u\n",
++		(unsigned)b.shared, (unsigned)b.leads, beep_warm_on(), (unsigned)b.warms, (unsigned)b.preempted,
++		(unsigned)b.skipped);
+ 	radio_settings_t rs;	// the features section is full: the Sound tones' switches go here
+ 	radio_get_settings(&rs);
+ 	dl_text(t, "beep.tones_off=%u\n", rs.tones_off);
+diff --git a/core/dmr/ambe/ambeVoice.c b/core/dmr/ambe/ambeVoice.c
+index 758f44b26..5087a848a 100644
+--- a/core/dmr/ambe/ambeVoice.c
++++ b/core/dmr/ambe/ambeVoice.c
+@@ -7,6 +7,7 @@
+ #include "radio/digital_rx_trim.h"
+ #include "radio/mic_gain_pcm.h"
+ #include "radio/sigtone.h"
++#include "radio/beep.h"
+ 
+ #include <stddef.h>
+ #include <string.h>
+@@ -228,6 +229,8 @@ static void replay_cancel(void)
+ 			if (!replay.keep_stream) {
+ 				aud->stop();
+ 				streaming = false;
++				// A beep playing on this stream lost it: it would never hear another block, and its route is gone
++				beep_stream_lost();
+ 			}
+ 			if (aud->speaker_pcm != NULL)
+ 				aud->speaker_pcm(false);
+@@ -550,6 +553,12 @@ static void speaker(bool on)
+ {
+ 	if (cb_speaker != on) {
+ 		cb_speaker = on;
++		if (on && aud != NULL && aud->speaker_pcm != NULL && aud->start != NULL) {
++			// Taking the PCM stream over from a beep's own stream: the beep is handed to beep_mix, which this
++			// stream's blocks call, but its route must be ours before the first of them, or the tone is queued to a
++			// speaker that is not listening (silence, and the amplifier switching under it)
++			aud->start(ambeVoiceAudioBlock, NULL);	// the same stream: the board keeps the one it has
++		}
+ 		if (aud != NULL && aud->speaker_pcm != NULL) {
+ 			aud->speaker_pcm(on);
+ 		}
+@@ -982,6 +991,8 @@ void ambeVoiceStop(void)
+ 		if (aud->speaker_pcm != NULL) {
+ 			aud->speaker_pcm(false);
+ 		}
++		// A beep playing on this stream lost it: it would never hear another block, and its route is gone
++		beep_stream_lost();
+ 	}
+ 	streaming = false;
+ }
+diff --git a/core/radio/beep.c b/core/radio/beep.c
+index 6dbcf2ca7..c1ec307be 100644
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -139,10 +139,17 @@ static uint32_t seen_blocks;
+ static uint8_t stall_polls;
+ static uint8_t cb_lead;		// lead-in blocks played since the route turned on
+ static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
++// The driver's count of blocks it skipped because the callback ran a whole block late: those blocks never reach
++// this code, so the tone would play through them and stretch. Counted from the driver itself, not from any clock:
++// the radio task's poll (25 ms) and the audio blocks (20 ms) are different clocks, and a tone measured against the
++// poll clock misses blocks the stream never missed (heard as a beep that runs fast)
++static uint32_t seen_dropped;
++static bool seen_drops_known;	// seen_dropped is from this pattern's start (beep_init, or the first block after)
+ 
+ void beep_init(const hal_audio_t *audio)
+ {
+ 	aud = audio;
++	seen_drops_known = false;	// the driver may be a different one, or re-counted since
+ }
+ 
+ // The amplifier held powered (beep_warm): since when, until when, and the last poll's time
+@@ -230,6 +237,16 @@ void beep_play(beep_t b, uint8_t level, bool shared)
+ 			own_stream = true;
+ 			seen_blocks = cb_blocks;
+ 			stall_polls = 0;
++			// This stream's lead-in count is its own: a pattern the voice stream played before left mix_lead
++			// counted, and a new pattern on this stream must start from the amplifier's lead, not from that
++			mix_lead = 0;
++			// A pattern the voice stream played left the own stream's count for a request this stream never saw: its
++			// first pattern then skips the lead the amplifier needs. Inside the route's hold the count is the hold's
++			// (no second lead-in), so it is kept
++			if (cb_idle >= ROUTE_HOLD_BLOCKS) {
++				cb_lead = 0;
++				lead_seq = LOAD(req_seq);
++			}
+ 		} else {
+ 			// A start that fails part way (the codec clock dropped while it synchronized) may already have run the
+ 			// callback: stop it for sure and give the speaker route back, or the analog audio stays muted
+@@ -304,6 +321,30 @@ void beep_morse_cancel(void)
+ }
+ #endif
+ 
++void beep_stream_lost(void)
++{
++	// The stream is stopped already: nothing runs the callback, so the pattern state is ours to reset, and a pattern
++	// it was half way through is over. The lead-in count belongs to the stream that ran, whichever one it was: the
++	// next stream starts from the amplifier's lead, not from the blocks this one had already played. A voice stream
++	// that took the beep's stream over leaves own_stream false here, so neither can sit behind that check
++	cb_lead = 0;
++	lead_seq = LOAD(req_seq);
++	mix_lead = 0;
++	cb_active = false;
++	cb_seq = LOAD(req_seq);
++	if (!own_stream) {
++		return;		// not ours (the voice stream's): its own route is the board's to give back
++	}
++	// The route is the caller's to give back, but a stream that stopped without it leaves the amplifier on with no
++	// signal, which is the buzz heard after a call
++	own_stream = false;
++	stall_polls = 0;
++	if (aud != NULL && aud->speaker_pcm != NULL) {
++		aud->speaker_pcm(false);
++	}
++	stats.preempted++;
++}
++
+ void beep_service(bool shared, uint32_t now_ms)
+ {
+ 	last_now = now_ms;
+@@ -332,11 +373,11 @@ void beep_service(bool shared, uint32_t now_ms)
+ 		cb_lead = 0;
+ 		aud->stop();
+ 		if (aud->speaker_pcm != NULL) {
+-			aud->speaker_pcm(false);
+-		}
+-		cb_active = false;	// no callback runs now, so the pattern state is ours
+-		cb_seq = LOAD(req_seq);
+-		stats.stalls++;
++		aud->speaker_pcm(false);
++	}
++	cb_active = false;	// no callback runs now, so the pattern state is ours
++	cb_seq = LOAD(req_seq);
++	stats.stalls++;
+ 		return;
+ 	}
+ 	if (!beep_busy() && cb_idle >= IDLE_BLOCKS) {
+@@ -458,6 +499,25 @@ static bool tone_mix(int16_t *spk)
+ 		}
+ 		return false;
+ 	}
++	// Blocks the driver skipped while the callback ran late: the tone consumes them as silence here, so it keeps
++	// its rate (beep_gen reads where it is). Blocks another stream or the radio task ran in between never touch
++	// this code and need no accounting: the tone simply starts when this callback first runs
++	if (aud != NULL && aud->stream_stats != NULL) {
++		audio_stream_stats_t s;
++		aud->stream_stats(&s);
++		if (!seen_drops_known) {
++			seen_dropped = s.dropped;	// where the driver counts now: blocks before this were another's
++			seen_drops_known = true;
++		} else if (s.dropped != seen_dropped) {
++			uint32_t missed = s.dropped - seen_dropped;
++			seen_dropped = s.dropped;
++			int16_t skip_pcm[AUDIO_BLOCK_SAMPLES];
++			for (uint32_t k = 0; k < missed; k++) {
++				beep_gen_block(&cb_gen, skip_pcm, AUDIO_BLOCK_SAMPLES);
++			}
++			stats.skipped += missed;
++		}
++	}
+ 	cb_idle = 0;
+ 	stats.blocks++;
+ 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+diff --git a/core/radio/beep.h b/core/radio/beep.h
+index 024adf524..57ea2a57c 100644
+--- a/core/radio/beep.h
++++ b/core/radio/beep.h
+@@ -58,8 +58,10 @@ typedef struct {
+ 	uint32_t no_stream;	// patterns dropped: no PCM audio, or the stream would not start (no codec clock)
+ 	uint32_t blocks;	// 20 ms blocks with a beep in them
+ 	uint32_t stalls;	// own streams given up: no block for STALL_POLLS polls (the codec clock stopped)
++	uint32_t preempted;	// own streams given up: blocks still came, but none routed the speaker (another stream took it)
+ 	uint32_t shared;	// patterns mixed into the voice stream (no lead-in of their own)
+ 	uint32_t leads;		// silent lead-in blocks played on the own stream
++	uint32_t skipped;	// blocks the driver dropped while the tone played, consumed as silence so it keeps its rate
+ 	uint32_t warms;		// times the amplifier was powered up ahead of a sound (hal_audio_t.speaker_warm)
+ 	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
+ } beep_stats_t;
+@@ -112,6 +114,12 @@ bool beep_mix(int16_t *spk);
+ bool beep_busy(void);
+ // Whether the beep's own stream still runs (radio task). A stream started after it would be stopped by beep_service
+ bool beep_streaming(void);
++
++// The board's audio stream was stopped by someone else (the voice stream's sink end, a replay cancel): a beep that
++// was playing on it is over. Its blocks would still be counted if the stream ran on, so the stall check can't see
++// this; without it the beep stays "busy" until the next one and the speaker route stays off. Called from the radio
++// task, like beep_play
++void beep_stream_lost(void);
+ // The pattern's segments (for tests and docs); count returned
+ uint8_t beep_pattern(beep_t b, const beep_seg_t **segs);
+ void beep_get_stats(beep_stats_t *out);
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index c4c79a3b7..c19f7f2c8 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -360,7 +360,7 @@ short. View 5: the `cps.*` and `cpsf.*` keys moved from `storage` to `cps` (27),
+ | 26 | `net_link` | the host link's MTUs ([usb-network.md](usb-network.md) 3.2), with the IP gateway: `net.mtu` (the link's, DHCP option 26) `net.air_mtu` (one transmission's) and the drops `net.air_too_big net.frag_needed net.up_too_big`; `CONFIG_NET_PPP` builds `ppp.running ppp.ip_up ppp.lcp ppp.ipcp` (RFC 1661 state numbers, 9 = opened) `ppp.rx_frames ppp.tx_frames ppp.rx_errors ppp.mru ppp.peer_mru` ([ppp.md](ppp.md)); `net_link.built=0` without either |
+ | 27 | `cps` | open-firmware CPS (`cps.built openfw_eeprom requests reads commits refused overflows last session pending junk reboots_ignored`; [settings-store.md](settings-store.md), [cps-protocol.md](cps-protocol.md)), with `CONFIG_CPS_FAST` the fast codeplug protocol (`cpsf.state read written commits refused`; [cps-fast.md](cps-fast.md)) |
+ | 28 | `board` | `board.name`, then the board's own keys, each as `board.<key>` (`board.view_line`): bring-up readings such as pin levels, raw ADC values, the clock that started and the flash ID. The keys are listed in the radio's hardware spec; a board without its own keys sends only `board.name` |
+-| 29 | `audio` | the beeps' speaker route (`radio-features.md` 4): `beep.shared` (patterns mixed into the DMR voice stream) `beep.leads` (silent lead-in blocks played on a beep's own stream) `beep.warm` (1: the amplifier is held powered, `hal_audio_t.speaker_hang_s`) `beep.warms` (times it was powered up for that) `beep.tones_off` (the Settings > Sound tones that are off, bit n for row n of `radio_tone_rows` in `core/radio/radio_keys.h`: 0 call end, 1 time-out warning, 2 battery, 3 TX denied), these five only with CONFIG_BEEP; and on a board that counts them (`hal_audio_t.stream_stats`), the PCM stream's timing since boot: `audio.blocks` (blocks filled) `audio.late` (a block's turn came before it was filled: the speaker played its old contents, the sound before it, again) `audio.dropped` (blocks skipped, a whole block late) |
++| 29 | `audio` | the beeps' speaker route (`radio-features.md` 4): `beep.shared` (patterns mixed into the DMR voice stream) `beep.leads` (silent lead-in blocks played on a beep's own stream) `beep.warm` (1: the amplifier is held powered, `hal_audio_t.speaker_hang_s`) `beep.warms` (times it was powered up for that) `beep.preempted` (patterns cut by a stream that stopped under them, `radio-features.md` 4) `beep.skipped` (tone blocks the driver skipped, played as silence, `radio-features.md` 4) `beep.tones_off` (the Settings > Sound tones that are off, bit n for row n of `radio_tone_rows` in `core/radio/radio_keys.h`: 0 call end, 1 time-out warning, 2 battery, 3 TX denied), these five only with CONFIG_BEEP; and on a board that counts them (`hal_audio_t.stream_stats`), the PCM stream's timing since boot: `audio.blocks` (blocks filled) `audio.late` (a block's turn came before it was filled: the speaker played its old contents, the sound before it, again) `audio.dropped` (blocks skipped, a whole block late) |
+ | 30 | `t3` | a Tier III trunked system: the engine's state, call, access and counters (3.26) |
+ | 31 | `t3_svc` | its services: a poll's answer, the radio's status, stun, power save, DGNA (3.26) |
+ | 32 | `t3_roam` | its roaming: the level, the adjacent sites, Vote Now and the weak control channel leave (3.26) |
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+index c0ce5dc73..556737e23 100644
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -613,7 +613,10 @@ drops the pattern, so a codec that goes quiet can't leave the analog receive aud
+ clock) is stopped the same way, in case a block already ran. Counters in the view:
+ `beep.played` (started), `beep.no_stream` (no audio stream could be started: on a board that can't stream PCM in FM
+ mode this counts instead), `beep.blocks` (audio blocks with beep in them), `beep.stalls` (streams given up that way),
+-`beep.busy`; in the `audio` section, `beep.shared` (patterns mixed into the voice stream), `beep.leads` (lead-in blocks
++`beep.busy`; in the `audio` section, `beep.preempted` (patterns a stopped stream cut short: the stream's stop is the
++one signal a pattern can rely on, because the driver's drop count and the clocks cannot) and `beep.skipped` (blocks
++the driver skipped because the callback ran a whole block late, played as silence so the tone stays where its clock
++says); in the `audio` section, `beep.shared` (patterns mixed into the voice stream), `beep.leads` (lead-in blocks
+ played), `beep.warm` (1: the amplifier is held warm) and `beep.warms` (times it was powered up for that).
+ 
+ To hear the beeps in context, `tools/beep_reel.py` makes a video of the UI simulator's screen in which every beep sounds
+diff --git a/hal/hal_audio.h b/hal/hal_audio.h
+index 20612d100..9d43fc60e 100644
+--- a/hal/hal_audio.h
++++ b/hal/hal_audio.h
+@@ -43,7 +43,7 @@ typedef struct {
+ 	// Optional: the speaker audio queued now is thrown away (the DMR engine is on air and the audio path is gated).
+ 	// A sound that must be heard whole waits until this is false. NULL: never
+ 	bool (*speaker_blocked)(void);
+-	// Optional: the stream's timing (debug link view audio.*). NULL: not counted
++	// Optional: the stream's timing (debug link view audio.*; beep.c's skipped blocks). NULL: not counted
+ 	void (*stream_stats)(audio_stream_stats_t *out);
+ } hal_audio_t;
+ 
+diff --git a/tests/host/ambeVoiceTest.c b/tests/host/ambeVoiceTest.c
+index 98bd0e89f..bcb77ddf7 100644
+--- a/tests/host/ambeVoiceTest.c
++++ b/tests/host/ambeVoiceTest.c
+@@ -15,7 +15,9 @@ static int failures, checks;
+ // --- fakes ---
+ static audio_block_cb_t cb;
+ static int starts, stops, speaker_on, speaker_calls;
+-static bool fake_start(audio_block_cb_t c, void *ctx) { (void)ctx; cb = c; starts++; return true; }
++// Only a stream that was not running counts: the route takeover re-asserts the callback on the running stream, and
++// the board keeps the one it has, so that call starts nothing
++static bool fake_start(audio_block_cb_t c, void *ctx) { (void)ctx; bool fresh = cb == NULL; cb = c; if (fresh) starts++; return true; }
+ // The tone is asked for, playing, or its frames are not yet pulled by the call stack (the source's busy: the over is
+ // held open for it after PTT)
+ static bool ambeVoiceTxToneBusy(void)
+diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+index 8cb1f113e..56efa87e5 100644
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -261,6 +261,14 @@ static struct {
+ 	audio_block_cb_t cb;
+ } aud;
+ static bool a_start_fails;	// the codec clock check fails after the callback already ran once
++static uint32_t aud_dropped;	// blocks the fake driver skipped (the callback ran a whole block late)
++static uint32_t aud_late;	// blocks the speaker played again because the callback was only part late
++static void a_stream_stats(audio_stream_stats_t *out)
++{
++	out->blocks = 0;
++	out->late = aud_late;
++	out->dropped = aud_dropped;
++}
+ static bool a_start(audio_block_cb_t cb, void *ctx)
+ {
+ 	aud.starts++;
+@@ -275,7 +283,8 @@ static bool a_start(audio_block_cb_t cb, void *ctx)
+ }
+ static void a_stop(void) { aud.streaming = false; aud.cb = NULL; aud.stops++; }
+ static void a_pcm(bool on) { aud.pcm = on; }
+-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm };
++static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm,
++					.stream_stats = a_stream_stats };
+ 
+ // The amplifier hang hook (hal_audio_t.speaker_warm)
+ static int warm_calls;
+@@ -1135,6 +1144,156 @@ static void test_beep_module(void)
+ 	CHECK(st.no_stream == 2 && st.played == 5);
+ 	beep_init(&fake_audio);
+ 
++	// A pattern played on the voice stream, then the stream gone and a PTT right after (the same tone on the beep's
++	// own stream): the own stream takes the amplifier's lead-in from its first block. It used to inherit the voice
++	// stream's count, skip the lead and start the tone part way in, which is heard as the permit chirp running fast
++	static const hal_audio_t cold_amp = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_lead_ms = 60 };
++	beep_init(&cold_amp);
++	beep_play(BEEP_TX_PERMIT, 100, true);	// the voice stream's, with its own lead-in counted
++	for (int b = 0; b < 3; b++) {
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			blk[i] = 1000;
++		}
++		beep_mix(blk);
++	}
++	beep_service(true, 0);
++	a_stop();			// the voice stream ended
++	beep_stream_lost();
++	beep_play(BEEP_TX_PERMIT, 100, false);	// the next PTT, on the beep's own stream
++	for (int b = 0; b < 3; b++) {
++		beep_audio_block(mic, blk, NULL);
++		bool silent = true;
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			silent &= blk[i] == 0;
++		}
++		CHECK(silent && aud.pcm);	// the lead again, not the tone part way in
++	}
++	beep_audio_block(mic, blk, NULL);
++	CHECK(blk[42] != 0);
++	for (int b = 0; b < 3; b++) {
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			blk[i] = 1000;
++		}
++		beep_mix(blk);		// the call's audio is up again: the permit's second half, mixed in
++	}
++	beep_service(true, 0);
++	beep_audio_block(mic, blk, NULL);	// the beep's own callback, behind the voice stream: it ran, but did not route
++	beep_service(false, 4000);	// a poll sees a block and no route: something took the stream over
++	a_stop();			// and the voice stream ended under it
++	beep_stream_lost();
++	beep_play(BEEP_CALL_END, 100, false);	// the end tone on the beep's own stream
++	for (int b = 0; b < 3; b++) {
++		beep_audio_block(mic, blk, NULL);
++		bool silent = true;
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			silent &= blk[i] == 0;
++		}
++		CHECK(silent && aud.pcm);	// the lead again, not the tone part way in
++	}
++	beep_audio_block(mic, blk, NULL);
++	CHECK(blk[42] != 0);
++	while (aud.streaming) {
++		beep_audio_block(mic, blk, NULL);
++		beep_service(false, 0);
++	}
++	CHECK(!aud.pcm);
++	beep_init(&fake_audio);
++
++	// A pattern whose blocks the driver drops keeps its rate: the stream's callback misses whole blocks (they never
++	// reach the beep), and the tone used to run on through the pattern, which is heard as a beep that is fast. The
++	// driver counts the drops it made (hal_audio_t.stream_stats), and the tone consumes them as silence. Blocks the
++	// radio task never sees are not the driver's business and count nothing: a tone measured against the radio
++	// task's poll clock (25 ms) skips blocks the stream never missed, which is the fast beep heard on the radio
++	beep_init(&fake_audio);
++	beep_reset_stats();
++	aud_dropped = 0;
++	aud_late = 0;
++	beep_service(false, 1000);
++	beep_play(BEEP_CALL_END, 100, false);	// 50 ms, 30 ms silence, 70 ms: 7.5 blocks
++	for (int b = 0; b < 2; b++) {
++		beep_audio_block(mic, blk, NULL);	// the lead-in, then the tone's first block
++		beep_service(false, 1000 + (uint32_t)b * AUDIO_BLOCK_MS);
++	}
++	beep_stats_t sk;
++	beep_get_stats(&sk);
++	CHECK(sk.blocks == 1);	// the tone has one block in it so far
++	aud_dropped += 2;			// the driver skipped two blocks: the callback never ran for them
++	beep_service(false, 1000 + 3 * AUDIO_BLOCK_MS);
++	beep_audio_block(mic, blk, NULL);
++	beep_get_stats(&sk);
++	CHECK(sk.skipped == 2);	// played as silence, so the tone is still where the clock says
++	CHECK(sk.blocks == 2);
++	beep_service(false, 1000 + 4 * AUDIO_BLOCK_MS);
++	beep_audio_block(mic, blk, NULL);
++	beep_get_stats(&sk);
++	CHECK(sk.skipped == 2 && sk.blocks == 3);	// on the clock again: nothing more skipped
++	while (aud.streaming) {
++		beep_audio_block(mic, blk, NULL);
++		beep_service(false, 0);
++	}
++	beep_init(&fake_audio);
++
++	// The status poll (25 ms) and the audio blocks (20 ms) are different clocks. A tone that took its rate from the
++	// poll clock skipped a block of the pattern almost every block, whatever the phase: the permit and the roger
++	// beep lost their first notes and finished early, which users hear as the beep running fast. With the rate only
++	// the driver's own drop count moves, every phase plays the whole pattern
++	beep_init(&fake_audio);
++	beep_reset_stats();
++	aud_dropped = 0;
++	beep_play(BEEP_TX_PERMIT, 100, true);	// the voice stream's: beep_mix fills the blocks
++	unsigned loud = 0;
++	for (uint32_t t = 1000; t < 1200; t += 5) {	// the run() cadence: polls every 25 ms, blocks every 20 ms
++		if (t % 25 == 0) {
++			beep_service(true, t);
++		}
++		if (t % 20 == 0) {
++			memset(blk, 0, sizeof blk);
++			beep_mix(blk);
++			for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++				if (blk[i] != 0) {
++					loud++;
++					break;
++				}
++			}
++		}
++	}
++	beep_get_stats(&sk);
++	CHECK(sk.skipped == 0);		// no drops happened: none invented
++	CHECK(loud == 8);		// the four notes, whole: four 40 ms blocks of tone
++	CHECK(!beep_busy());		// it ended where the pattern ends, not where a clock guessed
++
++	// Rapid channel switching: the user leaves mid-permit (dmr_end stops the voice stream, ambeVoiceStop calls
++	// beep_stream_lost) and lands on the next channel at once. The cut pattern is the user's choice; what must
++	// hold is that nothing wedges: the next beep plays whole from its own lead, twice in a row
++	beep_init(&fake_audio);
++	beep_reset_stats();
++	for (int ch = 0; ch < 2; ch++) {
++		aud_dropped = 0;
++		beep_play(BEEP_TX_PERMIT, 100, true);	// the permit on the voice stream
++		beep_mix(blk);			// its first block (part way through now)
++		CHECK(beep_busy());		// the tone is out there
++		a_stop();			// ambeVoiceStop: the voice stream ends
++		beep_stream_lost();		// the beep on it is over
++		CHECK(!beep_busy());		// the half pattern did not linger
++		beep_play(BEEP_KEY, 100, false);	// the next channel's beep, on the beep's own stream
++		beep_audio_block(mic, blk, NULL);
++		bool silent = true;
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			silent &= blk[i] == 0;
++		}
++		CHECK(silent && aud.pcm);	// the full lead again: no half tone carried over
++		beep_audio_block(mic, blk, NULL);
++		CHECK(blk[42] != 0);		// the tone follows, whole
++		while (aud.streaming) {
++			beep_audio_block(mic, blk, NULL);
++			beep_service(false, 0);
++		}
++		CHECK(!aud.pcm);
++	}
++	beep_get_stats(&sk);
++	CHECK(sk.stalls == 0);		// two rapid losses, and no stall was ever declared
++	beep_init(&fake_audio);
++
+ 	// A beep inside the hold: no second lead-in, the tone starts in the first block
+ 	beep_play(BEEP_KEY, 100, false);
+ 	beep_audio_block(mic, blk, NULL);	// lead-in
+@@ -1267,6 +1426,35 @@ static void test_beep_module(void)
+ 	beep_init(&fake_audio);
+ 	beep_warm(4000);
+ 	CHECK(!beep_warm_on());
++
++	// The stream still calls back, but the speaker route is gone: the voice stream's sink end stopped routing the
++	// beep into nobody's output (heard as silence and an amplifier switching under the tone). It gives the stream up
++	// at the next poll and restarts it for the next pattern
++	beep_init(&fake_audio);		// the hang amplifier above counts its own lead-in
++	beep_reset_stats();
++	for (int i = 0; i < 10; i++) {
++		beep_audio_block(mic, blk, NULL);	// drain the pattern the hang amplifier's beep left pending
++		beep_service(false, 4000);
++	}
++	CHECK(!aud.streaming && !beep_busy());
++	beep_play(BEEP_KEY, 100, false);
++	CHECK(aud.streaming && beep_busy());
++	a_pcm(false);			// the voice stream took the route
++	beep_service(false, 4000);	// a poll that saw no block: the stream is still ours
++	CHECK(aud.streaming && beep_busy());
++	a_stop();			// the voice stream's end stopped the stream under it
++	beep_stream_lost();
++	beep_get_stats(&ws);
++	CHECK(ws.preempted == 1 && ws.stalls == 0);
++	CHECK(!aud.streaming && !aud.pcm && !beep_busy());
++	int starts = aud.starts;
++	beep_play(BEEP_KEY, 100, false);
++	CHECK(aud.streaming && aud.starts == starts + 1);
++	for (int i = 0; i < 10; i++) {
++		beep_audio_block(mic, blk, NULL);
++		beep_service(false, 4000);
++	}
++	CHECK(!aud.streaming && !aud.pcm);
+ }
+ 
+ // ---- through the radio core ----
