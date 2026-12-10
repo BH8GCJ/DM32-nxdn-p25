@@ -1,13 +1,14 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 #
-# Dual watch Home: drop the DW strip chip (Home's A/B blocks say the watch), and light a pane
-# with a call across its whole block in the RX color (name, caller, frequency, zone, meter).
-# A busy pane with no call decoded keeps its normal colors. The spec (docs/ux/dual-watch.md)
-# and the host flows (tests/host/uiFlowTest.c) move with it.
---- a/core/ui/ui_screens.c	2026-12-10 14:13:12.347181853 +0800
-+++ b/core/ui/ui_screens.c	2026-12-10 14:12:50.306584904 +0800
-@@ -1054,9 +1054,10 @@
+# Dual watch Home: drop the DW strip chip, and lift a pane with a call one emphasis step up
+# the panel's own ramp - the focus step, dropped back to primary when the call ends. The other
+# pane keeps its own colors. The spec (docs/ux/dual-watch.md) and the host flows
+# (tests/host/uiFlowTest.c) move with it.
+
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1039,9 +1039,10 @@
  			lx = draw_voice_lock(f, lx + f->w / 2, ty, swarn);
  	}
  #if CONFIG_DUAL_WATCH
@@ -21,79 +22,103 @@
  	else
  #endif
  	if (s->scanning && !scan_pill && strip_fits(f, lx, rx, "SCAN"))
-@@ -4908,7 +4909,9 @@
+@@ -4892,8 +4893,10 @@
+ 	bool tx = v->state == RS_TX && d->sel == i, rx = !tx && p->rx, sel = d->sel == i;
  	bool tx_lock = tx ? ui_voice_lock_for_tx(v) : p->tx_voice_lock;
  	bool entry = s->entry && sel && p->vfo;
- 	bool quiet = !rx && d->pane[!i].rx;	// the other pane has a call: this one steps back
+-	bool quiet = !rx && d->pane[!i].rx;	// the other pane has a call: this one steps back
 -	color_t fg = quiet ? ui_col.dim : ui_col.fg;
-+	// A call on this pane lights the whole block: every row reads in the RX color, so the pane a call is on
-+	// stands out as one bright instrument, not scattered green words (the tag fills besides)
-+	color_t fg = rx ? ui_col.rx : quiet ? ui_col.dim : ui_col.fg;
++	// A call on this pane lifts the block's words one stop up the panel's own ramp - the FOCUS step the amber
++	// console guide calls the hot highlight - and they drop back to primary when the call ends. The other pane
++	// keeps its own colors: one call does not dim the pane that is merely idle (the tag fills besides)
++	color_t fg = rx ? ui_col.warn : ui_col.fg;
  	char buf[48], fit[48];
  	sbuf_t b;
  #if CONFIG_UI_KAWAII
-@@ -5005,7 +5008,8 @@
+@@ -4990,7 +4993,8 @@
  		sb_init(&nb, num, sizeof num);
  		sb_u32(&nb, p->number, 1);
  		const font_t *mf = dual_num_font(f);
 -		x = gfx_text(mf, x, base - mf->ascent, num, quiet || gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
 +		x = gfx_text(mf, x, base - mf->ascent, num,
-+			     rx ? ui_col.rx : quiet || gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
++			     rx ? ui_col.warn : gfx_bpp() == 1 ? ui_col.dim : ui_col.chnum) +
  			mf->w / 2;
  	}
  	dual_name(s, i, buf, sizeof buf);
-@@ -5018,13 +5022,13 @@
+@@ -5001,15 +5005,15 @@
+ 	if (tx_lock)
+ 		x = draw_voice_lock(f, x, base - f->ascent, ui_col.priv);
  	gfx_text_fit(f, buf, rx_end - x, fit, sizeof fit);
- 	x = gfx_text(f, x, base - f->ascent, fit, entry ? ui_col.warn : tx && p->vfo ? ui_col.tx : rx ? ui_col.rx : fg);
+-	x = gfx_text(f, x, base - f->ascent, fit, entry ? ui_col.warn : tx && p->vfo ? ui_col.tx : rx ? ui_col.rx : fg);
++	x = gfx_text(f, x, base - f->ascent, fit, entry ? ui_col.warn : tx && p->vfo ? ui_col.tx : rx ? ui_col.warn : fg);
  	if (p->vfo && x + sm->w / 2 + gfx_text_width(sm, "MHz") <= rx_end) {
 -		gfx_text(sm, x + sm->w / 2, base - sm->ascent, "MHz", ui_col.dim);
-+		gfx_text(sm, x + sm->w / 2, base - sm->ascent, "MHz", rx ? ui_col.rx : ui_col.dim);
++		gfx_text(sm, x + sm->w / 2, base - sm->ascent, "MHz", rx ? ui_col.warn : ui_col.dim);
  		x += sm->w / 2 + gfx_text_width(sm, "MHz");
  	}
  	// Then how long ago a call last came in on this pane, where it fits whole: both panes, the newest call's in amber
  	bool aged = false;
  	uint32_t ago = s->now_ms - d->ended_ms[i];
 -	color_t agec = d->last == i ? ui_col.warn : ui_col.dim;
-+	color_t agec = rx ? ui_col.rx : d->last == i ? ui_col.warn : ui_col.dim;
++	color_t agec = rx ? ui_col.warn : d->last == i ? ui_col.warn : ui_col.dim;
  	if (d->ended[i] && !rx && !tx && !busy) {
  		sb_init(&b, buf, sizeof buf);
  		sb_str(&b, TEXT_ALT_OPEN);
-@@ -5074,7 +5078,7 @@
+@@ -5059,7 +5063,7 @@
  			sb_str(&rb, p->detail);
  	}
  	// No list of calls under the panes (the smallest displays): the last call's pane says how long ago instead
 -	color_t rc = rx ? ui_col.fg : ui_col.dim;
-+	color_t rc = rx ? ui_col.rx : ui_col.dim;
++	color_t rc = rx ? ui_col.warn : ui_col.dim;
  	if (ft->act == 0 && d->last == i && !rx && !tx && !aged) {
  		sb_init(&rb, right, sizeof right);
  		sb_str(&rb, TEXT_ALT_OPEN);
-@@ -5118,12 +5122,12 @@
+@@ -5103,12 +5107,12 @@
  		}
  		dual_row3(p, dual_r3, sizeof dual_r3);
  		gfx_text_fit(df, dual_r3, r3 - x0, buf, sizeof buf);
 -		int lx = gfx_text(df, x0, y3, buf, ui_col.dim);
-+		int lx = gfx_text(df, x0, y3, buf, rx ? ui_col.rx : ui_col.dim);
++		int lx = gfx_text(df, x0, y3, buf, rx ? ui_col.warn : ui_col.dim);
  		if (!s->home_no_zone) {
  			if (ft->zone)
 -				gfx_text(df, x0, y3 + df->h, p->zone, ui_col.dim);
-+				gfx_text(df, x0, y3 + df->h, p->zone, rx ? ui_col.rx : ui_col.dim);
++				gfx_text(df, x0, y3 + df->h, p->zone, rx ? ui_col.warn : ui_col.dim);
  			else
 -				dual_right(df, r3, y3, df->h, lx + 2 * df->w, p->zone, ui_col.dim);
-+				dual_right(df, r3, y3, df->h, lx + 2 * df->w, p->zone, rx ? ui_col.rx : ui_col.dim);
++				dual_right(df, r3, y3, df->h, lx + 2 * df->w, p->zone, rx ? ui_col.warn : ui_col.dim);
  		}
  	}
  }
-@@ -5376,7 +5380,9 @@
+@@ -5149,7 +5153,7 @@
+ 			}
+ 		}
+ 		color_t c = s->entry && d->sel == i && p->vfo ? ui_col.warn :
+-			    tx ? ui_col.tx : rx ? ui_col.rx : d->sel == i ? ui_col.fg : ui_col.dim;
++			    tx ? ui_col.tx : rx ? ui_col.warn : d->sel == i ? ui_col.fg : ui_col.dim;
+ 		// The arrow in the room a selection bar would take: f->w / 3 wide, half the letter high, a 2 px gap; the
+ 		// other line starts at 0
+ 		int aw = d->sel == i ? f->w / 3 + 2 : 0, ah = (f->h / 2) | 1;
+@@ -5168,7 +5172,7 @@
+ 		}
+ 		if (caller) {
+ 			gfx_text_fit(L->small, p->caller, w, fit, sizeof fit);
+-			gfx_text(L->small, 0, y + name_room, fit, ui_col.rx);
++			gfx_text(L->small, 0, y + name_room, fit, ui_col.warn);
+ 		}
+ 		y += room;
+ 	}
+@@ -5361,7 +5365,9 @@
      const font_t *sm = ui_layout.small, *md = ui_layout.medium;
      int w = gfx_width(), end = y + h;
      bool sel = s->dual.sel == i, tx = sel && v->state == RS_TX, rx = !tx && p->rx;
-+    // A call on this pane lights the whole block (dual_pane does the same): every row reads in the call color
-     color_t c = tx ? ui_col.tx : rx ? ui_col.rx : ui_col.fg;
-+    color_t namec = rx || tx ? c : ui_col.fg, detaillc = rx ? ui_col.rx : ui_col.dim;
+-    color_t c = tx ? ui_col.tx : rx ? ui_col.rx : ui_col.fg;
++    // A call on this pane lifts the block's words one stop up the panel's own ramp (dual_pane does the same)
++    color_t c = tx ? ui_col.tx : rx ? ui_col.warn : ui_col.fg;
++    color_t namec = rx || tx ? c : ui_col.fg, detaillc = rx ? ui_col.warn : ui_col.dim;
      char buf[64], fit[64]; sbuf_t b;
      gfx_fill(0, y, sm->w + 4, sm->h, sel || rx ? c : ui_col.line);
      gfx_text(sm, 2, y, i ? "B" : "A", sel || rx ? ui_col.bg : ui_col.fg);
-@@ -5388,14 +5394,14 @@
+@@ -5373,11 +5379,11 @@
      gfx_text(sm, w - right, y, buf, c);
      if (p->tx_voice_lock || (rx && p->rx_voice_lock)) x = draw_voice_lock(sm, x, y, ui_col.priv);
      gfx_text_fit(sm, p->vfo ? "VFO" : p->name, w - right - x - 3, fit, sizeof fit);
@@ -106,12 +131,8 @@
 +    if (right) gfx_text(sm, w - right, y, buf, rx || tx ? c : ui_col.chnum);
      if (!s->home_no_zone || p->vfo) {
          gfx_text_fit(sm, p->zone, w - right - 4, fit, sizeof fit);
--        gfx_text(sm, 0, y, fit, ui_col.warn);
-+        gfx_text(sm, 0, y, fit, rx ? ui_col.rx : ui_col.warn);
-     }
-     y += sm->h + 1;
-     uint32_t hz = tx ? radio_tx_frequency(v) : p->rx_hz;
-@@ -5410,7 +5416,7 @@
+         gfx_text(sm, 0, y, fit, ui_col.warn);
+@@ -5395,7 +5401,7 @@
      y = next;
      sb_init(&b, buf, sizeof buf); sb_str(&b, p->detail);
      if (p->target[0]) { if (buf[0]) sb_str(&b, "  "); sb_str(&b, p->target); }
@@ -120,18 +141,40 @@
      const char *caller = NULL;
      if (rx) caller = p->rx_privacy_blocked ? TR(CALL_WHY_ENCRYPTED, "Encrypted: not played") : p->caller;
      else for (unsigned j = 0; j < s->dual.calls; ++j) if (s->dual.hist[j].pane == i && s->dual.ended[i]) { caller = s->dual.hist[j].caller; break; }
-@@ -5425,7 +5431,7 @@
+@@ -5403,14 +5409,14 @@
+         sb_init(&b, buf, sizeof buf);
+         if (caller && caller[0]) { if (!rx) sb_str(&b, "LH "); sb_str(&b, caller); }
+         else if (rx) sb_str(&b, TR(STATE_RECEIVING, "Receiving"));
+-        gfx_text_fit(sm, buf, w, fit, sizeof fit); gfx_text(sm, 0, y, fit, rx ? ui_col.rx : ui_col.dim);
++        gfx_text_fit(sm, buf, w, fit, sizeof fit); gfx_text(sm, 0, y, fit, rx ? ui_col.warn : ui_col.dim);
+     }
+     int16_t dbm = !tx && (rx || p->busy) ? p->rssi_dbm : 0;
+     sb_init(&b, buf, sizeof buf);
      if (dbm) sb_i32(&b, dbm); else sb_str(&b, "S0");
      right = gfx_text_width(sm, buf);
      int my = end - sm->h;
 -    gfx_text(sm, w - right, my, buf, ui_col.dim);
-+    gfx_text(sm, w - right, my, buf, rx ? ui_col.rx : ui_col.dim);
++    gfx_text(sm, w - right, my, buf, rx ? ui_col.warn : ui_col.dim);
      draw_meter(0, my + 1, w - right - 4, sm->h - 2, dbm ? dbm : -140);
  }
  #endif
---- a/docs/ux/dual-watch.md	2026-12-10 14:13:12.347415546 +0800
-+++ b/docs/ux/dual-watch.md	2026-12-10 14:12:50.307923972 +0800
-@@ -97,7 +97,9 @@
+--- a/docs/ux/dual-watch.md
++++ b/docs/ux/dual-watch.md
+@@ -77,9 +77,10 @@
+ the arrow, and its row 1 always has the **PTT** pill. The other pane has neither. While transmitting, the tag and pill
+ turn red and say **TX**, and the line under the panes says "TALKING on A" with the time.
+ 
+-**Where a call is coming in**: that pane's tag and text turn green, row 2 names the caller with an **RX** pill at its
+-right, and the line under the panes says "Receiving on B" with the meter. On the selected pane the pane shows both
+-PTT (row 1) and RX (row 2). The other pane dims.
++**Where a call is coming in**: that pane's words lift one emphasis step up the panel's own ramp (the brighter focus
++step; they drop back when the call ends), the tag fills and row 2 names the caller with an **RX** pill at its right,
++and the line under the panes says "Receiving on B" with the meter. On the selected pane the pane shows both PTT (row
++1) and RX (row 2). The other pane keeps its own colors.
+ 
+ **Under the panes**: the state line (TALKING or Receiving) when there is one, then the last calls, newest first, each with its pane's letter: "B Joe
+ Smith TG 91 10s ago". Each pane says how long ago its own last call ended, "Heard 7s ago" (or "7s ago") at the right
+@@ -97,7 +98,9 @@
  
  <img src="screens/240x320/home_dual_busy.png" width="200" alt="Busy on A during the wait after a call on B">
  
@@ -142,8 +185,8 @@
  
  **Large text** (Settings › Display): one line per channel, "A COUNTY DMR" / "B Metro DMR", as large as fits, the
  selected one marked with an arrow at its left, green while a call comes in on it. The line receiving a call has its letter in a filled box.
---- a/tests/host/uiFlowTest.c	2026-12-10 14:13:12.347760368 +0800
-+++ b/tests/host/uiFlowTest.c	2026-12-10 14:12:50.309332686 +0800
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
 @@ -2568,9 +2568,9 @@
  	const sim_geom_t *g = &sim_geoms[0];
  #if CONFIG_DUAL_WATCH
