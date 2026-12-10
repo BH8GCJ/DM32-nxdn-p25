@@ -527,10 +527,6 @@ def prepare(tree, dstar=False):
 	# (tests/host/radioFeaturesTest.c, tests/host/ambeVoiceTest.c) carry the rollback-verified cases.
 	# The beep timing work: a pattern's rate from the audio driver's own drop count (the radio task's poll and the
 	# audio blocks are different clocks), the stream-lost handshake so a stopped stream ends its pattern cleanly
-	# (core/radio/beep.c beep_stream_lost, called from ambeVoice.c's stop paths), the voice stream taking the beep's
-	# PCM route over, and the debug link's beep.preempted/beep.skipped view lines. The host tests
-	# (tests/host/radioFeaturesTest.c, tests/host/ambeVoiceTest.c) carry the rollback-verified cases.
-	gnu_patch(tree, 'beep-timing.patch')
 	# Busy channel lockout sees the open squelch (upstream #1372, 2e8d41eb0): ptt_down() ran tx_check()
 	# after end_reception(), so carrier-mode BCL keyed over the call the radio was playing. The host test
 	# carries the noise-between-lines and the squelch-0 cases.
