@@ -567,6 +567,9 @@ def prepare(tree, dstar=False):
 	# the gate looked at flagged characters only after a press, so a low-reading square pressed after the 20 ms hold.
 	# Flagged characters during the hold now restart it; the host test carries the square and a bouncing key.
 	gnu_patch(tree, 'shared-ptt-noise.patch')
+	# Radio: the DMR target is fixed while the radio is busy (upstream f334507df, #1548): a target chosen mid-over
+	# changed the screen while the air kept the old destination.
+	gnu_patch(tree, 'dmr-target-fixed.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

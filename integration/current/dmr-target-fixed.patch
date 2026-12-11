@@ -1,0 +1,81 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# Radio: keep the DMR target fixed while transmitting (upstream f334507df, #1548). Selecting a typed DMR target, a stored
+# contact or the call-back target during an over changed the screen and the configured target while the over kept the
+# voice LC destination it started with — the screen and the air disagreed. The target requests are refused while the
+# radio is busy (receiving or transmitting) and applied after. The host test drives PTT with a target and checks every
+# target request leaves it alone, and the voice LC header on air carries it.
+
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -11603,25 +11603,28 @@
+ 		one_shot_end(sm);
+ 		break;
+ 	case RREQ_DMR_TARGET:
+-		dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
++		// The over on air keeps the destination its voice LC carried: a new target waits for it to end (#1548)
++		if (!busy) {
++			dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
++		}
+ 		break;
+ 	case RREQ_DMR_CONTACT: {
+ 		contact_t c;
+-		if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
++		if (!busy && req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
+ 			dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true);
+ 		}
+ 		break;
+ 	}
+ 	case RREQ_DMR_CALL_BACK: {
+ 		const dmr_call_view_t *cv = dmr_call_view();
+-		if (sm->dmr_running && cv->last_heard_ms != 0) {
++		if (!busy && sm->dmr_running && cv->last_heard_ms != 0) {
+ 			const dmr_caller_t *l = &cv->last_heard;
+ 			dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false);
+ 		}
+ 		break;
+ 	}
+ 	case RREQ_DMR_TARGET_CLEAR:
+-		if (sm->manual || sm->one_shot) {
++		if (!busy && (sm->manual || sm->one_shot)) {
+ 			sm->manual = false;
+ 			sm->one_shot = false;
+ 			if (sm->dmr_running) {
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -3892,6 +3892,33 @@
+ 	const radio_dmr_view_t *d = &sm.view.dmr;
+ 	dmr_lc_t l;
+ 
++	// The talk target is fixed for an over: every target change is refused until PTT is released (#1548)
++	dmr_start(true);
++	hear_call(false, 9996543, 9995555, 2, 1, true);
++	req(RREQ_REPLY_CANCEL, 0);
++	req(RREQ_DMR_TARGET, 3100);
++	run(20);
++	unsigned over_first = sim.air_count;
++	req(RREQ_PTT, 1);
++	run(600);
++	CHECK(sm.view.state == RS_TX && d->call.dst == 3100 && d->call.group);
++	req(RREQ_DMR_TARGET, 9);
++	run(20);
++	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
++	req(RREQ_DMR_CONTACT, 2);
++	run(20);
++	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
++	req(RREQ_DMR_TARGET_CLEAR, 0);
++	run(20);
++	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
++	req(RREQ_DMR_CALL_BACK, 0);
++	run(20);
++	CHECK(d->target_manual && d->target_id == 3100 && d->call.dst == 3100);
++	air_lc(over_first, &l);
++	CHECK(sim.air[over_first].kind == DMR_BURST_VOICE_LC_HEADER && l.dst == 3100);
++	req(RREQ_PTT, 0);
++	run(1000);
++
+ 	// A typed private ID: PTT calls it, its name comes from the DMR ID database (cut to the name field)
+ 	dmr_start(true);
+ 	CHECK(!d->target_manual && !d->alias_tx && !d->privacy);
