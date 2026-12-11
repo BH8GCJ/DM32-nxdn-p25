@@ -570,6 +570,9 @@ def prepare(tree, dstar=False):
 	# Radio: the DMR target is fixed while the radio is busy (upstream f334507df, #1548): a target chosen mid-over
 	# changed the screen while the air kept the old destination.
 	gnu_patch(tree, 'dmr-target-fixed.patch')
+	# DMR: a dedicated reverse channel burst's cease is obeyed the first time (upstream 468d9bc25, #1559; ETSI TS 102
+	# 361-2 6.3.4/6.3.5). An embedded RC still needs its second copy (its 7-bit CRC alone is 1 in 128).
+	gnu_patch(tree, 'dmr-rc-cease.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
