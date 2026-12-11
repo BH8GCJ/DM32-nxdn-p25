@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# Shared PTT: noise on the serial line no longer keys the radio (upstream 3af567842, #1525, #877). PTT and the
+# programming cable's serial line share one pin, and the gate only looked at flagged (bad) characters after a press was
+# reported: noise that reads low on every key scan pressed after the 20 ms hold and stayed pressed through the settle.
+# Flagged characters during the low hold now count as noise — a held key grounds the line, so after its break and bounce
+# the UART receives nothing more, and the hold counts only quiet low time. The host test carries the 3 kHz square that
+# defeated the gate, and a bouncing key that still presses once its contact has settled.
+
+--- a/drivers/input/sharedptt/shared_ptt.c
++++ b/drivers/input/sharedptt/shared_ptt.c
+@@ -31,8 +31,8 @@
+ 		}
+ 		return false;
+ 	}
++	uint16_t flagged = (uint16_t)line->flagged;
+ 	if (s->state == SHARED_PTT_PRESSED) {
+-		uint16_t flagged = (uint16_t)line->flagged;
+ 		if (flagged == s->flagged) {
+ 			return true;
+ 		}
+@@ -58,13 +58,18 @@
+ 		}
+ 		s->state = SHARED_PTT_LOW;
+ 		s->low_ms = now_ms;
++		s->flagged = flagged;
++	} else if (flagged != s->flagged) {
++		// A character on the low line: the press's own break or bounce, or noise. The hold counts only quiet low time
++		s->ignored++;
++		s->low_ms = now_ms;
++		s->flagged = flagged;
+ 	}
+ 	if ((uint32_t)(now_ms - s->low_ms) < SHARED_PTT_HOLD_MS) {
+ 		return false;
+ 	}
+ 	s->state = SHARED_PTT_PRESSED;
+ 	s->low_ms = now_ms;	// the settle time runs from the report, however late the scan
+-	s->flagged = (uint16_t)line->flagged;
+ 	return true;
+ }
+ 
+--- a/drivers/input/sharedptt/shared_ptt.h
++++ b/drivers/input/sharedptt/shared_ptt.h
+@@ -6,7 +6,10 @@
+ // arrived for SHARED_PTT_QUIET_MS, and it has read low (and not gated) for SHARED_PTT_HOLD_MS. The hold is time, not
+ // scans: a key scan that ran late catches up with scans back to back, and two of them in the same millisecond can land
+ // on the low bits of a host byte that starts a burst after a quiet gap, before the UART has reported it (seen during
+-// PPP, hardware-dm32.md 6.2).
++// PPP, hardware-dm32.md 6.2). The hold also counts only quiet time: a held key grounds the line, so after its break and
++// bounce the UART receives nothing more. Noise on the line (a square too slow for the UART's baud rate, in step with
++// the key scan) reads low on scan after scan with flagged characters and no good byte, so each flagged character starts
++// the hold over: noise never presses, and a bouncing key presses once its contact has settled (issue #877).
+ //
+ // The radio's own transmission can get into the cable (a coiled cable near the antenna): the line then reads low and
+ // the UART receives garbage, flagged characters, none of them good. Gated as above, that is a press, and a press keeps
+--- a/tests/host/sharedPttTest.c
++++ b/tests/host/sharedPttTest.c
+@@ -269,6 +269,38 @@
+ 	CHECK(!shared_ptt_stuck(&c, 123000));
+ 	tx_seen = false;
+ 
++
++	// Noise on the cable's line with the radio idle (issue #877): a 3 kHz square, each half too long for a character at
++	// the radio's baud rate, gives about 3 flagged characters a millisecond and no good byte. The key scan, in step with
++	// the square, reads the low half every time. A held key grounds the line: after its break and bounce the UART
++	// receives nothing more. So the hold counts only quiet low time, and noise never presses, late scans or not
++	shared_ptt_t n = { 0 };
++	tx_seen = false;
++	CHECK(!gate(&n, false, false, 0, 1000000));	// the line idle high
++	CHECK(!gate(&n, false, false, 0, 1000400));
++	uint32_t last = 1000400;
++	for (uint32_t t = 1000410; t < 1003000; ) {
++		flagged += 3u * (t - last);
++		last = t;
++		uint32_t scans = rnd(10) == 0 ? 2u + rnd(3) : 1u;	// a late task catches up in the same millisecond
++		for (uint32_t i = 0; i < scans; i++) {
++			CHECK(!gate(&n, true, false, 0, t));
++		}
++		t += 10u + (rnd(4) == 0 ? rnd(10) : 0u);
++	}
++	// The same at one flagged character a scan, from a high read of its own
++	CHECK(!gate(&n, false, false, 0, 1003000));
++	for (uint32_t t = 1003010; t < 1005000; t += 10) {
++		flagged++;
++		CHECK(!gate(&n, true, false, 0, t));
++	}
++	CHECK(n.noise_releases == 0u);	// never pressed, so never released by noise
++	CHECK(n.ignored > 400u);	// each scan the noise held back counts as ignored (ptt ign)
++	// The noise ends with the line idle high; a press then keys at once
++	CHECK(!gate(&n, false, false, 0, 1005000));
++	CHECK(press_after(&n, false, 0, 1005010, 10, 100) == SHARED_PTT_HOLD_MS);
++	CHECK(!gate(&n, false, false, 0, 1005200));
++
+ 	if (failures == 0) {
+ 		printf("sharedPttTest: all passed\n");
+ 	}

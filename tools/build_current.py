@@ -563,6 +563,10 @@ def prepare(tree, dstar=False):
 	# noise reading over the close line while the carrier stayed put, so the squelch chopped the audio. The hold rides
 	# the fork's own open/close margins.
 	gnu_patch(tree, 'fm-squelch-peaks.patch')
+	# Shared PTT: noise on the programming cable's serial line no longer keys the radio (upstream 3af567842, #1525):
+	# the gate looked at flagged characters only after a press, so a low-reading square pressed after the 20 ms hold.
+	# Flagged characters during the hold now restart it; the host test carries the square and a bouncing key.
+	gnu_patch(tree, 'shared-ptt-noise.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
