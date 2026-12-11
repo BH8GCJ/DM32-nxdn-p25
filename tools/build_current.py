@@ -582,6 +582,9 @@ def prepare(tree, dstar=False):
 	# P25 trunking: Home says when a Phase 2 call is skipped (upstream 16d5ab0e5, #1694) — the follower refuses a TDMA
 	# grant and the radio sat on the control channel with nothing on the screen saying why.
 	gnu_patch(tree, 'p25-phase2-notice.patch')
+	# DMR Tier III: registration, de-registration and random access (upstream c4a675d79, #1557): barred slots cost no
+	# try, de-registration has its own T_Dereg, and a registration with no answer resumes hunting.
+	gnu_patch(tree, 't3-registration.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
