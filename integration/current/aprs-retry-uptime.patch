@@ -1,0 +1,98 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# APRS: the wait after a failed transmission is not compared again later (upstream 7fe2fbab3, #1504). APRS on FM stops
+# transmitting once the radio has been on for 24.8 days (2^31 ms) since it started, or since the last busy or failed
+# transmission: an old rf_next_ms compared that much later reads as still in the future, and nothing is sent.
+#
+# A rf_wait flag says a wait is running; it clears once when the wait is over, so the stamp is never compared again.
+# aprsRadioTest carries both a never-failed and a busy-then-sent radio crossing 2^31 ms.
+
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1071,7 +1071,12 @@
+ bool aprs_rf_pending(void)
+ {
+ 	LOCK();
+-	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0;
++	// The wait after a busy or failed try ends here, once: an old rf_next_ms compared 24.8 days later would read as
++	// in the future
++	if (aprs_s.rf_wait && (int32_t)(aprs_s.now - aprs_s.rf_next_ms) >= 0) {
++		aprs_s.rf_wait = false;
++	}
++	bool p = aprs_s.qn > 0 && aprs_s.taken == 0 && aprs_s.block == APRS_OK && !aprs_s.rf_wait;
+ 	UNLOCK();
+ 	return p;
+ }
+@@ -1159,6 +1164,7 @@
+ 		memmove(&aprs_s.q[keep], &aprs_s.q[aprs_s.taken], (size_t)(aprs_s.qn - aprs_s.taken) * sizeof(qframe_t));
+ 		aprs_s.qn = (uint8_t)(aprs_s.qn - aprs_s.taken + keep);
+ 		aprs_s.rf_next_ms = now_ms + RF_RETRY_MS;
++		aprs_s.rf_wait = true;
+ 	}
+ 	aprs_s.taken = 0;
+ 	aprs_s.v.rf_active = false;
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -51,6 +51,7 @@
+ 	uint8_t qn;
+ 	uint8_t taken;		// frames in the transmission under way
+ 	uint32_t rf_next_ms;	// no transmission before
++	bool rf_wait;		// the last try was busy or failed: wait for rf_next_ms
+ 	uint8_t tones[TONES_BYTES];
+ 	struct {
+ 		bool active;
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -2596,6 +2596,42 @@
+ #endif
+ #endif
+ 
++// The wait after a busy or failed try is only for the try that follows it. Its time stamp is not compared again
++// later: half the clock's range on (24.8 days) it would read as still to come, and nothing would be sent
++static void test_retry_wait_uptime(void)
++{
++	aprs_view_t v;
++
++	// Never a failed try: the stamp is still 0 when the clock passes 2^31 ms
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(60, false);
++	CHECK(wait_start(1, 70000));
++	wait_idle();
++	now = 0x80000000u + 1000u;
++	CHECK(wait_start(2, 70000));
++	wait_idle();
++	aprs_get_view(&v);
++	CHECK(v.rf_sent == 2);
++	// A busy try, then the next one sent: 2^31 ms after that wait the gate is open
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(60, false);
++	hw.noise_on_aprs = 30;
++	run(71u * 1000u);
++	aprs_get_view(&v);
++	CHECK(v.rf_busy == 1 && hw.starts == 0);
++	hw.noise_on_aprs = 120;
++	uint32_t t0 = now;
++	CHECK(wait_start(1, 30000));
++	wait_idle();
++	now = t0 + 0x80000000u + 20000u;
++	CHECK(wait_start(2, 70000));
++	wait_idle();
++	aprs_get_view(&v);
++	CHECK(v.rf_sent == 2);
++}
++
+ int main(void)
+ {
+ #if CONFIG_MDC1200
+@@ -2654,6 +2690,7 @@
+ #endif
+ 	test_station_lookup();
+ 	test_station_range();
++	test_retry_wait_uptime();
+ #endif
+ 	printf("# aprsRadioTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures ? 1 : 0;

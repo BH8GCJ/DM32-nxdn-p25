@@ -585,6 +585,9 @@ def prepare(tree, dstar=False):
 	# DMR Tier III: registration, de-registration and random access (upstream c4a675d79, #1557): barred slots cost no
 	# try, de-registration has its own T_Dereg, and a registration with no answer resumes hunting.
 	gnu_patch(tree, 't3-registration.patch')
+	# APRS: the wait after a failed transmission is cleared once, not compared again (upstream 7fe2fbab3, #1504): an old
+	# stamp 24.8 days on reads as still to come and nothing is sent.
+	gnu_patch(tree, 'aprs-retry-uptime.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
