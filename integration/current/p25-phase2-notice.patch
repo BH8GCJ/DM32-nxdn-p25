@@ -1,0 +1,199 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# P25 trunking: say when a Phase 2 call is skipped (upstream 16d5ab0e5, #1694). On a system carrying calls on Phase 2
+# (TDMA) voice channels the follower refuses the grant (P25_REFUSE_TDMA) and the radio stays on the control channel,
+# with nothing on the screen saying why: to the user it looks like trunking not working (#1292, #1427).
+#
+# Home's talk line now says "Phase 2 call skipped" in the warning color while a call to a followed talkgroup keeps
+# getting TDMA grants, and for 3 s after the last one; it ranks above the idle text and below request and
+# registration states. radio_p25_view_t.phase2 carries it; the radio task notes when the follower's TDMA refusal count
+# last moved, in 64 ms steps held in the trunk memory. The catalogs carry the four translations.
+
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -50,7 +50,14 @@
+ 	// PTT and the end of our transmission, for the follower at the radio task's next turn inside it
+ 	bool ptt, talk_end;
+ 	uint8_t ptt_seq, ptt_done;
++	// The Phase 2 notice: the follower's TDMA refusal count last seen, and when it last moved (hal_millis() in 64 ms
++	// steps; held half the range back when it expires, so the stamp never wraps round to look recent)
++	uint8_t tdma_seen;
++	uint16_t t_tdma;
+ } p25_trunk_t;
++
++// A skipped Phase 2 call stays on the screen this long after its last grant, in t_tdma's 64 ms steps
++#define RADIO_P25_PHASE2_STEPS	((3000 + 63) / 64)
+ _Static_assert(P25_CP_IDEN_MAX == P25_FOLLOW_IDENS, "one identifier plan size");
+ _Static_assert(RADIO_P25_TRUNK_HUNT == P25_FOLLOW_HUNT && RADIO_P25_TRUNK_CONTROL == P25_FOLLOW_CONTROL &&
+ 	       RADIO_P25_TRUNK_VOICE == P25_FOLLOW_VOICE, "the view's trunking states are the follower's");
+@@ -552,6 +559,8 @@
+ 	out->tx = trunk && ttx;
+ 	out->bursts = stats.trunk_bursts;
+ 	out->burst_refused = stats.trunk_burst_refused;
++	out->phase2 = tview.v.state == P25_FOLLOW_CONTROL &&
++		      (uint16_t)((hal_millis() >> 6) - mem->trunk.t_tdma) < RADIO_P25_PHASE2_STEPS;
+ }
+ 
+ bool radio_p25_trunk_tx(void)
+@@ -770,6 +779,8 @@
+ 		t->owed = false;
+ 		t->in_prov = t->in_radio = 0;
+ 		memset(&tview, 0, sizeof(tview));
++		t->tdma_seen = 0;	// the follower's counts start again
++		t->t_tdma = (uint16_t)((hal_millis() >> 6) - 0x8000u);	// no Phase 2 call skipped yet
+ 		// Before the engine: its first unit may come at once. Its first tune is carried out below
+ 		const p25_follow_hooks_t *rx_hooks = &follow_hooks;
+ #if CONFIG_MONITOR_SCAN
+@@ -955,6 +966,17 @@
+ 			n.flags |= RADIO_P25_TRUNK_TX;
+ 		n.treg = tview.v.reg;
+ 		n.treq = tview.v.req;
++		// A Phase 2 call skipped: the follower's TDMA refusal count moved (a system repeats its grants and updates
++		// while the call lasts). The notice says why nothing plays, and stays a moment after the last grant
++		p25_trunk_t *t = &mem->trunk;
++		uint32_t now64 = hal_millis() >> 6;
++
++		if ((uint8_t)tview.v.tdma != t->tdma_seen) {
++			t->tdma_seen = (uint8_t)tview.v.tdma;
++			t->t_tdma = (uint16_t)now64;
++		} else if ((uint16_t)(now64 - t->t_tdma) >= RADIO_P25_PHASE2_STEPS) {
++			t->t_tdma = (uint16_t)(now64 - 0x8000u);
++		}
+ 		n.twhy = twhy;
+ 		// On the voice channel before the call's fields are in: the grant's. That includes a call entered late
+ 		// (the header missed, as is usual after a grant): its voice is in before its first link control, and
+--- a/core/radio/radio_p25.h
++++ b/core/radio/radio_p25.h
+@@ -77,6 +77,7 @@
+ 	uint32_t src;		// the caller's unit ID, 0 not known yet
+ 	uint32_t dst;		// the talk group or the unit called
+ 	uint32_t talk;		// what PTT calls (the settings' tx_dst): a talk group, or a unit with RADIO_P25_TALK_UNIT
++	bool phase2;		// on the control channel, a wanted call skipped lately: its voice channel is TDMA (Phase 2)
+ } radio_p25_view_t;
+ 
+ // Counters for the debug link (any task reads them; the radio task writes them while P25 runs)
+@@ -105,6 +106,7 @@
+ 	bool on;		// a trunked channel runs
+ 	bool tx;		// ... with the transmit side on
+ 	uint32_t retunes, untuned, skips, bursts, burst_refused;	// radio_p25_stats_t's trunk_*
++	bool phase2;		// a wanted call skipped lately: its voice channel is TDMA (Phase 2)
+ 	p25_follow_view_t v;
+ } radio_p25_trunk_view_t;
+ void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2010,6 +2010,12 @@
+ 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && txs && v->p25.treg != P25_REG_NO_TX) {
+ 			sb_str(&b, "TG ");
+ 			sb_u32(&b, v->p25.talk, 1);
++		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL && v->p25.phase2) {
++			// A call we want on a TDMA voice channel: the voice path plays Phase 1 only, so say why none plays. The
++			// long form is cut on the narrower layouts (the arrow takes a column)
++			sb_str(&b, TR(HOME_STATE_P25T_PHASE2, TEXT_ALT_OPEN "Phase 2 call skipped" TEXT_ALT_NEXT "Phase 2 skipped"
++				      TEXT_ALT_CLOSE));
++			c = ui_col.warn;
+ 		} else if (v->p25.trunk == RADIO_P25_TRUNK_CONTROL) {
+ 			sb_str(&b, TR(HOME_STATE_P25T_CONTROL, "Control channel"));
+ 		} else if (v->p25.treq == P25_REQ_TALK) {
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -6160,6 +6160,11 @@
+ msgstr "正在注册"
+ 
+ #: core/ui/ui_screens.c
++msgctxt "HOME_STATE_P25T_PHASE2"
++msgid "{Phase 2 call skipped|Phase 2 skipped}"
++msgstr "{跳过 Phase 2 呼叫|跳过 Phase 2}"
++
++#: core/ui/ui_screens.c
+ msgctxt "HOME_STATE_P25T_CONTROL"
+ msgid "Control channel"
+ msgstr "控制信道"
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -6158,6 +6158,11 @@
+ msgstr "Registrando"
+ 
+ #: core/ui/ui_screens.c
++msgctxt "HOME_STATE_P25T_PHASE2"
++msgid "{Phase 2 call skipped|Phase 2 skipped}"
++msgstr "{Llamada Fase 2 omitida|Fase 2 omitida}"
++
++#: core/ui/ui_screens.c
+ msgctxt "HOME_STATE_P25T_CONTROL"
+ msgid "Control channel"
+ msgstr "Canal de control"
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -6158,6 +6158,11 @@
+ msgstr "Enregistrement"
+ 
+ #: core/ui/ui_screens.c
++msgctxt "HOME_STATE_P25T_PHASE2"
++msgid "{Phase 2 call skipped|Phase 2 skipped}"
++msgstr "{Appel Phase 2 ignoré|Phase 2 ignoré}"
++
++#: core/ui/ui_screens.c
+ msgctxt "HOME_STATE_P25T_CONTROL"
+ msgid "Control channel"
+ msgstr "Canal de contrôle"
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -6158,6 +6158,11 @@
+ msgstr "Registrazione"
+ 
+ #: core/ui/ui_screens.c
++msgctxt "HOME_STATE_P25T_PHASE2"
++msgid "{Phase 2 call skipped|Phase 2 skipped}"
++msgstr "{Chiamata Fase 2 saltata|Fase 2 saltata}"
++
++#: core/ui/ui_screens.c
+ msgctxt "HOME_STATE_P25T_CONTROL"
+ msgid "Control channel"
+ msgstr "Canale di controllo"
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -38,7 +38,8 @@
+ //   ysfrx:<call> / ysfrxend   start / end a YSF reception with a decoded source call sign
+ //   ysfdt:<dt>         configure the TX data type of the simulated YSF view
+ //   chkind:<n>,p25|nxdn|ysf|dstar|m17 sets the kind of stored channel n (as enabled in the build)
+-//   p25t:<state>[,<tg>] the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds), its follower in state
++//   p25t:<state>[,<tg>[,<cc>[,<voice>[,<p2>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
++//                       its follower in state
+ //                       1 finding the system, 2 on the control channel, 3 following talk group tg
+ //   rx:<src>,<dst>,g|p[,name]   a DMR call starts (g = group, p = private to us); rxend ends it
+ //   call:<src>,<dst>,g|p        a 2 s call, then 1 s of quiet
+@@ -4185,8 +4186,9 @@
+ 	}
+ #if CONFIG_P25_TRUNK
+ 	if (strcmp(t, "p25t") == 0) {
+-		unsigned st = 0, tg = 0, cc = 0, voice = 0;
+-		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u", &st, &tg, &cc, &voice) < 1 || st > RADIO_P25_TRUNK_VOICE) {
++		unsigned st = 0, tg = 0, cc = 0, voice = 0, p2 = 0;
++		if (arg == NULL || sscanf(arg, "%u,%u,%u,%u,%u", &st, &tg, &cc, &voice, &p2) < 1 ||
++		    st > RADIO_P25_TRUNK_VOICE) {
+ 			snprintf(err, len, "bad %s", t);
+ 			return false;
+ 		}
+@@ -4198,6 +4200,7 @@
+ 		view.p25.control_hz = cc;
+ 		view.p25.voice_hz = st == RADIO_P25_TRUNK_VOICE ? voice : 0;
+ 		view.p25.control_nac = 0x2a7;
++		view.p25.phase2 = p2 != 0;
+ 		view.p25.dst = tg;
+ 		changed();
+ 		advance(100);
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -174,6 +174,9 @@
+ 	  0, false },
+ 	{ "P25 trunked home: control channel", "dlmode:p25", "p25t:2", "screen=home shows=Control_channel hides=RX_only",
+ 	  0, false },
++	// A wanted call skipped as Phase 2: said over the idle text, never over a registration state
++	{ "P25 trunked home: Phase 2 call skipped, receive only", "dlmode:p25", "p25t:2,0,0,0,1",
++	  "screen=home shows=Phase_2 hides=RX_only hides=Control_channel", 0, false },
+ 	{ "P25 trunked home: following a call", "dlmode:p25", "p25t:3,201,851100000,852350000",
+ 	  "screen=home shows=Following_TG_201 shows=VC_852.350", 0, false },
+ 	{ "P25 trunked home: return to control", "dlmode:p25 p25t:3,201,851100000,852350000",

@@ -579,6 +579,9 @@ def prepare(tree, dstar=False):
 	# Host link: the task rests when the idle task (the watchdog's feeder) is shut out (upstream eb6b0e365, #1361): a
 	# long codeplug read on a busy CPU tripped the hang check.
 	gnu_patch(tree, 'hostlink-idle-rest.patch')
+	# P25 trunking: Home says when a Phase 2 call is skipped (upstream 16d5ab0e5, #1694) — the follower refuses a TDMA
+	# grant and the radio sat on the control channel with nothing on the screen saying why.
+	gnu_patch(tree, 'p25-phase2-notice.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
