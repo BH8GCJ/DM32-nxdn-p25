@@ -1,0 +1,140 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# HR_C7000: CTCSS at 375 Hz, the 1750 Hz burst at 1.5 kHz (upstream 72242ab0c, #1420). The sub-audio coefficient sat at
+# the chip's reset value, 300 Hz of CTCSS, a sixth of a 12.5 kHz channel's deviation where the band wants about 15 %;
+# and the DTMF field sent 0xC0 (about 1.1 kHz) on a narrow channel, so the 1750 Hz burst was quieter than it should be.
+#
+# SUBVOICE_COEF b15:8 now starts at 0x32 (375 Hz). With DCS on the chip reads that field as signed, so 0xFF sent no
+# tone at all: DCS goes off for a tone and comes back after. hrc7000DmrTest carries both.
+
+--- a/drivers/modem/hrc7000/hrc7000.c
++++ b/drivers/modem/hrc7000/hrc7000.c
+@@ -22,7 +22,7 @@
+ #define TONE_DIGIT_1		1u		// 697 + 1209 Hz: FM_TONE1 and FM_TONE3 high halves
+ #define FM_TONE1_DEFAULT	0x05930629u
+ #define FM_TONE3_DEFAULT	0x09AC0AB0u
+-#define SUBAUDIO_DEV_RESET	0x28u		// SUBVOICE_COEF b15:8 at reset: 300 Hz CTCSS (8.2)
++#define SUBAUDIO_DEV_NARROW	0x32u		// SUBVOICE_COEF b15:8 at 12.5 kHz: 375 Hz CTCSS, 15 % of 2.5 kHz (8.2)
+ #define SUBAUDIO_DEV_DCS	3u		// the same field gives DCS a third of CTCSS's deviation (8.2)
+ #define SUBAUDIO_DEV_DCS_MAX	0x7Fu		// DCS reads the field as signed: 0xF0 sent the code inverted (8.2)
+ 
+@@ -191,8 +191,8 @@
+ 	hrc7000_wr(d, C7_FM_TONE4, 0x0BD10D10u);
+ 	// The reset value, not what the register holds: a restart that doesn't reset the modem (the boot stub's) finds the
+ 	// last transmission's value there, and at 25 kHz that is twice the narrow one (0xFF seen: 1.9 kHz CTCSS)
+-	d->subaudio_dev = SUBAUDIO_DEV_RESET;
+-	hrc7000_wr(d, C7_SUBVOICE_COEF, (hrc7000_rd(d, C7_SUBVOICE_COEF) & ~0xFF00u) | (SUBAUDIO_DEV_RESET << 8));
++	d->subaudio_dev = SUBAUDIO_DEV_NARROW;
++	hrc7000_wr(d, C7_SUBVOICE_COEF, (hrc7000_rd(d, C7_SUBVOICE_COEF) & ~0xFF00u) | (SUBAUDIO_DEV_NARROW << 8));
+ 	hrc7000_set_mic_gain(d, mic_gain_db);
+ }
+ 
+@@ -403,12 +403,17 @@
+ 		hrc7000_wr(d, C7_SUBVOICE_COEF, (d->subvoice & ~0xFF00u) | ((uint32_t)dev << 8));
+ 		hrc7000_wr(d, C7_FM_TONE1, (tone_step(low_hz) << 16) | (FM_TONE1_DEFAULT & 0xFFFFu));
+ 		hrc7000_wr(d, C7_FM_TONE3, (tone_step(high_hz) << 16) | (FM_TONE3_DEFAULT & 0xFFFFu));
+-		hrc7000_wr(d, C7_FM_MOD, hrc7000_rd(d, C7_FM_MOD) | FM_MOD_DTMF);
++		if (!d->tone_on) {
++			d->tone_dcs = (hrc7000_rd(d, C7_FM_MOD) & FM_MOD_CDCSS) != 0;
++		}
++		// With DCS on, the chip reads the field as signed (8.2) for the tone too: 0xFF sent no tone. The sub-audio
++		// pauses during a tone anyway (CTCSS measured at 2 Hz), so DCS goes off for the tone and back on after
++		hrc7000_wr(d, C7_FM_MOD, (hrc7000_rd(d, C7_FM_MOD) & ~FM_MOD_CDCSS) | FM_MOD_DTMF);
+ 		hrc7000_wr(d, C7_TONE_SEND_CTRL, TONE_SEND_START | TONE_DIGIT_1);
+ 		d->tone_on = true;
+ 	} else if (d->tone_on) {
+ 		hrc7000_wr(d, C7_TONE_SEND_CTRL, 0);	// the reset value
+-		hrc7000_wr(d, C7_FM_MOD, hrc7000_rd(d, C7_FM_MOD) & ~FM_MOD_DTMF);
++		hrc7000_wr(d, C7_FM_MOD, (hrc7000_rd(d, C7_FM_MOD) & ~FM_MOD_DTMF) | (d->tone_dcs ? FM_MOD_CDCSS : 0u));
+ 		hrc7000_wr(d, C7_FM_TONE1, FM_TONE1_DEFAULT);
+ 		hrc7000_wr(d, C7_FM_TONE3, FM_TONE3_DEFAULT);
+ 		hrc7000_wr(d, C7_SUBVOICE_COEF, d->subvoice);
+@@ -416,14 +421,14 @@
+ 	}
+ }
+ 
+-// About 5.8 Hz of deviation per step (UHF, on the SDR bench: 0x60 = 559 Hz, 0xC0 = 1117 Hz). The guide's
+-// DTMF values (0x12 at UHF 12.5 kHz) gave about 100 Hz, too little to hear. 0xFF (about 1.5 kHz) is the most the
+-// field holds, so 25 kHz gets less than twice the narrow value. VHF takes the same values: the board's modulation
+-// calibration byte is per band, about three times the UHF one on VHF (modem-hrc7000.md 8.3). Unmeasured on VHF
++// About 5.8 Hz of deviation per step on both bands (0x60 = 559 Hz, 0xC0 = 1117 Hz). The guide's DTMF values (0x12 at
++// UHF 12.5 kHz) gave about 100 Hz, too little to hear. 0xFF is the most the field holds: 1.46-1.49 kHz, the 1.5 kHz
++// a 12.5 kHz channel wants, so 25 kHz gets the same (modem-hrc7000.md 8.3)
+ uint8_t hrc7000_dtmf_dev(uint32_t hz, bool wide)
+ {
+ 	(void)hz;
+-	return wide ? 0xFFu : 0xC0u;
++	(void)wide;
++	return 0xFFu;
+ }
+ 
+ void hrc7000_tx_tone_key(hrc7000_t *d, bool down)
+--- a/drivers/modem/hrc7000/hrc7000.h
++++ b/drivers/modem/hrc7000/hrc7000.h
+@@ -156,7 +156,8 @@
+ 	uint32_t audio_ctl;		// shadow of AUDIO_CONTROL (the CPU's bits)
+ 	uint32_t subvoice;		// SUBVOICE_COEF before a TX tone (hrc7000_tx_tone)
+ 	bool tone_on;
+-	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (the chip's reset value, set by power_on_init)
++	bool tone_dcs;		// DCS was on when the tone started: it comes back when the tone ends
++	uint8_t subaudio_dev;		// SUBVOICE_COEF b15:8 at 12.5 kHz (375 Hz CTCSS, set by power_on_init)
+ 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
+ 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
+ 	uint8_t tx_pre_on;		// here, in the padding before the pointers: no RAM of its own
+--- a/tests/host/hrc7000DmrTest.c
++++ b/tests/host/hrc7000DmrTest.c
+@@ -1220,7 +1220,7 @@
+ 	hrc7000_tx_tone(&dev, 1750, hrc7000_dtmf_dev(453625000u, false));
+ 	CHECK(REG(C7_FM_TONE1) >> 16 == 3584u && REG(C7_FM_TONE3) >> 16 == 3584u);	// round(1750 x 2.048)
+ 	CHECK((REG(C7_FM_TONE1) & 0xFFFFu) == 0x0629u && (REG(C7_FM_TONE3) & 0xFFFFu) == 0x0AB0u);
+-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0C030u);
++	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF30u);
+ 	CHECK(REG(C7_FM_MOD) & 0x2u);
+ 	CHECK(REG(C7_TONE_SEND_CTRL) == 0x81u);	// digit 1 on, voice muted
+ 	hrc7000_tx_tone(&dev, 1200, 0xC0);	// a new tone keeps the saved deviation
+@@ -1234,7 +1234,22 @@
+ 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D00930u && !dev.tone_on);
+ 	hrc7000_tx_tone_key(&dev, true);	// no tone: nothing
+ 	CHECK(REG(C7_TONE_SEND_CTRL) == 0);
+-	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xC0u && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
++	CHECK(hrc7000_dtmf_dev(446000000u, false) == 0xFFu && hrc7000_dtmf_dev(446000000u, true) == 0xFFu);
++	CHECK(hrc7000_dtmf_dev(146000000u, false) == 0xFFu && hrc7000_dtmf_dev(146000000u, true) == 0xFFu);
++
++	// DCS goes off for a tone (the chip reads the deviation as signed with DCS on) and back on after; CTCSS stays
++	setup();
++	hrc7000_set_subtone(&dev, true, HRC7000_TONE_DCS, 0023);
++	hrc7000_tx_tone(&dev, 1750, 0xFF);
++	CHECK((REG(C7_FM_MOD) & 0x4u) == 0 && (REG(C7_FM_MOD) & 0x2u));
++	hrc7000_tx_tone(&dev, 1200, 0xFF);	// a second tone keeps the saved state
++	hrc7000_tx_tone(&dev, 0, 0);
++	CHECK((REG(C7_FM_MOD) & 0x4u) && (REG(C7_FM_MOD) & 0x2u) == 0);
++	hrc7000_set_subtone(&dev, true, HRC7000_TONE_CTCSS, 1000);
++	hrc7000_tx_tone(&dev, 1750, 0xFF);
++	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
++	hrc7000_tx_tone(&dev, 0, 0);
++	CHECK((REG(C7_FM_MOD) & 0x8u) && (REG(C7_FM_MOD) & 0x4u) == 0);
+ 
+ 	// DTMF (radio-features.md 3.7): the low tone's step in FM_TONE1, the high one's in FM_TONE3, digit 1 sent with
+ 	// the voice muted (b6 = 0) while it sounds; another digit retunes; 0 ends it with the microphone back and the
+@@ -1283,15 +1298,15 @@
+ 	hrc7000_fm_tx(&dev, true);
+ 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D05010u);
+ 	hrc7000_fm_tx(&dev, false);
+-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D02810u);
++	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D02810u);	// 12.5 kHz: the 0x28 this case set, unscaled
+ 	dev.subaudio_dev = 0x90;
+ 	hrc7000_fm_tx(&dev, true);	// capped at the field's top
+ 	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D0FF10u);
+-	// A warm restart finds the last 25 kHz value in the register: the init sets the reset value, not that
++	// A warm restart finds the last 25 kHz value in the register: the init sets 375 Hz (0x32), not that
+ 	hrc7000_power_on_init(&dev, 128, 20);
+-	CHECK(dev.subaudio_dev == 0x28 && REG(C7_SUBVOICE_COEF) == 0x07D02810u);
++	CHECK(dev.subaudio_dev == 0x32 && REG(C7_SUBVOICE_COEF) == 0x07D03210u);
+ 	hrc7000_fm_tx(&dev, false);
+-	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D02810u);
++	CHECK(REG(C7_SUBVOICE_COEF) == 0x07D03210u);	// 12.5 kHz: the 375 Hz init value
+ }
+ 
+ // FM receive audio (8.5): the half FM_ADDR_SW names, high byte first; the interrupt bit in the mask; the engine's

@@ -591,6 +591,9 @@ def prepare(tree, dstar=False):
 	# The master power no longer shows as a temporary setting (upstream 95db89f93, #1388): the dot follows the radio's
 	# RADIO_TEMP_POWER flag instead of a comparison with the channel's own level.
 	gnu_patch(tree, 'power-dot-flag.patch')
+	# HR_C7000: CTCSS at 375 Hz and the 1750 Hz burst at 1.5 kHz (upstream 72242ab0c, #1420); DCS steps aside while a
+	# tone plays, since the chip reads the deviation field as signed with DCS on.
+	gnu_patch(tree, 'hrc7000-tone-levels.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
