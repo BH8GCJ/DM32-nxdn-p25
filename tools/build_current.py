@@ -576,6 +576,9 @@ def prepare(tree, dstar=False):
 	# DMR: direct-mode calls stay on their own timeslot (upstream 00850f128, #1551, #509): a TS2 late-entry LC could
 	# open a busy call on the other slot, and a modem relabeling its slot mid-call cut the last bursts.
 	gnu_patch(tree, 'dmr-direct-slot.patch')
+	# Host link: the task rests when the idle task (the watchdog's feeder) is shut out (upstream eb6b0e365, #1361): a
+	# long codeplug read on a busy CPU tripped the hang check.
+	gnu_patch(tree, 'hostlink-idle-rest.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

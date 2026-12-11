@@ -1,0 +1,138 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# Host link: rest when the idle task is shut out (upstream eb6b0e365, #1361). The host can keep the host link's task
+# busy for as long as it likes (a codeplug read), and the idle task feeds the hardware watchdog: with the CPU nearly
+# full (P25 trunking on a soft modem) the hang check restarted the radio in the middle of one. The task now sleeps
+# when the idle task has been out for WATCHDOG_REST_FROM_MS, longer the longer it stays out, up to
+# WATCHDOG_REST_MAX_MS. watchdogTest carries the rest curve and its reset when the idle task runs again.
+
+--- a/core/app/watchdog.c
++++ b/core/app/watchdog.c
+@@ -30,6 +30,22 @@
+ 	st.feeds++;
+ }
+ 
++// How long a task that can keep the idle task out with work the host asks for (the host link) should sleep now, in ms:
++// 0 while the idle task runs, else longer the longer it has been out (WATCHDOG_REST_FROM_MS on), at most
++// WATCHDOG_REST_MAX_MS. Such work is endless, so no feed of its own would say the system is alive
++uint32_t watchdog_rest_ms(uint32_t now_ms)
++{
++	if (!st.seen) {
++		return 0;
++	}
++	uint32_t out = now_ms - st.last_idle_ms;
++	if (out < WATCHDOG_REST_FROM_MS) {
++		return 0;
++	}
++	uint32_t rest = out / 50u;
++	return rest > WATCHDOG_REST_MAX_MS ? WATCHDOG_REST_MAX_MS : rest;
++}
++
+ void watchdog_kick(uint32_t now_ms)
+ {
+ 	if (st.starving) {
+--- a/core/app/watchdog.h
++++ b/core/app/watchdog.h
+@@ -26,6 +26,12 @@
+ 	bool passed;		// it has passed once: the stall check runs from then on
+ } watchdog_state_t;
+ 
++// How long a task that can keep the idle task out with work the host asks for (the host link) should sleep now, in ms:
++// 0 while the idle task runs, else longer the longer it has been out (WATCHDOG_REST_FROM_MS on), at most
++// WATCHDOG_REST_MAX_MS. Such work is endless, so no feed of its own would say the system is alive
++#define WATCHDOG_REST_FROM_MS	250u
++#define WATCHDOG_REST_MAX_MS	50u
++
+ // The stall check's limit: the host link's task blocked this long (waiting, so the idle task still feeds) is stuck. Far
+ // above any request it serves; a stuck task otherwise leaves the radio running with its computer link dead for good
+ #define WATCHDOG_STALL_MS	60000u
+@@ -38,6 +44,7 @@
+ // Long work that keeps the idle task out on purpose (a busy loop over flash): feed and note it, so the hang check
+ // counts from here
+ void watchdog_kick(uint32_t now_ms);
++uint32_t watchdog_rest_ms(uint32_t now_ms);
+ // Restart the longest-gap measurement
+ void watchdog_clear_gap(void);
+ // The host link's task, on every pass of its loop (5 ms at most apart while it works)
+--- a/core/hostlink/hostlink.c
++++ b/core/hostlink/hostlink.c
+@@ -477,6 +477,19 @@
+ #endif
+ }
+ 
++// The host can keep this task busy for as long as it likes (a codeplug read), and the idle task feeds the watchdog: with
++// the CPU nearly full (P25 trunking on a soft modem), the hang check restarted the radio in the middle of one
++static void rest_if_idle_starved(void)
++{
++#if CONFIG_WATCHDOG
++	uint32_t ms = watchdog_rest_ms(hal_millis());
++
++	if (ms != 0) {
++		vTaskDelay(pdMS_TO_TICKS(ms));
++	}
++#endif
++}
++
+ static void hostlink_task(void *arg)
+ {
+ 	(void)arg;
+@@ -522,6 +535,7 @@
+ 	}
+ 
+ 	for (;;) {
++		rest_if_idle_starved();
+ 		bool more = port->wait_rx(POLL_MS);
+ 		uint32_t now = hal_millis();
+ 		bool exit_now = exit_requested;
+@@ -548,6 +562,7 @@
+ #else
+ 			dispatch(buf, n, now);
+ #endif
++			rest_if_idle_starved();
+ 			now = hal_millis();
+ 		}
+ #if CONFIG_DMR_IP_GATEWAY
+--- a/tests/host/watchdogTest.c
++++ b/tests/host/watchdogTest.c
+@@ -318,12 +318,39 @@
+ 	CHECK(has(buf, "watchdog.starved_ms=2500\n"));	// since the feeds stopped (the service's 100 ms wait is before)
+ }
+ 
++// The rest for work the host asks for without end: none while the idle task runs, longer the longer it is out, bounded,
++// none again once it ran
++static void test_rest(void)
++{
++	uint32_t saved_now = now_ms;
++	now_ms = 500000;
++	watchdog_idle(now_ms);
++	CHECK(watchdog_rest_ms(now_ms) == 0);
++	CHECK(watchdog_rest_ms(now_ms + WATCHDOG_REST_FROM_MS - 1u) == 0);
++	uint32_t last = 0;
++	for (uint32_t out = WATCHDOG_REST_FROM_MS; out < 10000u; out += 10u) {
++		uint32_t r = watchdog_rest_ms(now_ms + out);
++		CHECK(r > 0 && r >= last && r <= WATCHDOG_REST_MAX_MS);
++		last = r;
++	}
++	CHECK(last == WATCHDOG_REST_MAX_MS);
++	watchdog_kick(now_ms + 9000u);		// a long job's feed isn't the idle task running
++	CHECK(watchdog_rest_ms(now_ms + 9000u) == WATCHDOG_REST_MAX_MS);
++	watchdog_idle(now_ms + 9000u);
++	CHECK(watchdog_rest_ms(now_ms + 9001u) == 0);
++	now_ms = saved_now;
++	watchdog_idle(now_ms);
++	watchdog_clear_gap();
++}
++
+ int main(void)
+ {
++	CHECK(watchdog_rest_ms(1000000u) == 0);	// the idle task has not run yet
+ 	test_idle_feeds();
+ 	test_view();
+ 	test_refusals();
+ 	test_ptt_cancels();
++	test_rest();
+ 	test_hang_check();
+ 	test_stall_check();
+ 	test_load_then_starve();	// last: the starve is for good
