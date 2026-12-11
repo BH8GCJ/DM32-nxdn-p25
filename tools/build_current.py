@@ -594,6 +594,9 @@ def prepare(tree, dstar=False):
 	# HR_C7000: CTCSS at 375 Hz and the 1750 Hz burst at 1.5 kHz (upstream 72242ab0c, #1420); DCS steps aside while a
 	# tone plays, since the chip reads the deviation field as signed with DCS on.
 	gnu_patch(tree, 'hrc7000-tone-levels.patch')
+	# APRS: the settings copy out of the radio task's deepest path (upstream 3bbaa6bb3's APRS half, #945); the host
+	# task's stack half is already covered by this configuration.
+	gnu_patch(tree, 'aprs-stack-depth.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
