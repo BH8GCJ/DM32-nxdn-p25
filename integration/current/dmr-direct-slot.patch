@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# DMR: keep direct-mode calls on their own timeslot (upstream 00850f128, #1551, #509). On a TDMA direct-mode TS1
+# channel a TS2 voice header was dropped but its later bursts were not: bursts B-F carry embedded signaling instead of
+# sync, so the late-entry LC in F could open a busy call on the other slot. And an active call lost its last bursts
+# when a modem relabeled its slot without changing the physical phase (the ~240 ms cutoff in #509).
+#
+# The slot number now also comes from the superframe's sync for its follow-on voice bursts (ts_known), the SFR start
+# timing uses the last burst whose slot was known (slot_rx_ms, which sync-less bursts inherit for one superframe), and
+# once a call is active the slot counter's parity is its physical slot, so a relabel doesn't cut it. A dedicated
+# dmrCallTestSfr build runs the SFR timing case with CONFIG_SFR on.
+
+--- a/core/dmr/call/dmr_call.c
++++ b/core/dmr/call/dmr_call.c
+@@ -466,7 +466,7 @@
+ static dmr_timing_t dmo_timing(uint32_t now, uint32_t align_ms)
+ {
+ 	if (sfr_user())
+-		return elapsed(now, s.slots_ms, s.slots_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
++		return elapsed(now, s.slot_rx_ms, s.slot_rx_seen, DMR_CALL_ALIGN_MS) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
+ 	return elapsed(now, s.last_activity_ms, s.activity_seen, align_ms) ? DMR_TIMING_OWN : DMR_TIMING_ALIGNED;
+ }
+ 
+@@ -1298,11 +1298,12 @@
+ 	}
+ 	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
+ 	bool have_call_phase = s.rx != RXC_NONE && s.last_voice_ms != 0 && slot != 0 && s.last_voice_slot != 0;
+-	bool other_slot = !sfr_user() && !s.cfg.listen.both_ts &&
+-			  (have_call_phase ? ((slot - s.last_voice_slot) & 1u) != 0 : slot_known && b->ts != s.cfg.ts);
++	bool other_slot = have_call_phase
++		? ((slot - s.last_voice_slot) & 1u) != 0
++		: (!sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts) ||
++			  (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts);
+ 
+-	if (!sfr_both() &&
+-	    (other_slot || (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts))) {
++	if (!sfr_both() && other_slot) {
+ 		stats.rx_ts_dropped++;
+ 		TR_WHAT('s');
+ 		return;
+--- a/tests/host/dmrCallTest.c
++++ b/tests/host/dmrCallTest.c
+@@ -456,7 +456,7 @@
+ static const dmr_call_view_t *V(void) { return dmr_call_view(); }
+ 
+ // Received bursts as a driver reports them
+-static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
++static void rx_header_at(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator, uint32_t slot)
+ {
+ 	dmr_burst_t b;
+ 
+@@ -469,11 +469,17 @@
+ 	b.in_step = true;
+ 	b.len = 12;
+ 	dmr_lc_encode_full(lc, terminator ? DMR_RS_MASK_TERMINATOR : DMR_RS_MASK_VOICE_HEADER, b.payload);
+-	sim_rx(&b);
++	sim_rx_at(&b, slot);
++}
++
++static void rx_header(const uint8_t lc[9], uint8_t cc, int8_t ts, uint8_t sync, bool terminator)
++{
++	rx_header_at(lc, cc, ts, sync, terminator, 0);
+ }
+ 
+ // Voice burst; frames numbered from *frame; lc != NULL: the modem reports an assembled embedded LC with it
+-static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
++static void rx_voice_at(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc,
++			bool pi, uint32_t slot)
+ {
+ 	dmr_burst_t b;
+ 
+@@ -496,7 +502,12 @@
+ 		b.lc_valid = true;
+ 		memcpy(b.lc, lc, 9);
+ 	}
+-	sim_rx(&b);
++	sim_rx_at(&b, slot);
++}
++
++static void rx_voice(uint8_t index, uint8_t cc, int8_t ts, uint8_t sync, unsigned *frame, const uint8_t *lc, bool pi)
++{
++	rx_voice_at(index, cc, ts, sync, frame, lc, pi, 0);
+ }
+ 
+ // A call as heard: header (optional), superframes from burst `from`, embedded LC reported on each F, terminator
+@@ -740,6 +751,106 @@
+ 	CHECK(V()->phase == DMR_CALL_PHASE_IDLE);
+ }
+ 
++// A TDMA direct-mode channel is TS1 or TS2 (ETSI TS 102 361-1 4.3, 9.1.1, table 9.2): a TS2 voice header is not our
++// call, and neither are its later bursts, whose embedded LC in F could otherwise open a busy call on the other slot
++static void test_dmo_other_slot_late_entry(void)
++{
++	dmr_call_config_t c = base_cfg();
++	uint8_t lc[9];
++	unsigned frame = 1;
++
++	setup(&c);
++	mk_lc(lc, 0, 4444, 9997030);
++	rx_header(lc, 1, 2, DMR_SYNC_TS2, false);
++	run_ms(60);
++	for (int i = 0; i < 6; i++) {
++		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_TS2, &frame, i == 5 ? lc : NULL, false);
++		run_ms(60);
++	}
++	CHECK(V()->state == DMR_CALL_STATE_IDLE && sink_log.begins == 0);
++}
++
++// A modem that relabels its slot mid-call without changing the physical phase (#509): the call keeps playing to its
++// terminator, and a burst between the call's physical slots is not its next one even when the label matches
++static void test_dmo_slot_label_flip(void)
++{
++	dmr_call_config_t c = base_cfg();
++	dmr_call_stats_t st;
++	uint8_t lc[9];
++	unsigned frame = 1, other_frame = 200;
++
++	setup(&c);
++	dmr_call_reset_stats();
++	mk_lc(lc, 0, TG_TALK, 9997030);
++	rx_header_at(lc, 1, 1, DMR_SYNC_TS1, false, 100);
++	run_ms(60);
++	for (int i = 0; i < 4; i++) {
++		rx_voice_at((uint8_t)i, 1, 1, DMR_SYNC_TS1, &frame, NULL, false, (uint32_t)(102 + 2 * i));
++		run_ms(60);
++	}
++	// A burst between the call's physical slots is not its next burst, even when its modem label still matches
++	rx_voice_at(4, 1, 1, DMR_SYNC_TS1, &other_frame, NULL, false, 109);
++	run_ms(30);
++	for (int i = 4; i < 6; i++) {
++		rx_voice_at((uint8_t)i, 1, 2, DMR_SYNC_TS1, &frame, i == 5 ? lc : NULL, false, (uint32_t)(102 + 2 * i));
++		run_ms(60);
++	}
++	rx_header_at(lc, 1, 2, DMR_SYNC_TS1, true, 114);
++	run_ms(60);
++	dmr_call_get_stats(&st);
++	CHECK(sink_log.begins == 1 && sink_log.frames == 18 && sink_log.ends == 1);
++	CHECK(sink_log.seq[12] == 13 && sink_log.seq[17] == 18 && st.rx_ts_dropped == 1);
++	CHECK(V()->state == DMR_CALL_STATE_IDLE);
++}
++
++// An SFR user's slot timing comes from the sync: sync-less voice bursts inherit it for one superframe, not for ever
++#if CONFIG_SFR
++static void test_sfr_missed_sync_expires_slot_timing(void)
++{
++	dmr_call_config_t c = base_cfg();
++	dmr_burst_t b;
++	unsigned frame = 1;
++
++	c.sfr_user = true;
++	c.tx_sync = DMR_SYNC_TS1;
++	c.rx_sync = DMR_SYNC_TS2;
++	setup(&c);
++	memset(&b, 0, sizeof(b));
++	b.kind = DMR_BURST_IDLE;
++	b.sync = DMR_SYNC_TS2;
++	b.ts = 2;
++	b.cc = 1;
++	b.crc_ok = true;
++	b.in_step = true;
++	sim_rx(&b);
++	run_ms(60);
++	// A heard superframe keeps the slot timing through burst F, before the next burst A
++	rx_voice(0, 1, 2, DMR_SYNC_TS2, &frame, NULL, false);
++	run_ms(60);
++	for (int i = 1; i <= 5; i++) {
++		rx_voice((uint8_t)i, 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
++		run_ms(60);
++	}
++	dmr_call_ptt(true);
++	run_ms(20);
++	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_ALIGNED);
++	dmr_call_ptt(false);
++	run_ms(2000);
++
++	// Burst A missed twice: sync-less bursts inherit the slot for one superframe, not for ever
++	setup(&c);
++	sim_rx(&b);
++	run_ms(60);
++	for (int i = 1; i <= 12; i++) {
++		rx_voice((uint8_t)(i % 6), 1, 2, DMR_SYNC_NONE, &frame, NULL, false);
++		run_ms(60);
++	}
++	dmr_call_ptt(true);
++	run_ms(100);
++	CHECK(sim.tx_begins == 1 && sim.first_timing == DMR_TIMING_OWN);
++}
++#endif
++
+ static void test_tx_refused(void)
+ {
+ 	dmr_call_config_t c = base_cfg();
+@@ -3977,6 +4088,11 @@
+ 	test_tx_timeout_and_starve();
+ 	test_tx_rc_cease();
+ 	test_tx_rc_cease_embedded();
++	test_dmo_other_slot_late_entry();
++	test_dmo_slot_label_flip();
++#if CONFIG_SFR
++	test_sfr_missed_sync_expires_slot_timing();
++#endif
+ 	test_tx_refused();
+ 	test_tx_done_wake();
+ 	test_tx_modem_stalled();
+--- a/tests/host/sim/dmr_sim_modem.c
++++ b/tests/host/sim/dmr_sim_modem.c
+@@ -143,9 +143,14 @@
+ 	memset(&sim, 0, sizeof(sim));
+ }
+ 
++void sim_rx_at(const dmr_burst_t *b, uint32_t slot)
++{
++	emit(DMR_EV_BURST_RX, b->ts, slot, b);
++}
++
+ void sim_rx(const dmr_burst_t *b)
+ {
+-	emit(DMR_EV_BURST_RX, b->ts, 0, b);
++	sim_rx_at(b, 0);
+ }
+ 
+ void sim_event(uint8_t kind, int8_t ts)
+--- a/tests/host/sim/dmr_sim_modem.h
++++ b/tests/host/sim/dmr_sim_modem.h
+@@ -101,6 +101,7 @@
+ // Advance one 30 ms slot: tick, send our burst if it is our slot, tx_done when drained
+ void sim_slot(void);
+ // Deliver a received burst to the stack
++void sim_rx_at(const dmr_burst_t *b, uint32_t slot);	// with the modem's slot counter for it
+ void sim_rx(const dmr_burst_t *b);
+ void sim_event(uint8_t kind, int8_t ts);
+ // A CACH short LC as a modem reports it: 28 bits and the CRC-8 received (DMR_EV_SHORT_LC)
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1145,9 +1145,15 @@
+ dmrAesTest: dmrAesTest.c $(CORE)/dmr/dmrAes.c $(CORE)/dmr/dmrAes.h $(CORE)/crypto/aes256.c $(CORE)/dmr/ambe/ambeFec.c
+ 	$(CC) $(CFLAGS) -Wshadow -DCONFIG_P25=1 -DCONFIG_AIR_AES=1 -o $@ dmrAesTest.c $(CORE)/dmr/dmrAes.c $(CORE)/crypto/aes256.c $(CORE)/dmr/ambe/ambeFec.c
+ 
++# The same with the single-frequency repeater role on (CONFIG_SFR): the slot timing from the sync, and its expiry
++TESTS   += dmrCallTestSfr
++dmrCallTestSfr: $(CALL) $(wildcard $(CORE)/dmr/call/*.h sim/*.h)
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DHAS_SFR -DCONFIG_SFR=1 -DDMR_RX_TRACE=0 -o $@ $(CALL)
++
+ run: run-call
+-run-call: dmrCallTest dmrCallTestAes dmrAesTest
++run-call: dmrCallTest dmrCallTestSfr dmrCallTestAes dmrAesTest
+ 	./dmrCallTest
++	./dmrCallTestSfr
+ 	./dmrCallTestAes
+ 	./dmrAesTest
+ .PHONY: run-call
