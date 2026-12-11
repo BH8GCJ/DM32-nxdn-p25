@@ -539,6 +539,22 @@ def prepare(tree, dstar=False):
 	# when the receiver just moved (#1013), and Up/Down set to Talk target steps the talk targets on dual Home.
 	# The tests carry the Tier III refusal and the hop cases (the hop:a|b sim directive).
 	gnu_patch(tree, 'dw3-fixes.patch')
+	# The mic PCM's digital gain and peak limiter before the AMBE+2 encoder (upstream #1036, adapted): the board
+	# gives mic_pcm_db (DM-32: 12 dB, this radio's AMBE speech decoded about 13 dB faint), the encoder's block runs
+	# dsp/miclimit.h — a quiet voice lifted unchanged, a shout held under the ceiling with a slow release. DMR only:
+	# this fork's P25 path keeps its own soft-knee calibration. miclimitTest.c and the ambeVoiceTest Q8 cases ride
+	# along.
+	# The beep's stream handoff (the fork's own; the retired beep-timing patch's timing anchor is gone): the voice
+	# stream takes the speaker route over from a beep's own stream before its first block, and a stream the voice
+	# path stops tells beep.c so a half-played pattern is dropped rather than hung. No timing anchor here — the
+	# beep service runs on the tick, as upstream's does.
+	gnu_patch(tree, 'beep-stream-handoff.patch')
+	# The mic PCM's digital gain and peak limiter before the AMBE+2 encoder (upstream #1036, adapted): the board
+	# gives mic_pcm_db (DM-32: 12 dB, this radio's AMBE speech decoded about 13 dB faint), the encoder's block runs
+	# dsp/miclimit.h — a quiet voice lifted unchanged, a shout held under the ceiling with a slow release. DMR only:
+	# this fork's P25 path keeps its own soft-knee calibration. miclimitTest.c and the ambeVoiceTest Q8 cases ride
+	# along.
+	gnu_patch(tree, 'mic-pcm-limiter.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

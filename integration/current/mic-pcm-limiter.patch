@@ -1,0 +1,964 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# The mic PCM's digital gain and peak limiter before the AMBE+2 encoder
+# (upstream #1036, 263a62a6d + bac4b209c, adapted). The board gives mic_pcm_db
+# (DM-32: 12 dB — this radio's AMBE+2 speech decoded about 13 dB fainter than
+# another maker's); the core's mic_gain.c pushes it as Q8 with the setting's
+# step, and the encoder's block runs dsp/miclimit.h: a quiet voice lifted
+# unchanged, a shout held under the 28000 ceiling with a slow release instead
+# of the old block-local clip. DMR only: this fork's P25 path keeps its own
+# soft-knee calibration (p25Voice.c P25_TX_KNEE). The tests: miclimitTest.c
+# upstream's, ambeVoiceTest's Q8 gain cases, radioFeaturesTest's board hook.
+# Also carries the voice-stream speaker handoff (beep-stream-handoff work):
+# beep.c's stream lost/lead-in against hal_audio.h's stream stats.
+
+--- a/core/radio/mic_gain.h
++++ b/core/radio/mic_gain.h
+@@ -37,6 +37,17 @@
+ 	return CONFIG_DMR || mic_gain_on_board();
+ }
+ 
++// The board's extra PCM gain, dB (hal_radio_t.mic_pcm_db; 0 without one)
++static inline int8_t mic_gain_board_pcm_db(void)
++{
++	return board.radio != NULL ? board.radio->mic_pcm_db : 0;
++}
++
++// The gain on the mic PCM before a vocoder's encoder now, dB and Q8 (with the step in force): the board's
++// mic_pcm_db, plus the step's offset when the board doesn't take the step in its audio path. DMR has it pushed by
++// radio_set_mic_gain (ambeVoiceSetMicGainQ8); another encoder can read it at each block
++int radio_mic_pcm_db(void);
++uint16_t radio_mic_pcm_q8(void);
+ void radio_set_mic_gain(uint8_t step);
+ // Keep the manual setting for D-STAR while the DMR vocoder handles AGC.
+ void radio_set_mic_gain_with_agc(uint8_t step, bool agc);
+--- a/core/radio/mic_gain.c
++++ b/core/radio/mic_gain.c
+@@ -2,6 +2,7 @@
+ // Copyright (c) 2026 The RadioFoundry Authors
+ // Microphone gain (mic_gain.h; docs/spec/radio-features.md 3.6)
+ #include "radio/mic_gain.h"
++#include "dsp/miclimit.h"
+ #if CONFIG_DMR
+ #include "dmr/ambe/ambeVoice.h"
+ #endif
+@@ -39,8 +40,9 @@
+ 		board.radio->mic_gain(mic_gain_offset_db(step));
+ 	}
+ #if CONFIG_DMR
+-	// With the board's gain the samples stay as they are: scaling them too would count the step twice
+-	ambeVoiceSetMicGain(hw ? (uint8_t)MIC_GAIN_UNITY : step);
++	// The PCM gain carries the board's quiet-mic trim; with the board's gain the step isn't in the samples: scaling
++	// them too would count it twice
++	ambeVoiceSetMicGainQ8(radio_mic_pcm_q8());
+ #endif
+ #if CONFIG_P25 && CONFIG_IMBE
+ 	p25VoiceSetMicGain(hw ? (uint8_t)MIC_GAIN_UNITY : step);
+@@ -55,7 +57,16 @@
+ 	return mic_step;
+ }
+ 
++int radio_mic_pcm_db(void)
++{
++	// With the board's gain the step isn't in the samples: scaling them too would count it twice
++	return mic_gain_board_pcm_db() + (mic_gain_on_board() ? 0 : mic_gain_offset_db(mic_step));
++}
+ 
++uint16_t radio_mic_pcm_q8(void)
++{
++	return miclimit_db_q8(radio_mic_pcm_db());
++}
+ 
+ #if CONFIG_DSTAR
+ uint8_t radio_dstar_mic_gain(void)
+--- a/hal/hal_radio.h
++++ b/hal/hal_radio.h
+@@ -91,6 +91,7 @@
+ 	// start, so any task may call it. NULL = no gain in the board's audio path: DMR then scales the samples before the
+ 	// vocoder and FM stays as it is
+ 	void (*mic_gain)(int8_t db);
++	int8_t mic_pcm_db;		// extra digital gain on the mic PCM before DMR's encoder, dB (0 = none)
+ 	// Optional D-STAR PCM preamp, Q8: zero keeps the captured microphone level.
+ 	uint16_t dstar_mic_preamp_q8;
+ 	// Optional: the reference oscillator trim, parts per billion (the Freq trim setting, -10000..+10000 in steps of
+--- a/core/dmr/ambe/ambeVoice.h
++++ b/core/dmr/ambe/ambeVoice.h
+@@ -54,6 +54,8 @@
+ 	uint32_t rx_repeats;	// good frames whose parameter bits equal the call's previous good frame
+ 	uint32_t tx_repeats;	// encoded frames whose parameter bits equal the transmission's previous frame
+ 	uint32_t tx_mic_peak;	// largest mic sample (absolute) the board delivered in the latest transmission: 0 = no mic
++	uint32_t tx_enc_peak;	// the largest sample the limiter handed the encoder this transmission
++	uint16_t tx_mic_low_q8;	// the limiter's lowest gain this transmission (256 = it never cut)
+ 	uint32_t tx_frames;	// frames encoded
+ 	uint32_t tx_overflows;	// encoded frames dropped, queue full (the stack didn't pull)
+ 	// What the mic delivered in the latest transmission, block by block (20 ms), to tell speech from a cut or
+@@ -110,6 +112,8 @@
+ // board delivers it (the samples are scaled, with saturation, before the vocoder). Any task. Set through
+ // radio_set_mic_gain (radio/mic_gain.h), which keeps it at 5 when the board applies the gain itself
+ void ambeVoiceSetMicGain(uint8_t step);
++// The mic samples' gain in Q8 (256 = unity): radio_mic_pcm_q8 (radio/mic_gain.h) with the peak limiter
++void ambeVoiceSetMicGainQ8(uint16_t q8);
+ // Test signal for DMR transmissions (the debug link's RADIO op 33, RAM only): on, the encoder gets a generated tone
+ // that changes pitch every 60 ms in place of the mic, so an over carries known, varying audio whatever the mic hears
+ // (the HIL audio smoke test). Any task
+--- a/core/dmr/ambe/ambeVoice.c
++++ b/core/dmr/ambe/ambeVoice.c
+@@ -6,7 +6,9 @@
+ #include "config.h"
+ #include "radio/digital_rx_trim.h"
+ #include "radio/mic_gain_pcm.h"
++#include "dsp/miclimit.h"
+ #include "radio/sigtone.h"
++#include "radio/beep.h"
+ 
+ #include <stddef.h>
+ #include <string.h>
+@@ -49,6 +51,7 @@
+ 
+ // Audio callback state
+ static uint8_t cb_rx_seq, cb_tx_seq;
++static miclimit_t cb_limit;		// the encoder's limiter (audio callback), reset at each transmission's start
+ static bool cb_rx_playing, cb_rx_primed, cb_rx_live;
+ static bool cb_speaker;
+ static uint8_t cb_bad_run;
+@@ -228,6 +231,8 @@
+ 			if (!replay.keep_stream) {
+ 				aud->stop();
+ 				streaming = false;
++				// A beep playing on this stream lost it: it would never hear another block, and its route is gone
++				beep_stream_lost();
+ 			}
+ 			if (aud->speaker_pcm != NULL)
+ 				aud->speaker_pcm(false);
+@@ -550,6 +555,12 @@
+ {
+ 	if (cb_speaker != on) {
+ 		cb_speaker = on;
++		if (on && aud != NULL && aud->speaker_pcm != NULL && aud->start != NULL) {
++			// Taking the PCM stream over from a beep's own stream: the beep is handed to beep_mix, which this
++			// stream's blocks call, but its route must be ours before the first of them, or the tone is queued to a
++			// speaker that is not listening (silence, and the amplifier switching under it)
++			aud->start(ambeVoiceAudioBlock, NULL);	// the same stream: the board keeps the one it has
++		}
+ 		if (aud != NULL && aud->speaker_pcm != NULL) {
+ 			aud->speaker_pcm(on);
+ 		}
+@@ -774,6 +785,9 @@
+ 			voc->reset();	// fresh encoder: the first frame of a transmission
+ 		}
+ 		stats.tx_mic_peak = 0;
++		stats.tx_enc_peak = 0;
++		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
++		stats.tx_mic_low_q8 = cb_limit.low_q8;	// the new transmission starts the limiter at its set gain
+ 		tx_have_prev = false;
+ 		test_blocks = 0;
+ #if CONFIG_SIG_TONES
+@@ -824,13 +838,18 @@
+ 		test_block(scaled);
+ 		mic = scaled;
+ 	}
+-	uint16_t g = mic_gain_limit_q8(mic, AUDIO_BLOCK_SAMPLES, LOAD(mic_gain_q8));
++	uint16_t g = LOAD(mic_gain_q8);
+ 	if (g != 256) {
+-		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+-			scaled[i] = (int16_t)(((int32_t)mic[i] * g) / 256);
+-		}
++		miclimit_block(&cb_limit, g, mic, scaled, AUDIO_BLOCK_SAMPLES);
++		stats.tx_mic_low_q8 = cb_limit.low_q8;
+ 		mic = scaled;
+ 	}
++	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++		uint32_t a = (uint32_t)(mic[i] < 0 ? -mic[i] : mic[i]);
++		if (a > stats.tx_enc_peak) {
++			stats.tx_enc_peak = a;
++		}
++	}
+ #if CONFIG_SIG_TONES
+ 	// The tone's last block: tone_active stays set until its frame is queued and tone_last_* published below, so
+ 	// source_busy() never reads false with the end tone's frames still to go. A full queue drops this frame and the
+@@ -915,6 +934,12 @@
+ 	STORE(mic_gain_q8, mic_gain_step_q8(step));
+ }
+ 
++// The mic PCM's gain in Q8 (radio_mic_pcm_q8): the board's trim and the step, limited by the block
++void ambeVoiceSetMicGainQ8(uint16_t q8)
++{
++	STORE(mic_gain_q8, q8);
++}
++
+ void ambeVoiceSetEncodeOptions(uint32_t opts)
+ {
+ 	STORE(enc_opts, opts);
+@@ -982,6 +1007,8 @@
+ 		if (aud->speaker_pcm != NULL) {
+ 			aud->speaker_pcm(false);
+ 		}
++		// A beep playing on this stream lost it: it would never hear another block, and its route is gone
++		beep_stream_lost();
+ 	}
+ 	streaming = false;
+ }
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -1088,7 +1088,15 @@
+ 	mic_offset_db = db;
+ }
+ 
++// Digital gain on the mic PCM before the AMBE+2 encoder (hal_radio_t.mic_pcm_db, with the core's limiter).
++// Measured off air: speech from this radio's AMBE+2 encoder decoded at -31 dBFS against -18 dBFS for another maker's
++// handheld, while the encoder itself reaches full scale. 12 dB brings normal speech to that radio's level. Digital
++// rather than the codec's analogue gain (GCR_ADCL): that register also feeds the VOX meter and every other use of the
++// mic ADC
++#define MIC_PCM_DB		12
++
+ const hal_radio_t dm32_radio = {
++	.mic_pcm_db = MIC_PCM_DB,
+ 	.mic_gain = mic_gain,
+ #if CONFIG_TONE_SCAN
+ 	.rx_tone_test = rx_tone_test,
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1015,6 +1015,11 @@
+ # and the DMR voice glue between the call stack, the FEC, the vocoder and the audio driver (fakes)
+ TESTS   += ambeFecTest ambeVoiceTest ambeVoiceCaptureTest ambeVoiceRxTrimTest ambeVoiceReplayTest
+ 
++# The mic gain and peak limiter before a vocoder's encoder (core/dsp/miclimit.h): DMR's
++TESTS   += miclimitTest
++miclimitTest: miclimitTest.c $(CORE)/dsp/miclimit.h
++	$(CC) $(CFLAGS) -Wshadow -o $@ miclimitTest.c -lm
++
+ ambeFecTest: ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c $(CORE)/dmr/ambe/ambeFec.h
+ 	$(CC) $(CFLAGS) -Wshadow -o $@ ambeFecTest.c $(CORE)/dmr/ambe/ambeFec.c
+ 
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -335,7 +335,7 @@
+ | 1 | `channel` | `ch.name ch.rx_hz ch.tx_hz ch.mode ch.kind ch.bw ch.rx_tone ch.tx_tone ch.power ch.rx_only ch.color_code ch.timeslot ch.contact ch.listen_list ch.dmr_id ch.dmo ch.tone_burst ch.sfr` (`ch.sfr`: the stored SFR bytes A,B, `0,0` = none; `ch.kind`: the channel's kind, [channel-modes.md](channel-modes.md) 4, 0 a plain channel); with a tone search detector, `tone_search` (idle, wait, check, found, no_match) and `tone_search_tone` (the matching tone as `type:value`, `none:0` until a match) |
+ | 2 | `dmr` | `dmr.built dmr.active dmr.codec dmr.killed dmr.state dmr.phase dmr.tx_error dmr.own_id dmr.cc dmr.ts dmr.rx_cc dmr.rx_ts dmr.rmo dmr.repeater_up dmr.sfr_role dmr.sfr_rpt dmr.sfr_rx dmr.sfr_cwid dmr.sfr_cw dmr.sfr_cwid_sent dmr.sfr_cwid_cut dmr.target_id dmr.target_private dmr.target_name dmr.reply_active dmr.reply_s dmr.hear_all dmr.hear_all_latch dmr.focus_id dmr.focus_private dmr.one_shot dmr.underruns dmr.target_manual dmr.privacy dmr.alias_tx dmr.tx_alias voice.tx_mic_level_db voice.tx_mic_spread_db voice.tx_mic_zc voice.tx_mic_blocks`, and where the modem driver keeps them (`hal_dmr_modem_t.health`) `dmr.modem_stalls dmr.modem_stuck`, after the first of either `dmr.modem_lost_ms dmr.modem_lost_regs` (`dmr.modem_*`: modem interrupts the driver found lost and recovered from: transmissions dropped with no slot interrupt, requests found pending with no handler run; the first one's uptime in ms and four words in hex, the interrupt controller's as the driver's source lists them; any count above 0 is a lost interrupt) (`dmr.killed`: a Tier III kill is kept, no DMR until a factory reset; `dmr.tx_alias`: the alias text our calls send, empty when none; `voice.tx_mic_*`: the latest transmission's mic blocks (20 ms each, the board's samples before the gain scaling) as content, which a peak can't show: the 90th percentile block's level from the sample-to-sample differences (a high pass, so hum doesn't count; dB re 1 LSB rms in 3 dB steps), that minus the 10th percentile's (speech 20 dB and more, a floor or a hum a few), the median zero crossings a block (speech 5-40, white noise about 80) and the blocks counted; a cut mic reads as the ADC's floor: low level, no spread; in this section because `dmr_stats` is near the reply size) |
+ | 3 | `dmr_call` | `call.src call.dst call.group call.to_us call.encrypted call.emergency call.pi_header call.src_name call.dst_name call.late_entry call.alias_complete call.fid call.svc call.pi_alg call.pi_key call.alias call.rssi_dbm call.ms`, the same with `last.` (`src` to `dst_name`) and `last.ms`. Why received calls ended and what the filters dropped: `call.rx_end_term call.rx_end_sync call.rx_end_fade` (terminator, sync lost, faded), `call.rx_ts_dropped call.rx_cc_dropped` (wrong slot, wrong color code). The reverse channel heard while sending ([dmr-modem.md](dmr-modem.md)): `call.rc_good call.rc_bad call.rc_ceased call.rc_last`, here because `dmr_stats` fills a reply. The caller's ETSI GPS Info ([dmr-voice.md](dmr-voice.md) GPS Info): `call.gps_valid` (and `last.`), when 1 `call.gps_lat call.gps_lon` (degrees, 7 decimals) `call.gps_err` (position error code 0-7), when our own position is known `call.gps_dist_m call.gps_bearing` (degrees from north) |
+-| 4 | `dmr_stats` | call stack (`call.rx_calls rx_calls_played rx_late_entries rx_calls_resumed rx_voice_bursts rx_lost_frames rx_dup_dropped rx_enc_dropped rx_term_dropped rx_sfr_dup rx_sfr_direct rx_sfr_held rx_sfr_fixed tx_calls tx_denied tx_underruns evq_overflows rx_private_calls rx_emergency_calls rx_encrypted_calls rx_pi_headers rx_alias_complete tx_alias_lcs rx_gps tx_gps_lcs`), AMBE voice (`voice.rx_in rx_frames rx_concealed rx_silence rx_calls rx_queue_max rx_bad rx_lost rx_underruns rx_underrun_at rx_overflows rx_bit_errors tx_frames tx_overflows rx_peak rx_repeats tx_repeats`; `rx_underrun_at`: frames the call had played at its latest underrun; `rx_peak`: the largest decoded sample of the latest call that played, near 0 when the decoder is fed the wrong bits; `rx_repeats`: good frames equal to the call's previous good frame, near `rx_in` when the modem hands over the same stale voice bytes every burst; `tx_repeats`: encoded frames equal to the transmission's previous one (a stuck encoder, or a silent mic: the vocoder's silence frame again and again)). The vocoder's TX state is in the `dmr` section (2), as these counters fill most of a reply: `voice.tx_mic_peak`, the largest mic sample the board delivered in the latest transmission, 0 when the mic path gives nothing; `voice.tx_test`, RADIO op 33's test signal on; the encode options (`voice.enc_options` in force and `voice.enc_supported`, `VOCODER_OPT_*` bits in hex: 0x1 noise reduction, 0x2 tone frames, 0x4 AGC; `voice.enc_flags`, the flags word the codec was last given, only on boards that report it (the options reach the codec before the next frame it encodes, so after a change the word follows `voice.enc_options` from the next transmission), e.g. 0x1840 on the AMBE+2 hosts with both on; `dmr-voice.md` 6) |
++| 4 | `dmr_stats` | call stack (`call.rx_calls rx_calls_played rx_late_entries rx_calls_resumed rx_voice_bursts rx_lost_frames rx_dup_dropped rx_enc_dropped rx_term_dropped rx_sfr_dup rx_sfr_direct rx_sfr_held rx_sfr_fixed tx_calls tx_denied tx_underruns evq_overflows rx_private_calls rx_emergency_calls rx_encrypted_calls rx_pi_headers rx_alias_complete tx_alias_lcs rx_gps tx_gps_lcs`), AMBE voice (`voice.rx_in rx_frames rx_concealed rx_silence rx_calls rx_queue_max rx_bad rx_lost rx_underruns rx_underrun_at rx_overflows rx_bit_errors tx_frames tx_overflows rx_peak rx_repeats tx_repeats`; `rx_underrun_at`: frames the call had played at its latest underrun; `rx_peak`: the largest decoded sample of the latest call that played, near 0 when the decoder is fed the wrong bits; `rx_repeats`: good frames equal to the call's previous good frame, near `rx_in` when the modem hands over the same stale voice bytes every burst; `tx_repeats`: encoded frames equal to the transmission's previous one (a stuck encoder, or a silent mic: the vocoder's silence frame again and again)). The vocoder's TX state is in the `dmr` section (2), as these counters fill most of a reply: `voice.tx_mic_peak`, the largest mic sample the board delivered in the latest transmission, 0 when the mic path gives nothing; `voice.tx_test`, RADIO op 33's test signal on; `voice.mic_pcm_db`, the gain on the mic PCM before the DMR encoder now, dB (the board's `mic_pcm_db` plus the Mic gain step where the board doesn't take it); `voice.tx_mic_muted`, the blocks of the latest transmission sent as silence because a beep played (the mic gate, `radio-features.md` 4); `voice.tx_enc_peak`, the largest sample the encoder got after the mic gain (`radio-features.md` 3.6), never over 28000 with a gain on; `voice.tx_mic_low_db`, the gain limiter's lowest gain in that transmission (`-` before one); the encode options (`voice.enc_options` in force and `voice.enc_supported`, `VOCODER_OPT_*` bits in hex: 0x1 noise reduction, 0x2 tone frames, 0x4 AGC; `voice.enc_flags`, the flags word the codec was last given, only on boards that report it (the options reach the codec before the next frame it encodes, so after a change the word follows `voice.enc_options` from the next transmission), e.g. 0x1840 on the AMBE+2 hosts with both on; `dmr-voice.md` 6) |
+ | 5 | `hotspot` | `hostlink` (idle / hotspot / cps), `hostlink.left` (why hotspot mode was last left: none / user / closed = DTR dropped / gone / idle), `hostlink.noise` (0xE0 starts that never opened an MMDVM session: line noise, counted since boot), `hs.running hs.transmitting hs.receiving hs.rx_hz hs.tx_hz hs.cc hs.src hs.dst hs.group hs.from_net` and the engine counters `hs.net_frames ... hs.enter_attempts hs.starts hs.stops` (counted since boot, across sessions); USB network builds `usb.network usb.net_up` and with the IP gateway `usb.boot_network` and `net.*` (`docs/spec/usb-network.md` 3, 5.4: `net.passthrough net.passthrough_active net.fixed_link net.link_ip net.link_in_force` among them, and `net.netif`, 1 when the board has a host netif) (the SFR keys moved to section 19 in view version 2, the PPP keys to section 26 in view version 4) |
+ | 6 | `link` | `uptime_ms ui.screen` (the screen's name, `docs/spec/ui.md` 2) `ui.depth ui.focus ui.count ui.locked` (`ui.unlock_key`: the key held to unlock, `quick`, `back` or `none`, a key map with neither, where auto lock never locks) `ui.banner ui.toast ui.query ui.draws` (`ui.dual`: 1 while the UI runs dual watch; it takes over one the debug link started, but not within 0.5 s of its own last watch ending) `input.idle_ms ui.backlight` (on a board whose display reports its panel, `hal_display_t.panel`: `display.panel_raw`, the factory's panel byte in hex or `none`; `display.panel_type`, the controller type in use; where the board has them, `display.panel_controller`, the controller family it recognized or `unknown`, `display.panel_source`, what chose the type (`id`, `factory`, `default`, `build`), and `display.panel_id` / `display.panel_id_reg`, the controller's ID bytes in hex from MIPI DCS 0x04 and from 0xDA-0xDC) `input.long_ms input.source input.raw_keys input.injected input.encoder_total input.enc_detents input.enc_transitions input.enc_illegal input.enc_reversals input.enc_steps` (on a board whose platform watches the encoder interrupt for a lost one: `input.enc_irqs`, interrupts taken, and `input.enc_stalls`, interrupts found lost and served by the scan) `input.enc_deferred input.ptt_downs` (where the platform has the record, `hal_system_t.irq_unhandled`: `irq.unhandled`, interrupts the fallback handler took and masked for good, 0 when all is well, and once above 0 `irq.unhandled_src`, the last such source) `dl.frames dl.bad_crc dl.too_long dl.timeouts` (last, so a full reply drops only these: after the first encoder stall, its state: `input.enc_stall_ms`, the uptime then, `input.enc_stall_handler`, 1 if the source's vector still pointed at the board's handler, `input.enc_stall_pic`, the interrupt controller's two mask words and request record, and `input.enc_stall_gpio`, the GPIO bank's pending, enabled and masked bits, three hex words each) |
+ | 7 | `features` | `scan.built scan` (off, zone, vfo, dual) `scan_phase` (listen, probe, hold, resume, paused) `scan_skipped scan_probes scan_synced`, `dual.a dual.b` (the dual watch channels: `vfo` or `vfo2` for the second VFO, or zone index:position; `-` while it is off) `dual.built dual.sel` (`a`, `b`; `-` off) `dual.at` (the one the receiver is on now: `a`, `b`, or `-`) `dual.receivers` (1: one receiver alternates; 2: a second receiver, `hal_rx2.h`) `dual.both` (1: the second receiver has the channel not selected now, and `dual.at` stays on the selected one; `radio-features.md` 2.1) `dual.busy` (bit 0 A, bit 1 B: a look in the wait after a call on the other channel found a signal there) `dual.stops` (dual watch stops asked for with SCAN, op 20), `tot_warning tone_burst roger vox_keyed vox_on vox.mic` (1: the radio reads its mic level, so VOX can work) `vox.level` (the mic level now, 0-100 on the VOX scale, `radio-features.md` 3.4; read from the board's hook on FM channels outside hotspot mode, with VOX on or off, else 0; an HR_C7000 radio's meter starts on the first read, which gives 0) `rx_sleeping rx_save.hw` (1: the radio driver can switch the receiver off for battery save) `battery` (ok, low, critical; `none` on a board without a battery, with `battery_pct` and `battery_mv` 0) `battery_pct battery_mv power_off` (a board that measures its DC input, `hal_power_t.supply_mv`, has `supply_mv` in place of `battery_pct` and `battery_mv`), `volume.soft` (1: no volume knob, the stored step is in force) `volume.sent` (percent last given to the board, -1 = none yet) `volume.src` (`none`, `knob`, `soft`, `override`) `volume.max` (16) `volume.step` (the stored step) `volume.override` (the debug link's step over the knob, -1 = none; `radio-features.md` 4.2), `beep.built beep.played beep.no_stream beep.blocks beep.stalls beep.busy`, `vibe.built vibe.motor` (1: the board has a vibration motor) `vibe.played vibe.busy` (`radio-features.md` 4.1), and the radio settings `set.tot_s set.tot_warn_s set.bcl set.roger_beep set.tx_inhibit set.scan_resume set.scan_hold_s set.scan_delay_ms set.scan_dwell_ms set.scan_priority set.beep_level set.key_beep set.dual_delay_ms set.vox set.vox_level set.vox_tail_ms set.rx_save set.rx_save_idle_s set.battery_off_s set.reply_s` (a number, or `codeplug` for the hang times; `docs/spec/radio-features.md`), `set.mic_gain` (the Mic gain step in effect, 0-10) `set.mic_gain_board` (1: the board sets it in its audio path for FM and DMR, `radio-features.md` 3.6) |
+@@ -360,7 +360,7 @@
+ | 26 | `net_link` | the host link's MTUs ([usb-network.md](usb-network.md) 3.2), with the IP gateway: `net.mtu` (the link's, DHCP option 26) `net.air_mtu` (one transmission's) and the drops `net.air_too_big net.frag_needed net.up_too_big`; `CONFIG_NET_PPP` builds `ppp.running ppp.ip_up ppp.lcp ppp.ipcp` (RFC 1661 state numbers, 9 = opened) `ppp.rx_frames ppp.tx_frames ppp.rx_errors ppp.mru ppp.peer_mru` ([ppp.md](ppp.md)); `net_link.built=0` without either |
+ | 27 | `cps` | open-firmware CPS (`cps.built openfw_eeprom requests reads commits refused overflows last session pending junk reboots_ignored`; [settings-store.md](settings-store.md), [cps-protocol.md](cps-protocol.md)), with `CONFIG_CPS_FAST` the fast codeplug protocol (`cpsf.state read written commits refused`; [cps-fast.md](cps-fast.md)) |
+ | 28 | `board` | `board.name`, then the board's own keys, each as `board.<key>` (`board.view_line`): bring-up readings such as pin levels, raw ADC values, the clock that started and the flash ID. The keys are listed in the radio's hardware spec; a board without its own keys sends only `board.name` |
+-| 29 | `audio` | the beeps' speaker route (`radio-features.md` 4): `beep.shared` (patterns mixed into the DMR voice stream) `beep.leads` (silent lead-in blocks played on a beep's own stream) `beep.warm` (1: the amplifier is held powered, `hal_audio_t.speaker_hang_s`) `beep.warms` (times it was powered up for that) `beep.tones_off` (the Settings > Sound tones that are off, bit n for row n of `radio_tone_rows` in `core/radio/radio_keys.h`: 0 call end, 1 time-out warning, 2 battery, 3 TX denied), these five only with CONFIG_BEEP; and on a board that counts them (`hal_audio_t.stream_stats`), the PCM stream's timing since boot: `audio.blocks` (blocks filled) `audio.late` (a block's turn came before it was filled: the speaker played its old contents, the sound before it, again) `audio.dropped` (blocks skipped, a whole block late) |
++| 29 | `audio` | the beeps' speaker route (`radio-features.md` 4): `beep.shared` (patterns mixed into the DMR voice stream) `beep.leads` (silent lead-in blocks played on a beep's own stream) `beep.warm` (1: the amplifier is held powered, `hal_audio_t.speaker_hang_s`) `beep.warms` (times it was powered up for that) `beep.preempted` (patterns cut by a stream that stopped under them, `radio-features.md` 4) `beep.skipped` (tone blocks the driver skipped, played as silence, `radio-features.md` 4) `beep.tones_off` (the Settings > Sound tones that are off, bit n for row n of `radio_tone_rows` in `core/radio/radio_keys.h`: 0 call end, 1 time-out warning, 2 battery, 3 TX denied), these five only with CONFIG_BEEP; and on a board that counts them (`hal_audio_t.stream_stats`), the PCM stream's timing since boot: `audio.blocks` (blocks filled) `audio.late` (a block's turn came before it was filled: the speaker played its old contents, the sound before it, again) `audio.dropped` (blocks skipped, a whole block late) |
+ | 30 | `t3` | a Tier III trunked system: the engine's state, call, access and counters (3.26) |
+ | 31 | `t3_svc` | its services: a poll's answer, the radio's status, stun, power save, DGNA (3.26) |
+ | 32 | `t3_roam` | its roaming: the level, the adjacent sites, Vote Now and the weak control channel leave (3.26) |
+--- a/tests/host/ambeVoiceTest.c
++++ b/tests/host/ambeVoiceTest.c
+@@ -3,8 +3,10 @@
+ // DMR voice glue (core/dmr/ambe/ambeVoice.c) against a fake audio driver and a fake vocoder
+ #include <stdio.h>
+ #include <string.h>
++#include <stdlib.h>
+ 
+ #include "dmr/ambe/ambeVoice.h"
++#include "dsp/miclimit.h"
+ #include "dmr/ambe/ambeFec.h"
+ #include "vocoder/ambe2_flags.h"
+ #include "radio/digital_rx_trim.h"
+@@ -15,7 +17,9 @@
+ // --- fakes ---
+ static audio_block_cb_t cb;
+ static int starts, stops, speaker_on, speaker_calls;
+-static bool fake_start(audio_block_cb_t c, void *ctx) { (void)ctx; cb = c; starts++; return true; }
++// Only a stream that was not running counts: the route takeover re-asserts the callback on the running stream, and
++// the board keeps the one it has, so that call starts nothing
++static bool fake_start(audio_block_cb_t c, void *ctx) { (void)ctx; bool fresh = cb == NULL; cb = c; if (fresh) starts++; return true; }
+ // The tone is asked for, playing, or its frames are not yet pulled by the call stack (the source's busy: the over is
+ // held open for it after PTT)
+ static bool ambeVoiceTxToneBusy(void)
+@@ -762,12 +766,17 @@
+ 	mic[1] = 20000;
+ 	mic[2] = 10000;
+ 	block();
+-	CHECK(cap_pcm[1][0] == -32734 && cap_pcm[1][1] == 32734 && cap_pcm[1][2] == 16367,
+-	      "loud PCM keeps one linear gain for the whole block");
++	// The limiter holds a shout under its ceiling (dsp/miclimit.h) where the old scaling clipped at full scale
++	CHECK(cap_pcm[1][0] <= 0 && cap_pcm[1][1] >= 0 && labs((long)cap_pcm[1][0]) <= 28000 &&
++	      labs((long)cap_pcm[1][1]) <= 28000 && labs((long)cap_pcm[1][2]) <= 28000 &&
++	      labs((long)cap_pcm[1][0]) == labs((long)cap_pcm[1][1]),
++	      "loud PCM held under the ceiling");
+ 	mic[0] = INT16_MIN;
+ 	mic[1] = INT16_MAX;
+ 	block();
+-	CHECK(memcmp(mic, cap_pcm[2], sizeof mic) == 0, "full-scale PCM receives no extra gain");
++	CHECK(labs((long)cap_pcm[2][0]) <= 28000 && labs((long)cap_pcm[2][1]) <= 28000 &&
++	      labs((long)cap_pcm[2][0]) - labs((long)cap_pcm[2][1]) <= 2,
++	      "full-scale held under the ceiling");
+ 
+ 	ambeVoiceSetMicGain(0);
+ 	block();
+@@ -798,6 +807,55 @@
+ // A tone sequence in place of the mic (ambeVoiceTxTone): from the first block, as a tone frame with the noise reduction
+ // off, then the mic again; paced by the queue; final mutes the rest; busy until the call stack has the frames; a
+ // cancelled or unused request does not leak into the next transmission
++// The mic gain and peak limiter before the encoder (radio/mic_gain.h pushes it as Q8): a quiet voice lifted by
++// the set gain with nothing changed in its shape, a loud one held under the ceiling, unity passing the samples
++// as delivered (upstream #1036, adapted to this fork's capture helpers)
++static int gainOver(int16_t amp, int blocks, ambe_voice_stats_t *st)
++{
++	const dmr_voice_source_t *src = ambeVoiceSource();
++	uint8_t out[9];
++	src->begin(src->ctx);
++	for (int n = 0; n < blocks; n++) {
++		for (int i = 0; i < 160; i++)
++			mic[i] = (int16_t)((i / 10) & 1 ? amp : -amp);
++		block();
++		while (src->next(out, src->ctx))
++			;
++	}
++	ambeVoiceGetStats(st);
++	src->end(src->ctx);
++	block();
++	return st->tx_enc_peak;
++}
++
++static void testMicGainQ8(void)
++{
++	ambe_voice_stats_t st;
++	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
++ambeVoiceInit(&audio, &cap_vocoder);
++	const dmr_voice_source_t *src = ambeVoiceSource();
++	int p = gainOver(1000, 3, &st);
++	CHECK(p == 1000 && st.tx_enc_peak == 1000 && st.tx_mic_low_q8 == MICLIMIT_UNITY, "unity: %d %u %u", p,
++	      st.tx_enc_peak, st.tx_mic_low_q8);
++
++	ambeVoiceSetMicGainQ8(miclimit_db_q8(12));
++	p = gainOver(1000, 3, &st);
++	CHECK(p == 1000 * 1019 / 256 && st.tx_enc_peak == (uint32_t)p && st.tx_mic_peak == 1000, "+12 dB: %d enc %u peak %u low %u", p, st.tx_enc_peak, st.tx_mic_peak, st.tx_mic_low_q8);
++	CHECK(st.tx_mic_low_q8 == miclimit_db_q8(12), "the limiter idle: lowest %u", st.tx_mic_low_q8);
++
++	p = gainOver(20000, 3, &st);
++	CHECK(p <= MICLIMIT_CEILING && p > MICLIMIT_CEILING - 300, "a shout under the ceiling: %d", p);
++	CHECK(st.tx_mic_peak == 20000 && miclimit_q8_db(st.tx_mic_low_q8) == 3, "cut to %d dB",
++	      miclimit_q8_db(st.tx_mic_low_q8));
++
++// A change between transmissions is the next one's gain
++	ambeVoiceSetMicGainQ8(miclimit_db_q8(-6));
++	p = gainOver(1000, 3, &st);
++	CHECK(p == 1000 * 128 / 256, "-6 dB: %d", p);
++	ambeVoiceSetMicGainQ8(MICLIMIT_UNITY);
++ambeVoiceInit(&audio, &vocoder);
++}
++
+ static void testTxTone(void)
+ {
+ 	ambeVoiceInit(&audio, &cap_vocoder);
+@@ -923,6 +981,7 @@
+ 	CHECK(starts == 2, "restarted after stop");
+ 	testRouteHandoff();
+ 	testTxMicGain();
++	testMicGainQ8();
+ #if CONFIG_DMR_REPLAY
+ 	testReplay();
+ #endif
+--- /dev/null
++++ b/core/dsp/miclimit.h
+@@ -0,0 +1,157 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Microphone gain with a peak limiter, for the PCM a vocoder's encoder is given (DMR's AMBE+2 today; the gain is
++// radio_mic_pcm_q8(), core/radio/mic_gain.h; docs/spec/radio-features.md 3.6).
++//
++// Why a limiter and not plain saturation: the gain exists because a board's microphone can reach the encoder about
++// 13 dB under a commercial radio's level (one radio: -31 dBFS of loud speech against another maker's handheld's -18),
++// and lifting that by 12 dB puts a shout's peaks past full scale. Clipped peaks reach the encoder as a harsh
++// square edge it codes as a buzz; a gain that steps down for that block codes as the same speech a little quieter.
++//
++// One gain for a whole block, never more than the set gain and never so much that the block's largest sample passes
++// MICLIMIT_CEILING. It falls at once (the block that needs less gets less: no look-ahead, so the step falls on a
++// block edge) and recovers by MICLIMIT_RELEASE_Q8 a block, ramped sample by sample through the block so the rise has
++// no step. The ramp ends at a gain the block's own peak allows, so no sample in it passes the ceiling either. With the
++// set gain at or under unity and the input under the ceiling it is a plain multiply.
++//
++// Header only and allocation free: an audio callback runs it on its own blocks.
++#ifndef MICLIMIT_H
++#define MICLIMIT_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#define MICLIMIT_UNITY		256u	// Q8
++#define MICLIMIT_CEILING	28000	// the largest sample out, about -1.4 dBFS: a little room under the encoder's clip
++// The recovery a block, Q8 of the gain: 271/256 is +0.49 dB, so a 12 dB cut recovers in about 25 blocks (0.5 s at
++// 20 ms): slow enough that a syllable after a loud one isn't pumped up between them
++#define MICLIMIT_RELEASE_Q8	271u
++// dB range of miclimit_db_q8: wide enough for a board's trim plus the setting's -10..+10
++#define MICLIMIT_DB_MIN		(-12)
++#define MICLIMIT_DB_MAX		24
++
++typedef struct {
++	uint16_t gain_q8;	// the gain at the end of the last block
++	uint16_t low_q8;	// the lowest gain since the reset: how hard the limiter worked in this transmission
++	uint16_t peak_in;	// the largest input sample (absolute) since the reset
++	uint16_t peak_out;	// the largest output sample (absolute) since the reset: never over MICLIMIT_CEILING
++	uint32_t limited;	// blocks given less than the set gain since the reset
++} miclimit_t;
++
++// 256 x 10^(db/20), rounded, for db in MICLIMIT_DB_MIN..MAX (clamped): the gain of a dB setting
++static inline uint16_t miclimit_db_q8(int db)
++{
++	static const uint16_t q8[MICLIMIT_DB_MAX - MICLIMIT_DB_MIN + 1] = {
++		64, 72, 81, 91, 102, 114, 128, 144, 162, 181, 203, 228,			// -12..-1
++		256, 287, 322, 362, 406, 455, 511, 573, 643, 722, 810, 908,		// 0..11
++		1019, 1144, 1283, 1440, 1615, 1812, 2033, 2282, 2560, 2872, 3223, 3616,	// 12..23
++		4057,									// 24
++	};
++	if (db < MICLIMIT_DB_MIN) {
++		db = MICLIMIT_DB_MIN;
++	} else if (db > MICLIMIT_DB_MAX) {
++		db = MICLIMIT_DB_MAX;
++	}
++	return q8[db - MICLIMIT_DB_MIN];
++}
++
++// The nearest whole dB to a Q8 gain within the table's range (for the debug link: the limiter's lowest gain)
++static inline int miclimit_q8_db(uint16_t q8)
++{
++	int best = MICLIMIT_DB_MIN;
++	uint32_t best_err = 0xFFFFFFFFu;
++	for (int db = MICLIMIT_DB_MIN; db <= MICLIMIT_DB_MAX; db++) {
++		uint16_t g = miclimit_db_q8(db);
++		uint32_t err = g > q8 ? (uint32_t)(g - q8) * 256u / g : (uint32_t)(q8 - g) * 256u / q8;	// relative
++		if (err < best_err) {
++			best_err = err;
++			best = db;
++		}
++	}
++	return best;
++}
++
++// A new transmission: starts at the set gain, the statistics cleared
++static inline void miclimit_reset(miclimit_t *l, uint16_t set_q8)
++{
++	l->gain_q8 = set_q8;
++	l->low_q8 = set_q8;
++	l->peak_in = 0;
++	l->peak_out = 0;
++	l->limited = 0;
++}
++
++// out[i] = in[i] x the block's gain / 256 (in and out may be the same buffer). set_q8 is the gain wanted; the
++// gain used never passes it, nor what the block's peak allows. Returns the gain at the block's end
++static inline uint16_t miclimit_block(miclimit_t *l, uint16_t set_q8, const int16_t *in, int16_t *out, uint16_t n)
++{
++	uint32_t peak = 0;
++	for (uint16_t i = 0; i < n; i++) {
++		int32_t v = in[i];
++		uint32_t a = (uint32_t)(v < 0 ? -v : v);
++		if (a > peak) {
++			peak = a;
++		}
++	}
++	if (peak > l->peak_in) {
++		l->peak_in = (uint16_t)(peak > 0xFFFFu ? 0xFFFFu : peak);
++	}
++	uint32_t prev = l->gain_q8;
++	uint32_t target = (prev * MICLIMIT_RELEASE_Q8) / 256u;	// the most it may recover by in this block
++	if (target <= prev) {
++		target = prev + 1u;	// a gain too small for the ratio to move it still recovers
++	}
++	if (target > set_q8) {
++		target = set_q8;
++	}
++	if (peak > 0) {
++		uint32_t allowed = ((uint32_t)MICLIMIT_CEILING * 256u) / peak;	// rounded down: peak x allowed / 256 <= ceiling
++		if (target > allowed) {
++			target = allowed;
++		}
++	}
++	uint32_t out_peak = 0;
++	if (target < prev || n == 0) {
++		// Falling (or the set gain lowered): the whole block at the new gain, which its peak allows
++		for (uint16_t i = 0; i < n; i++) {
++			int32_t v = ((int32_t)in[i] * (int32_t)target) / 256;
++			uint32_t a = (uint32_t)(v < 0 ? -v : v);
++			out_peak = a > out_peak ? a : out_peak;
++			out[i] = (int16_t)v;
++		}
++	} else {
++		// Rising or steady: prev to target across the block; every sample's gain is at most target
++		int32_t span = (int32_t)target - (int32_t)prev;
++		for (uint16_t i = 0; i < n; i++) {
++			int32_t g = (int32_t)prev + (span * (int32_t)(i + 1u)) / (int32_t)n;
++			int32_t v = ((int32_t)in[i] * g) / 256;
++			uint32_t a = (uint32_t)(v < 0 ? -v : v);
++			out_peak = a > out_peak ? a : out_peak;
++			out[i] = (int16_t)v;
++		}
++	}
++	if (out_peak > l->peak_out) {
++		l->peak_out = (uint16_t)out_peak;
++	}
++	if (target < set_q8) {
++		l->limited++;
++	}
++	if (target < l->low_q8) {
++		l->low_q8 = (uint16_t)target;
++	}
++	l->gain_q8 = (uint16_t)target;
++	return (uint16_t)target;
++}
++
++// A gain on played audio (decoded voice to the speaker): set_q8 on each block while playing; between plays the limiter
++// starts over, so each one starts at the full gain. At or under unity nothing is changed
++static inline void miclimit_play_block(miclimit_t *l, uint16_t set_q8, bool playing, int16_t *buf, uint16_t n)
++{
++	if (!playing || set_q8 <= MICLIMIT_UNITY) {
++		miclimit_reset(l, set_q8);
++		return;
++	}
++	(void)miclimit_block(l, set_q8, buf, buf, n);
++}
++
++#endif
+--- /dev/null
++++ b/tests/host/miclimitTest.c
+@@ -0,0 +1,182 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The mic gain and peak limiter before a vocoder's encoder (core/dsp/miclimit.h): a quiet voice lifted by the set
++// gain with nothing changed in its shape, a loud one held under the ceiling, the recovery's pace, and the dB table
++#include <math.h>
++#include <stdio.h>
++#include <string.h>
++#include <stdint.h>
++#include "dsp/miclimit.h"
++
++static int failures;
++
++#define CHECK(cond, ...) do { if (!(cond)) { failures++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
++
++#define N	160	// one 20 ms block at 8 kHz, as the audio callbacks deliver
++
++static uint32_t phase;
++
++// A 400 Hz tone block at an rms level in dBFS (full scale 32768)
++static void tone(int16_t *b, double dbfs)
++{
++	double a = 32768.0 * pow(10.0, dbfs / 20.0) * sqrt(2.0);
++	for (int i = 0; i < N; i++, phase++) {
++		double v = a * sin(2.0 * M_PI * 400.0 * phase / 8000.0);
++		b[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
++	}
++}
++
++static double rms_dbfs(const int16_t *b)
++{
++	double s = 0;
++	for (int i = 0; i < N; i++) {
++		s += (double)b[i] * b[i];
++	}
++	return 10.0 * log10(s / N / (32768.0 * 32768.0) + 1e-20);
++}
++
++static int peak(const int16_t *b)
++{
++	int p = 0;
++	for (int i = 0; i < N; i++) {
++		int a = b[i] < 0 ? -b[i] : b[i];
++		p = a > p ? a : p;
++	}
++	return p;
++}
++
++static void test_table(void)
++{
++	CHECK(miclimit_db_q8(0) == 256, "0 dB is unity");
++	for (int db = MICLIMIT_DB_MIN; db <= MICLIMIT_DB_MAX; db++) {
++		double want = 256.0 * pow(10.0, db / 20.0);
++		CHECK(fabs(miclimit_db_q8(db) - want) <= 0.5, "%d dB: %u, want %.1f", db, miclimit_db_q8(db), want);
++		CHECK(miclimit_q8_db(miclimit_db_q8(db)) == db, "%d dB back: %d", db, miclimit_q8_db(miclimit_db_q8(db)));
++	}
++	CHECK(miclimit_db_q8(-40) == miclimit_db_q8(MICLIMIT_DB_MIN) && miclimit_db_q8(99) == miclimit_db_q8(MICLIMIT_DB_MAX),
++	      "clamped");
++}
++
++// One radio's measured case (19 Nov): speech at -31 dBFS and +12 dB gets to -19 dBFS, the limiter never touching it
++static void test_quiet_lifted(void)
++{
++	miclimit_t l;
++	uint16_t g = miclimit_db_q8(12);
++	miclimit_reset(&l, g);
++	phase = 0;
++	int16_t in[N], out[N];
++	for (int b = 0; b < 50; b++) {
++		tone(in, -31.0);
++		miclimit_block(&l, g, in, out, N);
++		double d = rms_dbfs(out) - rms_dbfs(in);
++		CHECK(fabs(d - 12.0) < 0.1, "block %d: lifted %.2f dB", b, d);
++	}
++	CHECK(fabs(rms_dbfs(out) - -19.0) < 0.2, "level %.2f dBFS", rms_dbfs(out));
++	CHECK(l.limited == 0 && l.low_q8 == g && l.gain_q8 == g, "limiter idle: %u blocks, low %u", (unsigned)l.limited,
++	      l.low_q8);
++	CHECK(l.peak_in > 0 && l.peak_out > l.peak_in * 3, "peaks in %u out %u", l.peak_in, l.peak_out);
++}
++
++// A shout at full scale with +12 dB set: no sample past the ceiling, ever, and the cut shows in low_q8
++static void test_loud_held(void)
++{
++	miclimit_t l;
++	uint16_t g = miclimit_db_q8(12);
++	miclimit_reset(&l, g);
++	phase = 0;
++	int16_t in[N], out[N];
++	for (int b = 0; b < 30; b++) {
++		tone(in, b < 10 ? -12.0 : -3.0);	// -12 dBFS + 12 would clip; -3 dBFS far more
++		miclimit_block(&l, g, in, out, N);
++		CHECK(peak(out) <= MICLIMIT_CEILING, "block %d: peak %d", b, peak(out));
++	}
++	CHECK(l.peak_out <= MICLIMIT_CEILING && l.peak_out > MICLIMIT_CEILING - 400, "peak out %u", l.peak_out);
++	CHECK(l.limited == 30 && miclimit_q8_db(l.low_q8) <= 1, "limited %u, lowest %d dB", (unsigned)l.limited,
++	      miclimit_q8_db(l.low_q8));
++	// Clipping, which the plain multiply did, would have flattened the tops: the limiter's output is still a sine
++	double crest = 20.0 * log10(peak(out) / 32768.0) - rms_dbfs(out);
++	CHECK(fabs(crest - 3.01) < 0.1, "crest factor %.2f dB, a sine's 3.01", crest);
++}
++
++// After a loud block the gain climbs back no faster than MICLIMIT_RELEASE_Q8 a block, without a step inside a block,
++// and reaches the set gain again
++static void test_recovery(void)
++{
++	miclimit_t l;
++	uint16_t g = miclimit_db_q8(12);
++	miclimit_reset(&l, g);
++	phase = 0;
++	int16_t in[N], out[N];
++	tone(in, -3.0);
++	uint16_t low = miclimit_block(&l, g, in, out, N);
++	CHECK(low < miclimit_db_q8(2), "cut to %u", low);
++	uint16_t prev = low;
++	int blocks = 0;
++	while (l.gain_q8 < g && blocks < 100) {
++		tone(in, -40.0);
++		uint16_t now = miclimit_block(&l, g, in, out, N);
++		CHECK(now >= prev && now <= (prev * MICLIMIT_RELEASE_Q8) / 256u + 1u, "block %d: %u after %u", blocks, now, prev);
++		prev = now;
++		blocks++;
++	}
++	CHECK(l.gain_q8 == g && blocks >= 15 && blocks <= 30, "back to the set gain in %d blocks", blocks);
++
++	// Inside a rising block the samples' gain ramps: a constant input comes out as a rising staircase whose steps are
++	// one Q8 gain step (1000 / 256, about 0.03 dB), not one jump at the block's start
++	miclimit_reset(&l, g);
++	l.gain_q8 = 512;
++	int16_t dc[N];
++	for (int i = 0; i < N; i++) {
++		dc[i] = 1000;
++	}
++	miclimit_block(&l, g, dc, out, N);
++	int jumps = 0;
++	for (int i = 1; i < N; i++) {
++		jumps += out[i] < out[i - 1] || out[i] - out[i - 1] > 4;
++	}
++	CHECK(jumps == 0 && out[0] >= 1999 && out[N - 1] == (int16_t)(1000 * l.gain_q8 / 256), "ramp %d..%d, %d jumps",
++	      out[0], out[N - 1], jumps);
++}
++
++// Unity and under the ceiling: the samples pass unchanged (in place, as the callers may call it)
++static void test_unity(void)
++{
++	miclimit_t l;
++	miclimit_reset(&l, MICLIMIT_UNITY);
++	phase = 0;
++	int16_t in[N], copy[N];
++	tone(in, -10.0);
++	memcpy(copy, in, sizeof in);
++	miclimit_block(&l, MICLIMIT_UNITY, in, in, N);
++	CHECK(memcmp(in, copy, sizeof in) == 0 && l.limited == 0, "unity changed the block");
++}
++
++// The setting turned down mid-transmission takes effect in the next block, not over the release time
++static void test_set_lowered(void)
++{
++	miclimit_t l;
++	miclimit_reset(&l, miclimit_db_q8(12));
++	phase = 0;
++	int16_t in[N], out[N];
++	tone(in, -40.0);
++	miclimit_block(&l, miclimit_db_q8(12), in, out, N);
++	tone(in, -40.0);
++	uint16_t g = miclimit_block(&l, miclimit_db_q8(2), in, out, N);
++	CHECK(g == miclimit_db_q8(2) && fabs(rms_dbfs(out) - rms_dbfs(in) - 2.0) < 0.15, "gain %u", g);
++}
++
++int main(void)
++{
++	test_table();
++	test_quiet_lifted();
++	test_loud_held();
++	test_recovery();
++	test_unity();
++	test_set_lowered();
++	if (failures) {
++		printf("miclimitTest: %d failures\n", failures);
++		return 1;
++	}
++	printf("miclimitTest: all passed\n");
++	return 0;
++}
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -12,6 +12,7 @@
+ #include "board.h"
+ #undef board
+ #include "radio/radio_sm.h"
++#include "modem/hrc7000/hrc7000.h"
+ #include "radio/radio_deadline.h"
+ #include "radio/scan.h"
+ #include "radio/beep.h"
+@@ -261,6 +262,14 @@
+ 	audio_block_cb_t cb;
+ } aud;
+ static bool a_start_fails;	// the codec clock check fails after the callback already ran once
++static uint32_t aud_dropped;	// blocks the fake driver skipped (the callback ran a whole block late)
++static uint32_t aud_late;	// blocks the speaker played again because the callback was only part late
++static void a_stream_stats(audio_stream_stats_t *out)
++{
++	out->blocks = 0;
++	out->late = aud_late;
++	out->dropped = aud_dropped;
++}
+ static bool a_start(audio_block_cb_t cb, void *ctx)
+ {
+ 	aud.starts++;
+@@ -275,7 +284,8 @@
+ }
+ static void a_stop(void) { aud.streaming = false; aud.cb = NULL; aud.stops++; }
+ static void a_pcm(bool on) { aud.pcm = on; }
+-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm };
++static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm,
++					.stream_stats = a_stream_stats };
+ 
+ // The amplifier hang hook (hal_audio_t.speaker_warm)
+ static int warm_calls;
+@@ -1135,6 +1145,156 @@
+ 	CHECK(st.no_stream == 2 && st.played == 5);
+ 	beep_init(&fake_audio);
+ 
++	// A pattern played on the voice stream, then the stream gone and a PTT right after (the same tone on the beep's
++	// own stream): the own stream takes the amplifier's lead-in from its first block. It used to inherit the voice
++	// stream's count, skip the lead and start the tone part way in, which is heard as the permit chirp running fast
++	static const hal_audio_t cold_amp = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_lead_ms = 60 };
++	beep_init(&cold_amp);
++	beep_play(BEEP_TX_PERMIT, 100, true);	// the voice stream's, with its own lead-in counted
++	for (int b = 0; b < 3; b++) {
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			blk[i] = 1000;
++		}
++		beep_mix(blk);
++	}
++	beep_service(true, 0);
++	a_stop();			// the voice stream ended
++	beep_stream_lost();
++	beep_play(BEEP_TX_PERMIT, 100, false);	// the next PTT, on the beep's own stream
++	for (int b = 0; b < 3; b++) {
++		beep_audio_block(mic, blk, NULL);
++		bool silent = true;
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			silent &= blk[i] == 0;
++		}
++		CHECK(silent && aud.pcm);	// the lead again, not the tone part way in
++	}
++	beep_audio_block(mic, blk, NULL);
++	CHECK(blk[42] != 0);
++	for (int b = 0; b < 3; b++) {
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			blk[i] = 1000;
++		}
++		beep_mix(blk);		// the call's audio is up again: the permit's second half, mixed in
++	}
++	beep_service(true, 0);
++	beep_audio_block(mic, blk, NULL);	// the beep's own callback, behind the voice stream: it ran, but did not route
++	beep_service(false, 4000);	// a poll sees a block and no route: something took the stream over
++	a_stop();			// and the voice stream ended under it
++	beep_stream_lost();
++	beep_play(BEEP_CALL_END, 100, false);	// the end tone on the beep's own stream
++	for (int b = 0; b < 3; b++) {
++		beep_audio_block(mic, blk, NULL);
++		bool silent = true;
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			silent &= blk[i] == 0;
++		}
++		CHECK(silent && aud.pcm);	// the lead again, not the tone part way in
++	}
++	beep_audio_block(mic, blk, NULL);
++	CHECK(blk[42] != 0);
++	while (aud.streaming) {
++		beep_audio_block(mic, blk, NULL);
++		beep_service(false, 0);
++	}
++	CHECK(!aud.pcm);
++	beep_init(&fake_audio);
++
++	// A pattern whose blocks the driver drops keeps its rate: the stream's callback misses whole blocks (they never
++	// reach the beep), and the tone used to run on through the pattern, which is heard as a beep that is fast. The
++	// driver counts the drops it made (hal_audio_t.stream_stats), and the tone consumes them as silence. Blocks the
++	// radio task never sees are not the driver's business and count nothing: a tone measured against the radio
++	// task's poll clock (25 ms) skips blocks the stream never missed, which is the fast beep heard on the radio
++	beep_init(&fake_audio);
++	beep_reset_stats();
++	aud_dropped = 0;
++	aud_late = 0;
++	beep_service(false, 1000);
++	beep_play(BEEP_CALL_END, 100, false);	// 50 ms, 30 ms silence, 70 ms: 7.5 blocks
++	for (int b = 0; b < 2; b++) {
++		beep_audio_block(mic, blk, NULL);	// the lead-in, then the tone's first block
++		beep_service(false, 1000 + (uint32_t)b * AUDIO_BLOCK_MS);
++	}
++	beep_stats_t sk;
++	beep_get_stats(&sk);
++	CHECK(sk.blocks == 1);	// the tone has one block in it so far
++	aud_dropped += 2;			// the driver skipped two blocks: the callback never ran for them
++	beep_service(false, 1000 + 3 * AUDIO_BLOCK_MS);
++	beep_audio_block(mic, blk, NULL);
++	beep_get_stats(&sk);
++	CHECK(sk.skipped == 2);	// played as silence, so the tone is still where the clock says
++	CHECK(sk.blocks == 2);
++	beep_service(false, 1000 + 4 * AUDIO_BLOCK_MS);
++	beep_audio_block(mic, blk, NULL);
++	beep_get_stats(&sk);
++	CHECK(sk.skipped == 2 && sk.blocks == 3);	// on the clock again: nothing more skipped
++	while (aud.streaming) {
++		beep_audio_block(mic, blk, NULL);
++		beep_service(false, 0);
++	}
++	beep_init(&fake_audio);
++
++	// The status poll (25 ms) and the audio blocks (20 ms) are different clocks. A tone that took its rate from the
++	// poll clock skipped a block of the pattern almost every block, whatever the phase: the permit and the roger
++	// beep lost their first notes and finished early, which users hear as the beep running fast. With the rate only
++	// the driver's own drop count moves, every phase plays the whole pattern
++	beep_init(&fake_audio);
++	beep_reset_stats();
++	aud_dropped = 0;
++	beep_play(BEEP_TX_PERMIT, 100, true);	// the voice stream's: beep_mix fills the blocks
++	unsigned loud = 0;
++	for (uint32_t t = 1000; t < 1200; t += 5) {	// the run() cadence: polls every 25 ms, blocks every 20 ms
++		if (t % 25 == 0) {
++			beep_service(true, t);
++		}
++		if (t % 20 == 0) {
++			memset(blk, 0, sizeof blk);
++			beep_mix(blk);
++			for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++				if (blk[i] != 0) {
++					loud++;
++					break;
++				}
++			}
++		}
++	}
++	beep_get_stats(&sk);
++	CHECK(sk.skipped == 0);		// no drops happened: none invented
++	CHECK(loud == 8);		// the four notes, whole: four 40 ms blocks of tone
++	CHECK(!beep_busy());		// it ended where the pattern ends, not where a clock guessed
++
++	// Rapid channel switching: the user leaves mid-permit (dmr_end stops the voice stream, ambeVoiceStop calls
++	// beep_stream_lost) and lands on the next channel at once. The cut pattern is the user's choice; what must
++	// hold is that nothing wedges: the next beep plays whole from its own lead, twice in a row
++	beep_init(&fake_audio);
++	beep_reset_stats();
++	for (int ch = 0; ch < 2; ch++) {
++		aud_dropped = 0;
++		beep_play(BEEP_TX_PERMIT, 100, true);	// the permit on the voice stream
++		beep_mix(blk);			// its first block (part way through now)
++		CHECK(beep_busy());		// the tone is out there
++		a_stop();			// ambeVoiceStop: the voice stream ends
++		beep_stream_lost();		// the beep on it is over
++		CHECK(!beep_busy());		// the half pattern did not linger
++		beep_play(BEEP_KEY, 100, false);	// the next channel's beep, on the beep's own stream
++		beep_audio_block(mic, blk, NULL);
++		bool silent = true;
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			silent &= blk[i] == 0;
++		}
++		CHECK(silent && aud.pcm);	// the full lead again: no half tone carried over
++		beep_audio_block(mic, blk, NULL);
++		CHECK(blk[42] != 0);		// the tone follows, whole
++		while (aud.streaming) {
++			beep_audio_block(mic, blk, NULL);
++			beep_service(false, 0);
++		}
++		CHECK(!aud.pcm);
++	}
++	beep_get_stats(&sk);
++	CHECK(sk.stalls == 0);		// two rapid losses, and no stall was ever declared
++	beep_init(&fake_audio);
++
+ 	// A beep inside the hold: no second lead-in, the tone starts in the first block
+ 	beep_play(BEEP_KEY, 100, false);
+ 	beep_audio_block(mic, blk, NULL);	// lead-in
+@@ -1267,6 +1427,35 @@
+ 	beep_init(&fake_audio);
+ 	beep_warm(4000);
+ 	CHECK(!beep_warm_on());
++
++	// The stream still calls back, but the speaker route is gone: the voice stream's sink end stopped routing the
++	// beep into nobody's output (heard as silence and an amplifier switching under the tone). It gives the stream up
++	// at the next poll and restarts it for the next pattern
++	beep_init(&fake_audio);		// the hang amplifier above counts its own lead-in
++	beep_reset_stats();
++	for (int i = 0; i < 10; i++) {
++		beep_audio_block(mic, blk, NULL);	// drain the pattern the hang amplifier's beep left pending
++		beep_service(false, 4000);
++	}
++	CHECK(!aud.streaming && !beep_busy());
++	beep_play(BEEP_KEY, 100, false);
++	CHECK(aud.streaming && beep_busy());
++	a_pcm(false);			// the voice stream took the route
++	beep_service(false, 4000);	// a poll that saw no block: the stream is still ours
++	CHECK(aud.streaming && beep_busy());
++	a_stop();			// the voice stream's end stopped the stream under it
++	beep_stream_lost();
++	beep_get_stats(&ws);
++	CHECK(ws.preempted == 1 && ws.stalls == 0);
++	CHECK(!aud.streaming && !aud.pcm && !beep_busy());
++	int starts = aud.starts;
++	beep_play(BEEP_KEY, 100, false);
++	CHECK(aud.streaming && aud.starts == starts + 1);
++	for (int i = 0; i < 10; i++) {
++		beep_audio_block(mic, blk, NULL);
++		beep_service(false, 4000);
++	}
++	CHECK(!aud.streaming && !aud.pcm);
+ }
+ 
+ // ---- through the radio core ----
+@@ -1773,6 +1962,18 @@
+ 	req(RREQ_SCAN, RSCAN_STOP);
+ }
+ 
++// The mic gain's dB offset math: the board's base plus the user's offset, clamped to the codec register's
++// range (the DM-32 applies it at FM key-up and DMR entry, radio_dm32.c)
++static void test_mic_gain_db(void)
++{
++	CHECK(hrc7000_mic_db(11, 0) == 11);
++	CHECK(hrc7000_mic_db(11, 10) == 21);
++	CHECK(hrc7000_mic_db(11, -10) == 1);
++	CHECK(hrc7000_mic_db(11, 100) == HRC7000_MIC_GAIN_MAX_DB);
++	CHECK(hrc7000_mic_db(11, -100) == 0);
++	CHECK(hrc7000_mic_db(40, 10) == HRC7000_MIC_GAIN_MAX_DB);
++}
++
+ // Settings > Display > Status LEDs > Blink: an idle radio lights both LEDs (the update mode's yellow-green) for a
+ // moment every few seconds, and a transmission keeps its own red
+ static void test_led_heartbeat(void)
+@@ -5460,6 +5661,8 @@
+ 	test_tot_and_beeps();
+ 	test_beep_follows_volume();
+ 	test_bcl_inhibit();
++	test_mic_gain_db();
++	test_led_heartbeat();
+ 	test_dmr_busy_quiet();
+ 	test_tx_limit();
+ 	test_roger_burst();
