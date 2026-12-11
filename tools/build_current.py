@@ -588,6 +588,9 @@ def prepare(tree, dstar=False):
 	# APRS: the wait after a failed transmission is cleared once, not compared again (upstream 7fe2fbab3, #1504): an old
 	# stamp 24.8 days on reads as still to come and nothing is sent.
 	gnu_patch(tree, 'aprs-retry-uptime.patch')
+	# The master power no longer shows as a temporary setting (upstream 95db89f93, #1388): the dot follows the radio's
+	# RADIO_TEMP_POWER flag instead of a comparison with the channel's own level.
+	gnu_patch(tree, 'power-dot-flag.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
