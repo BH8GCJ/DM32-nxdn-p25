@@ -559,6 +559,10 @@ def prepare(tree, dstar=False):
 	# indicator, which a repeater sets on burst F with a reverse channel, clear calls too. The fork's own debounce
 	# against the same symptom goes with it. The tests carry the clear call with the bit set playing whole.
 	gnu_patch(tree, 'emb-pi-not-privacy.patch')
+	# FM squelch: hold through voice peaks (upstream 18fdd2923, #918): on a 12.5 kHz channel a fricative raised the
+	# noise reading over the close line while the carrier stayed put, so the squelch chopped the audio. The hold rides
+	# the fork's own open/close margins.
+	gnu_patch(tree, 'fm-squelch-peaks.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

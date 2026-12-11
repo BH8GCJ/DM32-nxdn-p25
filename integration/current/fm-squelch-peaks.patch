@@ -1,0 +1,303 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# FM squelch: hold through voice peaks (upstream 18fdd2923, #918, #906). On a 12.5 kHz channel speech above about
+# 2 kHz raises the receiver's noise reading over the close line while the carrier stays put, so the squelch closed on
+# each fricative. Noise over the line now closes only after 16 polls (400 ms) while the RX tone is still heard and the
+# strength is within 3 dB of the last poll the squelch held, and that strength is 10 dB or more over the receiver's
+# floor (learned on idle polls). A carrier that goes still closes in one poll, a fade in two, a lost RX tone at once.
+# The core view's sql_close key gives the polls over the line at the last close.
+#
+# The fork's own open/close margins (radio_sm_squelch_open_below, fm_squelch_open_margin) are kept: the port rides
+# them rather than replacing the poll.
+
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -74,6 +74,17 @@
+ // far above the close line (open threshold + RADIO_SQL_HYST_DB) closes after one poll, which halves the squelch tail
+ // (radio-features.md 3.5)
+ #define RADIO_SQL_FAST_CLOSE_DB	12
++// A voice peak: on a 12.5 kHz channel, speech above about 2 kHz (fricatives) raises the noise reading over the close
++// line for 100-300 ms, past the fast close line when the sender deviates wide, while the carrier stays as strong as it
++// was (#906). Noise over the line with the signal strength within RADIO_SQL_PEAK_RSSI_DB of the last poll the squelch
++// held closes only after RADIO_SQL_PEAK_POLLS polls (400 ms: the longest sibilant plus 100 ms; radio-features.md 3.5).
++// Only for a carrier RADIO_SQL_PEAK_FLOOR_DB or more over the receiver's floor (sql_floor, learned on idle polls,
++// rising RADIO_SQL_FLOOR_RISE_POLLS polls a dB): when that carrier goes or fades, its strength falls by more than
++// RADIO_SQL_PEAK_RSSI_DB in the same poll or the next, and the squelch closes as before
++#define RADIO_SQL_PEAK_RSSI_DB	3
++#define RADIO_SQL_PEAK_POLLS	16
++#define RADIO_SQL_PEAK_FLOOR_DB	10
++#define RADIO_SQL_FLOOR_RISE_POLLS	4
+ // DMR scan: a stop also hears a carrier by its signal strength, as the squelch levels do on noise: level 1 above
+ // RADIO_DMR_SQL_L1_DBM, RADIO_SQL_DB_PER_STEP more a level (5, the default, above -100 dBm). Some receivers' noise
+ // reading doesn't follow a DMR signal (gotchas 17.3)
+@@ -409,6 +420,8 @@
+ 	uint32_t retune_due_ms;
+ 	uint32_t tx_start_ms;
+ 	uint8_t close_count;		// polls in a row above the close threshold
++	int16_t sql_rssi;		// the signal strength on the last poll the squelch held (close_need)
++	int16_t sql_floor;		// the receiver's floor, from idle polls (track_floor); INT16_MAX not known
+ 	uint8_t tone_count;		// polls in a row disagreeing with view.tone_ok (debounce)
+ 	int16_t rssi_published;
+ #if CONFIG_DMR
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -521,6 +521,8 @@
+ 	int16_t rssi_sample_dbm;	// raw, before the display meter's hold and deadband
+ #endif
+ 	uint8_t noise;
++	uint8_t sql_close;	// polls over the close line the squelch's last close took (1 or 2 as a carrier goes, more
++				// after a voice peak hold); 0 none yet
+ 	uint32_t tx_elapsed_ms;	// time in TX, while RS_TX
+ 	bool tx_auto;		// that TX is the radio's own, not the user's: a data list (ARS, an ACK), a roaming probe, an
+ 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
+--- a/core/debuglink/debuglink_view.c
++++ b/core/debuglink/debuglink_view.c
+@@ -161,7 +161,7 @@
+ 	dl_text(t, "\n");
+ 	dl_text(t, "temporary=%u\ntemp=0x%03x\n", v->temporary, v->temp);
+ 	dl_text(t, "squelch=%u\nmonitor=%u\ntone_ok=%u\n", v->squelch, v->monitor, v->tone_ok);
+-	dl_text(t, "rssi_dbm=%d\nnoise=%u\n", v->rssi_dbm, v->noise);
++	dl_text(t, "rssi_dbm=%d\nnoise=%u\nsql_close=%u\n", v->rssi_dbm, v->noise, v->sql_close);
+ 	dl_text(t, "tx_elapsed_ms=%u\ntot_s=%u\n", (unsigned)v->tx_elapsed_ms, v->tot_s);
+ 	dl_text(t, "last_rx_ms=%u\nlast_tx_ms=%u\ntx_auto=%u\nwakes=%u\n", (unsigned)v->last_rx_ms,
+ 		(unsigned)v->last_tx_ms, v->tx_auto, radio_view_wakes(v));
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -9531,6 +9531,7 @@
+ 	sm->view.cw.pitch_hz = MORSE_TONE_HZ_DEFAULT;
+ #endif
+ 	sm->audio_out = -1;
++	sm->sql_floor = INT16_MAX;	// not known yet: no voice peak hold before an idle poll measured it
+ 	sm->green_out = -1;
+ #if CONFIG_BCAST_FM
+ 	sm->bcast_audio_out = -1;
+@@ -12416,6 +12417,44 @@
+ }
+ #endif
+ 
++// sql_rssi on a poll the squelch holds: the strength when the noise held it, none (INT16_MAX) when level 0 or a
++// broadcast listen did, so a squelch raised over a noise-only channel closes as before
++static int16_t held_rssi(const radio_status_t *st, uint8_t sq, unsigned open_below)
++{
++	return sq != 0 && st->noise < open_below + RADIO_SQL_HYST_DB ? st->rssi_dbm : INT16_MAX;
++}
++
++// The receiver's floor (sql_floor), from idle polls whose noise says no carrier at any level: down at once, up
++// 1 dB every RADIO_SQL_FLOOR_RISE_POLLS polls, so a carrier coming up in the poll before the squelch opens moves it
++// by a dB at most
++static void track_floor(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
++{
++	if (st->noise < RADIO_SQL_OPEN_L1 + RADIO_SQL_HYST_DB) {
++		return;
++	}
++	if (st->rssi_dbm < sm->sql_floor) {
++		sm->sql_floor = st->rssi_dbm;
++	} else if (st->rssi_dbm > sm->sql_floor && (now_ms / RADIO_POLL_MS) % RADIO_SQL_FLOOR_RISE_POLLS == 0) {
++		sm->sql_floor++;
++	}
++}
++
++// Polls of noise above the line before the squelch closes on this reading: close_polls(), or RADIO_SQL_PEAK_POLLS
++// for a voice peak: a 12.5 kHz channel, the RX tone still there, the signal strength where it was on the last poll the
++// squelch held and that strength RADIO_SQL_PEAK_FLOOR_DB over the floor, whatever the noise reads. An RX tone that
++// goes and a carrier that fades or goes close as before; so does a carrier near the floor, whose strength may not
++// fall far enough when it goes
++static uint8_t close_need(const radio_sm_t *sm, const radio_status_t *st, uint8_t sq)
++{
++	uint8_t polls = close_polls();
++	if (polls == RADIO_SQL_CLOSE_POLLS && sq != 0 && sm->view.tone_ok && sm->view.ch.bw == RADIO_BW_12K5 &&
++	    st->rssi_dbm + RADIO_SQL_PEAK_RSSI_DB >= sm->sql_rssi &&
++	    (int32_t)sm->sql_rssi >= (int32_t)sm->sql_floor + RADIO_SQL_PEAK_FLOOR_DB) {
++		return RADIO_SQL_PEAK_POLLS;
++	}
++	return polls;
++}
++
+ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ {
+ #if CONFIG_MONITOR_SCAN
+@@ -12709,10 +12748,13 @@
+ 		     !parked(&sm->view.ch) && !sm->view.am_unavailable;
+ 	bool holds = !sm->view.am_unavailable && (listening || (sm->view.tone_ok && (sq == 0 || st.noise < close_below)));
+ 
++	uint8_t need = close_need(sm, &st, sq);		// for the close below
++
+ 	if (sm->view.state == RS_IDLE) {
+ 		if (opens) {
+ 			sm->view.state = RS_RX;
+ 			sm->close_count = 0;
++			sm->sql_rssi = held_rssi(&st, sq, open_below);
+ #if RADIO_MDC_RX
+ 			// A new reception: an MDC-1200 ID heard a moment before the squelch opened is its start burst, an older
+ 			// one (heard with the squelch closed) is not this caller's
+@@ -12721,13 +12763,17 @@
+ 			}
+ #endif
+ 			changed(sm);
++		} else {
++			track_floor(sm, &st, now_ms);
+ 		}
+ 	} else if (holds) {
+ 		activity(sm, now_ms);
+ 		sm->close_count = 0;
+-	} else if (++sm->close_count >= close_polls() || (sq != 0 && close_polls() == RADIO_SQL_CLOSE_POLLS &&
++		sm->sql_rssi = held_rssi(&st, sq, open_below);
++	} else if (++sm->close_count >= need || (sq != 0 && need == RADIO_SQL_CLOSE_POLLS &&
+ 			   st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB)) {
+ 		bool was_rx = sm->view.state == RS_RX;
++		sm->view.sql_close = sm->close_count;
+ 		if (sm->view.state == RS_TX_DENIED) {
+ 			// A busy refusal over a reception (deny_rx): its audio stops where the squelch closes; the refusal
+ 			// stays until PTT is released
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1317,6 +1317,7 @@
+ 	CHECK(sm.view.state == RS_RX);
+ 	CHECK(sm.view.last_rx_ms == 0);
+ 	rx_signal(thr + RADIO_SQL_HYST_DB, true);
++	hw.st.rssi_dbm = -125 - RADIO_SQL_PEAK_RSSI_DB - 1;	// a fade: the strength falls too (a voice peak's doesn't)
+ 	poll_for(RADIO_POLL_MS);
+ 	CHECK(sm.view.state == RS_RX);		// one poll above is not enough
+ 	poll_for(RADIO_POLL_MS);
+@@ -1493,6 +1494,131 @@
+ 	setup_codeplug();
+ }
+ 
++// Receive a carrier at rssi with the noise well under the line, after idle polls that teach the floor (-125)
++static void peak_open(uint8_t thr, int16_t rssi)
++{
++	hw.st.noise = 120;
++	hw.st.tone_ok = true;
++	hw.st.rssi_dbm = -125;
++	poll_for(10 * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE);
++	hw.st.noise = (uint8_t)(thr - 10);
++	hw.st.rssi_dbm = rssi;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++}
++
++// A voice peak (#906): speech above about 2 kHz on a 12.5 kHz channel raises the noise reading over the close line for
++// a few polls, past the fast close line from a sender that deviates wide, while the carrier stays as strong. The
++// squelch holds through it, and still closes at once when the carrier goes (also when the strength reading lags the
++// noise by a poll), after two polls when the strength falls, after RADIO_SQL_PEAK_POLLS when the noise stays up, and
++// as before on a carrier near the floor or a 25 kHz channel
++static void test_squelch_voice_peak(void)
++{
++	setup_codeplug();
++	start();
++	uint8_t thr = radio_sm_squelch_open_below(RADIO_SQUELCH_DEFAULT);
++	uint8_t peak = (uint8_t)(thr + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB - 1);	// short of the fast close
++	CHECK(sm.view.ch.bw == RADIO_BW_12K5);
++
++	peak_open(thr, -70);
++	// A 120 ms fricative, the strength a dB lower: open the whole time, and again after the next one, which reads
++	// past the fast close line
++	for (int n = 0; n < 2; n++) {
++		hw.st.noise = (uint8_t)(peak + n * 10);
++		hw.st.rssi_dbm = -71;
++		for (int i = 0; i < 5; i++) {
++			poll_for(RADIO_POLL_MS);
++			CHECK(sm.view.state == RS_RX && hw.audio);
++		}
++		hw.st.noise = (uint8_t)(thr - 10);
++		hw.st.rssi_dbm = -70;
++		poll_for(2 * RADIO_POLL_MS);
++		CHECK(sm.view.state == RS_RX);
++	}
++	// The noise stays up with the strength: closes after RADIO_SQL_PEAK_POLLS
++	hw.st.noise = peak;
++	poll_for((RADIO_SQL_PEAK_POLLS - 1) * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && !hw.audio && sm.view.sql_close == RADIO_SQL_PEAK_POLLS);
++	// The carrier goes: the noise past the fast close line and the strength at the floor, one poll
++	peak_open(thr, -70);
++	hw.st.noise = (uint8_t)(peak + 1);
++	hw.st.rssi_dbm = -125;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 1);
++	// ... with the strength a poll behind the noise: the poll after
++	peak_open(thr, -70);
++	hw.st.noise = (uint8_t)(peak + 30);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	hw.st.rssi_dbm = -125;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 2);
++	// A fade: the noise over the line and the strength RADIO_SQL_PEAK_RSSI_DB + 1 lower closes after two polls
++	peak_open(thr, -70);
++	hw.st.noise = (uint8_t)(thr + RADIO_SQL_HYST_DB);
++	hw.st.rssi_dbm = -70 - RADIO_SQL_PEAK_RSSI_DB - 1;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 2);
++	// The strength falls in the middle of a peak: the polls already counted close it on the next one
++	peak_open(thr, -70);
++	hw.st.noise = peak;
++	poll_for(3 * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	hw.st.rssi_dbm = -80;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE);
++	// A carrier just under RADIO_SQL_PEAK_FLOOR_DB over the floor: no hold, a peak closes it in two polls, and its
++	// end (the strength 2 dB down) in one
++	peak_open(thr, -125 + RADIO_SQL_PEAK_FLOOR_DB - 1);
++	hw.st.noise = peak;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 2);
++	peak_open(thr, -125 + RADIO_SQL_PEAK_FLOOR_DB - 1);
++	hw.st.noise = 120;
++	hw.st.rssi_dbm = -125 + RADIO_SQL_PEAK_FLOOR_DB - 3;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 1);
++	// ... and at RADIO_SQL_PEAK_FLOOR_DB the hold is back
++	peak_open(thr, -125 + RADIO_SQL_PEAK_FLOOR_DB);
++	hw.st.noise = peak;
++	poll_for(5 * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	// The floor rises slowly: a carrier in the idle polls before it opens doesn't take the hold away
++	hw.st.noise = 120;
++	hw.st.rssi_dbm = -125;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE);
++	hw.st.rssi_dbm = -70;	// the carrier's strength comes up a poll before its noise reading falls
++	poll_for(RADIO_POLL_MS);
++	hw.st.noise = (uint8_t)(thr - 10);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	hw.st.noise = peak;
++	poll_for(5 * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	hw.st.noise = 120;
++	hw.st.rssi_dbm = -125;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE);
++	// A 25 kHz channel: no hold, it closes as before
++	req(RREQ_BANDWIDTH, RADIO_BW_25K);
++	CHECK(sm.view.ch.bw == RADIO_BW_25K);
++	peak_open(thr, -70);
++	hw.st.noise = peak;
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && sm.view.sql_close == 2);
++	req(RREQ_CLEAR_TEMP, 0);
++}
++
+ static void test_tx(void)
+ {
+ 	setup_codeplug();
+@@ -14510,6 +14636,7 @@
+ 	test_channel_step();
+ 	test_vfo_step_auto();
+ 	test_squelch();
++	test_squelch_voice_peak();
+ 	test_monitor_toggle();
+ 	test_fm_squelch_level_one_margin();
+ 	test_dm32_fm_squelch();
