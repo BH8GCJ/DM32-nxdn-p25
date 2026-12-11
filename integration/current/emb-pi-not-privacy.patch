@@ -1,0 +1,425 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# DMR: the EMB PI bit is not a privacy flag (upstream f96c21ce0, #1524). In ETSI TS 102 361-1 (9.3.2, 6.4.2) it is
+# the pre-emption and power control indicator: a repeater sets it on burst F when the embedded field carries a
+# reverse channel, clear calls too. The call code read it as privacy, so a clear call through such a repeater showed
+# ENC and lost a burst in every superframe on the HR_C7000 platform (which passes the raw bit up).
+#
+# This fork had its own two-burst debounce against the same symptom; that machinery goes too, since the premise was
+# wrong. Privacy now comes from the LC service options and the PI headers only, in the direct path and the dual-path
+# queue. The drivers still report the bit and the hotspot split still forwards it.
+
+--- a/core/dmr/call/dmr_call.c
++++ b/core/dmr/call/dmr_call.c
+@@ -102,6 +102,8 @@
+ 	bool any_seen;
+ 	uint32_t slots_ms;	// last burst whose sync gave its slot number (TS1 / TS2 / BS), our CC
+ 	bool slots_seen;
++	uint32_t slot_rx_ms;	// last burst of ours with a known slot, sync or inherited: SFR start timing
++	bool slot_rx_seen;
+ #if CONFIG_SFR
+ 	sfrDedup_t sfr_dd;	// SFR user, both copies heard: the voice burst last taken, of either copy
+ #endif
+@@ -122,7 +124,6 @@
+ 	uint32_t le_last_ms;
+ 	bool le_held;		// le_burst: the last burst, its LC taken before the pair was complete
+ 	uint8_t le_run;		// voice bursts in order (A-F) with no call, LC or not
+-	bool le_private;	// a good EMB marked this run private, even if F or the LC did not
+ 	int8_t le_cc;		// -1 until a good EMB gives the CC
+ 	dmr_burst_t le_burst;
+ 	uint32_t le_burst_slot;
+@@ -134,7 +135,6 @@
+ 	// The PI bit rides in the slot type, which no check word covers, while a voice LC is RS and CRC protected: an LC
+ 	// heard for this call decides over it (rx_play), and a single bit of noise never mutes a clear call
+ 	bool lc_seen;
+-	uint8_t pi_run;		// voice bursts in a row whose slot type says private, since the call's LC said clear
+ 
+ 	// repeater outbound
+ 	uint32_t rpt_last_ms;
+@@ -434,10 +434,14 @@
+ 	return !(b->kind == DMR_BURST_VOICE && b->voice_index % 6 == 0);
+ }
+ 
+-// The slot number is only known through a repeater (CACH) or from the TDMA direct mode sync
++// The slot number is known through a repeater (CACH), from TDMA direct mode sync, or for that superframe's
++// follow-on voice bursts whose slot timing came from its sync
+ static bool ts_known(const dmr_burst_t *b)
+ {
+-	return b->ts != 0 && (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2);
++	return b->ts != 0 &&
++	       (s.cfg.rmo || b->sync == DMR_SYNC_BS || b->sync == DMR_SYNC_TS1 || b->sync == DMR_SYNC_TS2 ||
++		(b->kind == DMR_BURST_VOICE && b->sync == DMR_SYNC_NONE &&
++		 !elapsed(s.now, s.slots_ms, s.slots_seen, 6 * VOICE_PERIOD_MS)));
+ }
+ 
+ // A burst of the talker's own copy, not the repeat. TS framing: the slot is in the sync, and the modem numbers the
+@@ -563,7 +567,6 @@
+ 	s.le_active = false;
+ 	s.le_pair = false;
+ 	s.le_held = false;
+-	s.le_private = false;
+ 	s.le_cc = -1;
+ }
+ 
+@@ -628,7 +631,6 @@
+ 	s.view.rx_privacy_blocked = false;
+ 	s.have_index = false;
+ 	s.lc_seen = false;
+-	s.pi_run = 0;
+ 	le_reset();
+ #if DMR_AES_ON
+ 	s.aes_le = false;
+@@ -681,8 +683,7 @@
+ 		s.view.rx_decrypt = false;
+ 		s.view.rx_privacy_blocked = false;
+ 		s.view.caller.gps_valid = false;
+-		s.pi_run = 0;
+-	}
++		}
+ 
+ 	dmr_caller_t *c = &s.view.caller;
+ 	c->src = l.src;
+@@ -694,7 +695,7 @@
+ 	// The LC is the word to trust here: its service options are RS and CRC protected, while the PI bit rides in the
+ 	// slot type with no check word at all (rx_play). An LC that says clear is believed, so one burst's noise cannot
+ 	// hold the call encrypted; a PI header does hold it, since it starts a stream and its own CRC vouched for it
+-	bool was_encrypted = (c->pi_header && same_voice) || (late && !continuing && s.le_private);
++	bool was_encrypted = c->pi_header && same_voice;
+ 
+ 	c->encrypted = (l.svc & DMR_SVC_PRIVACY) != 0 || was_encrypted;
+ 	c->emergency = (l.svc & DMR_SVC_EMERGENCY) != 0;
+@@ -870,32 +871,10 @@
+ 	s.last_voice_ms = now;
+ 	s.last_voice_slot = slot;
+ 
+-	// The slot type's PI bit is not covered by any check word (the EMB checks the LC, not the slot type), so one bit
+-	// of noise reads as privacy. A call whose LC says clear ignores it; with no LC to go by, two bursts in a row have
+-	// to say private, which a real call does on every burst and noise does not
+-	bool pi = b->pi && b->crc_ok;
+-	// The call's own LC says whether it is protected (service options, RS and CRC coded); with no PI header named and
+-	// that word saying clear, a run of bursts without the PI bit takes the flag back. A protected call says private
+-	// on every burst, so this only ever undoes a bit of noise
+-	bool lc_clear = s.lc_seen && !(s.view.caller.svc & DMR_SVC_PRIVACY) && !s.view.caller.pi_header;
+-
+-	if (pi) {
+-		s.pi_run = 0;
+-		if (!s.view.caller.encrypted) {
+-			s.view.caller.encrypted = true;
+-			stats.rx_encrypted_calls++;
+-			s.dirty = true;
+-		}
+-	} else if (lc_clear && s.view.caller.encrypted) {
+-		if (s.pi_run < 4)
+-			s.pi_run++;
+-		if (s.pi_run >= 4) {
+-			s.view.caller.encrypted = false;
+-			s.pi_run = 0;
+-			s.dirty = true;
+-		}
+-	}
+-	bool enc = s.view.caller.encrypted;
++	// Not the EMB PI bit: that is the pre-emption and power control indicator (a reverse channel), not privacy (ETSI
++	// TS 102 361-1 9.3.2, 6.4.2: a repeater sets it on burst F when the embedded field carries RC, clear calls too).
++	// Privacy comes from the call's own LC (service options) and PI headers; the EMB bit says nothing about it
++	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+ 	bool aes = false;
+ #if DMR_AES_ON
+ 	// Late entry: the fragments of this superframe decode to the NEXT superframe's MI, so this burst itself (of
+@@ -983,7 +962,8 @@
+ // A voice burst of the call to play. Encrypted voice can't be checked (the FEC is over the scrambled bits): played
+ static void dual_take(const dmr_burst_t *b, uint32_t now, uint32_t slot)
+ {
+-	bool enc = b->pi || (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
++	// Not the EMB PI bit: that is the pre-emption and power control indicator (a reverse channel), not privacy
++	bool enc = (s.view.caller.svc & DMR_SVC_PRIVACY) || s.view.caller.pi_header;
+ 	uint8_t bad = enc ? 0 : frames_bad(b->payload);
+ 
+ 	if (bad == 0 && s.vq_n == 0) {
+@@ -1065,7 +1045,7 @@
+ 
+ 	bool configured_private = (s.cfg.basic_ras || s.cfg.cipher_alg != 0) &&
+ 				  b->cc == s.cfg.cc && (!ts_known(b) || b->ts == s.cfg.ts);
+-	if (s.le_private || configured_private)
++	if (configured_private)
+ 		lc[2] = DMR_SVC_PRIVACY;	// no source, destination or feature ID was decoded
+ 	rx_lc(lc, b, true, now);
+ 	s.have_index = false;
+@@ -1103,7 +1083,6 @@
+ 	}
+ 	if (cc_known(b) && b->crc_ok) {
+ 		s.le_cc = (int8_t)b->cc;
+-		s.le_private |= b->pi;
+ 	}
+ 	s.le_held = false;
+ 	s.le_last_index = i;
+@@ -1302,17 +1281,25 @@
+ 		return;
+ 	bool slot_known = ts_known(b);
+ 
+-	if (slot_known && b->sync != DMR_SYNC_MS) {
++	// Only a sync renews the slot numbers, so sync-less bursts inherit them for one superframe and no longer
++	if (slot_known && b->sync != DMR_SYNC_MS && b->sync != DMR_SYNC_NONE) {
+ 		s.slots_ms = now;
+ 		s.slots_seen = true;
+ 	}
++	if (slot_known && b->sync != DMR_SYNC_MS) {
++		s.slot_rx_ms = now;
++		s.slot_rx_seen = true;
++	}
+ 	// An SFR user hearing only the repeat drops the talker's own copy; one hearing both takes either slot
+ 	if (sfr_user() && !sfr_both() && sfr_direct(b)) {
+ 		stats.rx_sfr_direct++;
+ 		TR_WHAT('s');
+ 		return;
+ 	}
+-	bool other_slot = !sfr_user() && !s.cfg.listen.both_ts && slot_known && b->ts != s.cfg.ts;
++	// Once a call is active, slot-counter parity is its physical slot. Some modems relabel that slot mid-call (#509).
++	bool have_call_phase = s.rx != RXC_NONE && s.last_voice_ms != 0 && slot != 0 && s.last_voice_slot != 0;
++	bool other_slot = !sfr_user() && !s.cfg.listen.both_ts &&
++			  (have_call_phase ? ((slot - s.last_voice_slot) & 1u) != 0 : slot_known && b->ts != s.cfg.ts);
+ 
+ 	if (!sfr_both() &&
+ 	    (other_slot || (s.rx != RXC_NONE && b->ts != 0 && s.call_ts != 0 && b->ts != s.call_ts))) {
+--- a/core/dmr/call/dmr_call.h
++++ b/core/dmr/call/dmr_call.h
+@@ -115,7 +115,7 @@
+ 	uint16_t fade_ms;		// 0 = DMR_CALL_FADE_MS
+ 	uint8_t tx_fid;			// voice LC FID (privacy schemes: 0x10)
+ 	uint8_t tx_svc;			// voice LC service options (privacy bit, emergency, priority)
+-	dmr_privacy_fn privacy;		// NULL = none: bursts with PI set are not played
++	dmr_privacy_fn privacy;		// NULL = none: calls with the privacy service option and no PI header are not played
+ 	void *privacy_ctx;
+ 	uint32_t privacy_profile;	// identity of the static configuration, even when its context address stays fixed
+ 	bool basic_ras;		// configured Motorola BP also applies to a no-LC call on the configured CC/slot
+@@ -160,7 +160,7 @@
+ 	bool to_us;		// private call addressed to our ID
+ 	uint8_t fid;
+ 	uint8_t svc;		// service options (emergency, privacy, priority)
+-	bool encrypted;		// PI or the privacy service option
++	bool encrypted;		// privacy service option or a PI header
+ 	bool late_entry;	// acquired from the embedded LC, no header heard
+ 	bool emergency;		// the emergency service option
+ 	bool pi_header;		// a PI header (data type 0) was heard for this call
+@@ -310,7 +310,7 @@
+ 	uint32_t rx_term_dropped;	// late-entry starts refused: the call a terminator just ended (its late reports)
+ 	uint32_t rx_private_calls;	// rx_calls that were private (FLCO 3), to us or not
+ 	uint32_t rx_emergency_calls;	// rx_calls with the emergency service option
+-	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options, PI or a PI header
++	uint32_t rx_encrypted_calls;	// rx_calls marked private by the service options or a PI header
+ 	uint32_t rx_pi_headers;		// PI headers with a good CRC on our call's slot
+ 	uint32_t rx_le_aes;		// encrypted calls whose keystream started from a late entry, not a PI header
+ 	uint32_t rx_alias_complete;	// talker aliases completed
+--- a/hal/hal_dmr_modem.h
++++ b/hal/hal_dmr_modem.h
+@@ -53,7 +53,7 @@
+ 	uint8_t cc;
+ 	int8_t ts;		// 1 or 2, 0 = unknown
+ 	bool crc_ok;
+-	bool pi;
++	bool pi;		// the EMB pre-emption and power control indicator (a reverse channel in burst F), not privacy
+ 	bool in_step;		// reported in time to be trusted (HR_C6000: unreliable while we transmit)
+ 	bool lc_valid;		// lc[] holds a complete embedded LC (voice F) or the header / terminator LC
+ 	int16_t rssi_dbm;	// 0 = unknown
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -212,7 +212,7 @@
+ 	uint32_t src, dst;
+ 	bool group;		// group call, else private
+ 	bool to_us;		// private call to our ID
+-	bool encrypted;		// privacy service option, PI or a PI header
++	bool encrypted;		// privacy service option or a PI header
+ 	bool emergency;		// the emergency service option
+ 	bool pi_header;		// a PI header was heard (an MI-based scheme: we can't decrypt it)
+ 	char src_name[CODEPLUG_NAME_LEN + 1];	// codeplug contact, else the DMR ID database's text cut short, "" if unknown
+--- a/tests/host/dmrCallTest.c
++++ b/tests/host/dmrCallTest.c
+@@ -1945,14 +1945,15 @@
+ 	dmr_call_get_stats(&st);
+ 	CHECK(st.rx_no_lc_calls == 0);
+ 
+-	// Privacy (the PI bit in the EMB) is never played
++	// The EMB PI bit is not privacy: it is the pre-emption and power control indicator (ETSI TS 102 361-1 9.3.2,
++	// 6.4.2), which a repeater sets on burst F when it sends a reverse channel there. A clear call with it plays
+ 	run_ms(DMR_CALL_FADE_MS);
+ 	unsigned frames = sink_log.frames;
+ 	for (int i = 0; i < 12; i++) {
+ 		rx_voice((uint8_t)(i % 6), 1, 0, DMR_SYNC_MS, &frame, NULL, true);
+ 		run_ms(60);
+ 	}
+-	CHECK(sink_log.frames == frames);
++	CHECK(sink_log.frames > frames && !V()->caller.encrypted);
+ 	c.listen.hear_all = false;
+ 	setup(&c);
+ }
+@@ -2425,15 +2426,17 @@
+ 	run_ms(20);
+ 	CHECK(strcmp(V()->last_heard.alias, "Q0TEST Charlie") == 0);
+ 
+-	// PI set and no key: shown as encrypted, never played
++	// The privacy service option and no key: shown as encrypted, never played
+ 	setup(&c);
++	lc[2] = DMR_SVC_PRIVACY;
+ 	rx_header(lc, 1, 0, DMR_SYNC_MS, false);
+ 	run_ms(60);
+ 	for (int i = 0; i < 6; i++) {
+-		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, true);
++		rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, &frame, NULL, false);
+ 		run_ms(60);
+ 	}
+ 	CHECK(sink_log.begins == 1 && sink_log.frames == 0 && sink_log.losts == 18 && V()->caller.encrypted);
++	lc[2] = 0;
+ }
+ 
+ // The slot type's PI bit has no check word, so one bit of noise reads as privacy mid-call. It must not keep a clear
+@@ -2498,6 +2501,66 @@
+ 	CHECK(privacy_calls > 0);
+ }
+ 
++// A call's superframes with the EMB PI bit set on the bursts in pi_mask (bit i: burst i), the embedded LC on F
++static void rx_superframes_pi(const uint8_t lc[9], int superframes, uint8_t pi_mask, unsigned *frame)
++{
++	for (int sf = 0; sf < superframes; sf++)
++		for (int i = 0; i < 6; i++) {
++			rx_voice((uint8_t)i, 1, 0, DMR_SYNC_MS, frame, i == 5 ? lc : NULL, ((pi_mask >> i) & 1u) != 0);
++			run_ms(60);
++		}
++}
++
++// The EMB PI bit is the pre-emption and power control indicator (ETSI TS 102 361-1 9.3.2, 6.4.2): set, burst F's
++// embedded field is a reverse channel a repeater sends, not privacy. A clear call with it is played whole; privacy
++// comes from the service options and PI headers only
++static void test_emb_pi_not_privacy(void)
++{
++	dmr_call_config_t c = base_cfg();
++	dmr_call_stats_t st;
++	uint8_t lc[9];
++	unsigned frame = 1;
++
++	mk_lc(lc, 0, TG_TALK, 9997030);
++	// The reverse channel in every burst F, and the bit on B-F (offset timing): every frame played, never encrypted
++	for (int k = 0; k < 2; k++) {
++		setup(&c);
++		rx_call(lc, 1, true, 0, 0, false, &frame);
++		rx_superframes_pi(lc, 2, k == 0 ? 0x20 : 0x3E, &frame);
++		dmr_call_get_stats(&st);
++		CHECK(sink_log.frames == 36 && sink_log.losts == 0 && !V()->caller.encrypted);
++		CHECK(st.rx_enc_dropped == 0 && st.rx_encrypted_calls == 0);
++		rx_header(lc, 1, 0, DMR_SYNC_MS, true);
++		run_ms(500);
++	}
++
++	// Late entry (header missed) into a clear call with the reverse channel on F: played from the embedded LC on
++	setup(&c);
++	rx_superframes_pi(lc, 2, 0x20, &frame);
++	dmr_call_get_stats(&st);
++	CHECK(sink_log.begins == 1 && !V()->caller.encrypted);
++	CHECK(sink_log.frames > 0 && st.rx_enc_dropped == 0);
++	rx_header(lc, 1, 0, DMR_SYNC_MS, true);
++	run_ms(500);
++
++	// An encrypted call (privacy service option) with the bit clear, as on air: not played without a key, by its
++	// header and by late entry
++	uint8_t enc[9];
++
++	memcpy(enc, lc, sizeof(enc));
++	enc[2] = DMR_SVC_PRIVACY;
++	for (int late = 0; late < 2; late++) {
++		setup(&c);
++		if (!late)
++			rx_call(enc, 1, true, 0, 0, false, &frame);
++		rx_superframes_pi(enc, 2, 0, &frame);
++		dmr_call_get_stats(&st);
++		CHECK(sink_log.frames == 0 && V()->caller.encrypted && st.rx_encrypted_calls == 1);
++		rx_header(enc, 1, 0, DMR_SYNC_MS, true);
++		run_ms(500);
++	}
++}
++
+ // An emergency call (docs/spec/dmr-emergency.md 3): the emergency service option in the voice LC headers, the embedded
+ // LC and the terminator, sent with impolite access as the radio core sets it in emergency
+ static void test_emergency_tx(void)
+@@ -3100,8 +3163,8 @@
+ 			CHECK(sink_log.frames == 0 && sink_log.losts == 18);
+ 	}
+ 
+-	// A RAS call with no usable LC. B signals privacy, F and both A bursts do not. The second
+-	// superframe must still use Basic Privacy, even on a color code and slot other than our own.
++	// A clear call with no usable LC, the repeater's reverse channel on burst F (the EMB PI bit, not privacy,
++	// ETSI TS 102 361-1 9.3.2): every frame plays, and the call is not marked encrypted
+ 	c = base_cfg();
+ 	c.listen.hear_all = c.listen.any_cc = c.listen.both_ts = true;
+ 	c.privacy = dmrPrivacyCallHook;
+@@ -3117,8 +3180,8 @@
+ 		sim_rx(&b);
+ 		run_ms(60);
+ 	}
+-	CHECK(V()->caller.encrypted && V()->caller.src == 0 && V()->caller.dst == 0);
+-	CHECK(sink_log.frames == 21 && !memcmp(sink_log.first, plain, 9) && !memcmp(sink_log.last, plain + 18, 9));
++	CHECK(!V()->caller.encrypted && V()->caller.src == 0 && V()->caller.dst == 0);
++	CHECK(sink_log.frames == 21 && !memcmp(sink_log.first, plain, 9) == 0);	// on air: the hook's XOR of it
+ 	run_ms(DMR_CALL_FADE_MS + 60);
+ 	b.ts = 1;
+ 	b.cc = 3;
+@@ -3126,10 +3189,11 @@
+ 	for (unsigned i = 0; i < 6; i++) {
+ 		b.voice_index = (uint8_t)i;
+ 		b.sync = i == 0 ? DMR_SYNC_BS : DMR_SYNC_NONE;
++		b.pi = false;
+ 		sim_rx(&b);
+ 		run_ms(60);
+ 	}
+-	CHECK(!V()->caller.encrypted && sink_log.frames == 24 && !memcmp(sink_log.last, plain + 18, 9));
++	CHECK(!V()->caller.encrypted && sink_log.frames == 24);
+ 	CHECK(!V()->rx_decrypt && !V()->rx_privacy_blocked);
+ 
+ 	// The repeater omits the privacy indication altogether: use the operator's BP key only on the configured slot/CC.
+@@ -3922,6 +3986,7 @@
+ 	test_alias_and_privacy();
+ 	test_privacy_noise();
+ 	test_privacy_hook();
++	test_emb_pi_not_privacy();
+ 	test_emergency_tx();
+ 	test_impolite_over_call();
+ 	test_modem_color_code();
+--- a/docs/spec/dmr-voice.md
++++ b/docs/spec/dmr-voice.md
+@@ -228,8 +228,10 @@
+ A PI header heard just before a late entry is attached to that call. A PI header means an MI-based scheme the static
+ keystream can't undo, so such a call is never played, key or not. We never send PI headers.
+ 
+-The HR_C6000 reports the EMB PI bit unreliably for voice, so its driver clears it (`modem-hrc6000.md`); on that modem
+-privacy is recognized from the service options and PI headers only.
++The EMB PI bit is not privacy: it is the pre-emption and power control indicator (ETSI TS 102 361-1 9.3.2, 6.4.2),
++which a repeater sets on burst F when the embedded field carries a reverse channel, on clear calls too. The call stack
++ignores it; privacy is recognized from the service options and PI headers only. (The HR_C6000 clears it in its driver
++anyway, `modem-hrc6000.md`.)
+ 
+ ## 6. Encoding the microphone
+ 
+--- a/docs/spec/dmr-modem.md
++++ b/docs/spec/dmr-modem.md
+@@ -145,8 +145,9 @@
+   the first one carrying a call; after the capture timeout of silence on it, try the other slot.
+ - **Slot lock** (DMO): lock to the slot of the first valid burst; receive one slot in two.
+ - **Filters** applied to every burst: color code; timeslot (RMO, if the slot filter is on); destination
+-  (talkgroup / receive group / private call to us / all call 0xFFFFFF passes everything); privacy indicator (bursts
+-  with PI set are only played when privacy is configured for that call).
++  (talkgroup / receive group / private call to us / all call 0xFFFFFF passes everything); privacy (a call whose LC
++  service options or PI header say it is protected is only played when its key is configured; the EMB PI bit is not
++  read: it is the pre-emption and power control indicator, ETSI TS 102 361-1 9.3.2).
+ - **Start of call**: a voice LC header with good CRC, or late entry (2.4). Do not announce the caller from the LC
+   until it is known to be this call's (modems may hold the previous call's LC: see 2.4).
+ - **During voice**: every burst A-F is handed to the vocoder in order; a missing burst is replaced by silence; the
+@@ -327,7 +328,9 @@
+   and a manufacturer FID; the AMBE bits of each burst are XORed with a key-derived pattern that depends on the burst
+   position (A-F). The modem must give the stack the raw 27-byte AMBE before decoding and take raw AMBE for
+   transmission, with the burst position. The EMB PI bit stays zero for embedded signalling on this logical channel, including encrypted voice. Privacy is signalled by the voice LC and PI headers.
+-- **Receivers without the key**: drop bursts with PI set (do not play them).
++- **Receivers without the key**: drop a call whose voice LC service options or PI header say it is protected (do not
++  play it). The EMB PI bit is not privacy: it is the pre-emption and power control indicator (ETSI TS 102 361-1 9.3.2),
++  and a repeater sets it on clear calls.
+ - **Enhanced / AES schemes**: need a PI header (DT 0) before the voice and the per-superframe privacy information in
+   burst F. The modem must let the stack send a PI header burst and set the burst F embedded content, or at least
+   pass them through. Late entry takes the IV from burst F: the single block there (key ID and algorithm) plus the
