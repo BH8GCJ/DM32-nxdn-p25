@@ -1,0 +1,104 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# DMR data: reject invalid block coding rates (upstream cb61ae59d, #1567). dmrDataRxBurst() took each burst's block rate
+# for itself: p->dataType was set from the burst that arrived last, and the next packet's start reused whatever the
+# previous one left. A 3/4 block (18 octets) after 1/2 blocks (12) then copied 6 octets the sender never put there into
+# the receive buffer, and a response's data (C_RDATA), which is Rate 1/2 by TS 102 361-1 8.2.2.3 and 9.2.5, was never
+# checked at all. Both are a peer-controlled write into the packet buffer, so this lands as a memory-safety fix.
+#
+# A packet now keeps one block rate from its first block (parseHeader() clears dataType), a block of another rate ends
+# the packet as DMR_DATA_RX_ERROR, and a response accepts only Rate 1/2. dmrDataTest carries both cases.
+
+--- a/core/dmr/dmrData.c
++++ b/core/dmr/dmrData.c
+@@ -1528,6 +1528,7 @@
+ 	p->padBits = 0;
+ 	p->response = 0;
+ 	p->firstTry = false;
++	p->dataType = 0;
+ 
+ 	switch (p->dpf)
+ 	{
+@@ -1628,6 +1629,21 @@
+ 				{
+ 					return confirmedBlock(p, burst);
+ 				}
++				// One packet keeps one block rate, whatever its header said (a 3/4 block after 1/2 blocks read 6
++				// octets of the next one), and a response's data (C_RDATA) is Rate 1/2
++				if ((p->dataType != 0) && (burst->dataType != p->dataType))
++				{
++					rxCollecting = false;
++					cnf.held = false;
++					return DMR_DATA_RX_ERROR;
++				}
++				p->dataType = burst->dataType;
++				if ((p->dpf == DMR_DPF_RESPONSE) && (burst->dataType != DMR_TYPE_RATE_1_2))
++				{
++					rxCollecting = false;
++					cnf.held = false;
++					return DMR_DATA_RX_ERROR;
++				}
+ 
+ 				// Confirmed blocks start with the 7 bit serial number and the CRC-9
+ 				int skip = (p->dpf == DMR_DPF_CONFIRMED) ? 2 : 0;
+@@ -1641,7 +1657,6 @@
+ 
+ 				memcpy(&p->data[rxBytes], &burst->payload[skip], len);
+ 				rxBytes += len;
+-				p->dataType = burst->dataType;
+ 
+ 				if (++rxBlocksReceived < p->blocksToFollow)
+ 				{
+--- a/tests/host/dmrDataTest.c
++++ b/tests/host/dmrDataTest.c
+@@ -517,6 +517,39 @@
+ }
+ 
+ // Confirmed Rate 1/2 packet as another radio would send it: 10 data bytes per block after the DBSN / CRC-9
++static void hex(const char *h, uint8_t *out);
++
++// The block rate came from each burst: a 3/4 block (6 octets more) after 1/2 blocks overwrote the next packet's data
++// (upstream #1567), and a response's data (C_RDATA) is Rate 1/2 (TS 102 361-1 8.2.2.3, 9.2.5)
++static void testResponseRate34Rejected(void)
++{
++	dmrBurst_t bursts[2] = {
++		{ .dataType = DMR_TYPE_DATA_HEADER, .length = 12 },
++		{ .dataType = DMR_TYPE_RATE_3_4, .length = 18 }
++	};
++
++	hex("01400102030405060180cf25", bursts[0].payload);
++	hex("ffffffffffffffffffffffffffff4354ba48", bursts[1].payload);
++	CHECK(feed(bursts, 2) == DMR_DATA_RX_ERROR);
++}
++
++static void testMixedBlockRatesRejected(void)
++{
++	uint8_t data[20] = { 0 };
++	dmrBurst_t bursts[DMR_DATA_MAX_BURSTS];
++	int n = dmrDataBuildPacket(DMR_DPF_UNCONFIRMED, DMR_SAP_IP, false, 1, 2, data, sizeof(data),
++							   DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
++
++	bursts[n - 1].dataType = DMR_TYPE_RATE_3_4;
++	CHECK(feed(bursts, n) == DMR_DATA_RX_ERROR);
++
++	n = dmrDataBuildConfirmed(DMR_SAP_IP, 1, 2, data, sizeof(data), DMR_TYPE_RATE_1_2, 0, true, 0, 0, bursts,
++							  DMR_DATA_MAX_BURSTS);
++	bursts[n - 1].dataType = DMR_TYPE_RATE_3_4;
++	bursts[n - 1].length = 18;
++	CHECK(feed(bursts, n) == DMR_DATA_RX_ERROR);
++}
++
+ static void testConfirmedRx(void)
+ {
+ 	uint8_t user[50];
+@@ -1231,6 +1264,8 @@
+ 	testUDTLocation();
+ 	testCSBKAnswers();
+ 	testConfirmedRx();
++	testResponseRate34Rejected();
++	testMixedBlockRatesRejected();
+ 	testSap3();
+ 	testIpAddresses();
+ 	testCRC9();
