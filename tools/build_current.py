@@ -597,6 +597,10 @@ def prepare(tree, dstar=False):
 	# APRS: the settings copy out of the radio task's deepest path (upstream 3bbaa6bb3's APRS half, #945); the host
 	# task's stack half is already covered by this configuration.
 	gnu_patch(tree, 'aprs-stack-depth.patch')
+	# DM-32UV: DMR receive levels on the classic RF section (upstream 3c06a5aab #1755, 606f3fe3a #1763) — the AF level
+	# into the modem at 8 instead of FM's 15 and the modem's receive gain at 0x4C: a strong carrier no longer puts the
+	# AF input on its rails and DMR holds sync out to 2.5 kHz off.
+	gnu_patch(tree, 'dm32-dmr-rx-level.patch')
 	# DMR data: reject invalid block coding rates (upstream cb61ae59d, #1567). A peer could hand us a 3/4 block after
 	# 1/2 blocks and the receive path copied 6 octets past what it expected into the packet buffer; a response's data
 	# is Rate 1/2 and is checked now too. Memory safety, so it rides before anything else of its kind.

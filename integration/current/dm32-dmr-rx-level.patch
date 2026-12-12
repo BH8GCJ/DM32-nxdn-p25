@@ -1,0 +1,125 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# DM-32UV: DMR receive levels on the classic RF section, a wider window (upstream 3c06a5aab #1755 and 606f3fe3a #1763).
+# The classic section's DMR AF level into the modem sat at the FM table's 15: a strong carrier put the AF input on its
+# rails and DMR lost sync about 1 kHz off frequency, and at -40 dBm a carrier 2.5 kHz low was lost. The bench decoded
+# every call from -2500 to +2500 Hz at -40 dBm with the modem's AF receive gain at 0x4C (4.75, the chip's default is
+# 2.375) and the FD6818's AF level at 8.
+#
+# The board sets both at DMR set-up on the classic section and puts the FM gain back on leaving DMR; the newer section
+# (set-up B) keeps its own 0x48 = 0xB2FF and the default gain. The driver's classic DMR table reads its 0x48 bits 3:0
+# from FD6818_DMR_AF_LEVEL, so a board can override it, with a compile-time range check.
+
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -104,6 +104,21 @@
+ #define FD_RX_GATE_CLOSED	0x0A40u
+ #define FD_RX_GATE_OPEN		0x0B40u
+ #define C7_RF_MODE_RX_INVERT	(1u << 15)	// HR_C7000 RF_MODE: RX IQ invert, off on the newer section
++#define C7_RF_MODE_AF_GAIN	(0xFFu << 16)	// HR_C7000 RF_MODE b23:16: AF receive gain, n / 16
++// The classic RF section's DMR receive levels (hardware-dm32.md 8.10, bench): the modem's AF receive gain 4.75 (the
++// chip's default is 2.375) and the FD6818's AF level into the modem 8 (0x48 bits 3:0; its FM table has 15). At 15 a
++// strong carrier put the AF input on its rails and DMR lost sync about 1 kHz off; 8 kept the sensitivity and decoded
++// out to 2.5 kHz off. The newer section (set-up B) keeps its own 0x48 = 0xB2FF and the default gain
++#ifndef DM32_DMR_AF_RX_GAIN
++#define DM32_DMR_AF_RX_GAIN	0x4C
++#endif
++_Static_assert(DM32_DMR_AF_RX_GAIN >= 0 && DM32_DMR_AF_RX_GAIN <= 0xFF, "DM32_DMR_AF_RX_GAIN is RF_MODE b23:16 (0-255)");
++#define C7_AF_GAIN_A		((uint32_t)DM32_DMR_AF_RX_GAIN << 16)
++#define C7_AF_GAIN_INIT		(0x26u << 16)	// the gain hrc7000_init() writes (RF_MODE_VALUE), put back for FM
++#ifndef DM32_DMR_AF_LEVEL
++#define DM32_DMR_AF_LEVEL	8
++#endif
++_Static_assert(DM32_DMR_AF_LEVEL >= 0 && DM32_DMR_AF_LEVEL <= 15, "DM32_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
+ 
+ static fd6818_t fd;
+ static rfbus_3w_t fd_bus;
+@@ -507,6 +522,11 @@
+ 		css_words(false);
+ 		hrc_dac_b_power(true);	// FM receive powers DAC B down; DMR needs it (hardware-dm32.md 3.8)
+ 		hrc7000_dmr_enter(&modem, hrc7000_mod_bias(bf_cal_tx_center(), bf_cal_modcal(rx_hz)), MIC_GAIN_DB);
++		if (!rf_b) {	// the newer section keeps its own words (0x48 = 0xB2FF) and the default gain
++			hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_A);
++			fd6818_write(&fd, FD6818_REG_VOLUME,
++				     (uint16_t)((fd6818_read(&fd, FD6818_REG_VOLUME) & ~0xFu) | (DM32_DMR_AF_LEVEL & 0xF)));
++		}
+ 		mode = RADIO_MODE_DMR;
+ 		hrc_dmr_enter();
+ 	} else {
+@@ -515,6 +535,8 @@
+ 		pa_off();
+ 		fd6818_set_mode(&fd, FD6818_MODE_FM);
+ 		hrc7000_fm_idle(&modem);
++		// FM as at start-up: the DMR gain would carry into it
++		hrc7000_wr(&modem, C7_RF_MODE, (hrc7000_rd(&modem, C7_RF_MODE) & ~C7_RF_MODE_AF_GAIN) | C7_AF_GAIN_INIT);
+ 		mode = RADIO_MODE_FM;
+ 	}
+ 	have_rx = false;	// the next rx() retunes everything
+--- a/drivers/rf/fd6818/fd6818.c
++++ b/drivers/rf/fd6818/fd6818.c
+@@ -12,6 +12,15 @@
+ // 8.2 power-on init, in order (register 0x09 is a 16-entry table indexed by its top nibble). The earlier port also
+ // sent 0xB3, 0xB4 (and 0xC7 in the DMR set): with bit 7 set those are read cycles, during which the MCU kept driving
+ // the data line against the chip. The radio's own firmware never sends them, so they are left out
++// The AF level into the modem in DMR (0x48 bits 3:0). The FM table's 15 put the AF input on its rails at a strong
++// carrier and DMR lost sync about 1 kHz off frequency; 8 kept the sensitivity and decoded out to 2.5 kHz off
++// (hardware-dm32.md 8.10). A board may set its own 0-15; out of range stops the build
++#ifndef FD6818_DMR_AF_LEVEL
++#define FD6818_DMR_AF_LEVEL	8
++#endif
++_Static_assert(FD6818_DMR_AF_LEVEL >= 0 && FD6818_DMR_AF_LEVEL <= 15, "FD6818_DMR_AF_LEVEL is 0x48 bits 3:0 (0-15)");
++#define DMR_48_WORD(keep)	((uint16_t)((keep) & ~0xFu) | (uint16_t)FD6818_DMR_AF_LEVEL)
++
+ static const regval_t init_table[] = {
+ 	{ 0x00, 0x8000 }, { 0x00, 0x0000 }, { 0x37, 0x1D0F }, { 0x13, 0x03BE }, { 0x12, 0x037B }, { 0x11, 0x027B },
+ 	{ 0x10, 0x007A }, { 0x14, 0x0019 }, { 0x49, 0x2A38 }, { 0x7B, 0x8420 }, { 0x48, 0x33EF }, { 0x1F, 0x5454 },
+@@ -41,7 +50,8 @@
+ };
+ 
+ static const regval_t dmr_table[] = {
+-	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 }, { 0x48, 0xBBBF },
++	{ 0x47, 0x0000 }, { 0x30, 0x0000 }, { 0x30, 0x0000 }, { 0x13, 0x037E }, { 0x47, 0x0140 },
++	{ 0x48, DMR_48_WORD(0xBBBF) },
+ 	{ 0x7E, 0xB03F }, { 0x2B, 0x0700 }, { 0x43, 0x4048 }, { 0x78, 0x6968 }, { 0x30, 0x0000 }, { 0x32, 0x0244 },
+ 	{ 0x37, 0x1F1F }, { 0x30, 0x0000 }, { 0x30, 0xBFF1 }, { 0x47, 0x0140 }, { 0x3F, 0x0000 }, { 0x47, 0x0140 },
+ };
+--- a/tests/host/fd6818Test.c
++++ b/tests/host/fd6818Test.c
+@@ -157,6 +157,27 @@
+ 	return -1;
+ }
+ 
++// The AF level into the modem (0x48) in DMR, per set: the board's level (FD6818_DMR_AF_LEVEL, 8) in the classic set's
++// table, and each set's own FM word back on leaving DMR (upstream #1763, hardware-dm32.md 8.10)
++static void test_dmr_af_level(void)
++{
++	static const struct { const fd6818_variant_t *v; uint16_t dmr, fm; } sets[] = {
++		{ &fd6818_variant_default, 0xBBB8, 0xBBBF },
++		{ &fd6818_variant_b, 0xB2F5, 0xB386 },
++		{ &fd6818_variant_b_dmr6943, 0xB2FF, 0xB386 },
++	};
++	for (size_t i = 0; i < sizeof sets / sizeof sets[0]; i++) {
++		fd6818_t dev;
++		reset_chip();
++		fd6818_attach_variant(&dev, bus(), sets[i].v);
++		fd6818_init(&dev);
++		fd6818_set_mode(&dev, FD6818_MODE_DMR);
++		CHECK(chip.regs[0x48] == sets[i].dmr);
++		fd6818_set_mode(&dev, FD6818_MODE_FM);
++		CHECK(chip.regs[0x48] == sets[i].fm);
++	}
++}
++
+ static void test_rssi_cal(void)
+ {
+ 	static const fd6818_rssi_cal_t t[] = { { 136, -26 }, { 140, -36 }, { 174, -40 }, { 400, -25 }, { 446, -25 },
+@@ -836,6 +857,7 @@
+ 	test_am();
+ 	test_am_agc();
+ 	test_am_noise();
++	test_dmr_af_level();
+ 	if (failures) {
+ 		printf("fd6818Test: %d failures\n", failures);
+ 		return 1;
