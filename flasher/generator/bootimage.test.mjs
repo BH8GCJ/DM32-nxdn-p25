@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Copyright (c) 2026 lyra XE1POC
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { test } from "node:test";
-import { BOOT_IMAGE_EDGE, BOOT_IMAGE_KEY, packBootImage, BOOT_COLOR_EDGE, BOOT_COLOR_AREA, packBootColor, bootColorPalette, bootColorIndex, bootColorForWrite } from "../static/js/codeplug/bootimage.js";
+import { BOOT_IMAGE_EDGE, BOOT_IMAGE_KEY, packBootImage, BOOT_COLOR_EDGE, BOOT_COLOR_AREA, packBootColor, bootColorPalette, bootColorIndex, bootColorForWrite,
+	BOOT_FULL_W, BOOT_FULL_H, BOOT_FULL_AREA, packBootFull, bootFullForWrite } from "../static/js/codeplug/bootimage.js";
 import { FakeCpsRadio } from "../static/js/codeplug/fakecps.js";
 import { CpsSerial } from "../static/js/codeplug/transport.js";
 import { decode, empty, encode } from "../static/js/codeplug/model.js";
@@ -126,4 +128,31 @@ test("a channel-only write preserves the radio splash and explicit reset clears 
 	assert.equal(decode(reset).general.bootImage, undefined);
 	assert.equal(decode(reset).general.bootColor, undefined);
 	assert.ok(reset.bytes.subarray(...BOOT_COLOR_AREA).every((v) => v === 0xFF));
+});
+
+// The editor's write path plans the full-screen startup image: bootFullForWrite(file, S.model.general) grows the
+// image to the area before writing and leaves the radio's own asset alone when this file has none. The editor reaches
+// it by name, so a name it does not import fails only when the write is planned, never at load: the site shipped a
+// build whose editor import had lost the four names (bootimage.js keeps them exported for exactly this caller).
+test("the editor write path has every boot image name it uses", async () => {
+	const src = await readFile(new URL("../static/js/editor/app.js", import.meta.url), "utf8");
+	const imported = (src.match(/import\s*\{([\s\S]*?)\}\s*from\s*"[^"]*codeplug\/bootimage\.js/) || [, ""])[1];
+	for (const name of ["BOOT_FULL_W", "BOOT_FULL_H", "packBootFull", "bootFullForWrite"]) {
+		assert.ok(src.includes(name), `${name} is used by the editor`);
+		assert.ok(imported.split(",").some((x) => x.trim() === name), `the editor imports ${name} from bootimage.js`);
+	}
+});
+
+// The image the write grows to: the full splash area, and nothing written when the file carries no image of its own
+test("bootFullForWrite grows the image to the full splash area, or leaves it alone", () => {
+	const pixels = new Uint8ClampedArray(BOOT_FULL_W * BOOT_FULL_H * 4).fill(200);
+	const full = packBootFull(pixels);
+	const file = { length: 0, bytes: new Uint8Array(0), ensure(n) { if (n > this.bytes.length) { const b = new Uint8Array(n).fill(0xFF); b.set(this.bytes); this.bytes = b; } } };
+	bootFullForWrite(file, { bootFull: full });
+	assert.equal(file.bytes.length, BOOT_FULL_AREA[1]);
+	assert.ok(file.bytes.subarray(BOOT_FULL_AREA[0]).some((x) => x !== 0xFF));
+	const short = { length: 0, bytes: new Uint8Array(16).fill(0x11), ensure(n) { this.bytes = new Uint8Array(n); } };
+	bootFullForWrite(short, { bootFull: null });
+	assert.equal(short.bytes.length, 16, "no image and a short image: untouched");
+	assert.ok(short.bytes.every((x) => x === 0x11));
 });

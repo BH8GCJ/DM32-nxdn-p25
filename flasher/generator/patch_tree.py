@@ -60,7 +60,9 @@ for code in ("zh",):
 		f.write("\n")
 os.remove(os.path.join(SITE, "i18n", "it.json"))
 
-for rel in ("templates/home.html", "templates/base.html", "templates/partials/beta_notice.html"):
+# satellite_tle.html arrived upstream after this fork's pin: the TLE tool page is built from ours
+for rel in ("templates/home.html", "templates/base.html", "templates/partials/beta_notice.html",
+            "templates/satellite_tle.html"):
 	shutil.copy(os.path.join(HERE, rel), os.path.join(SITE, rel))
 shutil.copy(os.path.join(HERE, "build_dm32.py"), os.path.join(SITE, "build_dm32.py"))
 shutil.copy(os.path.join(HERE, "..", "estadisticas", "index.html"), os.path.join(SITE, "templates", "visit-stats.html"))
@@ -170,6 +172,27 @@ async function requestBuild(redraw) {
 }
 
 """)
+# A fork's derived switch: config/features.mk carries CONFIG_AUTO_DIGITAL = $(CONFIG_MONITOR_SCAN), which the
+# reader below only knows as "CONFIG_X ?= value". Its default is the one it follows, and the line may come before
+# the switch it follows, so it resolves after the scan. features.json carries no default, so nothing else changes.
+edit("rfoundrysite/repo.py", [
+	('FEATURE_LINE = re.compile(r"^CONFIG_(\\w+)\\s*\\?=\\s*(.*)$")\n',
+	 'FEATURE_LINE = re.compile(r"^CONFIG_(\\w+)\\s*\\?=\\s*(.*)$")\n'
+	 '# CONFIG_X = $(CONFIG_Y): a switch a fork derives from another one\n'
+	 'DERIVED_LINE = re.compile(r"^CONFIG_(\\w+)\\s*=\\s*\\$\\(CONFIG_(\\w+)\\)\\s*$")\n'),
+	("\tout, comment = {}, []\n", "\tout, comment, derived = {}, [], []\n"),
+	("\t\t\tout[fm.group(1)] = {\"name\": fm.group(1), \"help\": \" \".join(comment), \"default\": fm.group(2).strip()}\n"
+	 "\t\tcomment = []\n",
+	 "\t\t\tout[fm.group(1)] = {\"name\": fm.group(1), \"help\": \" \".join(comment), \"default\": fm.group(2).strip()}\n"
+	 "\t\tdm = DERIVED_LINE.match(line)\n"
+	 "\t\tif dm and dm.group(1) in names and dm.group(1) not in out:\n"
+	 "\t\t\tderived.append((dm.group(1), dm.group(2), \" \".join(comment)))\n"
+	 "\t\tcomment = []\n"
+	 "\t# A derived switch may name one the file defines further down: its default is that one's\n"
+	 "\tfor name, follows, help_ in derived:\n"
+	 "\t\tout.setdefault(name, {\"name\": name, \"help\": help_, \"default\": out.get(follows, {}).get(\"default\", \"\")})\n"),
+])
+
 css = os.path.join(SITE, "static", "css", "site.css")
 if os.path.exists(css):
 	with open(css, "a", encoding="utf-8") as fh:

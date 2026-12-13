@@ -11,7 +11,10 @@ import { SerialStream, serialSupported, serialApi, RFOUNDRY_USB, browserErrorKey
 import { CodeplugImage, IDDB_HEADER, EDITOR_REGIONS } from "../codeplug/image.js?v=c16ffd9bbf";
 import { decode, encode, empty, remove, validate, newChannel, newContact, numberAll, assignNumbers } from "../codeplug/model.js?v=1fd60e66a2";
 import { LIMITS, decodeGeneral } from "../codeplug/records.js?v=4a6f63fa1c";
-import { BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite } from "../codeplug/bootimage.js?v=e2482525d8";
+import {
+	BOOT_IMAGE_EDGE, packBootImage, BOOT_COLOR_EDGE, packBootColor, bootColorForWrite,
+	BOOT_FULL_W, BOOT_FULL_H, packBootFull, bootFullForWrite,
+} from "../codeplug/bootimage.js?v=e2482525d8";
 import { CpsSerial, TransportError, estimate, keepIdentity, IDENTITY, iddbRanges } from "../codeplug/transport.js?v=c646c8ea83";
 import { FastError } from "../codeplug/fastlink.js?v=d7aaac3b33";
 import { areaForWrite, KEYS, RECORD_KEYS, SIG_STEPS, SIG_HZ_MAX, SIG_HZ_UNIT, SIG_MS_MAX, recordValid, sameRecord } from "../codeplug/kv.js?v=ad0b2d983d";
