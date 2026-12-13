@@ -1,0 +1,86 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Copyright (c) 2026 lyra XE1POC (backport)
+#
+# Dual watch: the arrows stay the zone keys where the board has an A/B key (upstream c39cf39f8, #1526).
+# A radio that has an A/B key maps Left and Right onto the zone keys; on dual Home they must not also switch the pane.
+# A radio without one keeps the arrows as the pane keys. ui_svc_ab_key() asks the key map the running board built:
+# ui_svc_storage records it when the board's keys are loaded, and a build without that service falls back to asking
+# the key map directly.
+
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -90,6 +132,10 @@ uint8_t ui_svc_vfo_copy(const radio_view_t *v);
+ bool ui_svc_hear_all(bool on);
+ bool ui_svc_privacy(bool on);			// false also when there is no key: the UI says how to add one
+ bool ui_svc_monitor(bool on);			// FM monitor latch
++bool ui_svc_monitor_toggle(bool from_hold);	// FM latch, including a Monitor key's hold action
++// The board's key map has an A/B key (false before the keys are built): on dual Home the arrows are then the zone
++// keys, not the pane keys (#1526)
++bool ui_svc_ab_key(void);
+ bool ui_svc_vox(bool on);
+ // Make temporary channel changes permanent (storage-cps): false when busy, off a stored channel, or unavailable
+ bool ui_svc_save_channel(void);
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -1410,14 +2124,25 @@ static uint16_t key_slots[KEYASSIGN_SLOTS];
+ static uint16_t key_job_slots[KEYASSIGN_SLOTS];	// what the job writes (filled only while no job is pending)
+ static uint32_t key_serial;
+ static bool key_loaded, key_dirty;
++static bool key_ab;		// the built key map has an A/B key: a half-press either side
+ 
+ static void key_apply(void)
+ {
+-	keymap_entry_t map[INPUT_KEYS_MAX];
++	static keymap_entry_t map[INPUT_KEYS_MAX];	// static: not on the task's stack
+ 	uint8_t n = board.keymap_len > INPUT_KEYS_MAX ? INPUT_KEYS_MAX : board.keymap_len;
+ 	keyassign_build(board.keymap, n, board.side_keys, board.side_key_count, key_slots, map);
+ 	keyassign_build_home(map, n, board.home_keys, board.home_key_count, board.side_key_count, key_slots);
+ 	input_set_keymap(map);
++	// Asked once per build, for dual Home's arrows: a half-press mapped to A/B makes them the zone keys (#1526)
++	key_ab = false;
++	for (uint8_t i = 0; i < n; i++)
++		key_ab = key_ab || map[i].short_action == ACT_AB || map[i].long_action == ACT_AB;
++}
++
++// The board's key map has an A/B key; false until the keys are built (ui_svc.h)
++bool ui_svc_ab_key(void)
++{
++	return key_ab;
+ }
+ 
+ static void key_load(void)
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -6,3 +6,4 @@
+ #include <stddef.h>
+ #include "ui_svc.h"
++#include "ui_nav.h"
+
+ #define WEAK __attribute__((weak))
+@@ -37,2 +38,4 @@
+ WEAK bool ui_svc_monitor(bool on) { (void)on; return false; }
++// The key map is the board's, with no A/B key until a board says otherwise: the stub has no keys to build
++WEAK bool ui_svc_ab_key(void) { return ui_has_action(ACT_AB); }
+ WEAK bool ui_svc_vox(bool on) { (void)on; return false; }
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -708,7 +822,9 @@ bool ui_dual_home_key(const input_event_t *ev)
+ 		return true;
+ 	case ACT_NAV_LEFT:
+ 	case ACT_NAV_RIGHT:
+-		if (!press)
++		// With an A/B key on the board's key map the arrows are the zone keys, as on a single Home: they must not
++		// also switch the pane (upstream c39cf39f8, #1526)
++		if (!press || ui_svc_ab_key())
+ 			return false;
+ 		ui_dual_select(ev->action == ACT_NAV_RIGHT ? 1 : 0);
+ 		return true;
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2638,2 +2638,5 @@
+ bool ui_svc_monitor(bool on) { view.monitor = on; changed(); return true; }
++// The key map is the board's (sim_reset sets it from the run's map), and dual Home asks whether it has an A/B key
++// whose half-presses are the zone keys (#1526)
++bool ui_svc_ab_key(void) { return ui_has_action(ACT_AB); }
+ bool ui_svc_monitor_toggle(bool from_hold)

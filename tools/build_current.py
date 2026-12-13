@@ -605,6 +605,9 @@ def prepare(tree, dstar=False):
 	# 1/2 blocks and the receive path copied 6 octets past what it expected into the packet buffer; a response's data
 	# is Rate 1/2 and is checked now too. Memory safety, so it rides before anything else of its kind.
 	gnu_patch(tree, 'dmr-data-rates.patch')
+	# Dual watch: the arrows stay the zone keys where the board has an A/B key (upstream c39cf39f8, #1526); the
+	# A/B test is the ui_svc_ab_key() hook dw3-fixes.patch declares.
+	gnu_patch(tree, 'dw-zone-keys.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

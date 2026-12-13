@@ -4,60 +4,42 @@
 #
 # Dual watch: the Tier III and the VFO digits, and the talk target on dual Home
 # (upstream eb12f849a's display half, 47a750831's ui_dual.c half, 34e7bddbe,
-# 55b1af63e). shown_mode() names a Tier III channel's record's DMR instead of
-# falling to P25 (defensive: the watch refuses a trunked channel on both
-# layers, the UI service and the radio core); the view a key acts on is the
-# selected channel's even when the receiver just moved (#1013; our ui.c already
-# re-reads the view by serial, this pins it); Up/Down set to Talk target steps
-# the selected DMR channel's talk targets on dual Home as on the single one.
-# The tests carry the Tier III refusal (radioCoreTest.c) and the hop
-# cases (uiFlowTest.c, with the hop:a|b sim directive).
+# 55b1af63e). The view a key acts on is the selected channel's even when the
+# receiver just moved (#1013; our ui.c already re-reads the view by serial, this
+# pins it); Up/Down set to Talk target steps the selected DMR channel's talk
+# targets on dual Home as on the single one, and the hop:a|b sim directive and
+# its uiFlowTest cases ride along.
+#
+# shown_mode()'s Tier III half is not here: the chain's ui_dual.c at this point
+# has a two-branch shown_mode (NXDN or P25) that dstar-channels.patch then
+# rewrites, so the hunk cannot be quoted; ui_dual.c gains the switch in
+# dw-zone-keys.patch, which runs after every mode patch.
 
---- a/core/ui/ui_dual.c
-+++ b/core/ui/ui_dual.c
-@@ -202,11 +202,25 @@
- 		return c->mode;
- 	if (c->kind == CODEPLUG_KIND_DPMR)
- 		return RADIO_MODE_NXDN;
--	// The kinds a build runs: P25 (trunked too), NXDN and YSF
- 	if (c->kind == CODEPLUG_KIND_DSTAR)
- 		return RADIO_MODE_DSTAR;
--	return c->kind == CODEPLUG_KIND_NXDN || c->kind == CODEPLUG_KIND_NXDN_SCRAMBLER ? RADIO_MODE_NXDN :
--	       c->kind == CODEPLUG_KIND_YSF ? RADIO_MODE_YSF : c->kind == CODEPLUG_KIND_M17 ? RADIO_MODE_M17 : RADIO_MODE_P25;
-+	// A Tier III channel runs on its record's DMR: its kind is not a mode the pane can name (upstream #1069)
-+	if (c->kind == CODEPLUG_KIND_DMR_TRUNK)
-+		return c->mode;
-+	switch (c->kind) {
-+	case CODEPLUG_KIND_P25:
-+	case CODEPLUG_KIND_P25_TRUNK:
-+		return RADIO_MODE_P25;
-+	case CODEPLUG_KIND_NXDN:
-+	case CODEPLUG_KIND_NXDN_SCRAMBLER:
-+		return RADIO_MODE_NXDN;
-+	case CODEPLUG_KIND_YSF:
-+		return RADIO_MODE_YSF;
-+	case CODEPLUG_KIND_M17:
-+		return RADIO_MODE_M17;
-+	default:
-+		return c->mode;
-+	}
- }
- 
- static void pane_fill(uint8_t i)
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -227,7 +227,10 @@
+@@ -227,6 +227,10 @@
  bool ui_dual_tick(const radio_view_t *v, uint32_t now);	// true: redraw
  const radio_view_t *ui_dual_view(const radio_view_t *v);	// the view with the selected channel's settings
  void ui_dual_back(void);			// Back on Home with nothing to clear: twice stops the watch
--bool ui_dual_vfo_key(void);			// the VFO key: the selected channel to / from the VFO (false: off)
-+bool ui_dual_vfo_key(void);
++bool ui_dual_vfo_key(void);			// the VFO key: the selected channel to / from the VFO (false: off)
 +#if CONFIG_DMR
 +bool ui_talk_step(int dir);	// Up / Down set to Talk target: the next talk target (false: nothing to step through)
-+#endif			// the VFO key: the selected channel to / from the VFO (false: off)
++#endif
  #endif
  
  // Filtered lists: row i -> raw index; the filter text
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -719,6 +719,8 @@
+ 		if (!nav || ui_st.entry)
+ 			return false;
+ 		if (ui_st.updown == 1)	// Settings > Keys > Up/Down: Zone
+ 			ui_dual_zone_step(ev->action == ACT_NAV_UP ? 1 : -1);
++		else if (ui_st.updown == 2 && ui_talk_step(ev->action == ACT_NAV_UP ? 1 : -1))
++			;		// Talk target, as on the single Home (#1116)
+ 		else
+ 			step_selected(ev->action == ACT_NAV_UP ? 1 : -1);
+ 		return true;
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
 @@ -1157,8 +1157,9 @@
