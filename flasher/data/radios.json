@@ -78,10 +78,12 @@
     "USB_NETWORK": "no USB data port for the network adapter: PPP on the host UART stands in"
    },
    "not_written": [
-    "AUDIO_PROBE"
+    "AUDIO_PROBE",
+    "NET_USRP"
    ],
    "not_written_reasons": {
-    "AUDIO_PROBE": "no board.audio_tap yet"
+    "AUDIO_PROBE": "no board.audio_tap yet",
+    "NET_USRP": "USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud"
    },
    "default_off": {},
    "required": [],
