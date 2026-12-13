@@ -1,0 +1,642 @@
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -21,7 +21,10 @@
+ #include "aprs/ax25.h"
+ #include "position/position.h"
+ 
+-#define APRS_TOCALL		"APZRDF"	// destination: the experimental APZ block (docs/spec/aprs.md 4.2)
++#ifndef APRS_TOCALL_ID
++#define APRS_TOCALL_ID		"0"	// the host tests (no board); a board passes its own (Makefile, board.toml)
++#endif
++#define APRS_TOCALL		"APRDF" APRS_TOCALL_ID	// the registered APRDF? block, one character per radio
+ #define APRS_SSID_DEFAULT	7		// handheld
+ #define APRS_DMR_DST_DEFAULT	310999u		// BrandMeister's APRS gateway, <master MCC>999 (310999 for US masters); 5057 retired 2019-03-01
+ #define APRS_DMR_DST_MAX		0xFFFFFFu
+--- a/core/aprs/ax25.h
++++ b/core/aprs/ax25.h
+@@ -1,7 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+ // AX.25 2.2 UI frames as APRS uses them (docs/spec/aprs.md 3): addresses, frame build and parse, the FCS, and the
+-// TNC2 text form ("Q0TST-7>APZRDF,WIDE1-1*:payload") the APRS-IS servers and KISS monitors use. No RTOS, no board:
++// TNC2 text form ("Q0TST-7>APRDF0,WIDE1-1*:payload") the APRS-IS servers and KISS monitors use. No RTOS, no board:
+ // the host tests run it as is.
+ #ifndef RFOUNDRY_AX25_H
+ #define RFOUNDRY_AX25_H
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -399,7 +399,7 @@
+ 	host_emit(KISS_CMD_SETHW, buf, n + 1u);
+ }
+ 
+-// Our own packet straight to APRS-IS: "CALL>APZRDF,TCPIP*:info"
++// Our own packet straight to APRS-IS: "CALL>APRDF?,TCPIP*:info"
+ static void own_to_is(const char *info, size_t n)
+ {
+ 	if (!aprs_s.cfg.to_is || !aprs_s.cfg.kiss || !aprs_s.me_ok) {
+--- a/Makefile
++++ b/Makefile
+@@ -67,6 +67,13 @@
+ OPTION_SUFFIX := $(subst $() ,,$(foreach o,$(BUILD_OPTIONS),$(if $(filter-out $(firstword $($(o)_VALUES)),$($(o))),-$($(o)))))
+ OPTION_DEFS := $(foreach o,$(BUILD_OPTIONS),$(foreach x,$($(o)_VALUES),-DRFOUNDRY_$(call upper,$(o)_$(x))=$(if $(filter $(x),$($(o))),1,0)))
+ MCU_DEFS += $(OPTION_DEFS)
++# The sixth character of the APRS tocall (APRDF?, docs/spec/aprs.md 4.2): board.toml aprs_tocall, one per radio
++# (tools/boards.py check validates the file; this only reads the value, and refuses a build without a valid one)
++APRS_TOCALL_ID := $(shell sed -n "s/^aprs_tocall[ 	]*=[ 	]*[\"']\([^\"']*\)[\"'].*/\1/p" boards/$(BOARD)/board.toml 2>/dev/null)
++ifeq ($(filter $(APRS_TOCALL_ID),1 2 3 4 5 6 7 8 9 A B C D E F G H I J K L M N O P Q R S T U V W X Y Z),)
++$(error boards/$(BOARD)/board.toml: aprs_tocall "$(APRS_TOCALL_ID)" is not one character 1-9 or A-Z (docs/dev/board-registry.md))
++endif
++MCU_DEFS += -DAPRS_TOCALL_ID='"$(APRS_TOCALL_ID)"'
+ # Hardware options (hal/hal_hwopt.h): a board that has some says BOARD_HWOPTS := y in its board.mk. The others build
+ # none of the code that lists, asks for and stores them
+ MCU_DEFS += -DRFOUNDRY_HWOPTS=$(if $(filter y,$(BOARD_HWOPTS)),1,0)
+--- a/boards/dm32/board.toml
++++ b/boards/dm32/board.toml
+@@ -14,6 +14,9 @@
+ # Older VERSION board= values that also mean this radio (debug link). The current one is board_t .name (or a
+ # build option value's board_name), and the id always counts
+ debuglink_aliases = ["DM-32"]
++# The sixth character of this radio's APRS tocall, APRDF? (docs/spec/aprs.md 4.2): one per radio, 1-9 or A-Z,
++# listed in docs/dev/board-registry.md (tools/boards.py check and the Makefile validate it)
++aprs_tocall = "3"
+ 
+ [docs]
+ hardware = "docs/spec/hardware-dm32.md"
+--- a/boards/dm1701/board.toml
++++ b/boards/dm1701/board.toml
+@@ -11,6 +11,8 @@
+ kind = "handheld"
+ # where the radio appears in the site's lists (the lowest: the home page's radio)
+ order = 2
++# the sixth character of the APRS tocall, APRDF7 (docs/spec/aprs.md 4.2): one per radio, never reused
++aprs_tocall = "7"
+ 
+ [docs]
+ hardware = "docs/spec/hardware-dm1701.md"
+--- a/boards/dm1801pro/board.toml
++++ b/boards/dm1801pro/board.toml
+@@ -14,6 +14,9 @@
+ # Older VERSION board= values that also mean this radio (debug link). The current one is board_t .name (or a
+ # build option value's board_name), and the id always counts
+ debuglink_aliases = ["DM-1801Pro"]
++# The sixth character of this radio's APRS tocall, APRDF? (docs/spec/aprs.md 4.2): one per radio, 1-9 or A-Z,
++# listed in docs/dev/board-registry.md (tools/boards.py check and the Makefile validate it)
++aprs_tocall = "8"
+ 
+ [docs]
+ hardware = "docs/spec/hardware-dm1801pro.md"
+--- a/boards/md9600/board.toml
++++ b/boards/md9600/board.toml
+@@ -10,6 +10,9 @@
+ also = ["Retevis RT90"]
+ kind = "mobile"
+ debuglink_aliases = ["MD9600", "RT90"]
++# The sixth character of this radio's APRS tocall, APRDF? (docs/spec/aprs.md 4.2): one per radio, 1-9 or A-Z,
++# listed in docs/dev/board-registry.md (tools/boards.py check and the Makefile validate it)
++aprs_tocall = "9"
+ # where the radio appears in the site's lists (the lowest: the home page's radio)
+ order = 7
+ 
+--- a/boards/db25d/board.toml
++++ b/boards/db25d/board.toml
+@@ -15,6 +15,9 @@
+ # Older VERSION board= values that also mean this radio (debug link). The current one is board_t .name (or a
+ # build option value's board_name), and the id always counts
+ debuglink_aliases = ["DB25-D PRO"]
++# The sixth character of this radio's APRS tocall, APRDF? (docs/spec/aprs.md 4.2): one per radio, 1-9 or A-Z,
++# listed in docs/dev/board-registry.md (tools/boards.py check and the Makefile validate it)
++aprs_tocall = "B"
+ 
+ [docs]
+ hardware = "docs/spec/hardware-db25d.md"
+--- a/boards/md380/board.toml
++++ b/boards/md380/board.toml
+@@ -11,6 +11,8 @@
+ kind = "handheld"
+ # where the radio appears in the site's lists (the lowest: the home page's radio)
+ order = 5
++# the sixth character of the APRS tocall, APRDFM (docs/spec/aprs.md 4.2): one per radio, never reused
++aprs_tocall = "M"
+ 
+ [docs]
+ hardware = "docs/spec/hardware-md380.md"
+@@ -139,3 +141,4 @@
+ dmrconf = "md380"
+ span = [0x2000, 0x40000]
+ pages = "linear"
++
+--- a/boards/rt10/board.toml
++++ b/boards/rt10/board.toml
+@@ -12,6 +12,9 @@
+ # where the radio appears in the site's lists (the lowest: the home page's radio)
+ order = 20
+ debuglink_aliases = []
++# The sixth character of this radio's APRS tocall, APRDF? (docs/spec/aprs.md 4.2): one per radio, 1-9 or A-Z,
++# listed in docs/dev/board-registry.md (tools/boards.py check and the Makefile validate it)
++aprs_tocall = "R"
+ 
+ [docs]
+ hardware = "docs/spec/hardware-rt10.md"
+--- a/boards/mduv380/board.toml
++++ b/boards/mduv380/board.toml
+@@ -11,6 +11,8 @@
+ kind = "handheld"
+ # where the radio appears in the site's lists (the lowest: the home page's radio)
+ order = 6
++# the sixth character of the APRS tocall, APRDFU (docs/spec/aprs.md 4.2): one per radio, never reused
++aprs_tocall = "U"
+ 
+ [docs]
+ hardware = "docs/spec/hardware-mduv380.md"
+@@ -188,3 +190,4 @@
+ [[looks]]
+ id = "rt3s"
+ name = "Retevis RT3S"
++
+--- a/tools/boards.py
++++ b/tools/boards.py
+@@ -153,6 +153,7 @@
+     "also": _req(STR_LIST),
+     "kind": _req(KINDS),
+     "order": _req(int),		# where the radio appears in the site's lists; the lowest is the home page's radio
++    "aprs_tocall": _req(str),	# the APRS tocall's sixth character, APRDF? (docs/spec/aprs.md 4.2): 1-9, A-Z, unique
+     "part_of": _opt(str),
+     # other bodies the same board ships in that look too different to share its picture: each is its own card on the
+     # site, drawn in site/static/img/radios/src/<id>-<look id>.svg (the site build refuses a missing one), and links to
+@@ -1146,7 +1147,7 @@
+     except RegistryError as e:
+         return [str(e)]
+     hw = hardware_switches(root)
+-    stub_ids, orders = {}, {}
++    stub_ids, orders, tocalls = {}, {}, {}
+     classes = gallery_classes(root)
+     geoms = gallery_geoms(root) or {}
+     for bid, b in boards.items():
+@@ -1203,6 +1204,13 @@
+         if d["order"] in orders:
+             bad("order %d is also the %s's" % (d["order"], orders[d["order"]]))
+         orders.setdefault(d["order"], bid)
++        # "0" is the host tests' (no radio); the registry lists each character with its radio, so one never moves
++        if not re.fullmatch(r"[1-9A-Z]", d["aprs_tocall"]):
++            bad("aprs_tocall %r: one character, 1-9 or A-Z" % d["aprs_tocall"])
++        elif d["aprs_tocall"] in tocalls:
++            bad("aprs_tocall %r is also the %s's" % (d["aprs_tocall"], tocalls[d["aprs_tocall"]]))
++        else:
++            tocalls[d["aprs_tocall"]] = bid
+         fm = b.flash_map
+         if b.codeplug() is None:
+             bad("no hal_flash_map_t with openfw_eeprom and openfw_end in boards/%s/*.c" % bid)
+@@ -2038,6 +2046,10 @@
+         two = board_dirs(tmp)[1]
+         other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["order"]
+         broken(re.sub(r"(?m)^order = .*$", "order = %d" % other, good), "an order another board has", "also the")
++        other = _tomllib().load(open(os.path.join(tmp, "boards", two, "board.toml"), "rb"))["aprs_tocall"]
++        broken(re.sub(r"(?m)^aprs_tocall = .*$", 'aprs_tocall = "%s"' % other, good), "an APRS tocall another board has",
++               "also the")
++        broken(re.sub(r"(?m)^aprs_tocall = .*$", 'aprs_tocall = "0"', good), "the host tests' APRS tocall", "1-9 or A-Z")
+         fm_c = [os.path.join(tmp, "boards", one, f) for f, text in _c_sources(os.path.join(tmp, "boards", one))
+                 if "hal_flash_map_t" in text]
+         fm_good = open(fm_c[0], encoding="utf-8").read()
+--- a/tests/host/aprsTest.c
++++ b/tests/host/aprsTest.c
+@@ -90,7 +90,7 @@
+ 	      "decode");
+ 
+ 	// TNC2 round trip with a used digipeater
+-	const char *line = "Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test";
++	const char *line = "Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test";
+ 	n = make_frame(line, buf, sizeof(buf));
+ 	CHECK(ax25_decode(buf, n, &f), "decode digi");
+ 	CHECK(f.ndigi == 2 && f.digi[0].h && !f.digi[1].h, "h bits");
+@@ -199,6 +199,7 @@
+ {
+ 	static uint8_t frame[AX25_FRAME_MAX], tones[1024];
+ 	static int16_t pcm[400000];
++	// The noise limits below were set with this frame's bits: change a byte and the counts move by a frame or two
+ 	size_t n = make_frame("Q1ABC-9>APZRDF,WIDE1-1,WIDE2-1:=4903.50N/07201.75W>RadioFoundry APRS test 0123456789",
+ 			      frame, sizeof(frame));
+ 	hdlc_enc_t e;
+@@ -1153,18 +1154,18 @@
+ 	memset(&d, 0, sizeof(d));
+ 	ax25_addr_t me = addr("Q0TEST-10");
+ 	char out[AX25_TNC2_MAX + 20];
+-	ax25_frame_t f = parse_line("Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test\r");
++	ax25_frame_t f = parse_line("Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-Test\r");
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 1000, out, sizeof(out)) == APRS_GATE_OK, "gate");
+-	CHECK(strcmp(out, "Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1,qAR,Q0TEST-10:!4903.50N/07201.75W-Test") == 0, "line %s", out);
++	CHECK(strcmp(out, "Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1,qAR,Q0TEST-10:!4903.50N/07201.75W-Test") == 0, "line %s", out);
+ 	// the same packet over another digipeater within 30 s: once only; after 30 s again
+-	f = parse_line("Q1ABC-9>APZRDF,Q1ZZZ*,WIDE2*:!4903.50N/07201.75W-Test");
++	f = parse_line("Q1ABC-9>APZTST,Q1ZZZ*,WIDE2*:!4903.50N/07201.75W-Test");
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 5000, out, sizeof(out)) == APRS_GATE_DUP, "dup");
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 32000, out, sizeof(out)) == APRS_GATE_OK, "after 30 s");
+-	f = parse_line("Q1ABC-9>APZRDF,RFONLY:>local");
++	f = parse_line("Q1ABC-9>APZTST,RFONLY:>local");
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_NO_PATH, "rfonly");
+-	f = parse_line("Q1ABC-9>APZRDF,NOGATE:>local");
++	f = parse_line("Q1ABC-9>APZTST,NOGATE:>local");
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_NO_PATH, "nogate");
+-	f = parse_line("Q1ABC-9>APZRDF:?APRS?");
++	f = parse_line("Q1ABC-9>APZTST:?APRS?");
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_QUERY, "query");
+ 	// third party: from the Internet (TCPIP inside) stays; from RF elsewhere is gated as the inner packet
+ 	f = parse_line("Q1GATE>APRS,WIDE1-1:}Q9XYZ>APRS,TCPIP,Q1GATE*::Q1ABC-9  :hi{1");
+@@ -1173,9 +1174,9 @@
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 40000, out, sizeof(out)) == APRS_GATE_OK &&
+ 	      strcmp(out, "Q9XYZ>APRS,Q9DIGI*,qAR,Q0TEST-10:>far away") == 0, "third party inner %s", out);
+ 	// the information field ends at a CR in the middle
+-	f = parse_line("Q1ABC-9>APZRDF:>one\rtwo");
++	f = parse_line("Q1ABC-9>APZTST:>one\rtwo");
+ 	CHECK(aprs_igate_rf_to_is(&d, &f, &me, 41000, out, sizeof(out)) == APRS_GATE_OK &&
+-	      strcmp(out, "Q1ABC-9>APZRDF,qAR,Q0TEST-10:>one") == 0, "cr %s", out);
++	      strcmp(out, "Q1ABC-9>APZTST,qAR,Q0TEST-10:>one") == 0, "cr %s", out);
+ 
+ 	// IS -> RF
+ 	aprs_igate_env_t env = { fake_direct, fake_rf, NULL };
+@@ -1202,27 +1203,27 @@
+ 	ax25_addr_t me = addr("Q0TEST-10");
+ 	ax25_frame_t in, out;
+ 	char s[AX25_TNC2_MAX];
+-	in = parse_line("Q1ABC-9>APZRDF,WIDE1-1,WIDE2-1:>hi");
++	in = parse_line("Q1ABC-9>APZTST,WIDE1-1,WIDE2-1:>hi");
+ 	CHECK(aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 1000), "fill-in");
+ 	ax25_to_tnc2(&out, s, sizeof(s));
+-	CHECK(strcmp(s, "Q1ABC-9>APZRDF,Q0TEST-10,WIDE1*,WIDE2-1:>hi") == 0, "fill-in path %s", s);
++	CHECK(strcmp(s, "Q1ABC-9>APZTST,Q0TEST-10,WIDE1*,WIDE2-1:>hi") == 0, "fill-in path %s", s);
+ 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 2000), "dup");
+ 	// WIDE2-2 after a first hop: only in WIDE mode
+-	in = parse_line("Q1ABC-9>APZRDF,Q1XYZ*,WIDE2-2:>two");
++	in = parse_line("Q1ABC-9>APZTST,Q1XYZ*,WIDE2-2:>two");
+ 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 3000), "fill-in leaves WIDE2");
+ 	memset(&d, 0, sizeof(d));
+ 	CHECK(aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 3000), "wide");
+ 	ax25_to_tnc2(&out, s, sizeof(s));
+-	CHECK(strcmp(s, "Q1ABC-9>APZRDF,Q1XYZ,Q0TEST-10*,WIDE2-1:>two") == 0, "wide path %s", s);
++	CHECK(strcmp(s, "Q1ABC-9>APZTST,Q1XYZ,Q0TEST-10*,WIDE2-1:>two") == 0, "wide path %s", s);
+ 	// directed at us
+-	in = parse_line("Q1ABC-9>APZRDF,Q0TEST-10:>direct");
++	in = parse_line("Q1ABC-9>APZTST,Q0TEST-10:>direct");
+ 	CHECK(aprs_digi(&d, &in, &out, &me, APRS_DIGI_FILL_IN, 4000) && out.digi[0].h, "direct");
+ 	// used up, our own, WIDE3-3
+-	in = parse_line("Q1ABC-9>APZRDF,WIDE1*,WIDE2*:>done");
++	in = parse_line("Q1ABC-9>APZTST,WIDE1*,WIDE2*:>done");
+ 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 5000), "used up");
+-	in = parse_line("Q0TEST-10>APZRDF,WIDE1-1:>mine");
++	in = parse_line("Q0TEST-10>APZTST,WIDE1-1:>mine");
+ 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 5000), "own");
+-	in = parse_line("Q1ABC-9>APZRDF,WIDE3-3:>far");
++	in = parse_line("Q1ABC-9>APZTST,WIDE3-3:>far");
+ 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_WIDE, 5000), "WIDE3-3");
+ 	CHECK(!aprs_digi(&d, &in, &out, &me, APRS_DIGI_OFF, 5000), "off");
+ }
+@@ -1235,9 +1236,9 @@
+ static int write_wav(const char *dir)
+ {
+ 	static const char *const lines[] = {
+-		"Q0TST-7>APZRDF,WIDE1-1,WIDE2-1:=4903.50N/07201.75W-RadioFoundry test 1",
+-		"Q0TST-7>APZRDF,WIDE1-1:=/5L!!<*e7>7PCRadioFoundry test 2",
+-		"Q0TST-7>APZRDF::Q1ABC-9  :Hello from the host test{42",
++		"Q0TST-7>APZTST,WIDE1-1,WIDE2-1:=4903.50N/07201.75W-RadioFoundry test 1",
++		"Q0TST-7>APZTST,WIDE1-1:=/5L!!<*e7>7PCRadioFoundry test 2",
++		"Q0TST-7>APZTST::Q1ABC-9  :Hello from the host test{42",
+ 	};
+ 	static int16_t pcm[100000];
+ 	static uint8_t frame[AX25_FRAME_MAX], tones[1024];
+@@ -1397,7 +1398,7 @@
+ static void test_parse_fuzz(void)
+ {
+ 	static const char *const lines[] = {
+-		"Q1ABC-9>APZRDF,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-088/036/A=003281Test",
++		"Q1ABC-9>APZTST,Q1XYZ-1*,WIDE2-1:!4903.50N/07201.75W-088/036/A=003281Test",
+ 		"Q0TEST>APRS:=/5L!!<*e7>7P[compressed",
+ 		"Q0TEST>SSRUVT,WIDE1-1:`(_fn\"Oj/`\"4T}mic-e",
+ 		"Q0TEST>APRS::Q0TEST-7 :hello{12}AB",
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -515,7 +515,7 @@
+ 	CHECK(sm.view.state == RS_TX);
+ 	CHECK(sm.view.tx_auto && !radio_view_wakes(&sm.view));	// a timed beacon leaves the screen as it is
+ 	CHECK(nframes == 1);
+-	CHECK(strcmp(frames[0], "Q1TST-7>APZRDF,WIDE1-1,WIDE2-1:!4903.50N/07201.75W[RadioFoundry test") == 0);
++	CHECK(strcmp(frames[0], "Q1TST-7>" APRS_TOCALL ",WIDE1-1,WIDE2-1:!4903.50N/07201.75W[RadioFoundry test") == 0);
+ 	if (nframes > 0) {
+ 		printf("# on air: %s\n", frames[0]);
+ 	}
+@@ -554,7 +554,7 @@
+ 	CHECK(aprs_send_now());
+ 	CHECK(wait_start(1, 5000));
+ 	CHECK(nframes == 1);
+-	const char *prefix = "Q1TST-7>APZRDF,WIDE1-1,WIDE2-1:=h";
++	const char *prefix = "Q1TST-7>" APRS_TOCALL ",WIDE1-1,WIDE2-1:=h";
+ 	CHECK(strncmp(frames[0], prefix, strlen(prefix)) == 0);
+ 	ax25_frame_t f;
+ 	aprs_parsed_t p;
+@@ -977,7 +977,7 @@
+ 	host_out_has("");
+ 	CHECK(aprs_send_now());
+ 	run(1000);
+-	CHECK(host_out_has("GQ1TST-7>APZRDF,TCPIP*:!/"));	// compressed, no messaging (no receive path)
++	CHECK(host_out_has("GQ1TST-7>" APRS_TOCALL ",TCPIP*:!/"));	// compressed, no messaging (no receive path)
+ }
+ 
+ // The last try's ack wait ends while the frequency is blocked: the message is over, not pending forever
+@@ -1098,7 +1098,7 @@
+ 	rx_line("Q1GTE>APDW17,WIDE2*:}Q1ABC-9>APQRX,TCPIP,Q1GTE*::Q1XYZ    :Not ours{78");
+ 	rx_line("Q1GTE>APDW17,WIDE2*:}garbage");
+ 	rx_line("Q1GTE>APDW17,WIDE2*:}Q1ABC>:");
+-	rx_line("Q1GTE>APDW17,WIDE2*:}Q1TST-7>APZRDF,TCPIP,Q1GTE*::Q1TST-7  :Echo{79");
++	rx_line("Q1GTE>APDW17,WIDE2*:}Q1TST-7>" APRS_TOCALL ",TCPIP,Q1GTE*::Q1TST-7  :Echo{79");
+ 	rx_line("Q1GTE>APDW17,WIDE2*:}Q1GTF>APDW17,TCPIP,Q1GTE*:}Q1ABC-9>APQRX,TCPIP,Q1GTF*::Q1TST-7  :Nested{80");
+ 	run(10u * 1000u);
+ 	CHECK(aprs_msg_count() == 1 && nframes == 2 && hw.starts == 2);
+@@ -1211,7 +1211,7 @@
+ 	c.igate_tx = true;
+ 	aprs_set_cfg(&c, now);
+ 	host_out_has("");
+-	rx_line("Q1ABC-9>APZRDF,WIDE1-1,WIDE2-1:=4903.50N/07201.75W>Mobile");
++	rx_line("Q1ABC-9>APZTST,WIDE1-1,WIDE2-1:=4903.50N/07201.75W>Mobile");
+ 	size_t last_n = aprs_last_frame(last, sizeof last);
+ 	ax25_frame_t decoded;
+ 	CHECK(last_n && ax25_decode(last, last_n, &decoded));
+@@ -1220,18 +1220,18 @@
+ 	aprs_station_t s;
+ 	CHECK(aprs_station(0, &s) && strcmp(s.call, "Q1ABC-9") == 0 && s.has_pos && s.direct && s.sym_code == '>');
+ 	// gated to APRS-IS with our q construct; the raw frame to the KISS host too
+-	CHECK(host_out_has("GQ1ABC-9>APZRDF,WIDE1-1,WIDE2-1,qAR,Q1TST-7:=4903.50N/07201.75W>Mobile"));
++	CHECK(host_out_has("GQ1ABC-9>APZTST,WIDE1-1,WIDE2-1,qAR,Q1TST-7:=4903.50N/07201.75W>Mobile"));
+ 	// digipeated (fill-in): our call in the path, used (TNC2 stars the last used entry)
+ 	CHECK(wait_start(1, 5000));
+ 	wait_idle();
+-	CHECK(nframes == 1 && strcmp(frames[0], "Q1ABC-9>APZRDF,Q1TST-7,WIDE1*,WIDE2-1:=4903.50N/07201.75W>Mobile") == 0);
++	CHECK(nframes == 1 && strcmp(frames[0], "Q1ABC-9>APZTST,Q1TST-7,WIDE1*,WIDE2-1:=4903.50N/07201.75W>Mobile") == 0);
+ 	// a message from APRS-IS for the station we just heard: to RF as a third-party packet
+ 	nframes = 0;
+ 	const char *is = "Q9WXY>APRS,TCPIP*,qAC,TIER2::Q1ABC-9  :From the net{7";
+ 	aprs_host_is_line(is, strlen(is), now);
+ 	CHECK(wait_start(2, 5000));
+ 	wait_idle();
+-	CHECK(nframes == 1 && strcmp(frames[0], "Q1TST-7>APZRDF:}Q9WXY>APRS,TCPIP,Q1TST-7*::Q1ABC-9  :From the net{7") == 0);
++	CHECK(nframes == 1 && strcmp(frames[0], "Q1TST-7>" APRS_TOCALL ":}Q9WXY>APRS,TCPIP,Q1TST-7*::Q1ABC-9  :From the net{7") == 0);
+ 	// RFONLY stays local
+ 	rx_line("Q2DEF>APRS,RFONLY:>local only");
+ 	CHECK(!host_out_has("Q2DEF"));
+@@ -1295,16 +1295,16 @@
+ 
+ 	reset();
+ 	aprs_set_test_call("Q1TST");
+-	rx_line("Q1ABC-9>APZRDF:=4913.50N/07201.75W>North");	// 10' north of the fixed position
+-	rx_line("Q1ABC-8>APZRDF:=4903.50N/07201.75W>Here");	// on it
+-	rx_line("Q1ABC-7>APZRDF:>Status only");
++	rx_line("Q1ABC-9>APZTST:=4913.50N/07201.75W>North");	// 10' north of the fixed position
++	rx_line("Q1ABC-8>APZTST:=4903.50N/07201.75W>Here");	// on it
++	rx_line("Q1ABC-7>APZTST:>Status only");
+ 	CHECK(aprs_station_count() == 3);
+ 	CHECK(ui_svc_aprs_station_find("Q1ABC-9", &far) && far.has_pos);
+-	rx_line("Q1ABC-8>APZRDF:>New packet");
++	rx_line("Q1ABC-8>APZTST:>New packet");
+ 	CHECK(aprs_station(0, &here) && strcmp(here.call, "Q1ABC-8") == 0);
+ 	CHECK(ui_svc_aprs_station_find("Q1ABC-9", &far) && strcmp(far.call, "Q1ABC-9") == 0);
+ 	CHECK(!ui_svc_aprs_station_find("Q1NONE", &nopos));
+-	rx_line("Q1ABC-7>APZRDF:>Status only");
++	rx_line("Q1ABC-7>APZTST:>Status only");
+ 	CHECK(aprs_station(2, &far) && far.has_pos && aprs_station(1, &here) && here.has_pos);
+ 	CHECK(aprs_station(0, &nopos) && !nopos.has_pos);
+ 	// our position: none
+@@ -1325,12 +1325,12 @@
+ 	reset();
+ 	aprs_set_test_call("Q1TST");
+ 	configure(0, false);
+-	rx_line("Q1ABC-9>APZRDF:=4913.50N/07201.75W>North");
+-	rx_line("Q1ABC-9>APZRDF:;LEADER   *092345z4803.50N/07001.75W>Object far away");
+-	rx_line("Q1ABC-9>APZRDF:)AID#2!4703.50N/07101.75W>Item far away");
+-	rx_line("Q1ABC-9>APZRDF:;LEADER   _092345z4803.50N/07001.75W>Object deleted");
+-	rx_line("Q1OBJ>APZRDF:;MARKER   *092345z4803.50N/07001.75W>Object only");
+-	rx_line("Q1OBJ>APZRDF:)AID#3!4703.50N/07101.75W>Item only");
++	rx_line("Q1ABC-9>APZTST:=4913.50N/07201.75W>North");
++	rx_line("Q1ABC-9>APZTST:;LEADER   *092345z4803.50N/07001.75W>Object far away");
++	rx_line("Q1ABC-9>APZTST:)AID#2!4703.50N/07101.75W>Item far away");
++	rx_line("Q1ABC-9>APZTST:;LEADER   _092345z4803.50N/07001.75W>Object deleted");
++	rx_line("Q1OBJ>APZTST:;MARKER   *092345z4803.50N/07001.75W>Object only");
++	rx_line("Q1OBJ>APZTST:)AID#3!4703.50N/07101.75W>Item only");
+ 	CHECK(aprs_station_count() == 2 && aprs_station(1, &far) && strcmp(far.call, "Q1ABC-9") == 0);
+ 	CHECK(far.count == 4 && far.has_pos && far.lat == 492250000);
+ 	CHECK(ui_svc_aprs_range(&far, &m, &deg) && m > 18450 && m < 18600 && deg == 0);
+@@ -1339,10 +1339,10 @@
+ 	// The position's time: packets without one later move heard_ms on, not pos_ms (the row shows pos_ms's age)
+ 	uint32_t t0 = now;
+ 	now += 600000;
+-	rx_line("Q1ABC-9>APZRDF:>Status, no position");
++	rx_line("Q1ABC-9>APZTST:>Status, no position");
+ 	CHECK(aprs_station(0, &far) && strcmp(far.call, "Q1ABC-9") == 0 && far.heard_ms == now && far.pos_ms == t0);
+ 	CHECK(far.has_pos && ui_svc_aprs_range(&far, &m, &deg) && m > 18450 && m < 18600);
+-	rx_line("Q1ABC-9>APZRDF:=4923.50N/07201.75W>Further north");
++	rx_line("Q1ABC-9>APZTST:=4923.50N/07201.75W>Further north");
+ 	CHECK(aprs_station(0, &far) && far.pos_ms == now && ui_svc_aprs_range(&far, &m, &deg) && m > 37000 && m < 37200);
+ 
+ 	// BVA on the position's age (STATION_POS_MS, 24 h): packets without a position keep the entry fresh, the
+@@ -1353,11 +1353,11 @@
+ 		aprs_set_test_call("Q1TST");
+ 		configure(0, false);
+ 		now = starts[k];
+-		rx_line("Q1ABC-9>APZRDF:=4913.50N/07201.75W>North");
++		rx_line("Q1ABC-9>APZTST:=4913.50N/07201.75W>North");
+ 		t0 = now;
+ 		for (int h = 1; h < 24; h++) {	// a status every hour
+ 			now = t0 + (uint32_t)h * 3600000u;
+-			rx_line("Q1ABC-9>APZRDF:>Status");
++			rx_line("Q1ABC-9>APZTST:>Status");
+ 			run(RADIO_POLL_MS);
+ 		}
+ 		now = t0 + 24u * 3600000u - RADIO_POLL_MS - 1u;	// 1 ms inside the day after this poll
+@@ -1366,10 +1366,10 @@
+ 		run(RADIO_POLL_MS);				// a day old: gone
+ 		CHECK(aprs_station(0, &far) && !far.has_pos && !ui_svc_aprs_range(&far, &m, &deg));
+ 		now = t0 + 0x80000000u;				// still sending, the old position doesn't come back
+-		rx_line("Q1ABC-9>APZRDF:>Status");
++		rx_line("Q1ABC-9>APZTST:>Status");
+ 		run(RADIO_POLL_MS);
+ 		CHECK(aprs_station_count() == 1 && aprs_station(0, &far) && !far.has_pos && far.heard_ms == now - RADIO_POLL_MS);
+-		rx_line("Q1ABC-9>APZRDF:=4913.50N/07201.75W>North");	// a new one counts again
++		rx_line("Q1ABC-9>APZTST:=4913.50N/07201.75W>North");	// a new one counts again
+ 		CHECK(aprs_station(0, &far) && far.has_pos && far.pos_ms == now);
+ 	}
+ }
+--- a/tests/host/netSvcCases.c
++++ b/tests/host/netSvcCases.c
+@@ -547,14 +547,15 @@
+ 
+ 	// The engine's lines for APRS-IS go to the server; other frames don't
+ 	peer_clear(&srv);
+-	static const uint8_t g[] = { 0xC0, 0x06, 'G', 'Q', '0', 'T', 'E', 'S', 'T', '-', '7', '>', 'A', 'P', 'Z', 'R', 'D',
+-				     'F', ',', 'T', 'C', 'P', 'I', 'P', '*', ':', '>', 'h', 'i', 0xC0 };
++	static const uint8_t g[] = { 0xC0, 0x06, 'G', 'Q', '0', 'T', 'E', 'S', 'T', '-', '7', '>', 'A', 'P', 'Z', 'T', 'S', 'T', ',', 'T', 'C', 'P', 'I', 'P', '*', ':', '>', 'h', 'i', 0xC0 };
+ 	static const uint8_t data[] = { 0xC0, 0x00, 'x', 0xC0 };
+ 	ring_put(data, sizeof(data));
+ 	ring_put(g, sizeof(g));
+ 	pump();
+ 	srv.rx[srv.rxn] = 0;
+-	CHECK(ring_n == 0 && strcmp((char *)srv.rx, "Q0TEST-7>APZRDF,TCPIP*:>hi\r\n") == 0);
++	fprintf(stderr, "DBG arrive: ring_n=%zu rx=[%s] want=[Q0TEST-7>" APRS_TOCALL ",TCPIP*:>hi]\n",
++	       (size_t)ring_n, (char *)srv.rx);
++	CHECK(ring_n == 0 && strcmp((char *)srv.rx, "Q0TEST-7>APZTST,TCPIP*:>hi\r\n") == 0);
+ 
+ 	// The server's lines go to the engine (its iGate rules decide); comments don't
+ 	is_lines = 0;
+--- a/tests/host/aprs_wav_check.sh
++++ b/tests/host/aprs_wav_check.sh
+@@ -17,9 +17,9 @@
+ "$here/aprsTest" --wav "$out" >/dev/null
+ log="$out/atest.log"
+ atest -B 1200 "$out/aprs_test_44k1.wav" >"$log" 2>&1 || true
+-n=$(grep -c "APZRDF" "$log" || true)
++n=$(grep -c "APRDF" "$log" || true)
+ echo "aprs_wav_check: atest decoded $n of 3 frames"
+-grep "APZRDF" "$log" || true
++grep "APRDF" "$log" || true
+ if [ "$n" -lt 3 ]; then
+ 	echo "aprs_wav_check: FAILED (log in $log)"
+ 	exit 1
+--- a/tools/aprs_afsk_check.py
++++ b/tools/aprs_afsk_check.py
+@@ -500,9 +500,9 @@
+         if not cond:
+             fails.append(what)
+ 
+-    lines = [("Q0TST-15", "APZRDF", [], "!/5L!!<*e7>7P[RadioFoundry self test"),
+-             ("Q0TST-15", "APZRDF", ["WIDE1-1"], ">status text"),
+-             ("Q0TST-15", "APZRDF", [], ":Q2BBB-9  :hello{42")]
++    lines = [("Q0TST-15", "APZTST", [], "!/5L!!<*e7>7P[RadioFoundry self test"),
++             ("Q0TST-15", "APZTST", ["WIDE1-1"], ">status text"),
++             ("Q0TST-15", "APZTST", [], ":Q2BBB-9  :hello{42")]
+     frames = [ax25_frame(*ln) for ln in lines]
+     want = [f"{s}>{d}{''.join(',' + x for x in dg)}:{i}" for s, d, dg, i in lines]
+     for f, ln in zip(frames, lines):
+@@ -553,7 +553,7 @@
+         # the firmware's modulator (aprsTest --wav): as audio, and FM modulated into I/Q
+         r = analyze_audio(wav)
+         got = [f["tnc2"] for f in r["frames"]]
+-        check(len(got) == 3 and all(g.startswith("Q0TST-7>APZRDF") for g in got), f"firmware WAV: {got}")
++        check(len(got) == 3 and all(g.startswith("Q0TST-7>APZTST") for g in got), f"firmware WAV: {got}")
+         x, fs = read_wav(wav)
+         path = os.path.join(tmp, "fw.cs8")
+         synth_iq(path, x / np.max(np.abs(x)) * 3000.0, fs, offset)
+--- a/tests/hil/test_aprs.py
++++ b/tests/hil/test_aprs.py
+@@ -23,7 +23,7 @@
+   settings' default power (1 W on the DM-1701) whatever the radio was set to.
+   A fixed APRS power level (`set.aprs_power` not 0) is set to follow the channel for the run and put back after.
+ - Callsign: --callsign as the RAM-only test call (never saved) with SSID --aprs-ssid (default 15). Destination
+-  APZRDF.
++  APRDF plus the radio's own sixth character (view key aprs.tocall, aprs_set section).
+ - Every APRS setting a test changes (transmit, region, custom frequency, SSID, path, send via, position source, fixed
+   position, digital destination, UDT) is put back afterwards, after the queued frames and message retries are on
+   air (still on the test frequency). If they don't drain, the region stays on the test frequency and the test fails
+@@ -48,7 +48,7 @@
+ the test reassembles and decodes them here.
+ 
+ Pass criteria:
+-- test_aprs_on_air_position: one frame with a valid FCS from <call>-<ssid> to APZRDF, no digipeaters, control 0x03,
++- test_aprs_on_air_position: one frame with a valid FCS from <call>-<ssid> to APRDF?, no digipeaters, control 0x03,
+   PID 0xF0, a position within 1e-4 degree of 33.7490, -84.3880; aprs.rf_sent +1; afterwards aprs.rf_active=0, the
+   radio idle on its channel (ch.rx_hz, rx_hz, mode unchanged). Deviation peak (99.9th percentile of the
+   demodulated audio over the transmission) 2.0-4.5 kHz; |twist| (mark / space tone amplitudes) under 6 dB. Printed,
+@@ -60,7 +60,7 @@
+   LRRP: DPF 2 (unconfirmed) carrying IPv4 / UDP to port 4001 with a triggered location report (document 0x0D);
+   UDT: DPF 0, format 5 (NMEA location), appended block CRC ok; the position within 2e-5 degree.
+ - test_aprs_rx_on_air: aprs.rx_frames +1 with aprs.rx_bad unchanged, and aprs.stations at least 1.
+-- test_aprs_igate_on_air: aprs.igated +1, and the line "<src>>APZRDF,qAR,<radio's call>:<info>" arrives once:
++- test_aprs_igate_on_air: aprs.igated +1, and the line "<src>>APZTST,qAR,<radio's call>:<info>" arrives once:
+   [aprsis] at the server, after a login as the radio's call with its passcode; [kiss_tcp] on KISS TCP.
+ """
+ import contextlib
+@@ -381,7 +381,9 @@
+     assert len(ours) == 1, f"expected one frame from {s.call}-{s.ssid} with a valid FCS, got {res['frames']} " \
+                            f"(segments {res.get('segments')})"
+     f = ours[0]
+-    assert f["fcs_ok"] and f["dst"] == "APZRDF" and f["digis"] == [], f
++    tocall = v0.get("aprs.tocall")     # aprs_set, read before keying
++    assert tocall and re.fullmatch(r"APRDF[0-9A-Z]", tocall), f"aprs.tocall {tocall!r}: firmware too old?"
++    assert f["fcs_ok"] and f["dst"] == tocall and f["digis"] == [], f
+     assert f["control"] == 0x03 and f["pid"] == 0xF0, f
+     return f
+ 
+@@ -594,7 +596,7 @@
+     radio's own call (the radio skips its own packets)"""
+     import aprs_afsk_check as afsk
+     src = next(c for c in (f"{call.upper()}-{n}" for n in BENCH_RX_SSIDS) if c != own)
+-    bits = afsk.hdlc_bits([afsk.ax25_frame(src, "APZRDF", [], info)], 40)     # 40 flags: 267 ms TX delay
++    bits = afsk.hdlc_bits([afsk.ax25_frame(src, "APZTST", [], info)], 40)     # 40 flags: 267 ms TX delay
+     packed = bits + "0" * (-len(bits) % 8)
+     hexs = "".join(f"{int(packed[i:i + 8], 2):02x}" for i in range(0, len(packed), 8))   # MSB first, as sent
+     return src, [{"kind": "fsk", "hex": hexs, "bits": len(bits), "nrzi": True, "level": 1.0}]
+@@ -672,7 +674,7 @@
+         skip("state", f"the radio's own call is {own}, the test's inner sender")
+     gate = next(c for c in (f"{call.upper()}-{n}" for n in BENCH_RX_SSIDS) if c != own)
+     text = f"RadioFoundry HIL third party {int(time.time()) % 100000}"     # new each run: not the inbox's last one
+-    info = f"}}{inner}>APZRDF,TCPIP,{gate}*::{own:<9}:{text}"
++    info = f"}}{inner}>APZTST,TCPIP,{gate}*::{own:<9}:{text}"
+     src, program = bench_frame(call, own, info)
+     L = radio.link
+     with radio.vfo_session(), aprs_session(radio) as s:
+@@ -775,7 +777,7 @@
+ @pytest.mark.parametrize("to", ["aprsis", "kiss_tcp"])
+ def test_aprs_igate_on_air(radio, sdr_bench, pytestconfig, to):
+     """RF to APRS-IS (aprs.md 9.1): the bench's frame, as in test_aprs_rx_on_air, heard by the radio in the USB network
+-    personality with the iGate on and the test callsign; the line "<src>>APZRDF,qAR,<radio's call>:<info>" goes out
++    personality with the iGate on and the test callsign; the line "<src>>APZTST,qAR,<radio's call>:<info>" goes out
+     once, and aprs.igated counts it.
+     aprsis: through the radio's own APRS-IS client (CONFIG_NET_APRSIS) to a server the test runs on the host: the
+     client logs in as the radio's call with its passcode, and the line arrives at the server.
+@@ -861,7 +863,7 @@
+             raise AssertionError("not gated: " + " ".join(
+                 f"{key}={_n(v0, key)}->{_n(v, key)}" for key in ("aprs.rx_frames", "aprs.rx_fcs_errors", "aprs.rx_bad",
+                                                                  "aprs.igated", "aprs.host_out", "aprs.rx_peak")))
+-        want = f"{src}>APZRDF,qAR,{own}:{info}"
++        want = f"{src}>APZTST,qAR,{own}:{info}"
+         end = time.monotonic() + 3
+         if to == "aprsis":
+             while time.monotonic() < end and want not in srv.lines[n0:]:
+--- a/tests/hil/test_aprs_board.py
++++ b/tests/hil/test_aprs_board.py
+@@ -5,7 +5,7 @@
+ them."""
+ from rfoundry_hil import SdrBench
+ 
+-FRAME = {"tnc2": "N0CALL-15>APZRDF:>status", "src": "N0CALL-15", "dst": "APZRDF", "digis": [], "control": 3,
++FRAME = {"tnc2": "N0CALL-15>APZTST:>status", "src": "N0CALL-15", "dst": "APZTST", "digis": [], "control": 3,
+          "pid": 240, "info": ">status", "fcs_ok": True, "t0": 1.234, "t1": 1.534, "txdelay_flags": 22,
+          "txdelay_ms": 146.7, "decision_gain": 1.0, "peak_dev_hz": 3100.0, "max_dev_hz": 3400.0,
+          "rms_dev_hz": 2100.0, "mark_dev_hz": 2900.0, "space_dev_hz": 2700.0, "twist_db": 0.6, "mark_hz": 1200.4,
+@@ -27,7 +27,7 @@
+     res = SdrBench.aprs_from_records(_blocks((10, 17)) + [{"aprs": FRAME}], _done())
+     assert res["source"] == "board" and res["fcs_bad"] == 0 and res["decoded"] == 1
+     (f,) = res["frames"]
+-    assert f["src"] == "N0CALL-15" and f["dst"] == "APZRDF" and f["digis"] == [] and f["fcs_ok"]
++    assert f["src"] == "N0CALL-15" and f["dst"] == "APZTST" and f["digis"] == [] and f["fcs_ok"]
+     assert f["control"] == 0x03 and f["pid"] == 0xF0
+     assert f["t_start_s"] == 1.234 and f["t_end_s"] == 1.534 and "t0" not in f
+     for k in ("peak_dev_hz", "max_dev_hz", "mark_dev_hz", "space_dev_hz", "twist_db", "mark_hz", "space_hz",
+--- a/tests/hil/test_tcp_services.py
++++ b/tests/hil/test_tcp_services.py
+@@ -134,7 +134,7 @@
+ 
+ 
+ def _ui_frame(src, ssid, info):
+-    return _ax25_addr("APZRDF", 0, False) + _ax25_addr(src, ssid, True) + b"\x03\xf0" + info
++    return _ax25_addr("APZTST", 0, False) + _ax25_addr(src, ssid, True) + b"\x03\xf0" + info
+ 
+ 
+ @pytest.mark.feature("net_kiss")
+--- a/core/debuglink/debuglink_aprs.c
++++ b/core/debuglink/debuglink_aprs.c
+@@ -69,8 +69,8 @@
+ 	aprs_get_view(&v);
+ 	dl_text(t, "aprs.built=1\naprs.afsk_built=%u\naprs.dmr_built=%u\naprs.rx_built=%u\naprs.igate_built=%u\n",
+ 		CONFIG_APRS_AFSK, CONFIG_APRS_DMR, CONFIG_APRS_RX, CONFIG_APRS_IGATE);
+-	dl_text(t, "aprs.call=%s\naprs.block=%s\naprs.freq_hz=%u\n", v.call, word(v.block, blocks, 7),
+-		(unsigned)v.freq_hz);
++	dl_text(t, "aprs.call=%s\naprs.tocall=%s\naprs.block=%s\naprs.freq_hz=%u\n", v.call, APRS_TOCALL,
++		word(v.block, blocks, 7), (unsigned)v.freq_hz);
+ 	dl_text(t, "aprs.pos_src=%s\naprs.pos_valid=%u\n", word(v.pos_src, srcs, 4), v.pos_valid);
+ 	if (v.pos_valid) {
+ 		deg(t, "aprs.lat", v.lat);

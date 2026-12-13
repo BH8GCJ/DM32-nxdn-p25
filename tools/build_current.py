@@ -627,6 +627,10 @@ def prepare(tree, dstar=False):
 	# engine has never heard) with the message tone, # opens the reply or the heard list (ui_app.c's poll reads
 	# the engine's station and unread counts; the sim stands in with "aprs:newstation" and a one-shot pulse).
 	gnu_patch(tree, 'aprs-banner.patch')
+	# The APRS tocall moves from the experimental APZRDF to the registered APRDF? block, one character per
+	# radio (docs/spec/aprs.md 4.2): board.toml carries it, the Makefile passes it to C and refuses a build
+	# without a valid one, the bench talks APZTST, and the debug link answers aprs.tocall (HIL test_aprs.py).
+	gnu_patch(tree, 'aprs-tocall.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
