@@ -1,0 +1,256 @@
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -580,6 +580,7 @@
+ 	UI_EV_ZONE_IMPORTED,	// the import ended: ok with name (the zone here), index (channels), id 1 for an update, ms
+ 				// the channels of a kind that can't be used (their system isn't set up here); else why
+ 				// says why
++	UI_EV_APRS_STATION,	// a station APRS has never heard is now heard (id: unused, name: its callsign)
+ 	UI_EV_APPLY_THEME,
+ 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
+ } ui_event_kind_t;
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -41,6 +41,7 @@
+ 	UI_BANNER_RESULT,	// result of something we sent (radio check answered, message delivered, ...)
+ 	UI_BANNER_INFO,		// anything else ("Hotspot started by host. Back to stop.")
+ 	UI_BANNER_ZONE_OFFER,	// another radio offers a zone or channel: CONTEXT opens the offer
++	UI_BANNER_APRS_STATION,	// a station never heard before: CONTEXT opens the heard list
+ } ui_banner_kind_t;
+ 
+ typedef struct {
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -72,6 +72,10 @@
+ 	SCR_SIGNAL_TOOLS,
+ #endif
+ 	SCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE,
++
++// The message screen's arg flags (ui_menus.c owns the rows): an APRS message opens its reply over APRS, and a
++// banner that carries one must push the same kind of screen
++#define MSG_APRS_ARG	0x8000u
+ #if CONFIG_YSF
+ 	SCR_YSF_WX,
+ #endif
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -858,9 +858,8 @@
+ 
+ // ======================= Messages =======================
+ 
+-#define MSG_APRS_ARG	0x8000u
+ #define MSG_LONG_ARG	0x4000u	// the message screen shortens the text: Full message is the first row (set on entry)
+-#define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))
++#define MSG_INDEX(arg)	((uint16_t)((arg) & ~(MSG_APRS_ARG | MSG_LONG_ARG)))	// MSG_APRS_ARG: ui_nav.h
+ _Static_assert(DMR_DATA_INBOX_SIZE <= MSG_LONG_ARG && APRS_MESSAGES <= MSG_LONG_ARG,
+ 	       "an inbox index must stay under the arg's flag bits");
+ 
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -643,6 +643,51 @@
+ 	return ok;
+ }
+ 
++#if CONFIG_APRS_RX
++// APRS news a pass may carry (ui_svc_aprs.c polls the engine every UI pass): a station never heard before, or a
++// message waiting, announces itself like a DMR message does - a banner with the same tone, # opens it
++static void aprs_banner_tick(void)
++{
++	aprs_view_t v;
++	if (!ui_svc_aprs_view(&v))
++		return;
++	static uint8_t seen_stations, seen_unread;
++	static bool have_seen;
++	if (!have_seen) {	// at start-up the lists are the state, not news
++		seen_stations = v.stations;
++		seen_unread = v.unread;
++		have_seen = true;
++		return;
++	}
++	if (v.unread != seen_unread && v.unread > seen_unread) {
++		seen_unread = v.unread;
++		aprs_msg_t m;
++		bool got = ui_svc_aprs_msg(0, &m, false);
++		ui_event_t ev;
++		memset(&ev, 0, sizeof ev);
++		ev.kind = UI_EV_MESSAGE;
++		ev.index = (uint16_t)(MSG_APRS_ARG | 0u);	// 0 = the newest (the banner's # opens it read)
++		strncpy(ev.name, got ? m.from : "", sizeof ev.name - 1);
++		strncpy(ev.text, got ? m.text : "", sizeof ev.text - 1);
++		ui_notify(&ev);
++	} else if (v.unread < seen_unread) {	// read or deleted elsewhere: follow, no banner
++		seen_unread = v.unread;
++	}
++	if (v.stations != seen_stations && v.stations > seen_stations) {
++		seen_stations = v.stations;
++		aprs_station_t s;
++		ui_event_t ev;
++		memset(&ev, 0, sizeof ev);
++		ev.kind = UI_EV_APRS_STATION;
++		if (ui_svc_aprs_station(0, &s))
++			strncpy(ev.name, s.call, sizeof ev.name - 1);
++		ui_notify(&ev);
++	} else if (v.stations < seen_stations) {
++		seen_stations = v.stations;
++	}
++}
++#endif
++
+ // Where station() last put a name: the banner's title breaks there, not at a word that a name or a translation may
+ // also hold (" de " in Spanish)
+ static const char *name_mark;
+@@ -702,9 +747,20 @@
+ 		sb_str(&b, TR(MSG_BANNER_FROM, "Message from "));
+ 		station(&b, ev);
+ 		{
+-			// The banner shows two lines of the message: more than the event carries, from the inbox
++			// The banner shows two lines of the message: more than the event carries, from the inbox.
++			// An APRS message's index carries MSG_APRS_ARG and reads out of the APRS inbox instead
+ 			ui_msg_t m;
+-			bool got = ui_svc_msg_get(ev->index, &m);
++			bool got;
++			if ((ev->index & MSG_APRS_ARG) != 0) {
++				aprs_msg_t a;
++				got = ui_svc_aprs_msg((uint8_t)(ev->index & ~MSG_APRS_ARG), &a, false);
++				if (got) {
++					strncpy(m.text, a.text, sizeof m.text - 1);
++					m.text[sizeof m.text - 1] = 0;
++				}
++			} else {
++				got = ui_svc_msg_get(ev->index, &m);
++			}
+ 			banner(UI_BANNER_MESSAGE, false, ev->id, title, got ? m.text : ev->text);
+ 		}
+ 		ui_st.banner.msg = ev->index;
+@@ -764,6 +820,13 @@
+ 		banner(UI_BANNER_RESULT, !ev->ok, ev->id, title, ev->ok ? ev->text : ev->index == 1 ?
+ 			TR(POS_QUERY_NO_FIX, "No usable fix") : TR(POS_QUERY_NO_REPORT, "No position received"));
+ 		break;
++	case UI_EV_APRS_STATION:
++		sb_str(&b, TR(APRS_BANNER_NEW_STATION, "New station "));
++		sb_str(&b, ev->name);
++		banner(UI_BANNER_APRS_STATION, false, 0, title, NULL);
++		if (ui_st.message_tone)
++			ui_svc_beep(UI_BEEP_MESSAGE);
++		break;
+ 	case UI_EV_EMERGENCY:
+ 		emerg_id = ev->id;
+ 		strcpy(emerg_name, ev->name);
+@@ -866,7 +929,9 @@
+ 	uint16_t msg = b->msg;
+ 	b->kind = UI_BANNER_NONE;
+ 	if (kind == UI_BANNER_MESSAGE)
+-		ui_push(SCR_MESSAGE, msg);
++		ui_push(SCR_MESSAGE, msg);	// an APRS message's index carries MSG_APRS_ARG (set with the banner)
++	else if (kind == UI_BANNER_APRS_STATION)
++		ui_push(SCR_APRS_HEARD, 0);	// the newest station is the list's first row
+ #if CONFIG_ZONE_SHARE
+ 	else if (kind == UI_BANNER_ZONE_OFFER)
+ 		ui_push(SCR_OFFER, 0);
+@@ -3291,6 +3356,9 @@
+ #endif
+ 	ui_svc_poll();
+ 	ui_svc_keys_poll();
++#if CONFIG_APRS_RX
++	aprs_banner_tick();
++#endif
+ #if CONFIG_RTC
+ 	// GPS time (CONFIG_GPS): the chip keeps its time on a coin cell the board may not have, so a fresh fix sets it,
+ 	// once a minute, when the chip holds nothing or has drifted by a minute. The zone is the owner's, not the
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -570,6 +570,8 @@
+ 	bool evicted;
+ 	bool no_speed, no_course, zero_motion, no_station_pos, same_age, empty_text, long_text;
+ 	bool reordered;		// a packet moves the second station to the front
++	bool new_station;	// "aprs:newstation": heard
++	uint32_t new_station_ms;	// when the third station appeared (0 = not yet)
+ 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
+ 	aprs_cfg_t cfg;
+ 	uint32_t sent;
+@@ -599,7 +601,7 @@
+ 	v->lon = -841000000;
+ 	v->next_s = aprs_sim.cfg.tx_on ? 245 : 0xFFFFu;
+ 	v->rf_sent = aprs_sim.sent;
+-	v->stations = 2;
++	v->stations = 2u + (aprs_sim.new_station_ms != 0u && now_ms >= aprs_sim.new_station_ms ? 1u : 0u);
+ 	v->messages = aprs_sim.message ? 1 : 0;
+ 	v->unread = aprs_sim.message && !aprs_sim.message_read ? 1 : 0;
+ 	return true;
+@@ -613,11 +615,13 @@
+ 	aprs_sim.sent++;
+ 	return true;
+ }
+-uint8_t ui_svc_aprs_station_count(void) { return aprs_sim.off || aprs_sim.evicted ? 0 : 2; }
++uint8_t ui_svc_aprs_station_count(void) { return aprs_sim.off || aprs_sim.evicted ? 0 : 2u + (aprs_sim.new_station_ms != 0u && now_ms >= aprs_sim.new_station_ms ? 1u : 0u); }
+ bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out)
+ {
+-	static const char *const calls[] = { "Q4WABC-15", "QJ4XYZ" };	// the longest call there is, and one without a position
+-	if (aprs_sim.off || aprs_sim.evicted || i >= 2)
++	static const char *const calls[] = { "Q4WABC-15", "QJ4XYZ", "Q0NEW-1" };
++	if (aprs_sim.new_station_ms != 0u && now_ms >= aprs_sim.new_station_ms)
++		i = i == 0 ? 2 : i - 1;	// the new one sorts to the front (station_touch)	// the longest call there is, and one without a position
++	if (aprs_sim.off || aprs_sim.evicted || i >= 2u + (aprs_sim.new_station_ms != 0u && now_ms >= aprs_sim.new_station_ms ? 1u : 0u))
+ 		return false;
+ 	memset(out, 0, sizeof *out);
+ 	i ^= aprs_sim.reordered ? 1u : 0u;
+@@ -4321,6 +4325,8 @@
+ 		aprs_sim.no_pos = strcmp(arg, "nopos") == 0;
+ 		aprs_sim.reordered = strcmp(arg, "reorder") == 0;
+ 		aprs_sim.evicted = strcmp(arg, "evict") == 0;
++		if (strcmp(arg, "newstation") == 0)
++			aprs_sim.new_station_ms = now_ms + 500u;	// the tick sees it half a second later
+ 		aprs_sim.no_speed = strcmp(arg, "nospeed") == 0 || strcmp(arg, "speedunknown") == 0;
+ 		aprs_sim.no_course = strcmp(arg, "nospeed") == 0 || strcmp(arg, "courseunknown") == 0;
+ 		aprs_sim.zero_motion = strcmp(arg, "zero") == 0;
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1354,17 +1354,22 @@
+ 	{ "A typed DMR ID can be a talkgroup", "ok 2",
+ 	  "ok ok 2 3 4 5 6 7 8 ok down down down down down down ok up up up up up ok",
+ 	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
+-	{ "A received APRS message opens in Messages", "aprs:message ok 2", "ok", "screen=message shows=Hello_APRS", 1, false },
+-	{ "A received APRS message replies over APRS", "aprs:message ok 2 ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+-	{ "A received APRS message opens a typed reply", "aprs:message ok 2 ok", "ctx",
+-	  "screen=compose shows=Q4WAB-9", 1, false },
++	{ "A new APRS station announces itself", "wait:600 aprs:newstation wait:600", "",
++	  "banner=New_station_Q0NEW-1", 0, false },
++	{ "A new APRS station opens the heard list", "wait:600 aprs:newstation wait:600 ctx", "",
++	  "screen=aprs-heard", 0, false },
++	{ "A received APRS message announces itself", "aprs:message wait:600", "", "banner=Message_from_Q4WAB-9", 0, false },
++	{ "A received APRS message opens in Messages", "aprs:message wait:600 ctx", "", "screen=message shows=Hello_APRS", 0, false },
++	{ "A received APRS message replies over APRS", "aprs:message wait:600 ctx ok ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 2, false },
++	{ "A received APRS message opens a typed reply", "aprs:message wait:600 ctx ctx", "",
++	  "screen=compose shows=Q4WAB-9", 0, false },
+ 	{ "A DMR message context uses its sender", "msg:9991234,Hi wait:9000 ok 2 ok", "ctx 3 ok",
+ 	  "sent=1 txid=9991234 text=OK", 3, false },
+-	{ "A newer APRS message sorts before DMR", "msg:9991234,Older wait:9000 aprs:message ok 2", "ok",
+-	  "screen=message shows=Hello_APRS", 1, false },
+-	{ "A newer DMR message sorts before APRS", "aprs:message wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
++	{ "A newer APRS message sorts before DMR", "msg:9991234,Older wait:9000 aprs:message wait:600 ctx", "",
++	  "screen=message shows=Hello_APRS", 0, false },
++	{ "A newer DMR message sorts before APRS", "aprs:message wait:600 wait:1100 msg:9991234,Newer wait:9000 ok 2", "ok",
+ 	  "screen=message shows=Newer", 1, false },
+-	{ "A new DMR message does not change an open APRS reply", "aprs:message ok 2 ok msg:9991234,Newer wait:9000", "ok",
++	{ "A new DMR message does not change an open APRS reply", "aprs:message wait:600 ctx ok msg:9991234,Newer wait:9000", "ok",
+ 	  "sent=1 aprs_to=Q4WAB-9 text=OK", 1, false },
+ 	{ "A not in this build", "aprs:off", "ok 6 " SIM_TOOLS_APRS " 2", "toast=APRS:_not aprs_auto=0", 4, false },
+ 	// The crash log and its report (docs/spec/crash-log.md): Settings > Advanced > Crash log, after the restart
+@@ -3276,7 +3281,7 @@
+ 
+ int main(int argc, char **argv)
+ {
+-    (void)argc; (void)argv;
++    const char *only = argc > 1 && argv[1][0] != '-' ? argv[1] : NULL; (void)argc;
+ #if CONFIG_UI_COLOR
+     if (argc > 1 && !strcmp(argv[1], "--black-orange")) { black_orange_checks(); return fails != 0; }
+ #endif
+@@ -3345,7 +3350,8 @@
+ 	for (size_t r = 0; r < sizeof runs / sizeof runs[0]; r++) {
+ 		const sim_geom_t *g = sim_geom_find(runs[r].geom);
+ 		for (size_t i = 0; i < sizeof flows / sizeof flows[0]; i++)
+-			run_flow(&flows[i], g, runs[r].map, runs[r].name);
++			if (only == NULL || strstr(flows[i].name, only) != NULL)
++				run_flow(&flows[i], g, runs[r].map, runs[r].name);
+ 	}
+ #if CONFIG_HOTSPOT_M17
+ 	{

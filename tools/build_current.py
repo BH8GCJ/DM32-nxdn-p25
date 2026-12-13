@@ -623,6 +623,10 @@ def prepare(tree, dstar=False):
 	# Tests name what the board does, not the board: check_generic.py (AGENTS.md rule 4) reads these files too.
 	gnu_patch(tree, 'test-names.patch')
 	gnu_patch(tree, 'p1-theme.patch')
+	# APRS news reaches the owner the way a DMR message does: a banner (message with its text, a station the
+	# engine has never heard) with the message tone, # opens the reply or the heard list (ui_app.c's poll reads
+	# the engine's station and unread counts; the sim stands in with "aprs:newstation" and a one-shot pulse).
+	gnu_patch(tree, 'aprs-banner.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
