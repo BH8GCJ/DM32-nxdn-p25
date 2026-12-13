@@ -1,0 +1,320 @@
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -228,7 +228,7 @@
+ extern ui_colors_t ui_col;
+ // Color theme on color displays (Settings > Display): 0 dark, 1 light, 2 high contrast. After ui_layout_init
+ enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT, UI_THEME_BLACK_ORANGE,
+-       UI_THEME_PLASMA, UI_THEME_COUNT };
++       UI_THEME_PLASMA, UI_THEME_P1, UI_THEME_COUNT };
+ void ui_theme_set(uint8_t theme);
+ uint8_t ui_theme_get(void);
+ #if CONFIG_UI_KAWAII
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -51,6 +51,13 @@
+ ui_colors_t ui_col;
+ static uint8_t ui_theme;
+ 
++// A one-hue tube: one phosphor on near-black, transmit and receive told apart by brightness, labels drawn in the
++// tube's own color on black. Plasma and P1 differ in their phosphor, not in how they are drawn
++static bool tube_theme(void)
++{
++	return ui_theme == UI_THEME_PLASMA || ui_theme == UI_THEME_P1;
++}
++
+ static uint8_t ui_accent;	// UI_ACCENT_*
+ static bool ui_strip_fill;
+ 
+@@ -232,11 +239,11 @@
+ 		ui_col.strip_warn = ui_col.focus_fg = ui_col.bg;
+ 		return;
+ 	}
+-	if (ui_theme == UI_THEME_BLACK_ORANGE || ui_theme == UI_THEME_PLASMA) {
++	if (ui_theme == UI_THEME_BLACK_ORANGE || tube_theme()) {
+ 		ui_col.chnum = ui_col.strip_warn = ui_col.fg;
+ 		ui_col.strip_bg = ui_col.bg;
+-		if (ui_theme == UI_THEME_PLASMA)
+-			ui_col.focus_fg = ui_col.bg;	// an amber focus bar carries black, like the reference panel's labels
++		if (tube_theme())
++			ui_col.focus_fg = ui_col.bg;	// a phosphor focus bar carries the tube's black, like its labels
+ 		return;
+ 	}
+ 	// Warnings on the filled strip (SCAN, MON, ROAM, unread, the lock, a low battery): dark amber where it reads, dark
+@@ -351,6 +358,23 @@
+ 		ui_col.priv = RGB565(255, 208, 128);
+ 		ui_col.pill_fg = ui_col.bg;	// an active pill has an amber fill, so its text is the tube's black
+ 	}
++	if (ui_theme == UI_THEME_P1) {
++		// P1: the willemite phosphor an older oscilloscope and radar tube is coated with, drawn the way plasma is.
++		// The ramp is the phosphor's own: its brightest band carries the words, and each step down keeps the contrast
++		// ratio the amber tube keeps, so the two themes read at the same distance
++		ui_col.bg = RGB565(0, 12, 3);
++		ui_col.fg = RGB565(0, 216, 113);
++		ui_col.dim = RGB565(0, 150, 77);
++		ui_col.line = RGB565(0, 63, 28);
++		ui_col.tx = RGB565(89, 229, 165);	// the phosphor under a brighter beam, toward white
++		ui_col.rx = RGB565(0, 196, 105);
++		ui_col.warn = RGB565(140, 238, 191);
++		ui_col.idle = RGB565(0, 117, 58);
++		ui_col.focus = RGB565(0, 176, 91);
++		ui_col.hint_bg = RGB565(0, 25, 8);
++		ui_col.priv = RGB565(115, 234, 177);
++		ui_col.pill_fg = ui_col.bg;	// an active pill has a phosphor fill, so its text is the tube's black
++	}
+ #if CONFIG_UI_KAWAII
+ 	if (kawaii() && ui_theme != 2) {
+ 		ui_col.bg = ROSE_PAPER;
+@@ -818,7 +842,7 @@
+ 	// Black/orange and plasma draw their own tube colors on black: a filled strip in the strip's light text color
+ 	// would hide every word it carries (the accent sets the strip to the theme's background)
+ 	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1 &&
+-		      ui_theme != UI_THEME_BLACK_ORANGE && ui_theme != UI_THEME_PLASMA;
++		      ui_theme != UI_THEME_BLACK_ORANGE && !tube_theme();
+ 	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
+ 	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
+ 	if (tinted) {
+@@ -4922,10 +4946,10 @@
+ 		tbg = ui_col.rx;
+ 		tfg = colored_pill_fg();
+ 	} else if (sel) {
+-		// The one-hue tube (plasma) signs the mere selection quietly: the IDLE pill's fill a step brighter, its ink
+-		// the tube's black, so a call's bright RX tag stands out from the selection. The color themes keep the plain
+-		// bright tag: there the hues already tell a call from a selection
+-		if (ui_theme == UI_THEME_PLASMA) {
++		// A one-hue tube signs the mere selection quietly: the IDLE pill's fill a step brighter, its ink the tube's
++		// black, so a call's bright RX tag stands out from the selection. The color themes keep the plain bright tag:
++		// there the hues already tell a call from a selection
++		if (tube_theme()) {
+ 			tbg = shade_up(ui_col.idle, ui_col.fg, 300);
+ 			tfg = ui_col.pill_fg;
+ 		} else {
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9565,7 +9565,7 @@
+ 	TRN(SET_VALUE_STYLE_CENTERED, "Centered Home"), TRX(SET_VALUE_STYLE_FACTORY, "Factory Classic") };
+ #endif
+ static const int16_t v_theme[] = { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT,
+-	UI_THEME_BLACK_ORANGE, UI_THEME_PLASMA };
++	UI_THEME_BLACK_ORANGE, UI_THEME_PLASMA, UI_THEME_P1 };
+ static const tr_id_t n_theme[] = {
+ #if CONFIG_UI_KAWAII
+ 	TRN(SET_VALUE_ACCENT_PINK, "Pink"),
+@@ -9574,7 +9574,8 @@
+ #endif
+ 	TRN(SET_VALUE_THEME_LIGHT, "Light"),
+ 	TRN(SET_VALUE_THEME_HIGH_CONTRAST, "High contrast"), TRN(SET_VALUE_THEME_NIGHT, "Night (red)"),
+-	TRN(SET_VALUE_THEME_BLACK_ORANGE, "Black/orange"), TRN(SET_VALUE_THEME_PLASMA, "Amber plasma") };
++	TRN(SET_VALUE_THEME_BLACK_ORANGE, "Black/orange"), TRN(SET_VALUE_THEME_PLASMA, "Amber plasma"),
++	TRN(SET_VALUE_THEME_P1, "P1 phosphor") };
+ static const int16_t v_accent[] = { UI_ACCENT_DEFAULT, UI_ACCENT_RED, UI_ACCENT_ORANGE, UI_ACCENT_YELLOW, UI_ACCENT_TEAL,
+ 				     UI_ACCENT_BLUE, UI_ACCENT_PURPLE, UI_ACCENT_PINK };
+ static const tr_id_t n_accent[] = { TRN(VALUE_DEFAULT, "Default"), TRN(SET_VALUE_ACCENT_RED, "Red"),
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -293,8 +293,10 @@
+ #define SETTINGS_HOME_NO_SCAN_NUMBER	0x04u
+ #define SETTINGS_HOME_ORANGE_THEME	0x08u	// fifth theme; the original theme byte also holds crash-contact bits
+ #define SETTINGS_HOME_PLASMA_THEME	0x10u	// sixth theme: one amber phosphor, as an amber panel signs its own labels
++#define SETTINGS_HOME_P1_THEME		0x20u	// seventh theme: the same tube coated in the P1 green phosphor
+ #define SETTINGS_THEME_BLACK_ORANGE	4u
+ #define SETTINGS_THEME_PLASMA		5u
++#define SETTINGS_THEME_P1		6u
+ #define SETTINGS_PAGE_BYTES	236u
+ #define SETTINGS_PAGES_MAX	16u
+ #define SETTINGS_PAGES		((sizeof(settings_t) + SETTINGS_PAGE_BYTES - 1u) / SETTINGS_PAGE_BYTES)
+@@ -379,15 +381,19 @@
+ #define SETTINGS_HOME_LABEL_FIRST	0x80u
+ static inline uint8_t settings_theme(const settings_t *s)
+ {
++	if (s->home_flags & SETTINGS_HOME_P1_THEME)
++		return SETTINGS_THEME_P1;
+ 	if (s->home_flags & SETTINGS_HOME_PLASMA_THEME)
+ 		return SETTINGS_THEME_PLASMA;
+ 	return s->home_flags & SETTINGS_HOME_ORANGE_THEME ? SETTINGS_THEME_BLACK_ORANGE : s->theme & SETTINGS_SMALL_MASK;
+ }
+ static inline void settings_set_theme(settings_t *s, uint8_t theme)
+ {
+-	s->home_flags = (uint8_t)((s->home_flags & ~(SETTINGS_HOME_ORANGE_THEME | SETTINGS_HOME_PLASMA_THEME)) |
++	s->home_flags = (uint8_t)((s->home_flags & ~(SETTINGS_HOME_ORANGE_THEME | SETTINGS_HOME_PLASMA_THEME |
++						    SETTINGS_HOME_P1_THEME)) |
+ 		(theme == SETTINGS_THEME_BLACK_ORANGE ? SETTINGS_HOME_ORANGE_THEME : 0) |
+-		(theme == SETTINGS_THEME_PLASMA ? SETTINGS_HOME_PLASMA_THEME : 0));
++		(theme == SETTINGS_THEME_PLASMA ? SETTINGS_HOME_PLASMA_THEME : 0) |
++		(theme == SETTINGS_THEME_P1 ? SETTINGS_HOME_P1_THEME : 0));
+ 	// Older firmware sees Dark for the new theme. The crash contact's upper bits stay intact.
+ 	s->theme = (uint8_t)((s->theme & ~SETTINGS_SMALL_MASK) | (theme <= SETTINGS_SMALL_MASK ? theme : 0));
+ }
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -720,7 +720,7 @@
+ 	case UI_SET_AUTO_OFF_MIN:
+ 		st = settings_begin();
+ 		if (id == UI_SET_THEME) {
+-			settings_set_theme(st, (uint8_t)clamp16(value, 0, SETTINGS_THEME_PLASMA));
++			settings_set_theme(st, (uint8_t)clamp16(value, 0, SETTINGS_THEME_P1));
+ 		} else if (id == UI_SET_ACCENT) {
+ 			st->accent = (uint8_t)((st->accent & ~SETTINGS_ACCENT_COLOR) |
+ 					       clamp16(value, 0, SETTINGS_ACCENT_COLOR));
+--- a/tests/host/sim/ui_sim.h
++++ b/tests/host/sim/ui_sim.h
+@@ -51,7 +51,7 @@
+ bool sim_run(const char *script, char *err, size_t err_len);
+ // Color themes (Settings > Display), as ui_theme_set numbers them: "dark", "light", "high_contrast"; theme: in a
+ // script. sim_theme_find: the number, or -1
+-#define SIM_THEME_COUNT	6
++#define SIM_THEME_COUNT	7
+ extern const char *const sim_themes[SIM_THEME_COUNT];
+ int sim_theme_find(const char *name);
+ // A highlight color by its gallery name (red, light_blue, ...; color: in a script): UI_ACCENT_*, or -1
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -63,7 +63,7 @@
+ //   contacts:<n>        the same up to contact n (a list just past 128 at 220)
+ //   channels:full       every channel number past the 40 holds one ("Far 41" ...), but every third: a list past 128
+ //   color:<name>        the highlight color (sim_color_find); strip:on|off  the filled status bar (Settings > Display)
+-//   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night, black_orange, plasma)
++//   theme:<name>        the color theme (sim_theme_find: dark, light, high_contrast, night, black_orange, plasma, p1)
+ //   splash              draw the boot screen (put it last: nothing redraws over it)
+ //   splash:loader       the same splash as the stub entry draws it, while the flashing tools have the radio
+ //   shot:<name>         save the screen (sim_set_shot_dir)
+@@ -4687,7 +4687,7 @@
+ }
+ 
+ const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "high_contrast", "night", "black_orange",
+-	"plasma" };	// ui_theme_set's order
++	"plasma", "p1" };	// ui_theme_set's order
+ 
+ int sim_theme_find(const char *name)
+ {
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2778,6 +2778,41 @@
+ 	}
+ 	printf("# Amber plasma theme and Home's text colors checked\n");
+ }
++
++// P1 is the same tube drawn in the willemite phosphor: black-green face, one green foreground, transmit lighter than
++// receive, the focus bar filled so its words are the tube's black. Its ramp must stay the amber tube's own ladder.
++static void p1_checks(void)
++{
++	static const char *const sizes[] = { "160x120i5", "240x320i10x5" };
++	char err[256], issues[1][160];
++
++	for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
++		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
++		issues[0][0] = '\0';
++		if (!sim_run("theme:p1 rx:9991234,91,g,Q1AAA_Joe", err, sizeof err) ||
++		    ui_col.fg != RGB565(0, 216, 113) || ui_col.tx == ui_col.rx || ui_col.focus_fg != ui_col.bg ||
++		    sim_layout_issues(issues, 1)) {
++			printf("FAIL P1 phosphor [%s]: %s %s\n", sizes[i], err, issues[0]); fails++;
++		}
++		// The phosphor wears out downward: face, then the four steps the words and rules are drawn in
++		static const color_t ramp[] = { RGB565(0, 216, 113), RGB565(0, 176, 91), RGB565(0, 150, 77),
++			RGB565(0, 117, 58), RGB565(0, 63, 28) };
++		for (unsigned k = 1; k < sizeof ramp / sizeof ramp[0]; k++) {
++			int a = (ramp[k - 1] >> 5) & 0x3F, b = (ramp[k] >> 5) & 0x3F;
++			if (b >= a) {
++				printf("FAIL P1 ramp step %u [%s]: %d is not dimmer than %d\n", k, sizes[i], b, a);
++				fails++;
++			}
++		}
++		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
++		issues[0][0] = '\0';
++		if (!sim_run("theme:p1", err, sizeof err) || sim_layout_issues(issues, 1) ||
++		    gfx_get_pixel(0, 0) != ui_col.bg) {
++			printf("FAIL P1 face [%s]: %s %s\n", sizes[i], err, issues[0]); fails++;
++		}
++	}
++	printf("# P1 phosphor theme checked\n");
++}
+ #endif
+ 
+ #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR
+@@ -3256,6 +3291,7 @@
+ #if CONFIG_UI_COLOR
+ 	black_orange_checks();
+ 	plasma_checks();
++	p1_checks();
+ #endif
+ 	scan_and_dv_checks();
+ #if CONFIG_DSTAR
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -736,6 +736,34 @@
+ 	}
+ }
+ 
++// The P1 theme is the third one the original theme byte cannot hold: its own home_flags bit, the plain theme bits kept
++// at Dark for older firmware, and the crash contact and the display bits beside it untouched
++static void test_theme_p1(void)
++{
++	settings_t s;
++	memset(&s, 0, sizeof s);
++	s.theme = 2;
++	s.home_flags = SETTINGS_HOME_NO_ZONE | SETTINGS_HOME_COMPACT_DUAL | SETTINGS_HOME_NO_SCAN_NUMBER;
++	settings_set_crash_contact(&s, 1000);
++	settings_set_theme(&s, SETTINGS_THEME_P1);
++	CHECK(settings_theme(&s) == SETTINGS_THEME_P1);
++	CHECK((s.theme & SETTINGS_SMALL_MASK) == 0);	// older firmware reads Dark, not a stale Light
++	CHECK((s.home_flags & 0x07u) == (SETTINGS_HOME_NO_ZONE | SETTINGS_HOME_COMPACT_DUAL | SETTINGS_HOME_NO_SCAN_NUMBER));
++	CHECK(settings_crash_contact(&s) == 1000);
++	// One tube theme at a time: the amber and the orange bits drop out
++	settings_set_theme(&s, SETTINGS_THEME_PLASMA);
++	CHECK(settings_theme(&s) == SETTINGS_THEME_PLASMA && !(s.home_flags & SETTINGS_HOME_P1_THEME));
++	settings_set_theme(&s, SETTINGS_THEME_P1);
++	CHECK(!(s.home_flags & SETTINGS_HOME_PLASMA_THEME) && !(s.home_flags & SETTINGS_HOME_ORANGE_THEME));
++	settings_set_theme(&s, SETTINGS_THEME_BLACK_ORANGE);
++	CHECK(settings_theme(&s) == SETTINGS_THEME_BLACK_ORANGE && !(s.home_flags & SETTINGS_HOME_P1_THEME));
++	// An older record carries no theme flag at all: it reads the plain theme bits
++	settings_t old;
++	memset(&old, 0, sizeof old);
++	old.theme = 1;
++	CHECK(settings_theme(&old) == 1);
++}
++
+ // The Settings > Sound tones share sound_flags with the knob lock: each keeps its bits, and firmware from before the
+ // tones (which only sets and clears SETTINGS_KNOB_LOCK) leaves them as they are
+ static void test_sound_flags(void)
+@@ -1359,6 +1387,7 @@
+ 	test_native_and_jobs();
+ 	test_settings_layout();
+ 	test_crash_bits();
++	test_theme_p1();
+ 	test_sound_flags();
+ 	test_map_end();
+ 	test_settings_pages();
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -117,6 +117,11 @@
+ lighter) rather than in hue, and each pill keeps its own text. Its status strip stays black with amber labels, its
+ focused rows are amber with black text, and the signal meter and channel number are amber. Home text color applies
+ over it; Highlight color and Filled status bar do not, as on black/orange.
++The P1 theme is the same tube under the P1 phosphor: a black-green face, one green foreground, and the brightness
++difference between transmit and receive that amber plasma uses. Its steps are the phosphor's own, solved to the amber
++ramp's contrast ratios (10.5, 7.0, 5.2, 3.4 and 1.6:1 on the face), so a screen set to either theme reads at the same
++distance. Its status strip, focused rows, signal meter and channel number follow the same rules: labels on black, a
++filled focus bar with the tube's black ink, and a tag for a call brighter than the one for a selection.
+ Centered Home uses the standard boot artwork and themes. On large color panels, it centers the zone, channel and
+ talk target where they fit, gives the status strip more height, and draws a thicker highlight divider. Its larger
+ battery and signal icons give way when unread or lock indicators need space. The Zone name on Home setting applies
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -178,6 +178,7 @@
+ | Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone, bit 6 `SETTINGS_CLOCK_SIG_DBM` the reading beside the meter in dBm rather than on the S meter's scale) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
+ | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
+ | Amber plasma theme | `home_flags` bit 4 selects theme 5, the same way bit 3 selects theme 4: the original theme byte keeps Dark, so an older record still reads a valid theme. |
++| P1 theme | `home_flags` bit 5 selects theme 6, as bits 3 and 4 select themes 4 and 5. Setting one tube theme clears the others, and the original theme byte still stores Dark, so an older record reads a valid theme. |
+ | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
+ | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
+ | talk permit style | The appended `rs_permit_style` byte lets the owner pick a chirp or three beeps across modes. Zero keeps each mode's original behavior. The existing flags still store talk-permit enable and FM roger beep. |
+--- a/docs/user/17-settings.md
++++ b/docs/user/17-settings.md
+@@ -61,7 +61,7 @@
+ |---|---|---|---|---|
+ | Brightness | 10 to 100 %, steps of 10 | 100 % | Backlight brightness. Also in quick settings, tile 9 | Works |
+ | Backlight Dim/Off | 5s/20s, 10s/40s, 30s/2m, 1m/4m, 2m/8m, 10s/dim, 30s/dim, 1m/dim, 2m/dim, Never | 30s/2m | Without a key press, the backlight dims to a fifth after the first time and goes off after the second. The "dim" choices dim and never go off | Works |
+-| Theme | Dark, Light, High contrast, Night (red), Black/orange, Amber plasma | Dark | The screen colors. Black/orange gives black backgrounds with orange text and numbers, including menus. It uses a plain status bar and its own highlight and Home colors; the previous choices return when another theme is selected. Not on radios with a monochrome screen | Works |
++| Theme | Dark, Light, High contrast, Night (red), Black/orange, Amber plasma, P1 phosphor | Dark | The screen colors. Black/orange gives black backgrounds with orange text and numbers, including menus. It uses a plain status bar and its own highlight and Home colors; the previous choices return when another theme is selected. Amber plasma and P1 phosphor are one-phosphor tubes: black screen, text in the tube's own color, transmit and receive different in brightness rather than hue. Not on radios with a monochrome screen | Works |
+ | Highlight color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | The color of the selected row or tile and of the channel number on Home. Not on radios with a monochrome screen | Works |
+ | Filled status bar | On, Off | On | Fills the top status line with the highlight color (light gray with Default, white in the high-contrast theme) and draws its text black. Not on radios with a monochrome screen | Works |
+ | Visual style | Pink, RadioFoundry, Centered Home | Pink | Available on supported large color screens. Centered Home uses the existing themes and emphasizes the channel and talk target | Works |

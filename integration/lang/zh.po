@@ -4534,6 +4534,10 @@ msgctxt "SET_VALUE_THEME_PLASMA"
 msgid "Amber plasma"
 msgstr "琥珀橙"
 
+msgctxt "SET_VALUE_THEME_P1"
+msgid "P1 phosphor"
+msgstr "P1 绿色"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_DEFAULT"
 msgid "Default"

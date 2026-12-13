@@ -617,6 +617,10 @@ def prepare(tree, dstar=False):
 	# Status bar: the GPS satellite, 11 columns by 13 rows. The fork draws its own instead of upstream's dish, and a
 	# satellite drawn as outlines merges into a block at this height, so the shape is three bars joined by single dots.
 	gnu_patch(tree, 'gps-status-icon.patch')
+	# Settings > Display: a seventh theme, P1, the amber tube's drawing under the green phosphor an older scope tube
+	# wears (10.5 / 7.0 / 5.2 / 3.4 / 1.6 : 1 on its face, the same ladder). Its own home_flags bit keeps the original
+	# theme byte at Dark for older firmware, the way themes 4 and 5 do.
+	gnu_patch(tree, 'p1-theme.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
