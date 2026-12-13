@@ -19,3 +19,6 @@ dist-satellite/
 dist-sat-exp/
 font-editor.py
 font-editor.sh
+
+# Agent scratch space: backups, one-off scripts, exported upstream diffs
+.scratch/

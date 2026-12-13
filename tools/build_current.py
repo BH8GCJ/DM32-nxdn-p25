@@ -608,6 +608,15 @@ def prepare(tree, dstar=False):
 	# Dual watch: the arrows stay the zone keys where the board has an A/B key (upstream c39cf39f8, #1526); the
 	# A/B test is the ui_svc_ab_key() hook dw3-fixes.patch declares.
 	gnu_patch(tree, 'dw-zone-keys.patch')
+	# The 13 Dec upstream batch, one patch because the pieces share files and review: #1442 (DMR-glue poll read),
+	# #1761 (no beep fault without a modem), #1790 (the CPS open firmware request's header count), #1609 (leaving a
+	# scan stop ends its DMR reply window), #1432 (battery saver keeps an RX tone's channel open), #891 (P25 voice
+	# sends its speaker route on start), #703 (USRP stays off), #1452 (the lowest power level follows the radio's own
+	# calibrated rows), plus the HIL and spec text they brought.
+	gnu_patch(tree, 'upstream-batch.patch')
+	# Status bar: the GPS satellite, 11 columns by 13 rows. The fork draws its own instead of upstream's dish, and a
+	# satellite drawn as outlines merges into a block at this height, so the shape is three bars joined by single dots.
+	gnu_patch(tree, 'gps-status-icon.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

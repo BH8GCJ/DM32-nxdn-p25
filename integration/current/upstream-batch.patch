@@ -1,0 +1,1558 @@
+--- a/boards/dm1801pro/config.mk
++++ b/boards/dm1801pro/config.mk
+@@ -19,11 +19,15 @@
+ BOARD_UNSUPPORTED += UI_COLOR	# the 128x64 panel is monochrome: no colors to set
+ BOARD_UNSUPPORTED += NAND_STORAGE	# the data flash is SPI NOR: 4 KB erase (docs/spec/hardware-dm1801pro.md 6.1)
+ CONFIG_GPS ?= n
++# USRP voice over UDP: received audio alone is 352 B every 20 ms (about 17.6 KB/s before PPP, IP and UDP headers),
++# more than the programming cable's 115200 baud PPP link carries (about 11.5 KB/s each way)
++CONFIG_NET_USRP ?= n
+ BOARD_UNSUPPORTED += GPS	# no GPS receiver, and no room inside for one (owner, 2026-10-22)
+ BOARD_UNSUPPORTED += GPS_SKY	# needs the GPS receiver (above)
+ # What the hardware can do but this radio's driver or glue doesn't yet, the same way: off by default, and off in ci's
+ # maximal configuration too
+ BOARD_NOT_WRITTEN += AUDIO_PROBE	# the probe's audio tap (board.audio_tap) isn't written for this radio
++BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
+ 
+ # A Chinese character is 16 px tall (core/ui/cjk_font.h) and these layouts draw their words in the 5x8 font:
+ # there is no room for a 16 px line, and the CJK face must not be built in (docs/build-config.md)
+--- a/boards/dm32/config.mk
++++ b/boards/dm32/config.mk
+@@ -28,6 +28,9 @@
+ CONFIG_TONE_SCAN ?= $(CONFIG_SUBTONE)
+ # VOX meters the microphone through the HR_C7000 PCM stream.
+ CONFIG_VOX ?= $(if $(filter y,$(CONFIG_FM)),$(CONFIG_DMR),n)
++# USRP voice over UDP: received audio alone is 352 B every 20 ms (about 17.6 KB/s before PPP, IP and UDP headers),
++# more than the programming cable's 115200 baud PPP link carries (about 11.5 KB/s each way)
++CONFIG_NET_USRP ?= n
+ # The speaker amplifier has an analog knob; decoded digital voice can be quieter before the amplifier.
+ CONFIG_DIGITAL_RX_TRIM ?= $(CONFIG_DMR)
+ # Include the full receive table in VFO scans by default; an explicit Tools > RX past bands choice is preserved.
+@@ -57,3 +60,4 @@
+ # What the hardware can do but this radio's driver or glue doesn't yet (docs/build-config.md, "Unsupported, not
+ # written, unconfirmed"): off by default, and off in ci's maximal configuration too
+ BOARD_NOT_WRITTEN += AUDIO_PROBE	# no board.audio_tap yet
++BOARD_NOT_WRITTEN += NET_USRP	# USRP's 8 kHz PCM both ways needs more than the host link's 115200 baud
+--- a/boards/dm32/power_levels.h
++++ b/boards/dm32/power_levels.h
+@@ -1,8 +1,8 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+ // The DM-32UV's five power levels (hardware-dm32.md 11.4): the drive each takes at a TX frequency, from the radio's
+-// own calibration rows or, for the lowest, a fixed drive over the PA's turn-on, and the PA ramps. The names are in
+-// board.c (power_names, power_names_vhf), in the same order
++// own calibration rows (the lowest extended down from the next two), and the PA ramps. The names are in board.c
++// (power_names, power_names_vhf), in the same order
+ #ifndef DM32_POWER_LEVELS_H
+ #define DM32_POWER_LEVELS_H
+ 
+@@ -14,54 +14,104 @@
+ #define DM32_POWER_LEVELS	5u
+ #define DM32_UHF_FROM_HZ	280000000u	// the PA / LNA band split (8.5): the levels follow it
+ 
+-// The lowest level, 500 mW: a drive over the PA's turn-on, not a place on the rows. Under a drive of about 840-955
+-// (both bands) the PA gives nothing or creeps up over tens of milliseconds; that edge moves 2-3 counts per MHz while
+-// the low row moves by hundreds, so a place on the rows put it anywhere from 0.55 to 0.70 of the low row. UHF falls
+-// with the frequency, VHF is flat
+-#define DM32_FLOOR_UHF_400	1085u	// at 400 MHz
+-#define DM32_FLOOR_UHF_PER_10MHZ 26u	// less per 10 MHz over 400
+-#define DM32_FLOOR_VHF		925u
++// The levels over the lowest: 1 W, 2.5 W, 5 W, then the high row (8 W UHF, 9 W VHF). VHF: places on the rows
++// (bf_cal_drive_pos). UHF: parts of the high row in thousandths, because there the low row doesn't follow the PA (it
++// falls from 400 to 435 MHz and rises again) and the levels as places on it were 1-1.6 dB off over the band
++static inline uint16_t dm32_row_drive(const bf_cal_power_points_t *rows, uint32_t hz, uint8_t i)
++{
++	static const uint16_t vhf_pos[DM32_POWER_LEVELS - 1u] = { 782, 1122, 1985, BF_CAL_POS_HIGH };
++	static const uint16_t uhf_part[DM32_POWER_LEVELS - 1u] = { 418, 563, 754, 1000 };
++	return hz < DM32_UHF_FROM_HZ ? bf_cal_drive_pos(rows, vhf_pos[i])
++		: (uint16_t)(((uint32_t)rows->high * uhf_part[i] + 500u) / 1000u);
++}
+ 
+-static inline uint16_t dm32_floor_drive(uint32_t hz)
++// The drive for p_mw under two calibrated levels (d_a at p_a_mw, d_b at p_b_mw, p_mw < p_a_mw < p_b_mw), on the
++// straight line in power through them, rounded to the nearest count (core/radio/pa_level.h upstream, pa_level_below).
++// A PA's output bends upward over its turn-on, so the drive reads over p_mw: a margin over the point where the output
++// drops out. Rows out of order (d_b at or under d_a) give d_a
++static inline uint16_t dm32_pa_level_below(uint16_t d_a, uint16_t p_a_mw, uint16_t d_b, uint16_t p_b_mw, uint16_t p_mw)
+ {
+-	if (hz < DM32_UHF_FROM_HZ) {
+-		return DM32_FLOOR_VHF;
++	int32_t step = (int32_t)d_b - d_a;
++	if (step <= 0 || p_b_mw <= p_a_mw || p_mw >= p_a_mw) {
++		return d_a;
+ 	}
+-	uint32_t over = hz > 400000000u ? (hz - 400000000u) / 100000u : 0u;	// 0.1 MHz over 400
+-	uint32_t less = over * DM32_FLOOR_UHF_PER_10MHZ / 100u;
+-	return (uint16_t)(less < DM32_FLOOR_UHF_400 ? DM32_FLOOR_UHF_400 - less : 0u);
++	uint32_t den = (uint32_t)p_b_mw - p_a_mw;
++	int32_t d = d_a - (int32_t)(((uint32_t)step * (p_a_mw - p_mw) + den / 2u) / den);
++	return (uint16_t)(d > 0 ? d : 0);
+ }
+ 
+-// The levels over the lowest: 1 W, 2.5 W, 5 W, then the high row (8 W UHF, 9 W VHF). VHF: places on the rows
+-// (bf_cal_drive_pos). UHF: parts of the high row in thousandths, because there the low row doesn't follow the PA (it
+-// falls from 400 to 435 MHz and rises again) and the levels as places on it were 1-1.6 dB off over the band
++// The lowest level, 500 mW: this radio's 1 W and 2.5 W drives extended down in a straight line, a third of the 1 W to
++// 2.5 W step under 1 W ((1 - 0.5) / (2.5 - 1)). The PA's output bends upward over its turn-on, so this reads
++// 0.6-0.75 W, on purpose: a drive that gives 0.5 W can sit within 25 counts of the turn-on, where the output drops out.
++// The line follows each radio's calibration and with it the turn-on, which moves from radio to radio: the fixed drive
++// this level used to take, set just over one radio's turn-on, can sit under another's and leaves its PA dark or
++// creeping (upstream #1452)
++static inline uint16_t dm32_floor_drive(const bf_cal_power_points_t *rows, uint32_t hz)
++{
++	return dm32_pa_level_below(dm32_row_drive(rows, hz, 0u), 1000u, dm32_row_drive(rows, hz, 1u), 2500u, 500u);
++}
++
++// The PA ramps' knee and the anchor of the DMR key-up's lift: a part of the lowest level's drive, at the PA's turn-on.
++// Swept on the measured radio, the turn-on is 0.83-0.91 of the lowest level's drive, and 0.92 of it puts the knee
++// within 0.94-1.02 of the fixed knee the ramps and the lift were tuned with (upstream #1452)
++#define DM32_KNEE_PM	920u
++static inline uint16_t dm32_knee_drive(uint16_t floor)
++{
++	return (uint16_t)((uint32_t)floor * DM32_KNEE_PM / 1000u);
++}
++
++// A level's drive on these rows at a TX frequency
+ static inline uint16_t dm32_level_drive(const bf_cal_power_points_t *rows, uint32_t hz, uint8_t level)
+ {
+-	static const uint16_t vhf_pos[DM32_POWER_LEVELS - 1u] = { 782, 1122, 1985, BF_CAL_POS_HIGH };
+-	static const uint16_t uhf_part[DM32_POWER_LEVELS - 1u] = { 418, 563, 754, 1000 };
++	uint16_t floor = dm32_floor_drive(rows, hz);
+ 	if (level == 0u) {
+-		return dm32_floor_drive(hz);
++		return floor;
+ 	}
+ 	uint8_t i = (uint8_t)((level < DM32_POWER_LEVELS ? level : DM32_POWER_LEVELS - 1u) - 1u);
+-	uint16_t floor = dm32_floor_drive(hz);
+-	uint16_t drive = hz < DM32_UHF_FROM_HZ ? bf_cal_drive_pos(rows, vhf_pos[i])
+-		: (uint16_t)(((uint32_t)rows->high * uhf_part[i] + 500u) / 1000u);
+-	return drive > floor ? drive : floor;	// a radio with weak rows: never under the lowest level
++	uint16_t drive = dm32_row_drive(rows, hz, i);
++	return drive > floor ? drive : floor;	// rows out of order: never under the lowest level
+ }
+ 
+-// A level's drive at a TX frequency on this radio's held rows (bf_cal_power_held). Without calibration the lowest level
+-// keeps its fixed drive, and the others take the rows of the radio the levels were set on (its held rows at 440 and
+-// 155 MHz) but never more than the fallback drive (11.3, about 2 W), the most an uncalibrated radio was given before:
+-// 1 W stays under it, 2.5 W and up are the fallback
+-static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
++// Whether these rows can carry the band's levels at a TX frequency: UHF reads only the high row, VHF all three. A row
++// reading 0 there counts as uncalibrated, so no level keys the PA dark (upstream #1452)
++static inline bool dm32_rows_usable(const bf_cal_power_points_t *rows, uint32_t hz)
++{
++	if (hz >= DM32_UHF_FROM_HZ) {
++		return rows->high != 0u;
++	}
++	return rows->low != 0u && rows->mid != 0u && rows->high != 0u;
++}
++
++// The rows of the radio the levels were set on (its held rows at 440 and 155 MHz), for a radio without calibration
++static inline const bf_cal_power_points_t *dm32_rows_measured(uint32_t hz)
+ {
+ 	static const bf_cal_power_points_t typical_uhf = { .low = 1389, .mid = 1981, .high = 2912 };
+ 	static const bf_cal_power_points_t typical_vhf = { .low = 1360, .mid = 1840, .high = 3024 };
++	return hz < DM32_UHF_FROM_HZ ? &typical_vhf : &typical_uhf;
++}
++
++// The lowest level's drive at a TX frequency on this radio's held rows, else on the measured ones but never more than
++// the fallback drive (11.3) an uncalibrated radio was given before
++static inline uint16_t dm32_floor_drive_at(uint32_t hz)
++{
++	bf_cal_power_points_t rows;
++	uint16_t floor = bf_cal_power_held(hz, &rows) && dm32_rows_usable(&rows, hz)
++		? dm32_floor_drive(&rows, hz) : dm32_floor_drive(dm32_rows_measured(hz), hz);
++	uint16_t fallback = bf_cal_power_level(hz, 0);
++	return floor < fallback ? floor : fallback;
++}
++
++// A level's drive at a TX frequency on this radio's held rows (bf_cal_power_held). Without calibration, or with a row
++// the band's levels read at 0, every level takes the rows of the radio the levels were set on (dm32_rows_measured) but
++// never more than the fallback drive (11.3, about 2 W), the most an uncalibrated radio was given before: 500 mW and
++// 1 W stay under it, 2.5 W and up are the fallback
++static inline uint16_t dm32_level_drive_at(uint32_t hz, uint8_t level)
++{
+ 	bf_cal_power_points_t rows;
+-	if (bf_cal_power_held(hz, &rows)) {
++	if (bf_cal_power_held(hz, &rows) && dm32_rows_usable(&rows, hz)) {
+ 		return dm32_level_drive(&rows, hz, level);
+ 	}
+-	uint16_t drive = dm32_level_drive(hz < DM32_UHF_FROM_HZ ? &typical_vhf : &typical_uhf, hz, level);
++	uint16_t drive = dm32_level_drive(dm32_rows_measured(hz), hz, level);
+ 	uint16_t fallback = bf_cal_power_level(hz, 0);
+ 	return drive < fallback ? drive : fallback;
+ }
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -47,9 +47,8 @@
+ // 1.5 ms to 0.4 ms before the first symbol. The dead zone anchored on the low row put the levels under it on one boost,
+ // about twice their drive: the two lowest came up 1-3 dB over. The top level is at the cap and creeps its last
+ // 0.3-0.9 dB over a few ms whatever the boost (a longer one moved it 0.2 dB and put the lower levels 0.5 dB over).
+-// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_floor_drive, just over the PA's
+-// turn-on): 1.6 x that drive left the PA dark for the first 8-11 symbols of every burst, and a repeater missed the
+-// wake-up. The lift brings it up by the first symbol, with the loop's overshoot from the turn-on (8.5)
++// A boost is at least the lift, a part of the 500 mW level's drive (ref: dm32_knee_drive, the PA's turn-on): 1.6 x
++// that drive left the PA dark for the first 8-11 symbols of every burst, and a repeater missed the wake-up. The lift brings it up by the first symbol, with the loop's overshoot from the turn-on (8.5)
+ #define KEYUP_BOOST_US		1500u
+ #define KEYUP_PA_US_VHF		500u
+ #define KEYUP_PA_US_UHF		900u
+@@ -225,7 +224,7 @@
+ 	DAC_DATA_B = tx_drive;
+ }
+ 
+-// The lowest level's drive at the TX frequency, the FM ramps' knee (power_levels.h), set at the key-up
++// The FM ramps' knee at the TX frequency: 0.92 of the lowest level's drive (power_levels.h), set at the key-up
+ static uint16_t ramp_floor;
+ 
+ // DAC B along the ramp between its start (pct of the knee) and tx_drive, with the PA selected: the crawl's steps
+@@ -629,8 +628,8 @@
+ // level's. Any task sets it; tx_off clears it
+ static volatile uint16_t drive_override;
+ 
+-// A power level's PA drive at the TX frequency: a fixed drive for the lowest, this radio's own calibration rows for
+-// the others (power_levels.h, hardware-dm32.md 11.4)
++// A power level's PA drive at the TX frequency, from this radio's own calibration rows (power_levels.h,
++// hardware-dm32.md 11.4)
+ static uint16_t level_drive(uint32_t hz, uint8_t level)
+ {
+ 	if (board_manual_fm_tx_only(hz)) {
+@@ -650,8 +649,8 @@
+ 		top = v > top ? v : top;
+ 	}
+ 	pa_keyup_select(&keyup_cfg[hz >= UHF_FROM_HZ ? 1 : 0]);
+-	// The anchor: the 500 mW level's fixed drive, just over the PA's turn-on, which the lift is a part of
+-	ku = pa_keyup_plan(tx_drive, top, dm32_floor_drive(hz));
++	// The anchor: the PA's turn-on, 0.92 of the 500 mW level's drive, which the lift is a part of
++	ku = pa_keyup_plan(tx_drive, top, dm32_knee_drive(dm32_floor_drive_at(hz)));
+ }
+ #endif
+ 
+@@ -676,8 +675,8 @@
+ 	wake();
+ 	tx_uhf = hz >= UHF_FROM_HZ;
+ 	tx_drive = level_drive(hz, power);
+-	// The floor is a fixed drive, so the ramps take the same shape without calibration too
+-	ramp_floor = dm32_floor_drive(hz);
++	// 0.92 of the lowest level's drive: this radio's rows, or the measured ones without calibration
++	ramp_floor = dm32_knee_drive(dm32_floor_drive_at(hz));
+ 	if (!bench && drive_override != 0u) {
+ 		tx_drive = drive_override;
+ 	}
+--- a/boards/dm32/tests/dm32PowerTest.c
++++ b/boards/dm32/tests/dm32PowerTest.c
+@@ -11,14 +11,17 @@
+ 
+ #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+ 
++static void set_rows(uint8_t uhf_low, uint8_t uhf_mid, uint8_t uhf_high, uint8_t vhf_low, uint8_t vhf_mid,
++		     uint8_t vhf_high);
++
+ // The held rows at 440 and 155 MHz of the radio the levels were measured on, and the drives there for 500 mW, 1 W,
+ // 2.5 W, 5 W and the top (8 W / 9 W)
+ static void test_measured(void)
+ {
+ 	static const bf_cal_power_points_t uhf = { .low = 1389, .mid = 1981, .high = 2912 };
+ 	static const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };
+-	static const uint16_t want_uhf[DM32_POWER_LEVELS] = { 981, 1217, 1639, 2196, 2912 };
+-	static const uint16_t want_vhf[DM32_POWER_LEVELS] = { 925, 1064, 1419, 1833, 3024 };
++	static const uint16_t want_uhf[DM32_POWER_LEVELS] = { 1076, 1217, 1639, 2196, 2912 };
++	static const uint16_t want_vhf[DM32_POWER_LEVELS] = { 946, 1064, 1419, 1833, 3024 };
+ 	for (uint8_t l = 0; l < DM32_POWER_LEVELS; l++) {
+ 		CHECK(dm32_level_drive(&uhf, 440000000u, l) == want_uhf[l]);
+ 		CHECK(dm32_level_drive(&vhf, 155000000u, l) == want_vhf[l]);
+@@ -27,16 +30,30 @@
+ 	CHECK(dm32_level_drive(&uhf, 440000000u, DM32_POWER_LEVELS) == 2912);
+ }
+ 
+-// The floor: 1085 at 400 MHz down to 877 at 480 (and the lowest UHF frequencies at 400's), 925 on VHF
++// The floor: the 1 W drive less a third of the 1 W to 2.5 W step, on the radio's own rows, so it follows a radio whose
++// PA needs more drive and with it where that PA turns on (upstream #1452)
+ static void test_floor(void)
+ {
+-	CHECK(dm32_floor_drive(400025000u) == 1085 && dm32_floor_drive(390000000u) == 1085);
+-	CHECK(dm32_floor_drive(440000000u) == 981 && dm32_floor_drive(480000000u) == 877);
+-	CHECK(dm32_floor_drive(479975000u) == 878);
+-	CHECK(dm32_floor_drive(136000000u) == 925 && dm32_floor_drive(174000000u) == 925);
+-	for (uint32_t hz = 400000000u; hz < 480000000u; hz += 1000000u) {
+-		CHECK(dm32_floor_drive(hz + 1000000u) <= dm32_floor_drive(hz));
+-	}
++	static const bf_cal_power_points_t uhf = { .low = 1389, .mid = 1981, .high = 2912 };
++	static const bf_cal_power_points_t vhf = { .low = 1360, .mid = 1840, .high = 3024 };
++	CHECK(dm32_floor_drive(&uhf, 440000000u) == 1076);
++	CHECK(dm32_floor_drive(&vhf, 155000000u) == 946);
++	// Under 1 W by a third of the 1 W to 2.5 W step, in either band and at any frequency the rows are held at
++	for (uint32_t hz = 400000000u; hz < 480000000u; hz += 5000000u) {
++		uint16_t w1 = dm32_level_drive(&uhf, hz, 1u), w25 = dm32_level_drive(&uhf, hz, 2u);
++		CHECK(dm32_floor_drive(&uhf, hz) < w1);
++		CHECK(w1 - dm32_floor_drive(&uhf, hz) == (uint16_t)(((uint32_t)(w25 - w1) * 500u + 750u) / 1500u));
++	}
++	// A radio whose rows are a fifth higher gets a fifth more at the floor too: no fixed drive is left
++	set_rows(80, 110, 160, 80, 110, 160);
++	bf_cal_power_points_t p;
++	CHECK(bf_cal_power_held(440000000u, &p));
++	uint16_t lo = dm32_floor_drive(&p, 440000000u);
++	set_rows(96, 132, 192, 96, 132, 192);
++	bf_cal_power_points_t q;
++	CHECK(bf_cal_power_held(440000000u, &q));
++	uint16_t hi = dm32_floor_drive(&q, 440000000u);
++	CHECK(hi * 100u >= lo * 118u && hi * 100u <= lo * 122u);
+ }
+ 
+ // A calibration image with each band's low / mid / high rows a fixed step apart over the five frequency points
+@@ -73,8 +90,8 @@
+ 	// Weak rows (a high row of 2000 at 400 MHz puts 1 W at 836): no level falls under the lowest
+ 	bf_cal_power_points_t weak = { .low = 900, .mid = 1300, .high = 2000 };
+ 	for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
+-		CHECK(dm32_level_drive(&weak, 400000000u, l) >= dm32_floor_drive(400000000u));
+-		CHECK(dm32_level_drive(&weak, 155000000u, l) >= dm32_floor_drive(155000000u));
++		CHECK(dm32_level_drive(&weak, 400000000u, l) >= dm32_floor_drive(&weak, 400000000u));
++		CHECK(dm32_level_drive(&weak, 155000000u, l) >= dm32_floor_drive(&weak, 155000000u));
+ 	}
+ }
+ 
+@@ -88,8 +105,9 @@
+ 		CHECK(bf_cal_power_held(hz[b], &p));
+ 		set_rows(96, 132, 192, 96, 132, 192);
+ 		CHECK(bf_cal_power_held(hz[b], &q));
+-		// The floor is a fixed drive, the same on both
+-		CHECK(dm32_level_drive(&p, hz[b], 0) == dm32_level_drive(&q, hz[b], 0));
++		// The floor follows the rows too: a fifth more drive at the rows, a fifth more there
++		CHECK(dm32_level_drive(&q, hz[b], 0) * 100u >= dm32_level_drive(&p, hz[b], 0) * 118u &&
++		      dm32_level_drive(&q, hz[b], 0) * 100u <= dm32_level_drive(&p, hz[b], 0) * 122u);
+ 		for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
+ 			uint32_t x = dm32_level_drive(&p, hz[b], l), y = dm32_level_drive(&q, hz[b], l);
+ 			CHECK(y * 100u >= x * 118u && y * 100u <= x * 122u);
+@@ -112,9 +130,9 @@
+ 	static const uint32_t hz[3] = { 400025000u, 479975000u, 155000000u };
+ 	static const uint16_t dark[3] = { 890, 790, 815 };
+ 	for (uint8_t h = 0; h < 3; h++) {
+-		uint16_t fl = dm32_floor_drive(hz[h]);
++		const bf_cal_power_points_t *rows = hz[h] >= DM32_UHF_FROM_HZ ? &uhf : &vhf;
++		uint16_t fl = dm32_knee_drive(dm32_floor_drive(rows, hz[h]));
+ 		for (uint8_t l = 0; l <= DM32_POWER_LEVELS; l++) {
+-			const bf_cal_power_points_t *rows = hz[h] >= DM32_UHF_FROM_HZ ? &uhf : &vhf;
+ 			uint16_t d = l < DM32_POWER_LEVELS ? dm32_level_drive(rows, hz[h], l) : 700u;
+ 			// The key-down's crawl ends dark, and its tail goes on to 0; the key-up starts nearer the knee, where the
+ 			// PA turns on
+@@ -151,8 +169,8 @@
+ 	CHECK(DM32_DMR_OFF_AFTER_US + DM32_DMR_FALL_US <= 1200u);
+ }
+ 
+-// Without calibration: the lowest level is its fixed drive, 1 W the measured radio's, the levels over it the fallback
+-// (1408), and the levels still rise or stay
++// Without calibration: every level takes the measured radio's rows, the lowest its line under 1 W, and the levels over
++// 1 W the fallback (1408); the levels still rise or stay
+ static void test_uncalibrated(void)
+ {
+ 	static const uint8_t none[BF_CAL_LEN];
+@@ -160,7 +178,7 @@
+ 	static const uint32_t hz[] = { 136000000u, 146000000u, 155000000u, 174000000u, 400025000u, 440000000u,
+ 				       479975000u };
+ 	for (unsigned i = 0; i < sizeof hz / sizeof hz[0]; i++) {
+-		CHECK(dm32_level_drive_at(hz[i], 0) == dm32_floor_drive(hz[i]));
++		CHECK(dm32_level_drive_at(hz[i], 0) == dm32_floor_drive_at(hz[i]));
+ 		for (uint8_t l = 1; l < DM32_POWER_LEVELS; l++) {
+ 			CHECK(dm32_level_drive_at(hz[i], l) >= dm32_level_drive_at(hz[i], (uint8_t)(l - 1u)));
+ 			CHECK(dm32_level_drive_at(hz[i], l) <= 1408);
+--- a/core/cps/cps_openfw.c
++++ b/core/cps/cps_openfw.c
+@@ -2,7 +2,8 @@
+ // (cps_openfw.h). Requests are assembled from the byte stream: the host link sees no USB packet boundaries, so a
+ // request ends when its header says it is complete (R, W/X, most C commands), or after CPS_GAP_MS of quiet for the rest
+ // (C 2 text without a NUL, D, unknown bytes). A request still short of its header's length waits CPS_STALL_MS, so a
+-// UART that delivers it in pieces doesn't cut it short; the PC waits for each reply before it sends again.
++// UART that delivers it in pieces doesn't cut it short; then a data write is taken with the data that came, and any
++// other request is refused. The PC waits for each reply before it sends again.
+ #include <string.h>
+ #include "cps/cps_openfw.h"
+ #include "board.h"
+@@ -576,17 +577,41 @@
+ 	}
+ }
+ 
+-static void handle(size_t n)
++// Every request that arrives counts, refused ones included
++static void count_request(void)
+ {
+ 	stats.requests++;
++	stats.last = req[0];
++	stats.session = true;
++}
++
++// A data write (W/X 2, 4, 7) whose 8-byte header came whole: its length field can be trusted and clipped
++static bool data_header_whole(void)
++{
++	return (req[0] == 'W' || req[0] == 'X') && (req[1] == 2 || req[1] == 4 || req[1] == 7) && req_len >= 8;
++}
++
++// A request whose header is cut short at the stall is refused, never handled: the missing header fields would be
++// read as zeros, so a cut C 6 would reboot, a cut X 1 would prepare another sector and a cut X 2 would wrap its length
++// check. The pending sector is dropped, as on a refused X 1 or X 3
++static void cut_short(void)
++{
++	count_request();
++	if (req[0] == 'X') {
++		drop_sector();
++	}
++	refuse();
++}
++
++static void handle(size_t n)
++{
++	count_request();
+ #if CONFIG_STARTUP_PIN
+ 	if (!settings_programming_allowed()) {
+ 		refuse();
+ 		return;
+ 	}
+ #endif
+-	stats.last = req[0];
+-	stats.session = true;
+ 	switch (req[0]) {
+ 	case 'R':
+ 		cmd_read();
+@@ -618,7 +643,8 @@
+ 
+ // Take complete requests off the front of the buffer, dropping noise in front of one (counted, never answered). After
+ // the gap, a request whose length the header doesn't give is whatever came; one whose header gives its length (or
+-// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short
++// isn't whole yet) waits for the stall, so a UART that delivers it in pieces doesn't cut it short. At the stall, a
++// data write with its whole header is taken with the data that came, and any other request is refused
+ static void process(bool gap, bool stall)
+ {
+ 	while (req_len > 0) {
+@@ -644,7 +670,11 @@
+ 			req_len -= (size_t)n;
+ 			memset(req + req_len, 0, (size_t)n);	// clear behind, as a radio on the aftermarket firmware does
+ 		} else if (n < 0 ? gap : stall) {
+-			handle(req_len);	// gap-terminated, or incomplete for too long: whatever came is the request
++			if (n < 0 || data_header_whole()) {
++				handle(req_len);	// gap-terminated, or a data write whose data stopped short: whatever came
++			} else {
++				cut_short();
++			}
+ 			memset(req, 0, req_len);
+ 			req_len = 0;
+ 		} else {
+--- a/core/dmr/call/dmr_call.c
++++ b/core/dmr/call/dmr_call.c
+@@ -2423,11 +2423,14 @@
+ 		s.tx_gps = *gps;
+ }
+ 
++// The view changes only when a window was running: a scan calls this on every step
+ void dmr_call_reply_cancel(void)
+ {
+-	s.reply_set = false;
++	if (s.reply_set) {
++		s.reply_set = false;
++		s.dirty = true;
++	}
+ 	s.reply_tx = false;
+-	s.dirty = true;
+ }
+ 
+ void dmr_call_clear_last_heard(void)
+--- a/core/p25/p25Voice.c
++++ b/core/p25/p25Voice.c
+@@ -46,6 +46,9 @@
+ static uint8_t cb_tx_gen;		// the transmission the encoder runs for (even: none)
+ static uint8_t cb_seq;
+ static bool cb_live, cb_primed, cb_playing, cb_speaker, cb_mixing;
++// The stream just (re)started: the speaker route is what its last user left, which may be a beep's own stream that
++// had it on. The first block sends cb_speaker whatever it was, or the route (and the board's amplifier) stays on
++static bool cb_speaker_unsent;
+ static uint8_t cb_lead;			// silent blocks left before the first frame plays
+ static uint32_t cb_call_frames;
+ 
+@@ -128,8 +131,9 @@
+ 
+ static void speaker(bool on)
+ {
+-	if (cb_speaker != on) {
++	if (cb_speaker != on || LOAD(cb_speaker_unsent)) {
+ 		cb_speaker = on;
++		STORE(cb_speaker_unsent, false);
+ 		if (aud != NULL && aud->speaker_pcm != NULL) {
+ 			aud->speaker_pcm(on);
+ 		}
+@@ -298,10 +302,19 @@
+ 			speaker(false);
+ 		}
+ 	}
++	if (LOAD(cb_speaker_unsent)) {
++		speaker(cb_speaker);
++	}
+ }
+ 
+ // --- radio task ---
+ 
++static void stream_start(void)
++{
++	STORE(cb_speaker_unsent, true);	// before the callback can run
++	streaming = aud->start(p25VoiceAudioBlock, NULL);
++}
++
+ void p25VoiceInit(const hal_audio_t *audio)
+ {
+ 	aud = audio;
+@@ -334,7 +347,7 @@
+ void p25VoicePoll(void)
+ {
+ 	if (!streaming && aud != NULL && LOAD(mem) != NULL && LOAD(rx_seq) != 0) {
+-		streaming = aud->start(p25VoiceAudioBlock, NULL);
++		stream_start();
+ 	}
+ }
+ 
+@@ -345,7 +358,7 @@
+ 	}
+ 	STORE(tx_gen, (uint8_t)(tx_gen + 1));
+ 	if (on && !streaming && aud != NULL) {
+-		streaming = aud->start(p25VoiceAudioBlock, NULL);
++		stream_start();
+ 	}
+ }
+ 
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -5446,6 +5446,15 @@
+ #endif
+ 	scan_t *sc = &sm->scan;
+ 	bool same_hold = false;
++#if CONFIG_DMR
++	// A zone or VFO scan leaving a stop leaves the call heard there: its reply window ends, as it does with a
++	// channel change. The stack only ends it on a new frequency, color code, timeslot or talk target, so a later stop
++	// on the same repeater would hear the left call's talkgroup and hold for the whole resume delay. Dual watch keeps
++	// it: the reply window holds its selected channel
++	if (sc->kind != SCAN_DUAL) {
++		dmr_call_reply_cancel();
++	}
++#endif
+ 	if (sc->kind == SCAN_DUAL) {
+ 		if (!dual_tune(sm, (uint8_t)!sm->dual_at, now_ms)) {
+ 			scan_stop(sm, false, now_ms);
+@@ -12767,6 +12776,13 @@
+ #endif
+ 			changed(sm);
+ 		} else {
++#if CONFIG_BATTERY_SAVE
++			// A carrier the RX tone holds back: the receiver stays awake while it lasts. The chip's tone detector
++			// takes longer than a battery-save listen window to report
++			if (sq != 0 && st.noise < open_below && !sm->view.tone_ok) {
++				sm->activity_ms = now_ms;	// not activity(): no speaker warm-up for a call the tone holds back
++			}
++#endif
+ 			track_floor(sm, &st, now_ms);
+ 		}
+ 	} else if (holds) {
+--- a/docs/dev/adding-a-radio.md
++++ b/docs/dev/adding-a-radio.md
+@@ -63,7 +63,7 @@
+ | Field | Fill with |
+ |---|---|
+ | `name` | The model as shown in About and the hotspot's description |
+-| `caps` | `CAP_KEYPAD`, `CAP_ENCODER`, `CAP_GPS`, `CAP_DMR`, `CAP_VOLUME_POT`, `CAP_AM_RX`, `CAP_BCAST_FM`, `CAP_NO_BATTERY` (a mobile on a fixed supply: no battery UI, no battery monitor; leave `battery_mv` and `battery_pct` NULL, and set `hal_power_t.supply_mv` if the radio measures its DC input: [radio-features.md](../spec/radio-features.md), battery) |
++| `caps` | `CAP_KEYPAD`, `CAP_ENCODER`, `CAP_GPS`, `CAP_DMR`, `CAP_VOLUME_POT`, `CAP_AM_RX`, `CAP_BCAST_FM`, `CAP_BEEP_NOT_ON_AIR` (beeps can't sound while DMR transmits), `CAP_NO_BATTERY` (a mobile on a fixed supply: no battery UI, no battery monitor; leave `battery_mv` and `battery_pct` NULL, and set `hal_power_t.supply_mv` if the radio measures its DC input: [radio-features.md](../spec/radio-features.md), battery) |
+ | `bands`, `band_count` | Receive ranges, each with `tx` true where transmit is allowed |
+ | `power_count`, `power_names`, `power_default` | Power levels as short labels, lowest first, and the default index |
+ | `power_bands`, `power_band_count` | Optional: the labels per band, where a level gives a different power on each band (a top level of 45 W on one band, 50 W on the other). Same `power_count` on every band; a frequency in no entry uses `power_names` |
+--- a/docs/feature-matrix.md
++++ b/docs/feature-matrix.md
+@@ -417,7 +417,7 @@
+ | HTTP static files stored and served gzip compressed | `NET_HTTP_GZIP` | -19,456 | -18,572 | Negative: saves flash, nearly all of it on web control's files. MD-380: web control follows this switch ([hardware-md380.md](spec/hardware-md380.md) 19) |
+ | Web control: the front panel page, keys, status and receive audio over `/ws` | `NET_WEBCTL` | 9,620 | 9,332 | The page and the radio's drawing included (about 6 KB gzip compressed); 1 KB RAM ([tcp-services.md](spec/tcp-services.md) 5.1) |
+ | rigctld, port 4532 | `NET_RIGCTL` | 3,852 | 3,728 |  |
+-| Audio linking (USRP over UDP, port 34001) | `NET_USRP` | 4,552 | 4,888 | DM-1701: DMR and FM both ways. MD-380: DMR only (FM audio doesn't reach the processor yet). DM-32UV: DMR only until its board code has the FM audio paths |
++| Audio linking (USRP over UDP, port 34001) | `NET_USRP` | 4,552 | 4,888 | DM-1701: DMR and FM both ways. MD-380: DMR only (FM audio doesn't reach the processor yet). Off where the host link is the programming cable at 115200 baud (about 11.5 KB/s): received audio alone needs about 17.6 KB/s |
+ | APRS-IS client | `NET_APRSIS` | 2,856 | 2,720 | Needs NAT on the host |
+ | mDNS / DNS-SD (rfoundry-<id>.local) | `MDNS` | 6,744 | 6,504 |  |
+ | TFTP codeplug read / write | `TFTP` | 6,356 | 6,412 | Without the ID database below |
+--- a/docs/i18n/zh/user/23-radios.md
++++ b/docs/i18n/zh/user/23-radios.md
+@@ -374,7 +374,7 @@
+ - APRS 收听期间，APRS 频率上的 FM 经另一条音频通路播放，声音可能不同。
+ - 航空波段和调频广播接收（[航空波段与调频广播](07-channels-zones-vfo.md#air-band-and-fm-broadcast)）已构建但尚未在电台上验证。广播覆盖 65 到 108 MHz。
+ - 尚无 VOX：读取麦克风电平的板级代码尚未编写。
+-- 音频互联（USRP）只承载 DMR：来自处理器的 FM 发射通路尚未编写。
++- 没有音频互联（USRP）：其接收音频约需 17.6 KB/s，超过编程线上 PPP 链路的承载能力（约 11.5 KB/s）。
+ - 发射期间没有提示音，包括允许发射提示音：电台的提示音通路会把它们送上空中。发射结束时仍在播放的提示音会从那时起被听到。
+ - 以 dBm 表示的信号强度未校准：强信号读数偏高。
+ - 没有振动提醒：RadioFoundry 不在其上驱动振动马达，镜像中也没有**设置 > 声音 > 振动**。
+@@ -519,6 +519,7 @@
+ - VHF 发射未在空中验证。UHF 收发和两个频段的接收均可用。
+ - VOX 未验证。RadioFoundry 现已从麦克风的数字音频读取麦克风电平，但尚未在电台上尝试。
+ - 航空波段和调频广播接收（[航空波段与调频广播](07-channels-zones-vfo.md#air-band-and-fm-broadcast)）已构建但尚未在电台上验证。广播覆盖 65 到 108 MHz。
++- 没有音频互联（USRP）：其接收音频约需 17.6 KB/s，超过编程线上 PPP 链路的承载能力（约 11.5 KB/s）。
+ 
+ ## 计划中的电台
+ 
+--- a/docs/spec/cps-protocol.md
++++ b/docs/spec/cps-protocol.md
+@@ -52,8 +52,9 @@
+ | `D` | ended by 3 ms of quiet (`CPS_GAP_MS`) |
+ 
+ A request still short of the length its header gives waits for the rest for up to 50 ms of quiet (`CPS_STALL_MS`),
+-then whatever came is handled (usually `-`), so a UART host port that delivers a request in pieces doesn't cut it
+-short.
++so a UART host port that delivers a request in pieces doesn't cut the request short. After that, a data write whose
++8-byte header is complete is taken with the data that came. Any other request is answered `-` and never carried out,
++and an `X` request also drops the pending sector.
+ 
+ A byte that no request starts with (anything but `R`, `W`, `X`, `C`, `D`) is dropped and counted (`cps.junk`), never
+ answered. A programming cable on the microphone / speaker jack now and then delivers a burst
+--- a/docs/spec/gotchas.md
++++ b/docs/spec/gotchas.md
+@@ -334,6 +334,23 @@
+ driver turns the sub-audio off when it enters DMR (`fd6818_set_mode`; `fd6818sh_dmr_mode` already does), not each
+ board's tune path. Radios: boards with the FD6818 as the transceiver. Test: `test_dmr_tone_off` (fd6818Test).
+ 
++**3.20 An FD6818 sub-audio match holds.** Symptom: an FM channel with a receive CTCSS tone played every carrier and
++noise, as with carrier squelch. Cause: the chip's compare result (the GPIO output for it) stays high after the carrier
++and through the next one, even one with another tone, until the sub-audio set (0x51) is written again; a board that
++read the line alone kept the tone squelch open after its first match. Rule: read the gate through
++`fd6818sh_rx_tone_gate`, which counts a match only with the chip's squelch line open and writes the set again when
++it finds the squelch closed and the match held, in analog receive only. Radios: boards with the FD6818 as the
++transceiver that read the compare line. Test: `fd6818shTest` (`test_rx_tone_gate`, tests/host).
++
++**3.19 Leave no FM sub-audio on in DMR.** Symptom: after a visit to an FM channel with a receive CTCSS tone, every DMR
++over counted as sent (tx_voice reached, call.tx_calls + 1) and the SDR bench decoded none of the bursts. An FM channel
++without a tone left DMR working. Cause: the FD6818's sub-audio register 0x51 still held the FM channel's receive tone
++(0x9045), and its bit 15 also turns the chip's sub-audio transmitter on, so the tone rode on the 4FSK. Rule: the RF
++chip driver turns the sub-audio off when it enters DMR (`fd6818_set_mode`; `fd6818sh_dmr_mode` does the same), not
++each board's tune path; a radio's own counters can't show a transmission that doesn't decode, so a HIL check of a TX
++path asserts what the bench heard. Radios: boards with the FD6818 as the transceiver. Test: `fd6818Test`
++(`test_dmr_tone_off`, tests/host), `test_dmr_tx_after_toned_fm_channel` (tests/hil).
++
+ ## 4. AMBE codec calling
+ 
+ **4.1 The STM32 codec glue must be built at -O0.** The codec entry calls were inline assembly that depended on the
+--- a/docs/spec/hardware-db25d.md
++++ b/docs/spec/hardware-db25d.md
+@@ -631,10 +631,13 @@
+ FD6818 and 0x7813 LOs end their init with 0x40 = 0, 0x51 = 0x1050, 0x73 = 0x4E52, 0x28 = 0x003F, GPIO3 and GPIO4 low.
+ The AT1141's GPIO3 is the same RX band flag. The 2022 builds use 0xC1FE for an LO's output and 0xC3FE for a tone.
+ 
+-**Sub-audio detect.** The FD6818 has no found bits in 0x0C. The vendor firmware routes the code stream to GPIO0 (output
+-select 5), which reaches PTB27, and decodes it in software. RadioFoundry selects the chip's own compare result instead
+-(output select 4) and reads PTB27 as the tone-heard flag (`PIN_RF_CSS`): high = the tone or code set for receive is
+-heard (untested).
++**Sub-audio detect.** The FD6818 has no found bits in 0x0C. GPIO0 reaches PTB27 and GPIO6 PTB26. RadioFoundry sets
++GPIO0 to the chip's compare result (output select 4, `PIN_RF_CSS`: high = the tone or code set for receive is heard)
++and GPIO6 to the chip's squelch (output select 2, `PIN_RF_SQ`: high = open). The compare holds a match after the
++carrier and through the next one, whatever its tone, until the sub-audio set is written again. A match therefore
++counts only with PTB26 high, and the driver writes the set again when it finds PTB26 low with PTB27 high
++(`fd6818sh_rx_tone_gate`, [gotchas](gotchas.md) 3.20). Without that, one match left the tone squelch open on every
++later carrier and on noise. Untested on an FD6818 DB25-D.
+ 
+ **PA gain.** 0x09B (6.3) holds the FD6818's PA gain per point. The value for a frequency is the entry of the last
+ calibration point at or below it (point 1's below the first), not interpolated, capped at 15. The BK4819 batch doesn't
+--- a/docs/spec/hardware-dm32.md
++++ b/docs/spec/hardware-dm32.md
+@@ -826,8 +826,8 @@
+ (11.4), at 137.0, 155, 173.975, 400.025, 440, 449.9, 470 and 479.975 MHz: no dead zone and no knee, so every level
+ boosts to slope / (window − settle) of its own drive, 1.6 × on UHF (slope 1760 µs) and 1.5 × on VHF (1650 µs), at
+ most 1.2 × the top level's, from 1.5 ms to 0.4 ms before the first symbol; the PA at 0.9 ms (UHF) and 0.5 ms (VHF).
+-A boost is at least the lift, 2.15 × the 500 mW level's drive (`lift_pm` 2150 on `ref` = `dm32_floor_drive`, a drive
+-just over the PA's turn-on, so the lift follows the turn-on over the band). Only the 500 mW and 1 W levels are lifted.
++A boost is at least the lift, 2.15 × the ramp knee (`lift_pm` 2150 on `ref` = `dm32_knee_drive`, 0.92 of the 500 mW
++level's drive, the PA's turn-on, so the lift follows the turn-on over the band and from radio to radio). Only the 500 mW and 1 W levels are lifted.
+ Without the lift, 1.6 × the 500 mW drive left the PA dark for the first 8-11 symbols of every burst (−42 to −45 dB at the
+ first symbol, −1 dB point 1.8-2.3 ms after the first symbol; the first 2 ms from the first symbol −7 to −8 dB), and a repeater that
+ heard the radio weakly lost the wake-up CSBK: 0 of 10 decoded, against 30 of 45 with the lift and 6 of 10 with the
+@@ -1178,7 +1178,7 @@
+ | 0x37 | 0x1D0F / 0x1D1F / 0x1F0F / 0x1F1F | 0x9D1F (bit 15 set) |
+ | 0x30 into RX / TX | idle, then 0xBFF1 / 0xC1FE | idle, 0x0200, then 0xBFF1 / 0xC1FE |
+ | 0x1A, 0x40 | band words (8.3) | 0x1A not written; 0x40 = 0x34F0, on FM transmit 0x3480 + the calibration byte |
+-| DMR 0x47 / 0x48 | 0x0140 / 0xBBBF | 0x6943 / 0xB2FD; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user) |
++| DMR 0x47 / 0x48 | 0x0140 / 0xBBB8, with the modem's AF receive gain (RF_MODE bits 23:16) at 0x4C. With 0xBBBF and the modem's default 0x26, a strong carrier put PHASE_OUT on its rails: DMR lost sync about 1 kHz off frequency, and at -40 dBm a carrier 2.5 kHz low was lost. These decoded every call from -2500 to +2500 Hz (the bench's limit) at -40 dBm, at 0.0-1.1 corrected bits per frame; on frequency about 0.05, against up to 0.3 before. Seven interleaved rounds decoded 771 bursts against 781 at the earlier levels; the count varied more than that from round to round. The bench unit's reference sits about 250 Hz high, so its low edge has less margin | 0x6943 / 0xB2FF; the DM-1801 Pro's 0x0140 / 0xB2F5 gave no DMR sync (user); 0x6943 / 0xB2FD works both ways on a repeater (user) but gave no sync from an MMDVM hotspot's MS bursts at -101 dBm; 0x48 bits 3:0 (the AF level into the modem) at 0xF took its calls (user) |
+ | 0x50 around each switch to TX | not written | FM: 0xBB20 before, 0x3B20 after (user: after only); DMR burst: 0x3B18 after (user: 0x3B20) |
+ | 0x2E / 0x2F at each receive tune | not written | 0x8608 / 0x1890 with CTCSS, 0x9608 / 0x9890 with DCS or none |
+ | HR_C7000 RF_MODE bit 15 (RX IQ invert) | set | clear (user; set: DMR syncs but decodes nothing usable) |
+@@ -1207,12 +1207,14 @@
+ |---|---|
+ | Mic | into the C7000 codec ADC (MIC input 2: CR_MIC2 bit 6 = 1) |
+ | Mic routing switch | GPIO 0x2E: 1 = analog FM path, 0 = DMR path |
++| Programming cable's host-to-radio line | Reaches the codec ADC on the DMR path: a 3 kHz square (0x55 at 6000 baud) reads 18 dB over a quiet over. FM transmit shows almost nothing: squares of 500 Hz to 3 kHz on the line add at most about 25 Hz of deviation with 0x2E = 1, and nothing with 0x2E = 0 during APRS tones, the codec's microphone muted or not. The line is the PTT line too: the 6000-baud square reads as framing errors only, and the 10 ms key scan, in step with the square, can see the pin low on every scan (a PTT press) |
+ | Speaker | codec DAC line out 2 (LINEOUT_CTRL bit 0, `line2out_en`) → speaker source switch GPIO 0x2F → audio PA (enable GPIO 0x35) |
+ | Speaker source | 0x2F = 1: the FD6818's AF output (and the C7000's AF input disconnected: PHASE_OUT goes flat); 0x2F = 0: the codec line out, AF into the C7000. 0x2E is driven as its complement outside TX. The amplifier (0x35) goes off before 0x2F changes (measured) |
+ | FM RX audio while APRS listens | 0x2F stays 0, so the C7000 hears the FD6818 with the squelch open or shut and copies its FM audio to the CPU (`modem-hrc7000.md` 8.5). An open squelch plays FM through the C7000's FM playback (AUDIO_CONTROL bit 6) and the codec line out (`boards/dm32/radio_dm32.c`, `speaker_source`) (measured) |
+ | FM RX audio | the FD6818's AF output (0x47 = 0x0140) through 0x2F = 1 while the squelch is open. The C7000's FM playback (AUDIO_CONTROL bit 6, `fm_play_ctrl`) stays off: with 0x2F = 1 its AF input is disconnected. The C7000's sub-audio decode loses its input while the squelch is open (open question) (measured) |
+ | DMR RX audio | CPU writes 160 bytes of decoded 8 kHz PCM to 0x180000A0 per 10 ms and sets AUDIO_CONTROL bit 5; PCM_rd interrupt (vector 59) asks for the next block; clear with INTERP_CLEAR bit 5 |
+ | Beeps / prompts | 64 bytes (32 samples, low byte first, 8 kHz) at a time to the prompt FIFO 0x16000980 while AUDIO_CONTROL bit 31 (`ring_full_two`) is 0; enable with AUDIO_CONTROL bit 7 (`ring_play_ctrl`). high byte first sounds distorted (`modem-hrc7000.md` 8.4); not yet heard on this radio |
++| Amplifier users | the amplifier (0x35) is on while any user wants it (`amp()` in `boards/dm32/radio_dm32.c`): 0x01 receive audio (an open squelch), 0x02 speaker PCM (a beep, DMR or P25 voice), 0x04 the broadcast receiver, 0x40 the FM TX tone's sidetone. The debug link's `board.amp_users` ([debuglink.md](debuglink.md) 3.7, the `board` section) shows the bits in hex: 0x00 while nothing plays |
+ 
+ VOX uses the HR_C7000 microphone PCM stream in FM. The first level read starts capture; diagnostics show the
+ meter's running flag, level, peak and block count. The input level and voice-operated keying need a bench check.
+@@ -1253,8 +1255,8 @@
+ For the USB audio design ([usb-audio.md](usb-audio.md) 2). Not measured.
+ 
+ - **Host port**: the SoC's USB controller has no connector (3.11), so the host port is the programming cable's UART0
+-  at 115200 baud (3.1). USB audio and the network personality are out; serial audio (USRP in SLIP frames) is the
+-  transport.
++  at 115200 baud (3.1). USB audio and the network personality are out. Serial audio (USRP over the link) would be the
++  transport, but its PCM needs more than 115200 baud carries: `NET_USRP` is not written for this radio.
+ - **DMR**: the SoC's mic and speaker PCM buffers feed the CPU's AMBE codec, as on the STM32 radios
+   ([modem-hrc7000.md](modem-hrc7000.md) 1, 6.2).
+ - **FM**: the C7000's FM block demodulates receive audio and plays it through the codec DAC (AUDIO_CONTROL bit 6), and
+@@ -1358,7 +1360,7 @@
+ 
+ | Level | UHF drive | VHF drive |
+ |---|---|---|
+-| 500 mW | 1085 at 400 MHz, 2.6 less per MHz over 400 (877 at 480) | 925 |
++| 500 mW | 1 W's drive less a third of the 1 W to 2.5 W step (1076 at 440 MHz) | the same under 1 W (946 at 155 MHz) |
+ | 1 W | 0.418 · H | place 782 (0.782 · L) |
+ | 2.5 W | 0.563 · H | place 1122 (L + 12.2 % of M − L) |
+ | 5 W | 0.754 · H | place 1985 (L + 98.5 % of M − L) |
+@@ -1366,22 +1368,31 @@
+ 
+ A place is in thousandths of a row (`bf_cal_drive_pos`): 0 to 1000 is L · p / 1000, 1000 to 2000 from L to M, 2000
+ to 3000 from M to H. Rounded to the nearest count, clamped 0..4095. A radio whose PA needs more drive gets more at
+-every level but the lowest, because the factory calibration puts each radio's rows at the same powers.
++every level, because the factory calibration puts each radio's rows at the same powers.
+ 
+-- **The lowest level is a fixed drive over the PA's turn-on.** Under a drive of about 805-905 the PA gives nothing;
+-  for the next 25-50 counts the PA comes on and creeps (a key-up there reads 0.3-2 dB under its final power for
+-  130 ms); over that the output is stable. The lowest stable output is 0.30-0.46 W on UHF and 0.22-0.60 W on VHF, so 100, 200 and
+-  250 mW are not stable everywhere and the lowest level is 500 mW. The turn-on is at a nearly fixed drive (840-955
+-  on both bands, 2-3 counts per MHz), while L moves by hundreds of counts over the UHF band (1712 at 400 MHz, 1312 at
+-  435, 1584 at 452.5): as a place on L the turn-on lands anywhere from 0.55 to 0.70 · L, and the earlier lowest level
+-  at 0.65 · L was dark from 470 MHz up and creeping elsewhere. The floor sits 35-130 counts over the stable edge on UHF
+-  and 20-60 on VHF.
++- **The lowest level is the 1 W and 2.5 W drives extended down.** On the straight line in power through those two
++  (`dm32_pa_level_below`, upstream's `core/radio/pa_level.h`), a third of their step under 1 W: 0.5 W sits at
++  (1 - 0.5) / (2.5 - 1) of it. The PA bends upward over its turn-on, so this drive reads 0.6-0.75 W, on purpose: a
++  drive that gives exactly 0.5 W can sit within 25 counts of the turn-on, where the output drops out. The line follows
++  each radio's calibration and with it the turn-on, which moves from radio to radio; the fixed drive this level used
++  to take (1085 at 400 MHz to 877 at 480, 925 on VHF) was set just over one radio's, and on another it sat in the creep
++  or under the turn-on — a hotspot heard the radio at 1 W and not at 500 mW (upstream #1452).
++- **The turn-on itself.** Under a drive of about 805-905 the PA gives nothing; for the next 25-50 counts it comes on
++  and creeps (a key-up there reads 0.3-2 dB under its final power for 130 ms); over that the output is stable. The
++  lowest stable output is 0.30-0.46 W on UHF and 0.22-0.60 W on VHF, so 100, 200 and 250 mW are not stable everywhere
++  and the lowest level is 500 mW. The turn-on is at a nearly fixed drive (840-955 on both bands, 2-3 counts per MHz),
++  while L moves by hundreds of counts over the UHF band (1712 at 400 MHz, 1312 at 435, 1584 at 452.5): as a place on L
++  the turn-on lands anywhere from 0.55 to 0.70 · L, and the earlier lowest level at 0.65 · L was dark from 470 MHz up
++  and creeping elsewhere. Swept on the measured radio it is 0.83-0.91 of the 500 mW level's drive, so the ramps' knee
++  and the DMR key-up's anchor are 0.92 of that drive (`DM32_KNEE_PM`), within 0.94-1.02 of the fixed knee they were
++  tuned with.
+ - **UHF on H, VHF on L and M.** On UHF the low row doesn't follow the PA: as places on the rows, 1 W and 2.5 W were
+   1.0-1.6 dB off over the band at best; as parts of H, 0.6 dB. On VHF the places are within 0.5 dB.
+-- **Without calibration** the 500 mW level keeps its fixed drive, which doesn't depend on the rows. The levels
+-  over 500 mW take the rows the levels were measured on (H 2912 on UHF; L 1360, M 1840 on VHF) and are capped at the
+-  fallback drive (1408, about 2 W, 11.3), the most an uncalibrated radio was given before (`dm32_level_drive_at`):
+-  1 W is 1217 at 440 MHz and 1064 at 155 MHz, and 2.5 W, 5 W and the top level are 1408.
++- **Without calibration**, or with a row the band's levels read at 0, every level takes the rows of the radio the
++  levels were measured on (H 2912 on UHF; L 1360, M 1840 on VHF) and is capped at the fallback drive (1408, about
++  2 W, 11.3), the most an uncalibrated radio was given before (`dm32_level_drive_at`): 500 mW is 1076 at 440 MHz and
++  946 at 155 MHz, 1 W is 1217 and 1064, and 2.5 W, 5 W and the top level are 1408. A row reading 0 counts as
++  uncalibrated (`dm32_rows_usable`), so no level keys the PA dark.
+ 
+ Measured on one radio, FM, into a dummy load: a receiver through a 60 dB pad, its readings set by the top level's
+ wattmeter reading at each frequency (the path is flat within 0.3 dB against the wattmeter), watts:
+--- a/docs/spec/modem-hrc7000.md
++++ b/docs/spec/modem-hrc7000.md
+@@ -913,7 +913,9 @@
+ 
+ RadioFoundry plays all speaker PCM through this FIFO (`platform/hrc7000/audio_pcm.c`). The CPU-fed speaker buffer at
+ 0x180000A0 (AUDIO_CONTROL b5, section 3) gave rough, choppy beeps on one board with every sample layout tried,
+-with no queue underruns (measured).
++with no queue underruns (measured). Boards attach the modem to the PCM path (`hrc_audio_pcm_attach`) before the first
++beep, whether or not their RF chips were found, so beeps still play on a radio that refuses every key-up. A board that
++hasn't attached the modem gets no stream: `hrc_audio_pcm_start` returns false, and the beep counts in `beep.no_stream`.
+ 
+ The FIFO takes two pushes from empty (64 samples, 8 ms) before b31 sets (measured), less than one 20 ms PCM block.
+ The blocks come at the rate the FIFO plays them, so a queue that pushes each block as it arrives has the FIFO nearly
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -605,7 +605,10 @@
+ starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
+ block, or `hal_audio_t.speaker_lead_ms` rounded up to blocks, at most 200 ms, for an amplifier that unmutes slowly), holds
+ the route for four silent blocks after the pattern, and then stops the stream. A beep in that hold plays at once, with no
+-lead-in. A board with `speaker_hang_s` (a mobile on a supply; 0 on battery radios) keeps its amplifier powered and
++lead-in. When the DMR or P25 voice stream starts while a beep's own stream runs (the first key-up after power-on or an
++FM channel), the voice stream takes the running stream over; its first block sets the speaker route to what the voice
++stream wants, so a route the beep had on doesn't stay on (and keep the amplifier on) after the beep. A board
++with `speaker_hang_s` (a mobile on a supply; 0 on battery radios) keeps its amplifier powered and
+ silent (`speaker_warm`) from any key, PTT, reception or beep until that many seconds after the last one, so a key click
+ or the DMR talk permit tone plays at once: while it is warm, beeps take the one-block lead-in. If that stream delivers no
+ block for 200 ms (8 radio polls), its clock has stopped: the beep stops the stream, gives the speaker route back and
+--- a/docs/user/16-battery-and-power.md
++++ b/docs/user/16-battery-and-power.md
+@@ -69,8 +69,8 @@
+ ## Battery saver
+ 
+ **Settings > Power saving > Battery saver** puts the receiver to sleep on an idle FM channel. After 10 s without activity the
+-receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully. It is off
+-by default.
++receiver sleeps and wakes for 100 ms at a time to listen. Any signal in a listening window wakes it fully, also on a
++channel with a receive tone, where the radio stays awake while it checks the tone. It is off by default.
+ 
+ These stop the battery saver:
+ 
+--- a/docs/user/23-radios.md
++++ b/docs/user/23-radios.md
+@@ -477,7 +477,8 @@
+ - While APRS listens, FM on the APRS frequency plays through a different audio path, which may sound different.
+ - [Air-band AM receive](07-channels-zones-vfo.md#air-band-and-fm-broadcast) remains available on RF section A.
+ - FM VOX reads the microphone through the codec PCM stream. Keying on voice still needs an on-radio check.
+-- Audio linking (USRP) carries DMR only: the FM transmit path from the processor isn't written.
++- No audio linking (USRP): its received audio needs about 17.6 KB/s, more than the programming cable's PPP link
++  carries (about 11.5 KB/s).
+ - No beeps while transmitting: the radio's beep path would put them on the air. A beep still playing when the
+   transmission ends is heard from then on. The DMR talk permit tone (the chirp) is played just before the
+   radio transmits, while the screen shows ADMITTED ([DMR](09-dmr.md#the-talk-permit-tone)).
+@@ -683,6 +684,8 @@
+ - Air band and FM broadcast receive
+   ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) are built in but not checked on
+   the radio yet. Broadcast covers 65 to 108 MHz.
++- No audio linking (USRP): its received audio needs about 17.6 KB/s, more than the programming cable's PPP link
++  carries (about 11.5 KB/s).
+ 
+ ## Retevis RT10
+ 
+--- a/platform/hrc7000/audio_pcm.c
++++ b/platform/hrc7000/audio_pcm.c
+@@ -381,8 +381,13 @@
+ 	hrc_irq_restore(s);
+ }
+ 
++// Boards attach the modem before the first beep, RF chips found or not. Should one attach late or never, a beep (the TX
++// deny tone, a key tone) would fault on the NULL modem: start refuses and stop does nothing instead
+ bool hrc_audio_pcm_start(audio_block_cb_t cb, void *ctx)
+ {
++	if (modem == NULL) {
++		return false;
++	}
+ 	if (task == NULL) {
+ 		isr_register();
+ 		if (xTaskCreate(audio_task, "audio", AUDIO_TASK_STACK, NULL, AUDIO_TASK_PRIORITY, &task) != pdPASS) {
+@@ -411,6 +416,9 @@
+ // the next start drops any remaining queue contents.
+ void hrc_audio_pcm_stop(void)
+ {
++	if (modem == NULL) {
++		return;
++	}
+ 	uint32_t s = hrc_irq_save();	// the meter's interrupt decides on the same state
+ 	running = false;
+ 	fifo_settling = false;
+--- a/platform/hrc7000/dmr_glue.c
++++ b/platform/hrc7000/dmr_glue.c
+@@ -54,11 +54,15 @@
+ 	hrc7000_air_buf_t b;
+ } air_mem_t;
+ _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
+-// The soft modem lives in the engine's transmit queue, a queue of bytes: the state starts at its first address aligned
+-// for it, or the first word store faults (the queue sits at an odd offset in the engine)
++// The soft modem lives in the engine's transmit queue and last-header buffer (txq through last_hdr, unused while
++// halted; air_give clears txq_head/txq_tail, and tx_begin clears last_kind before last_hdr can be read; aligned for
++// the state, or the first word store faults because the queue sits at an odd offset in the engine)
+ #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
+-_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
+-	       "the soft modem no longer fits the slot engine's TX queue");
++#define AIR_SM_SPAN	(offsetof(hrc7000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc7000_dmr_t, txq))
++_Static_assert(offsetof(hrc7000_dmr_t, last_hdr) > offsetof(hrc7000_dmr_t, txq),
++	       "last_hdr no longer follows txq in hrc7000_dmr_t");
++_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
++	       "the soft modem no longer fits the slot engine's TX state");
+ #define AIR_SM \
+ 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
+ #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
+--- a/platform/stm32f4/hrc/dmr_glue.c
++++ b/platform/stm32f4/hrc/dmr_glue.c
+@@ -57,11 +57,15 @@
+ 	hrc6000_air_buf_t b;
+ } __attribute__((may_alias)) air_mem_t;
+ _Static_assert(sizeof(air_mem_t) <= sizeof(eng.evq), "the air session no longer fits the slot engine's event queue");
+-// ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue
+-// (a queue of bytes: the state starts at its first address aligned for it, or the first aligned access faults)
++// ... and the soft modem of a session that receives through the FM copy lives in the engine's transmit queue and
++// last-header buffer (txq through last_hdr, unused while halted; air_close clears txq_head/txq_tail, and tx_begin
++// clears last_kind before last_hdr can be read; aligned for the state, or the first aligned access faults)
+ #define AIR_SM_ALIGN	(_Alignof(air_softmodem_t))
+-_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= sizeof(eng.txq),
+-	       "the soft modem no longer fits the slot engine's TX queue");
++#define AIR_SM_SPAN	(offsetof(hrc6000_dmr_t, last_hdr) + sizeof(eng.last_hdr) - offsetof(hrc6000_dmr_t, txq))
++_Static_assert(offsetof(hrc6000_dmr_t, last_hdr) > offsetof(hrc6000_dmr_t, txq),
++	       "last_hdr no longer follows txq in hrc6000_dmr_t");
++_Static_assert(sizeof(air_softmodem_t) + AIR_SM_ALIGN - 1u <= AIR_SM_SPAN,
++	       "the soft modem no longer fits the slot engine's TX state");
+ #define AIR_SM \
+ 	((air_softmodem_t *)(void *)(((uintptr_t)(void *)eng.txq + AIR_SM_ALIGN - 1u) & ~(uintptr_t)(AIR_SM_ALIGN - 1u)))
+ #define AIR		(&((air_mem_t *)(void *)eng.evq)->a)
+--- a/tests/hil/README.md
++++ b/tests/hil/README.md
+@@ -365,6 +365,7 @@
+ | `test_crash.py` | the crash log (`docs/spec/crash-log.md`): the `crash` view section, CRASH TEST refused without its token; opt-in: a trap instruction and a failed assertion each restart the radio and leave a record (kind, pc, the host task, the build's commit) the next start shows, then cleared | radio; `--allow-reboot` for the crash tests; firmware with `CONFIG_CRASH_LOG` |
+ | `test_dmr_call_features.py` | bench sends a private call to us and to another ID, an emergency call, a talker alias, an ETSI GPS Info (after an alias), a late entry (no header, 8 bursts left out), a call with the privacy service option (without and with a key), a call with the PI bit, a call with the call end tone off and on (`beep.played`); plus the talk target / privacy key requests (radio only) | `--allow-rf --allow-service-stop` (the last test: radio) |
+ | `test_speaker.py` | the speaker by microphone ([Speaker tests](#speaker-tests)): every beep, a cold amplifier's key click, the sweep, FM receive tone pulses from the bench board, AM receive of a 1 kHz tone (`test_am_rx_speaker`) | `--microphone`; the FM and AM tests `--allow-rf` and a bench board (AM also `--am-mhz`) |
++| `test_speaker_route.py` | the speaker amplifier goes off after the first DMR key-up after a restart, and after a visit to the FM VFO (three times): a 1.5 s over at the lowest power on the DMR test channel, then the board's `board.amp_users` reads 0x00 on every sample 1-4 s after it (issue 705: the talk permit beep's speaker route was left on). A board without the key skips | `--allow-rf` (`radio_tx`), `--dmr-freq` |
+ | `test_audio_check.py` | the speaker tests' analysis (`audio_check.py`) on synthetic recordings: cut starts and ends, a level step, a dropout, pops, a squelch tail, a filled silence, a sweep that breaks up, a broken capture must be found; a room's echo and swell must pass | numpy (tools/ci.sh runs it) |
+ | `test_fm_measure.py` | `fm_measure.py` on made-up records of a bench board's FM job: keyed segments and drop-outs, carrier, CTCSS and DCS, DTMF twist, tone runs and voice figures from the audio stream, lost samples as a bench fault | none: no radio (`tools/ci.sh` runs it when numpy is installed) |
+ | `test_radio_features.py` | the `features` view section, settings round trip, beep counters (does PCM play in this mode), zone scan + cancel, nuisance delete, VFO band scan, dual watch and its debug link controls (select A or B, stop), battery save cycling and MONITOR waking it (radio only); TX inhibit, TOT warning and time-out, roger beep, 1750 Hz burst, VOX quiet (no key-up with nobody talking) on the FM VFO at lowest power (`radio_tx`); the mic level (`vox.level`, and on the HR_C7000 radios the `mic lvl` diagnostics line: the meter counts PCM halves) with VOX off (radio only); the zone scan, the VFO scan and dual watch hold on a bench DMR call, battery save wakes for it (`rf`) | radio; `--allow-rf` (radio_tx); `--allow-rf --allow-service-stop` (the bench ones) |
+@@ -376,6 +377,7 @@
+ | `test_dmr_ip_burst.py` | UDP over DMR in bursts and at the air MTU ([dmr-data.md](../../docs/spec/dmr-data.md) 12.6, 12.8; [usb-network.md](../../docs/spec/usb-network.md) 3.2): 5 datagrams back to back from the debug link's IP_SEND, from this host over the USB network (or PPP on the serial host port on a radio without USB networking: pppd, root or passwordless sudo), and from the bench to this host's socket (all sent, none dropped, in order); the view keys `net.mtu net.air_mtu` (radio only); DHCP option 26 on the host's adapter (a warning if the host ignores it; over PPP the interface MTU must be `ppp.mru`); the largest datagram each way (to the air: the link's MTU, SAP 3 and SAP 4, its block count checked; from it: 558 octets delivered, the receiver's 580 reassembled and dropped as too long for the link, `net.up_too_big`), one block more from the air (52 blocks dropped, the next one delivered); on firmware with an air MTU below the link's only, one octet more to the air (refused, counted, nothing on air, the link still works) and the ICMP fragmentation needed for a DF datagram (a raw socket, root) | `--allow-rf --allow-service-stop --allow-usb-switch` by test, firmware with `CONFIG_DMR_IP_GATEWAY`; the bench's UDP mode needs `tools/bench/dmr_bench.py sync`; the ICMP test runs as root |
+ | `test_roaming.py` | DMR repeater roaming: the `roam` view section, the roaming settings round trip (RAM), the zone flag toggled and back, roam now on the current zone (passive: listens only; the radio ends on one of the sites, no probe sent), lock and roam now ending it (radio only); the wake probe brings up the bench repeater (a `bench_repeater` job) as a second site and the radio moves there (`rf`, `radio_tx`, `bench_service`); the survey settings round trip; the bench repeater keys an idle beacon (a `bench_repeater` job with `--beacon`) and the radio, listening only, learns the beacon window from it as its own site and surveys the other sites in the window, or (slow) finds it from a silent site with a discovery visit and measures it (`rf`, `bench_service`). The zone flag and the roaming settings are put back | radio (the current zone with 2+ repeater channels on one talkgroup for roam now); `--allow-rf --allow-service-stop --roam-rx MHz --roam-tx MHz [--roam-beacon S --roam-beacon-len S]`, firmware with `CONFIG_DMR_ROAMING` |
+ | `test_aprs.py` | APRS (`docs/spec/aprs.md` 13): the `aprs` / `aprs_set` view sections and a setting round trip, the RAM test callsign and host NMEA as the position (radio only); on air at the lowest power on `--aprs-test-mhz` (never an APRS frequency, no path, the RAM test call `--aprs-call` with `--aprs-ssid`): a position (from the channel and from the FM VFO), a status and a message decoded off air, with deviation, twist and TX delay measured by the bench board; positions over DMR as LRRP and UDT decoded from the bench modem's listener; the debug link keeps answering (gaps under 0.5 s) while a frame goes out, sent over serial, over the USB network and from a KISS client on TCP. Every APRS setting touched is put back | radio; `--allow-rf --allow-service-stop --aprs-call CALL` (`--allow-usb-switch` for the network cases), firmware with `CONFIG_APRS` and the `aprs.tx_power` view key (the AFSK tests skip without it) |
++| `test_aprs_mic.py` | APRS AFSK transmit with sound at the microphone: the person sends a position from Tools > APRS with the cable out, once in a quiet room and once whistling or speaking loudly; the bench board decodes both. Pass: one valid frame each, tones in range, the second over's peak and rms deviation at most 1.25x the first's (a live microphone adds the voice to the tones) | `--manual -s --allow-rf --allow-service-stop`, the rig's callsign, `--aprs-test-mhz`, a bench board with the AFSK decode |
+ | `test_t3_site.py` | DMR Tier III mobile station on the rig's own trunked site ([dmr-trunking.md](../../docs/spec/dmr-trunking.md)): the `t3` view keys, camp (listen only), register, group, private and broadcast calls, status, short and packet data, a registration talkgroup list, systems from the codeplug, following another radio's speech, a reverse channel cease | radio; `CONFIG_DMR_TRUNK` (the sending tests `CONFIG_DMR_TRUNK_TX`, `--allow-rf` and the `--t3-*` options; the codeplug ones also `--allow-codeplug-write`) |
+ | `test_gps.py` | The position service (`docs/spec/position.md`), radio only, on any build with one (APRS not needed): the `pos.*` keys; a fixed position, the source, "Send in DMR calls" and the ambiguity round-trip and are what a DMR report would carry; with `--allow-reboot` they are back after a restart; with `--manual` the board GPS gets a fix outdoors |
+ 
+--- a/tests/hil/test_aprs.py
++++ b/tests/hil/test_aprs.py
+@@ -374,11 +374,7 @@
+     for k in ("rx_hz", "mode", "zone_pos", "vfo"):
+         assert core.get(k) == core0.get(k), f"{k}: {core0.get(k)} -> {core.get(k)}"
+     assert ch.get("ch.rx_hz") == ch0.get("ch.rx_hz"), (ch0, ch)
+-    if "fcs_bad" in res:
+-        print(f"bench board: {res['decoded']} frames decoded, {res['fcs_bad']} with a bad FCS")
+-    for seg in res.get("segments", []):
+-        print(f"keyed {seg['t_start_s']:.2f}-{seg['t_end_s']:.2f} s, carrier {seg['carrier_hz']:+d} Hz, "
+-              f"{seg['level_dbfs']} dBFS (floor {res.get('floor_dbfs')})")
++    print_capture(res)
+     ours = [f for f in res["frames"] if f["src"] == f"{s.call}-{s.ssid}"]
+     for f in res["frames"]:
+         print_frame(f)
+@@ -390,6 +386,15 @@
+     return f
+ 
+ 
++def print_capture(res):
++    """The bench board's decode counts and the keyed segments it saw"""
++    if "fcs_bad" in res:
++        print(f"bench board: {res['decoded']} frames decoded, {res['fcs_bad']} with a bad FCS")
++    for seg in res.get("segments", []):
++        print(f"keyed {seg['t_start_s']:.2f}-{seg['t_end_s']:.2f} s, carrier {seg['carrier_hz']:+d} Hz, "
++              f"{seg['level_dbfs']} dBFS (floor {res.get('floor_dbfs')})")
++
++
+ def print_frame(f):
+     """The frame and its measurements"""
+     print(f"decoded: {f['tnc2']}")
+--- a/tests/hil/test_dmr_tx.py
++++ b/tests/hil/test_dmr_tx.py
+@@ -31,6 +31,13 @@
+ modem's listener assembles equal dmr.tx_alias (at least one of the two must have heard it complete; both, when they
+ did, must agree), call.tx_alias_lcs grew.
+ 
++test_dmr_tx_after_toned_fm_channel (also --allow-codeplug-write): the zone position next to the test channel becomes
++an FM channel on --dmr-freq with a 233.6 Hz receive CTCSS tone (backed up first, restored and verified afterwards). Three
++times: the radio receives on that FM channel for 1.5 s, goes back to the DMR test channel and keys a 2 s over. Every
++over must reach the air: the SDR decodes voice bursts from the radio's ID, or the bench modem hears its call. The
++radio's own counters (call.tx_calls + 1) are not enough: an FM receive tone left on in the RF chip keyed the chip's
++sub-audio onto the 4FSK, so every burst was sent and counted but none decoded on air (issue 685).
++
+ test_dmr_tx_permit_before_key: a 3 s over plays the talk permit (beep.played grew), and on air the over starts with
+ three voice LC headers from us that decode, each within 1.5 dB of the over's median burst level, with no burst 2 dB or
+ more under it. On a board that holds its beeps off the air (the HR_C7000 TX gate, its "pg" diagnostics line) the
+@@ -318,6 +325,66 @@
+         assert got is None or got == alias, f"{name} heard alias {got!r}, the radio sends {alias!r}"
+ 
+ 
++FM_VISITS = 3
++FM_RX_TONE = 0x2336     # 233.6 Hz CTCSS, the codeplug's BCD word
++FM_DWELL_S = 1.5
++VISIT_OVER_S = 2.0
++VISIT_MIN_VOICE = 12    # of the ~33 voice bursts in a 2 s over: the SDR heard the over, not a stray burst
++
++
++@pytest.mark.feature("dmr_voice")
++@pytest.mark.radio_tx
++@pytest.mark.bench_service
++@pytest.mark.sdr_or_modem
++@pytest.mark.codeplug_write
++def test_dmr_tx_after_toned_fm_channel(radio, sdr_bench, pytestconfig, backup_dir):
++    import cps_client
++    from test_cps import codeplug_edited
++    freq, cc, pos, d = _dmr_tx_setup(radio, pytestconfig)
++    own = int(d["dmr.own_id"])
++    size = int(radio.core().get("zone_size") or 0)
++    if size < 2:
++        skip("state", "the test channel's zone has one channel: no FM channel next to it to visit")
++    other = pos + 1 if pos + 1 < size else pos - 1
++    number = int(radio.core()["channel_number"])
++    fm_number = int(radio._req_until(lambda: radio.link.zone_pos(other), lambda x: x.get("zone_pos") == str(other),
++                                     f"position {other}")["channel_number"])
++
++    def edit(img):
++        cps_client.set_channel_fm(img, fm_number, FM_RX_TONE)
++        cps_client.set_channel_rx(img, fm_number, round(freq * 1e6))  # receive only: never keyed here
++        cps_client.set_channel_tx(img, fm_number, round(freq * 1e6))
++
++    def go(p, mode):  # radio.link each time: the CPS session reopens the port as a new link
++        return radio._req_until(lambda: radio.link.zone_pos(p), lambda x: x.get("zone_pos") == str(p) and x.get("mode") == mode,
++                                f"position {p} ({mode})")
++
++    rows = []
++    with codeplug_edited(radio, backup_dir, edit, "fm_tone"):
++        radio.lowest_power()
++        for k in range(FM_VISITS):
++            go(other, "fm")
++            time.sleep(FM_DWELL_S)
++            v = go(pos, "dmr")
++            assert int(v["channel_number"]) == number, f"back on channel {v['channel_number']}, not {number}"
++            time.sleep(1.0)
++            _, before = radio.counters()
++            sdr, heard = _over(radio, sdr_bench, freq, cc, VISIT_OVER_S, f"hil_dmr_after_fm_{k + 1}")
++            _, after = radio.counters()
++            calls = after.get("call.tx_calls", 0) - before.get("call.tx_calls", 0)
++            voice = [b for b in sdr.get("bursts", []) if str(b.get("kind", "")).startswith("VOICE_")]
++            ours = [b for b in sdr.get("bursts", []) if (b.get("lc") or {}).get("src") == own]
++            modem = [r for r in heard if "call" in r and r.get("src") == own]
++            on_air = (bool(ours) and len(voice) >= VISIT_MIN_VOICE) or bool(modem)
++            print(f"over {k + 1} after the FM channel: call.tx_calls +{calls}; SDR {len(voice)} voice bursts, "
++                  f"{len(ours)} with our LC; bench modem {len(modem)} call(s), "
++                  f"{[r.get('voice') for r in modem]} voice bursts{'' if on_air else '  <- not on air'}")
++            rows.append((calls, on_air))
++    bad = [k + 1 for k, (calls, on_air) in enumerate(rows) if calls != 1 or not on_air]
++    assert not bad, (f"after a visit to an FM channel with a receive tone, overs {bad} of {len(rows)} didn't reach the "
++                     f"air (or the radio didn't count them: {rows})")
++
++
+ def _gate(radio):
+     """The HR_C7000 TX gate's diagnostics line ("pg g<closings> l<late> ra<ring play while gated>", newer firmware
+     adds fields after it, such as " un<speaker queue underruns>") as a dict, or None on a board without it (one whose
+--- a/tests/hil/test_nxdn.py
++++ b/tests/hil/test_nxdn.py
+@@ -40,6 +40,16 @@
+ group (nxdn.src, nxdn.dst) with that RAN. Skipped where the radio's air interface can't receive the rate (the fit
+ without RX: a provider whose receiver needs a 24-symbol sync has none for NXDN's 10-symbol FSW).
+ 
++test_nxdn_rx_after_lost_copy (the same opt-ins; the bench transmits, the radio only receives): a provider that takes
++the receive copy by interrupt (`airp.halves`) must recover when no half comes (modem-hrc7000.md 3.3). With NXDN at
++4800 bit/s on the VFO, the copy's interrupt source is masked at the interrupt controller through CHIP_REG
++(debuglink.md 3.24) and left masked, so no half reaches the provider and nothing in the test puts the mask back.
++Within RECOVER_S the provider must have set the copy up again (`airp.copy_restarts` one more or more), unmasked the
++source itself, kept the first loss's controller words (`airp.copy_lost_regs`), and the halves must come again; then
++the bench's call must be received as in test_nxdn_rx_from_bench. A firmware without the recovery stays deaf until
++the session closes. Skipped on a chip family without a known source (LOST_COPY) and on a provider without the copy;
++the source is unmasked at the end whatever happened.
++
+ test_nxdn_rx_speech[9600|4800] (the same opt-ins and --ambe FILE, a speech recording as 9-byte frames; the bench
+ transmits, the radio only receives): the same call with the recording's first SPEECH_FRAMES frames as its voice
+ frames, which the bench tool carries without looking inside. On the radio: one reception more; at least all but
+@@ -80,6 +90,9 @@
+ NXDN_SYNC = "CDF59"     # the FSW, ten symbols (TS 1-A 4.3)
+ SYNC_LEN = 10
+ RATES = {"9600": (4800, 2400), "4800": (2400, 1050)}    # bit/s -> (symbols/s, outer deviation Hz, TS 1-A table 3.3-1)
++# Per chip family: the interrupt controller's mask register and the copy's source bit in it
++LOST_COPY = {CHIP_HRC7000: (0x17000008, 1 << 29)}      # PIC_MASK, the modem's system interrupt
++RECOVER_S = 1.5         # the provider's 200 ms without a half, with room for the debug link's polls
+ 
+ 
+ def nxdn_view(radio):
+@@ -436,6 +449,73 @@
+ 
+ 
+ @pytest.mark.feature("nxdn")
++@pytest.mark.rf
++@pytest.mark.bench_service
++@pytest.mark.bench_modem
++@pytest.mark.needs_switch("VFO")
++def test_nxdn_rx_after_lost_copy(radio, sdr_bench, pytestconfig):
++    family = radio.link.chip()["family"]
++    if family not in LOST_COPY:
++        skip("no_hw", f"no known receive copy interrupt source on chip family {family}")
++    mask_reg, bit = LOST_COPY[family]
++    got = {}
++
++    def lose_request():
++        L = radio.link
++        a0 = radio.view(["air"])
++        if a0.get("airp.open") != "1" or a0.get("airp.copy_restarts") is None:
++            skip("not_built", "the air provider reports no receive copy watchdog (airp.copy_restarts)")
++        time.sleep(0.3)
++        if (as_int(radio.view(["air"]).get("airp.halves")) or 0) <= (as_int(a0.get("airp.halves")) or 0):
++            skip("no_hw", "the air provider takes no receive copy halves")
++        def set_mask(on):
++            # A read-modify-write racing the firmware's own masking (its lock saves and puts back these bits): check
++            # the bit held a moment later and write again if not, so the source is never left masked
++            for _ in range(5):
++                v = L.soc_reg(mask_reg)
++                L.soc_reg(mask_reg, v | bit if on else v & ~bit)
++                time.sleep(0.05)
++                if bool(L.soc_reg(mask_reg) & bit) == on:
++                    return
++            pytest.fail(f"the interrupt mask bit 0x{bit:08X} would not {'set' if on else 'clear'}")
++
++        try:
++            set_mask(True)
++        except DebugLinkError as e:
++            skip("not_built", f"CHIP_REG can't write the interrupt mask (status {e.status})")
++        r0 = as_int(a0.get("airp.copy_restarts")) or 0
++        try:
++            end = time.monotonic() + RECOVER_S
++            while True:
++                a1 = radio.view(["air"])
++                unmasked = not L.soc_reg(mask_reg) & bit
++                if (as_int(a1.get("airp.copy_restarts")) or 0) > r0 and unmasked:
++                    break
++                assert time.monotonic() < end, \
++                    (f"source left masked, no half for {RECOVER_S} s: copy_restarts {r0}->"
++                     f"{a1.get('airp.copy_restarts')}, unmasked by the provider: {unmasked}")
++                time.sleep(0.1)
++        finally:
++            if L.soc_reg(mask_reg) & bit:
++                set_mask(False)
++        assert a1.get("airp.copy_lost_regs"), "the first loss's controller words are missing (airp.copy_lost_regs)"
++        time.sleep(0.5)
++        a2 = radio.view(["air"])
++        got.update(restarts=(r0, as_int(a2.get("airp.copy_restarts"))), regs=a2.get("airp.copy_lost_regs"),
++                   halves=(as_int(a1.get("airp.halves")), as_int(a2.get("airp.halves"))))
++        # 500 ms holds about 15 halves (one every 32 ms)
++        assert got["halves"][1] >= got["halves"][0] + 10, f"the halves did not come again: {got['halves']}"
++
++    v0, v1 = rx_call(radio, sdr_bench, pytestconfig, "4800", RX_VOICE_FRAMES, before=lose_request)
++    print(f"\nsource left masked: copy_restarts {got['restarts'][0]}->{got['restarts'][1]}, first loss's words "
++          f"{got['regs']}, halves {got['halves'][0]}->{got['halves'][1]} in 500 ms; nxdn rx_calls "
++          f"{v0.get('nxdn.rx_calls')}->{v1.get('nxdn.rx_calls')}")
++    assert (as_int(v1.get("nxdn.rx_calls")) or 0) == (as_int(v0.get("nxdn.rx_calls")) or 0) + 1, \
++        "no call received after the copy was set up again"
++    assert v1.get("nxdn.src") == str(TEST_UNIT) and v1.get("nxdn.dst") == str(TEST_GROUP)
++
++
++@pytest.mark.feature("nxdn")
+ @pytest.mark.rf
+ @pytest.mark.bench_service
+ @pytest.mark.bench_modem
+--- a/tests/host/cpsTest.c
++++ b/tests/host/cpsTest.c
+@@ -422,6 +422,27 @@
+ 	cps_feed(NULL, 0, now);
+ 	CHECK(is_nak());
+ 	now += 10;
++	// A header cut short at the stall is refused, never run on the zeros behind it: an X 2 cut inside its length (the
++	// length check would wrap and read past the buffer), an X 1 cut inside its sector number. The pending sector is
++	// dropped, so the commit is refused and the flash keeps its data
++	static const struct {
++		uint8_t len;
++		uint8_t b[12];
++	} cut[] = {
++		{ 7, { 'X', 2, 0, 0, 0x50, 0x00, 0x04 } },
++		{ 7, { 'X', 2, 0, 0, 0x50, 0x00, 0xFF } },
++		{ 4, { 'X', 1, 0, 0 } },
++	};
++	for (unsigned i = 0; i < sizeof(cut) / sizeof(cut[0]); i++) {
++		CHECK(x_prepare(0x5));
++		out_len = 0;
++		cps_feed(cut[i].b, cut[i].len, now);
++		now += CPS_STALL_MS;
++		cps_feed(NULL, 0, now);
++		CHECK(is_nak());
++		now += 10;
++		CHECK(!x_commit() && memcmp(sim_flash_data + 0x5000, data, 1024) == 0);
++	}
+ 	// Two requests in one chunk: two replies
+ 	uint8_t two[16] = { 'R', 1, 0, 0, 0x50, 0x00, 0, 4, 'R', 1, 0, 0, 0x50, 0x04, 0, 4 };
+ 	request(two, 16, 0);
+@@ -530,6 +551,18 @@
+ 	cps_feed(NULL, 0, now);
+ 	cps_get_stats(&st);
+ 	CHECK(reboots == before && st.reboots_ignored == 2);
++	// In programming mode, a C 6 cut short after its sub command is refused at the stall, not read as "save and reboot"
++	CHECK(control(0, 0));
++	{
++		static const uint8_t c6[2] = { 'C', 6 };
++		out_len = 0;
++		cps_feed(c6, 2, now);
++		now += CPS_STALL_MS;
++		cps_feed(NULL, 0, now);
++		CHECK(is_nak() && reboots == before);
++		now += 10;
++	}
++	now += CPS_SESSION_MS + 10;
+ 	// C 0, then a pause shorter than the session time: taken
+ 	CHECK(control(0, 0));
+ 	now += CPS_SESSION_MS - 10;
+--- a/tests/host/hrc7000PcmTest.c
++++ b/tests/host/hrc7000PcmTest.c
+@@ -262,6 +262,12 @@
+ 	(void)hrc_timer_ack; (void)hrc_timer_periodic; (void)hrc_timer_oneshot; (void)hrc_timer_stop;
+ 	static uint32_t regs[0x1000 / 4];
+ 	hrc7000_t m = { .regs = regs };
++	// Before any attach (a board that skipped its DMR init: RF chips not found), a beep's start, its stop on failure and
++	// the route's release must not touch the modem. They dereferenced NULL (a fault at the TX deny tone)
++	CHECK(!hrc_audio_pcm_start(decode, NULL), "no modem attached: the stream doesn't start");
++	hrc_audio_pcm_stop();
++	hrc_audio_pcm_speaker(false);
++	CHECK(!timer_on && !running, "no modem attached: nothing runs");
+ 	hrc_audio_pcm_attach(&m, NULL);
+ 	test_timer(); test_decoder(); test_cancel(); test_callback_edges();
+ 	hrc_audio_pcm_stop();
+--- a/tests/host/p25VoiceTest.c
++++ b/tests/host/p25VoiceTest.c
+@@ -411,6 +411,19 @@
+ 	CHECK(heard, "the call at sequence wrap reaches the PCM output");
+ }
+ 
++// A beep's own stream left the speaker route on and the transmission took the running stream over (#705): the
++// first block gives the route back
++static void testRouteTakeover(void)
++{
++	begin();
++	spk_on = true;		// the beep's callback routed the speaker
++	p25VoiceTx(true);
++	block();
++	CHECK(!spk_on, "the beep's route left on after the takeover");
++	p25VoiceTx(false);
++	p25VoiceEnd();
++}
++
+ int main(void)
+ {
+ 	p25VoiceInit(&audio);
+@@ -424,6 +437,7 @@
+ 	testShortCallAndNewCall();
+ 	testMixerAndTx();
+ 	testTransmit();
++	testRouteTakeover();
+ 	printf("p25VoiceTest: %d checks, %d failed\n", checks, failures);
+ 	return failures ? 1 : 0;
+ }
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -396,7 +396,7 @@
+ 	*out = i == 0 ? zone : zone2;
+ 	return true;
+ }
+-static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 } };
++static const contact_t contacts[] = { { "Local", 9, CONTACT_GROUP, 0 }, { "Net", 99, CONTACT_GROUP, 0 } };
+ uint32_t codeplug_dmr_id(void) { return 9996543; }
+ // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
+ static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
+@@ -447,13 +447,25 @@
+ uint8_t codeplug_kv_serial(void) { return kv_serial; }
+ bool codeplug_contact(uint16_t index, contact_t *out)
+ {
++	if (index < 1 || index > sizeof(contacts) / sizeof(contacts[0])) {
++		return false;
++	}
++	*out = contacts[index - 1];
++	return true;
++}
++// RX group list 1: Local and Net
++bool codeplug_listen_list(uint16_t index, listen_list_t *out)
++{
+ 	if (index != 1) {
+ 		return false;
+ 	}
+-	*out = contacts[0];
++	memset(out, 0, sizeof(*out));
++	strcpy(out->name, "Both");
++	out->count = 2;
++	out->contacts[0] = 1;
++	out->contacts[1] = 2;
+ 	return true;
+ }
+-bool codeplug_listen_list(uint16_t index, listen_list_t *out) { (void)index; (void)out; return false; }
+ bool codeplug_contact_find(uint32_t id, bool group, contact_t *out)
+ {
+ 	if (group && id == 9) {
+@@ -2435,6 +2447,68 @@
+ // the probe ended at once; and the probe (700 ms) was shorter than a late entry that takes its LC from the second
+ // superframe. Now: a carrier seen in the last 150 ms counts, and bursts with the channel's color code extend the
+ // probe to 1.5 s. The call must hold the scan on the first visit, whatever the superframe phase
++// #1515: skip a DMR stop during its reply window. The stack kept the window across the retune to the next stop, the
++// same repeater and talk group, so the answer on the skipped stop's talk group held the scan there for the whole
++// resume delay. Leaving a stop ends its reply window: the answer is not heard where nothing listens to it
++static uint8_t skip_reply_s;
++static void set_skip_reply(radio_settings_t *s)
++{
++	s->scan_delay_ms = 30000;
++	s->reply_s = skip_reply_s;
++}
++
++static void test_scan_skip_reply_window(void)
++{
++	for (skip_reply_s = 0; skip_reply_s <= 10; skip_reply_s += 10) {
++		start();
++		all_dmr();
++		chans[6].listen_list = 1;		// position 5 also hears talk group 99
++		chans[7].rx_hz = chans[7].tx_hz = 438500000;	// position 6: the same repeater, talk group 9 only
++		settings(set_skip_reply);
++		signal_on(0, 438500000, 30, no_tone);
++		hw.sig[0].tdma = true;
++		air.on = true;
++		air.hz = 438500000;
++		air.t0 = now + 300;
++		air.dst = 99;
++		air.lc_at = 1;
++		req(RREQ_ZONE_POS, 6);
++		req(RREQ_SCAN, RSCAN_ZONE);
++		for (int i = 0; i < 400 && !(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD); i++) {
++			run(25);
++		}
++		CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_HOLD && sm.view.dmr.state == RDMR_RX);
++		run(2000);
++		air.on = false;
++		hw.sig[0].hz = 0;
++		run(1000);
++		CHECK(sm.view.zone_pos == 5 && sm.view.scan_phase == SCAN_PH_RESUME);
++		CHECK(sm.view.dmr.reply_active == (skip_reply_s != 0));
++		req(RREQ_SCAN, RSCAN_NUISANCE);
++		CHECK(sm.view.zone_pos == 6 && sm.view.scan_phase == SCAN_PH_LISTEN);
++		// The answer on talk group 99, 3 s long: nothing left in the scan listens to it
++		run(500);
++		hw.sig[0].hz = 438500000;
++		air.on = true;
++		air.joined = false;
++		air.sf = 0;
++		air.t0 = now + 100;
++		uint32_t stopped = 0;
++		bool visited = false;
++		for (int i = 0; i < 1600; i++) {
++			run(25);
++			if (i == 120) {
++				air.on = false;
++				hw.sig[0].hz = 0;
++			}
++			stopped += sm.view.scan_phase >= SCAN_PH_HOLD ? 25u : 0u;
++			visited |= sm.view.zone_pos == 5;
++		}
++		CHECK(stopped == 0 && !visited && sm.view.scan == SCAN_ZONE);
++		req(RREQ_SCAN, RSCAN_STOP);
++	}
++}
++
+ static void test_scan_dmr_mid_call(void)
+ {
+ 	for (uint8_t lc_at = 1; lc_at <= 2; lc_at++) {
+@@ -5700,6 +5774,7 @@
+ 	test_dmr_short_press_wake();
+ 	test_vibrate();
+ 	test_host_audio();
++	test_scan_skip_reply_window();
+ 	printf("# radioFeaturesTest: %d checks, %s\n", checks, failures ? "FAILED" : "PASSED");
+ 	return failures != 0;
+ }
+--- a/tools/cps_client.py
++++ b/tools/cps_client.py
+@@ -426,6 +426,17 @@
+     img[a + 0x10:a + 0x14] = _bcd_freq(hz)
+ 
+ 
++CH_MODE = 0x18                  # 0 FM, 1 DMR (open-firmware-cps.md 7.3.3)
++CH_RX_TONE = 0x20               # LE; CTCSS as BCD tenths of Hz (0x2336 = 233.6 Hz), DCS with bit 15 set
++
++
++def set_channel_fm(img, number, rx_tone=0):
++    """Make the channel an FM channel receiving with rx_tone (the 7.3.3 word, 0 = none)."""
++    _, a = channel_addr(number)
++    img[a + CH_MODE] = 0
++    img[a + CH_RX_TONE:a + CH_RX_TONE + 2] = rx_tone.to_bytes(2, "little")
++
++
+ CH_POWER = 0x19                 # 0: the radio's master power, else the 10-step scale (open-firmware-cps.md 7.3.3)
+ 
+ 
+--- a/tests/hil/test_aprs_mic.py	2026-12-13 05:28:40.157825021 +0800
++++ b/tests/hil/test_aprs_mic.py	2026-12-13 10:17:59.767942006 +0800
+@@ -0,0 +1,100 @@
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 The RadioFoundry Authors
++"""APRS AFSK transmit with sound at the microphone (docs/spec/aprs.md 13): the microphone must be muted while the
++tones go out, so nothing but the tones modulates the carrier. Manual and opt-in: --manual -s --allow-rf
++--allow-service-stop and the rig's callsign, a person at the radio.
++
++No audio source can stand in for the microphone. Every tone the HIL tools can make joins the audio path after the
++codec ADC, and a tone on the programming cable's serial line (test_mic_uart_inject.py) reaches the DMR microphone
++path but not FM transmit where it was measured, so it never rides on the APRS tones, fixed or not. On radios with a
++programming cable in the speaker/mic jack the cable also cuts the internal microphone, and the debug link goes with
++the cable. So the person sends each position from the radio's own menu, cable out:
++
++1. With the cable in, the test sets up the APRS test frequency, path and lowest power as test_aprs.py does
++   (`aprs_air`: --aprs-test-mhz, path none, the RAM test callsign), starts a WINDOW_S bench board AFSK decode and
++   prints "GO".
++2. The person unplugs the cable, opens Tools > APRS, picks Send position now and waits for the transmission to end,
++   then plugs the cable back in.
++   - Over 1 (reference): a quiet room, nobody speaking.
++   - Over 2: a steady loud whistle, or loud speech, at the microphone from before Send position now until the
++     radio stops transmitting.
++3. The test waits for the debug link (up to 3 min), checks aprs.rf_sent went up by one, and reads the board's decode.
++
++Pass: each over gives exactly one frame with a valid FCS from <call>-<ssid>, the tones in range (check_tones), and
++over 2's deviation (peak and rms over the frame) no more than SOUND_RATIO above over 1's. A live microphone adds
++the voice to the tones: the frame fails to decode or the deviation jumps. Printed: both overs' deviation, twist and
++tone levels. Every APRS setting is put back afterwards (aprs_session).
++"""
++import time
++
++import pytest
++
++from rfoundry_hil import skip
++from test_aprs import (_aprs, _n, aprs_air, check_tones, print_capture,  # noqa: F401  (aprs_air: the fixture)
++                       print_frame)
++from test_mic_gain import wait_link
++
++# Unplug, Tools > APRS > Send position now, the engine's wait for its next service pass (5.7 s once, test_aprs.py
++# CAPTURE_S), the transmission: press Send soon after GO
++WINDOW_S = 15
++SOUND_RATIO = 1.25   # over 2's deviation / over 1's: the frames are the same, so a muted microphone leaves them equal
++
++OVERS = (
++    ("quiet", "Keep the room quiet; nobody speaks"),
++    ("sound", "Whistle steadily or speak loudly at the microphone from before Send position now until the radio "
++              "stops transmitting"),
++)
++
++
++def _over(radio, sdr_bench, s, n, name, how):
++    v0 = _aprs(radio)
++    print(f"\n=== over {n}/{len(OVERS)} ({name}): {s.hz / 1e6:.4f} MHz, lowest power ===")
++    with sdr_bench.lease():
++        job = sdr_bench.aprs_rx_start(s.hz / 1e6, seconds=WINDOW_S)
++        print(f"GO: {WINDOW_S} s from now. Unplug the cable, then Tools > APRS > Send position now. {how}. "
++              "When the transmission ends, plug the cable back in.", flush=True)
++        s.expected_rf += 1
++        res = sdr_bench.aprs_rx_result(job)
++    wait_link(radio)
++    v = radio.wait_for(lambda x: x.get("aprs.rf_active") == "0", timeout=10, sections=("aprs",),
++                       what="APRS transmission over")
++    sent = _n(v, "aprs.rf_sent") - _n(v0, "aprs.rf_sent")
++    assert sent == 1, f"over {n} ({name}): aprs.rf_sent went up by {sent}, not 1: was Send position now pressed " \
++                      f"once? {v}"
++    print_capture(res)
++    if "segments" in res and not res["segments"]:
++        pytest.fail(f"over {n} ({name}): the bench board heard no carrier in its {WINDOW_S} s window: was Send "
++                    "position now pressed soon enough after GO?")
++    ours = [f for f in res["frames"] if f["src"] == f"{s.call}-{s.ssid}"]
++    for f in ours:
++        print_frame(f)
++        if "rms_dev_hz" in f:
++            print(f"  rms deviation {f['rms_dev_hz']:.0f} Hz")
++    assert len(ours) == 1, (f"over {n} ({name}): expected one frame from {s.call}-{s.ssid} with a valid FCS, got "
++                            f"{len(ours)}; bad FCS {res.get('fcs_bad')}, segments {res.get('segments')}" +
++                            (": sound at the microphone reached the transmission" if name == "sound" else ""))
++    check_tones(ours[0])
++    return ours[0]
++
++
++@pytest.mark.feature("aprs_afsk", owner=(
++        "take the programming cable out, send a position from Tools > APRS, once in a quiet room and once whistling "
++        "or speaking loudly at the microphone"))
++@pytest.mark.manual
++@pytest.mark.radio_tx
++@pytest.mark.bench_service
++@pytest.mark.sdr_rx
++def test_aprs_tx_microphone_muted(radio, sdr_bench, aprs_air):
++    s = aprs_air
++    frames = {}
++    for n, (name, how) in enumerate(OVERS, 1):
++        frames[name] = _over(radio, sdr_bench, s, n, name, how)
++        time.sleep(1.0)
++    q, l = frames["quiet"], frames["sound"]
++    keys = [k for k in ("peak_dev_hz", "rms_dev_hz") if k in q and k in l and q[k]]
++    if not keys:
++        skip("bench", "the bench board reports no deviation for the frames")
++    print("\n" + "  ".join(f"{k}: quiet {q[k]:.0f} Hz, sound {l[k]:.0f} Hz ({l[k] / q[k]:.2f}x)" for k in keys))
++    for k in keys:
++        assert l[k] <= q[k] * SOUND_RATIO, (f"{k} {l[k]:.0f} Hz with sound at the microphone, {q[k]:.0f} Hz without: "
++                                            f"the microphone modulates the APRS transmission")
+--- a/tests/hil/test_speaker_route.py	2026-12-13 05:28:40.157825021 +0800
++++ b/tests/hil/test_speaker_route.py	2026-12-13 10:14:23.016980583 +0800
+@@ -0,0 +1,106 @@
++# SPDX-License-Identifier: MIT
++# Copyright (c) 2026 The RadioFoundry Authors
++"""The speaker amplifier goes off after the first DMR key-up (opt-in: --allow-rf; radio_tx, the radio only, at its
++lowest power on the DMR test channel --dmr-freq).
++
++After a restart or a visit to FM, the radio's PCM audio stream isn't running. The first key-up's talk permit beep
++then starts the stream itself and routes the speaker, and the DMR voice stream takes the running stream over as the
++transmission starts. The voice stream must give the route back: a route left on kept the amplifier on, and the
++speaker hissed until the next key or PTT (issue 705). The amplifier's users are the board's debug link key
++`board.amp_users` (a bit per user, 0x00 while nothing plays); a board without the key skips.
++
++- test_amp_off_after_restart_keyup: a restart, the DMR test channel, one 1.5 s over: the state is tx mid-over, the
++  talk permit beep started the stream itself (beep.played grew, beep.shared didn't), and `board.amp_users` reads 0x00
++  on every sample from 1 s to 4 s after the over.
++- test_amp_off_after_fm_keyup: the same after a visit to the FM VFO (no TX there) and back to the DMR test channel,
++  three times.
++"""
++import time
++
++import pytest
++
++from hil_config import rig
++from rfoundry_hil import skip
++
++SAMPLES_S = (1.0, 2.0, 3.0, 4.0)     # after the over: the beep's route hold is 4 blocks (80 ms), the stream's stop 200 ms
++
++
++def _amp_users(radio):
++    v = radio.view(["board"]).get("board.amp_users")
++    return None if v is None else int(v, 16)
++
++
++def _setup(radio, pytestconfig):
++    if "DMR" not in radio.features():
++        skip("not_built", "built without DMR")
++    if _amp_users(radio) is None:
++        skip("not_built", "the board reports no speaker amplifier users (board.amp_users)")
++    return round(rig(pytestconfig, "dmr-freq") * 1e6)
++
++
++def _dmr_channel(radio, hz):
++    radio.go_home()
++    radio.find_channel(hz, "dmr", simplex=True)
++    radio.lowest_power()
++    time.sleep(2.0)       # the radio settles on the channel (the scan of a first entry, the receiver's set-up)
++
++
++def _beeps(radio):
++    """(beep.played, beep.shared): every beep played, and those played into a stream already running"""
++    return int(radio.view(None).get("beep.played", 0)), int(radio.view(["audio"]).get("beep.shared", 0))
++
++
++def _key_and_check(radio, hz, what):
++    """One 1.5 s over: the talk permit beep started the stream itself (beep.played grew, beep.shared didn't), so the
++    voice stream took it over; then the amplifier's users sampled after it: every sample 0x00."""
++    v = radio.view(None)
++    played0, shared0 = _beeps(radio)
++    assert v.get("tx_hz") == str(hz), f"tx_hz {v.get('tx_hz')} is not the test frequency {hz}"
++    radio.link.ptt(True, 1800)
++    time.sleep(0.8)
++    mid = radio.view(None)
++    time.sleep(0.7)
++    radio.link.ptt(False)
++    assert mid.get("state") == "tx", f"{what}: the radio did not transmit (state {mid.get('state')}, tx_deny " \
++                                     f"{mid.get('tx_deny')}, txlim.refused {mid.get('txlim.refused')})"
++    radio.wait_for(lambda s: s.get("state") != "tx", timeout=3, what="TX ended")
++    played, shared = _beeps(radio)
++    assert played > played0, f"{what}: no beep played for the over: are the key beep and Settings > Talk permit off?"
++    assert shared == shared0, f"{what}: the beep played into a stream already running (beep.shared " \
++                              f"{shared0} -> {shared}), so the voice stream never took a beep's stream over"
++    t0 = time.monotonic()
++    seen = []
++    for t in SAMPLES_S:
++        time.sleep(max(0.0, t - (time.monotonic() - t0)))
++        seen.append(_amp_users(radio))
++    print(f"{what}: board.amp_users at +{'/+'.join(str(t) for t in SAMPLES_S)} s: "
++          f"{['0x%02x' % u for u in seen]}")
++    assert all(u == 0 for u in seen), \
++        f"{what}: the speaker amplifier stayed on after the over (board.amp_users {['0x%02x' % u for u in seen]})"
++
++
++@pytest.mark.feature("beep")
++@pytest.mark.feature("dmr_voice", optional=True)
++@pytest.mark.radio_tx
++def test_amp_off_after_restart_keyup(radio, pytestconfig):
++    hz = _setup(radio, pytestconfig)
++    radio.link.reboot(0, radio.link.chip()["token"])
++    radio.link.close()
++    time.sleep(2.0)
++    radio.reconnect(30.0)
++    radio.tx_gate(True)     # a restart cleared the test TX limit
++    _dmr_channel(radio, hz)
++    _key_and_check(radio, hz, "first key-up after a restart")
++
++
++@pytest.mark.feature("beep")
++@pytest.mark.feature("dmr_voice", optional=True)
++@pytest.mark.radio_tx
++def test_amp_off_after_fm_keyup(radio, pytestconfig):
++    hz = _setup(radio, pytestconfig)
++    for rep in range(3):
++        with radio.vfo_session():
++            time.sleep(2.0)
++        radio.leave_vfo()
++        _dmr_channel(radio, hz)
++        _key_and_check(radio, hz, f"first key-up after FM, round {rep + 1}")

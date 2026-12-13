@@ -1,0 +1,48 @@
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -741,25 +741,22 @@
+ 	return lx + gfx_text_width(f, word) + 2 * f->w <= rx;
+ }
+ 
+-// The GPS dish: a 45-degree rim and a bowl mirrored about its perpendicular bisector, drawn at the panel's native
+-// resolution (13 rows, the signal bars' height) — a dish drawn from lines muddies below that. Searching shows the
+-// dish alone, a fix joins the two radio waves
++// The GPS satellite: a body with a wing either side of it across the diagonal. At 13 rows (the signal bars' height)
++// every one-pixel edge of a drawn satellite merges into the next — the panel puts adjacent dots together — so this is
++// three blocks joined by single dots: the shape the eye completes, not the picture. A fix is shown by the icon
++// holding still; the drawing cannot also say "no fix".
+ #if CONFIG_GPS
+-#define GPS_ICON_W 14
+-static void draw_gps(const font_t *f, int x, int y, bool fixed, color_t color)
++#define GPS_ICON_W 11
++static void draw_gps(const font_t *f, int x, int y, color_t color)
+ {
+ 	(void)f;
+-	static const uint16_t dish[] = {
+-		0x0018, 0x0034, 0x0024, 0x0042, 0x0186, 0x0306, 0x0206,
+-		0x0402, 0x1804, 0x3004, 0x2008, 0x1bb0, 0x07c0,
+-	};
+-	static const uint16_t waves[] = {
+-		0x0700, 0x0800, 0x1000, 0x2600, 0x2800, 0x2800, 0x2000,
++	static const uint16_t sat[] = {
++		0x0002, 0x0005, 0x008e, 0x008e, 0x01ed, 0x00fb, 0x00f8,
++		0x007c, 0x01fe, 0x039e, 0x039e, 0x0545, 0x02c2,
+ 	};
+ 	for (int r = 0; r < 13; r++) {
+-		uint16_t row = dish[r] | (fixed && r < 7 ? waves[r] : 0u);
+ 		for (int c = 0; c < GPS_ICON_W; c++)
+-			if (row & (1u << c))
++			if (sat[r] & (1u << c))
+ 				gfx_pixel(x + c, y + r, color);
+ 	}
+ }
+@@ -1077,8 +1074,7 @@
+ #if CONFIG_GPS
+ 	if (!titled && s->gps_status != UI_GPS_OFF && lx + f->w + GPS_ICON_W <= rx &&
+ 	    (s->gps_status == UI_GPS_FIX || (s->now_ms / 1000u) % 2u == 0))
+-		draw_gps(f, lx + f->w / 2, ty, s->gps_status == UI_GPS_FIX,
+-			 s->gps_status == UI_GPS_FIX ? sfg : swarn);
++		draw_gps(f, lx + f->w / 2, ty, sfg);
+ #endif
+ 	if (!titled)
+ 		return L->strip_h;
