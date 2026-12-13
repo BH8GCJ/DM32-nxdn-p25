@@ -620,6 +620,8 @@ def prepare(tree, dstar=False):
 	# Settings > Display: a seventh theme, P1, the amber tube's drawing under the green phosphor an older scope tube
 	# wears (10.5 / 7.0 / 5.2 / 3.4 / 1.6 : 1 on its face, the same ladder). Its own home_flags bit keeps the original
 	# theme byte at Dark for older firmware, the way themes 4 and 5 do.
+	# Tests name what the board does, not the board: check_generic.py (AGENTS.md rule 4) reads these files too.
+	gnu_patch(tree, 'test-names.patch')
 	gnu_patch(tree, 'p1-theme.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,

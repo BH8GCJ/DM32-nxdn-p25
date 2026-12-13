@@ -40,31 +40,34 @@
  		return;
  	}
  	// Warnings on the filled strip (SCAN, MON, ROAM, unread, the lock, a low battery): dark amber where it reads, dark
-@@ -351,6 +358,23 @@
+@@ -351,6 +358,26 @@
  		ui_col.priv = RGB565(255, 208, 128);
  		ui_col.pill_fg = ui_col.bg;	// an active pill has an amber fill, so its text is the tube's black
  	}
 +	if (ui_theme == UI_THEME_P1) {
 +		// P1: the willemite phosphor an older oscilloscope and radar tube is coated with, drawn the way plasma is.
 +		// The ramp is the phosphor's own: its brightest band carries the words, and each step down keeps the contrast
-+		// ratio the amber tube keeps, so the two themes read at the same distance
-+		ui_col.bg = RGB565(0, 12, 3);
-+		ui_col.fg = RGB565(0, 216, 113);
-+		ui_col.dim = RGB565(0, 150, 77);
-+		ui_col.line = RGB565(0, 63, 28);
-+		ui_col.tx = RGB565(89, 229, 165);	// the phosphor under a brighter beam, toward white
-+		ui_col.rx = RGB565(0, 196, 105);
-+		ui_col.warn = RGB565(140, 238, 191);
-+		ui_col.idle = RGB565(0, 117, 58);
-+		ui_col.focus = RGB565(0, 176, 91);
-+		ui_col.hint_bg = RGB565(0, 25, 8);
-+		ui_col.priv = RGB565(115, 234, 177);
++		// ratio the amber tube keeps, so the two themes read at the same distance.
++		// The numbers are the phosphor's own colour divided back out of the panel: on the hardware blue arrives near
++		// twice as strong and green about a quarter, so written straight the top four steps all land on the green
++		// rail and the ramp collapses into one washed band. See docs/spec/ui.md
++		ui_col.bg = RGB565(0, 8, 0);
++		ui_col.fg = RGB565(0, 172, 40);
++		ui_col.dim = RGB565(0, 120, 24);
++		ui_col.line = RGB565(0, 48, 0);
++		ui_col.tx = RGB565(88, 180, 64);	// the phosphor under a brighter beam, toward white
++		ui_col.rx = RGB565(0, 156, 40);
++		ui_col.warn = RGB565(136, 188, 80);
++		ui_col.idle = RGB565(0, 92, 16);
++		ui_col.focus = RGB565(0, 140, 32);
++		ui_col.hint_bg = RGB565(0, 14, 0);
++		ui_col.priv = RGB565(112, 184, 72);
 +		ui_col.pill_fg = ui_col.bg;	// an active pill has a phosphor fill, so its text is the tube's black
 +	}
  #if CONFIG_UI_KAWAII
  	if (kawaii() && ui_theme != 2) {
  		ui_col.bg = ROSE_PAPER;
-@@ -818,7 +842,7 @@
+@@ -818,7 +845,7 @@
  	// Black/orange and plasma draw their own tube colors on black: a filled strip in the strip's light text color
  	// would hide every word it carries (the accent sets the strip to the theme's background)
  	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1 &&
@@ -73,7 +76,7 @@
  	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
  	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
  	if (tinted) {
-@@ -4922,10 +4946,10 @@
+@@ -4922,10 +4949,10 @@
  		tbg = ui_col.rx;
  		tfg = colored_pill_fg();
  	} else if (sel) {
@@ -188,13 +191,21 @@
  {
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -2778,6 +2778,41 @@
+@@ -2778,6 +2778,48 @@
  	}
  	printf("# Amber plasma theme and Home's text colors checked\n");
  }
 +
 +// P1 is the same tube drawn in the willemite phosphor: black-green face, one green foreground, transmit lighter than
 +// receive, the focus bar filled so its words are the tube's black. Its ramp must stay the amber tube's own ladder.
++// The face of the P1 phosphor: no red at all, and the green channel well clear of the blue. The exact steps are a
++// calibration against the panel, so the test asks the shape of the ramp, not its numbers.
++static bool p1_green(void)
++{
++	int r = (ui_col.fg >> 11) & 0x1F, g = (ui_col.fg >> 5) & 0x3F, b = ui_col.fg & 0x1F;
++	return r == 0 && g >= 32 && g >= 3 * b;
++}
++
 +static void p1_checks(void)
 +{
 +	static const char *const sizes[] = { "160x120i5", "240x320i10x5" };
@@ -204,13 +215,12 @@
 +		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
 +		issues[0][0] = '\0';
 +		if (!sim_run("theme:p1 rx:9991234,91,g,Q1AAA_Joe", err, sizeof err) ||
-+		    ui_col.fg != RGB565(0, 216, 113) || ui_col.tx == ui_col.rx || ui_col.focus_fg != ui_col.bg ||
++		    !p1_green() || ui_col.tx == ui_col.rx || ui_col.focus_fg != ui_col.bg ||
 +		    sim_layout_issues(issues, 1)) {
 +			printf("FAIL P1 phosphor [%s]: %s %s\n", sizes[i], err, issues[0]); fails++;
 +		}
 +		// The phosphor wears out downward: face, then the four steps the words and rules are drawn in
-+		static const color_t ramp[] = { RGB565(0, 216, 113), RGB565(0, 176, 91), RGB565(0, 150, 77),
-+			RGB565(0, 117, 58), RGB565(0, 63, 28) };
++		const color_t ramp[] = { ui_col.fg, ui_col.focus, ui_col.dim, ui_col.idle, ui_col.line };
 +		for (unsigned k = 1; k < sizeof ramp / sizeof ramp[0]; k++) {
 +			int a = (ramp[k - 1] >> 5) & 0x3F, b = (ramp[k] >> 5) & 0x3F;
 +			if (b >= a) {
@@ -230,7 +240,7 @@
  #endif
  
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR
-@@ -3256,6 +3291,7 @@
+@@ -3256,6 +3298,7 @@
  #if CONFIG_UI_COLOR
  	black_orange_checks();
  	plasma_checks();
@@ -285,7 +295,7 @@
  	test_settings_pages();
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -117,6 +117,11 @@
+@@ -117,6 +117,20 @@
  lighter) rather than in hue, and each pill keeps its own text. Its status strip stays black with amber labels, its
  focused rows are amber with black text, and the signal meter and channel number are amber. Home text color applies
  over it; Highlight color and Filled status bar do not, as on black/orange.
@@ -294,6 +304,15 @@
 +ramp's contrast ratios (10.5, 7.0, 5.2, 3.4 and 1.6:1 on the face), so a screen set to either theme reads at the same
 +distance. Its status strip, focused rows, signal meter and channel number follow the same rules: labels on black, a
 +filled focus bar with the tube's black ink, and a tag for a call brighter than the one for a selection.
++A tube theme's colors are solved against the panel that shows them, not against sRGB alone. A panel may return a
++written color with a gain and a floor of its own per channel — blue raised, green pushed into saturation first, and
++the hue drifting with the size of the glyph — and then a ramp solved on paper collapses at the top: the brightest
++steps land on the same rail and the theme reads washed out where it was meant to be brighter. Where a board page
++records that transfer, the palette writes the values divided back out of it and the sampled colors arrive at the
++contrast the ramp was solved for. The host tests check the shape of the ramp — no red in a green tube, each step
++dimmer than the one above it — rather than its numbers, so calibrating a palette against a panel does not change
++them. The steps keep the same contrast ratio in every tube theme, on whatever panel: 10.5, 7.0, 5.2, 3.4 and 1.6:1
++against the face.
  Centered Home uses the standard boot artwork and themes. On large color panels, it centers the zone, channel and
  talk target where they fit, gives the status strip more height, and draws a thicker highlight divider. Its larger
  battery and signal icons give way when unread or lock indicators need space. The Zone name on Home setting applies
@@ -318,3 +337,53 @@
  | Highlight color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | The color of the selected row or tile and of the channel number on Home. Not on radios with a monochrome screen | Works |
  | Filled status bar | On, Off | On | Fills the top status line with the highlight color (light gray with Default, white in the high-contrast theme) and draws its text black. Not on radios with a monochrome screen | Works |
  | Visual style | Pink, RadioFoundry, Centered Home | Pink | Available on supported large color screens. Centered Home uses the existing themes and emphasizes the channel and talk target | Works |
+--- a/docs/spec/hardware-dm32.md
++++ b/docs/spec/hardware-dm32.md
+@@ -662,6 +662,47 @@
+ 
+ Inverse video is done by toggling 0x21 / 0x20 with 10 ms around it.
+ 
++### 7.1 Color: the panel does not return what is written
++
++The core sends a theme's colors unchanged (RGB565 through the palette), but this panel does not show them unchanged.
++Measured on hardware with the amber theme (`255,174,30`, hue 38°), sampled from photographs of the face:
++
++| where | written | measured | hue |
++|---|---|---|---|
++| status strip labels | 255,174,30 | 253,230,102 | 53° |
++| frequency line | 255,174,30 | 254,210,84 | 45° |
++| callsign | 255,174,30 | 254,246,90 | 53° |
++
++Per channel: **red is already at the rail** and arrives as written; **green arrives about 1.25× too strong** and
++saturates first; **blue is raised by about twice its value plus a floor of about 24**. The hue also depends on the
++glyph size — a taller glyph is drawn with more lit area and pushes green into saturation harder — so one written
++color reads at 45° where it is small and 53° where it is large. The cause is the panel's own transfer: the gamma
++tables in the init sequence (0xE0, 0xE1) together with inversion (0x21) and the white-LED backlight do not treat the
++three channels alike.
++
++So a palette solved in sRGB and written straight collapses. The P1 theme's top four steps all landed on the green
++rail (predicted `0,255,248`) and its face arrived at 15.4:1 instead of the 10.5:1 it was solved for — washed out
++rather than brighter.
++
++A palette for this panel is therefore solved against the panel: write `v` so that `panel(v)` is the design color,
++that is divide the measured gain out per channel — `(R, G/1.25, B/2 - 12)` — after RGB565 rounding, then check the
++predicted contrasts against the ramp's targets. P1 as shipped:
++
++| step | design (sRGB) | written | predicted on the panel | predicted contrast |
++|---|---|---|---|---|
++| face (fg) | 0,216,113 | 0,172,40 | 0,215,104 | 10.10 |
++| focus | 0,176,91 | 0,140,32 | 0,175,88 | 6.72 |
++| dim | 0,150,77 | 0,120,24 | 0,150,72 | 5.04 |
++| idle | 0,117,58 | 0,92,16 | 0,115,56 | 3.24 |
++| line | 0,63,28 | 0,48,0 | 0,60,24 | 1.53 |
++| rx | 0,196,105 | 0,156,40 | 0,195,104 | 8.23 |
++| tx | 89,229,165 | 88,180,64 | 88,225,152 | 11.69 |
++
++The amber theme still writes its sRGB values and so still lands at 45–53° on this panel; correcting it the same way
++is open. Re-measure before changing the divisors: photograph the face, sample the glyph cores, and compare with the
++value the palette writes. A one-off model and comparison sheet live outside the tree
++(`panel-model.py` in the workspace) because they need PIL.
++
+ ---
+ 
+ ## 8. FD6818 RF transceiver

@@ -1,0 +1,37 @@
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1936,7 +1936,7 @@
+ 	uint16_t k = 0;
+ #if CONFIG_DUAL_WATCH
+ 	if (brx.timed) {
+-		// The DM-32UV delivers 256 samples every 32 ms. The signal on air keeps moving across retunes.
++		// The codec delivers 256 samples every 32 ms. The signal on air keeps moving across retunes.
+ 		size_t ready = ((now - brx.capture_ms) / 32u) * 256u;
+ 		while (k < max && brx.captured < ready) {
+ 			int32_t i = (int32_t)(brx.capture_ms - brx.air_ms) * 8 + (int32_t)brx.captured++;
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -1975,7 +1975,7 @@
+ }
+ 
+ // The mic gain's dB offset math: the board's base plus the user's offset, clamped to the codec register's
+-// range (the DM-32 applies it at FM key-up and DMR entry, radio_dm32.c)
++// range (a board applies it at FM key-up and at DMR entry)
+ static void test_mic_gain_db(void)
+ {
+ 	CHECK(hrc7000_mic_db(11, 0) == 11);
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -77,9 +77,9 @@
+ 	{ "message_long", "msg:9991234," LONG_SMS " ctx" },
+ 	{ "message_read", "msg:9991234," LONG_SMS " ctx ok" },
+ #if CONFIG_DSTAR
+-	{ "dstar_rx", "dstar dlmode:dstar dstarmessage:HELLO_FROM_DM32 dstarposition:423601000,-710000000 dstarrxend ok 6 up ok" },
+-	{ "dstar_rx_distance", "dstar dlmode:dstar dstarmessage:HELLO_FROM_DM32 dstarposition:423601000,-710000000 dstarrxend ok 6 up ok up" },
+-	{ "dstar_rx_text", "dstar dlmode:dstar dstarmessage:HELLO_FROM_DM32 dstarrxend ok 6 up ok down ok" },
++	{ "dstar_rx", "dstar dlmode:dstar dstarmessage:HELLO_FROM_THE_SHACK dstarposition:423601000,-710000000 dstarrxend ok 6 up ok" },
++	{ "dstar_rx_distance", "dstar dlmode:dstar dstarmessage:HELLO_FROM_THE_SHACK dstarposition:423601000,-710000000 dstarrxend ok 6 up ok up" },
++	{ "dstar_rx_text", "dstar dlmode:dstar dstarmessage:HELLO_FROM_THE_SHACK dstarrxend ok 6 up ok down ok" },
+ #endif
+ 	{ "quick_dmr", "quick" },
+ 	{ "quick_fm", "down quick" },
