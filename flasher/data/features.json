@@ -578,7 +578,7 @@
     "DM-1701": "4,552",
     "MD-380": "4,888"
    },
-   "notes": "DM-1701: DMR and FM both ways. MD-380: DMR only (FM audio doesn't reach the processor yet). DM-32UV: DMR only until its board code has the FM audio paths"
+   "notes": "DM-1701: DMR and FM both ways. MD-380: DMR only (FM audio doesn't reach the processor yet). Off where the host link is the programming cable at 115200 baud (about 11.5 KB/s): received audio alone needs about 17.6 KB/s"
   },
   {
    "name": "MDNS",
