@@ -40,7 +40,7 @@
  		return;
  	}
  	// Warnings on the filled strip (SCAN, MON, ROAM, unread, the lock, a low battery): dark amber where it reads, dark
-@@ -351,6 +358,26 @@
+@@ -351,6 +358,28 @@
  		ui_col.priv = RGB565(255, 208, 128);
  		ui_col.pill_fg = ui_col.bg;	// an active pill has an amber fill, so its text is the tube's black
  	}
@@ -50,24 +50,26 @@
 +		// ratio the amber tube keeps, so the two themes read at the same distance.
 +		// The numbers are the phosphor's own colour divided back out of the panel: on the hardware blue arrives near
 +		// twice as strong and green about a quarter, so written straight the top four steps all land on the green
-+		// rail and the ramp collapses into one washed band. See docs/spec/ui.md
++		// rail and the ramp collapses into one washed band. The first divisor came from photographs, and the camera
++		// reads the panel cooler than the eye does, so the ramp is biased a step greener and bluer than the photo
++		// suggested - the eye is the reference. See docs/spec/ui.md
 +		ui_col.bg = RGB565(0, 8, 0);
-+		ui_col.fg = RGB565(0, 172, 40);
-+		ui_col.dim = RGB565(0, 120, 24);
-+		ui_col.line = RGB565(0, 48, 0);
-+		ui_col.tx = RGB565(88, 180, 64);	// the phosphor under a brighter beam, toward white
-+		ui_col.rx = RGB565(0, 156, 40);
-+		ui_col.warn = RGB565(136, 188, 80);
-+		ui_col.idle = RGB565(0, 92, 16);
-+		ui_col.focus = RGB565(0, 140, 32);
++		ui_col.fg = RGB565(0, 166, 48);
++		ui_col.dim = RGB565(0, 115, 30);
++		ui_col.line = RGB565(0, 48, 6);
++		ui_col.tx = RGB565(88, 176, 74);	// the phosphor under a brighter beam, toward white
++		ui_col.rx = RGB565(0, 151, 44);
++		ui_col.warn = RGB565(136, 183, 87);
++		ui_col.idle = RGB565(0, 90, 21);
++		ui_col.focus = RGB565(0, 135, 37);
 +		ui_col.hint_bg = RGB565(0, 14, 0);
-+		ui_col.priv = RGB565(112, 184, 72);
++		ui_col.priv = RGB565(112, 180, 80);
 +		ui_col.pill_fg = ui_col.bg;	// an active pill has a phosphor fill, so its text is the tube's black
 +	}
  #if CONFIG_UI_KAWAII
  	if (kawaii() && ui_theme != 2) {
  		ui_col.bg = ROSE_PAPER;
-@@ -818,7 +845,7 @@
+@@ -818,7 +847,7 @@
  	// Black/orange and plasma draw their own tube colors on black: a filled strip in the strip's light text color
  	// would hide every word it carries (the accent sets the strip to the theme's background)
  	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1 &&
@@ -76,7 +78,7 @@
  	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
  	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
  	if (tinted) {
-@@ -4922,10 +4949,10 @@
+@@ -4922,10 +4951,10 @@
  		tbg = ui_col.rx;
  		tfg = colored_pill_fg();
  	} else if (sel) {
@@ -295,7 +297,7 @@
  	test_settings_pages();
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -117,6 +117,20 @@
+@@ -117,6 +117,22 @@
  lighter) rather than in hue, and each pill keeps its own text. Its status strip stays black with amber labels, its
  focused rows are amber with black text, and the signal meter and channel number are amber. Home text color applies
  over it; Highlight color and Filled status bar do not, as on black/orange.
@@ -309,37 +311,18 @@
 +the hue drifting with the size of the glyph — and then a ramp solved on paper collapses at the top: the brightest
 +steps land on the same rail and the theme reads washed out where it was meant to be brighter. Where a board page
 +records that transfer, the palette writes the values divided back out of it and the sampled colors arrive at the
-+contrast the ramp was solved for. The host tests check the shape of the ramp — no red in a green tube, each step
++contrast the ramp was solved for. Sample the transfer from photographs, then confirm the result on the radio by eye:
++a camera's white balance reads the panel cooler than the eye does, so a calibration fitted to photographs alone
++leaves the theme a step yellower on the hardware than it looked on paper. The host tests check the shape of the ramp — no red in a green tube, each step
 +dimmer than the one above it — rather than its numbers, so calibrating a palette against a panel does not change
 +them. The steps keep the same contrast ratio in every tube theme, on whatever panel: 10.5, 7.0, 5.2, 3.4 and 1.6:1
 +against the face.
  Centered Home uses the standard boot artwork and themes. On large color panels, it centers the zone, channel and
  talk target where they fit, gives the status strip more height, and draws a thicker highlight divider. Its larger
  battery and signal icons give way when unread or lock indicators need space. The Zone name on Home setting applies
---- a/docs/spec/settings-store.md
-+++ b/docs/spec/settings-store.md
-@@ -178,6 +178,7 @@
- | Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone, bit 6 `SETTINGS_CLOCK_SIG_DBM` the reading beside the meter in dBm rather than on the S meter's scale) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
- | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
- | Amber plasma theme | `home_flags` bit 4 selects theme 5, the same way bit 3 selects theme 4: the original theme byte keeps Dark, so an older record still reads a valid theme. |
-+| P1 theme | `home_flags` bit 5 selects theme 6, as bits 3 and 4 select themes 4 and 5. Setting one tube theme clears the others, and the original theme byte still stores Dark, so an older record reads a valid theme. |
- | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
- | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
- | talk permit style | The appended `rs_permit_style` byte lets the owner pick a chirp or three beeps across modes. Zero keeps each mode's original behavior. The existing flags still store talk-permit enable and FM roger beep. |
---- a/docs/user/17-settings.md
-+++ b/docs/user/17-settings.md
-@@ -61,7 +61,7 @@
- |---|---|---|---|---|
- | Brightness | 10 to 100 %, steps of 10 | 100 % | Backlight brightness. Also in quick settings, tile 9 | Works |
- | Backlight Dim/Off | 5s/20s, 10s/40s, 30s/2m, 1m/4m, 2m/8m, 10s/dim, 30s/dim, 1m/dim, 2m/dim, Never | 30s/2m | Without a key press, the backlight dims to a fifth after the first time and goes off after the second. The "dim" choices dim and never go off | Works |
--| Theme | Dark, Light, High contrast, Night (red), Black/orange, Amber plasma | Dark | The screen colors. Black/orange gives black backgrounds with orange text and numbers, including menus. It uses a plain status bar and its own highlight and Home colors; the previous choices return when another theme is selected. Not on radios with a monochrome screen | Works |
-+| Theme | Dark, Light, High contrast, Night (red), Black/orange, Amber plasma, P1 phosphor | Dark | The screen colors. Black/orange gives black backgrounds with orange text and numbers, including menus. It uses a plain status bar and its own highlight and Home colors; the previous choices return when another theme is selected. Amber plasma and P1 phosphor are one-phosphor tubes: black screen, text in the tube's own color, transmit and receive different in brightness rather than hue. Not on radios with a monochrome screen | Works |
- | Highlight color | Default, Red, Orange, Yellow, Teal, Light blue, Purple, Pink | Default | The color of the selected row or tile and of the channel number on Home. Not on radios with a monochrome screen | Works |
- | Filled status bar | On, Off | On | Fills the top status line with the highlight color (light gray with Default, white in the high-contrast theme) and draws its text black. Not on radios with a monochrome screen | Works |
- | Visual style | Pink, RadioFoundry, Centered Home | Pink | Available on supported large color screens. Centered Home uses the existing themes and emphasizes the channel and talk target | Works |
 --- a/docs/spec/hardware-dm32.md
 +++ b/docs/spec/hardware-dm32.md
-@@ -662,6 +662,47 @@
+@@ -662,6 +662,51 @@
  
  Inverse video is done by toggling 0x21 / 0x20 with 10 ms around it.
  
@@ -354,8 +337,8 @@
 +| frequency line | 255,174,30 | 254,210,84 | 45° |
 +| callsign | 255,174,30 | 254,246,90 | 53° |
 +
-+Per channel: **red is already at the rail** and arrives as written; **green arrives about 1.25× too strong** and
-+saturates first; **blue is raised by about twice its value plus a floor of about 24**. The hue also depends on the
++Per channel: **red is already at the rail** and arrives as written; **green arrives about 1.3× too strong** and
++saturates first; **blue is raised by about twice its value plus a floor of about 16**. The hue also depends on the
 +glyph size — a taller glyph is drawn with more lit area and pushes green into saturation harder — so one written
 +color reads at 45° where it is small and 53° where it is large. The cause is the panel's own transfer: the gamma
 +tables in the init sequence (0xE0, 0xE1) together with inversion (0x21) and the white-LED backlight do not treat the
@@ -366,22 +349,26 @@
 +rather than brighter.
 +
 +A palette for this panel is therefore solved against the panel: write `v` so that `panel(v)` is the design color,
-+that is divide the measured gain out per channel — `(R, G/1.25, B/2 - 12)` — after RGB565 rounding, then check the
-+predicted contrasts against the ramp's targets. P1 as shipped:
++that is divide the measured gain out per channel — `(R, G/1.3, B/2 - 8)` — after RGB565 rounding, then check the
++predicted contrasts against the ramp's targets. The first calibration used the gains sampled from photographs
++(`G/1.25, B/2 - 12`); on the radio that read a step yellower than the photo suggested, because the camera's white
++balance reads the panel cooler than the eye does. The shipped values bias the ramp toward green and blue until the
++eye and the photograph agree, and the eye is the reference. P1 as shipped:
 +
 +| step | design (sRGB) | written | predicted on the panel | predicted contrast |
 +|---|---|---|---|---|
-+| face (fg) | 0,216,113 | 0,172,40 | 0,215,104 | 10.10 |
-+| focus | 0,176,91 | 0,140,32 | 0,175,88 | 6.72 |
-+| dim | 0,150,77 | 0,120,24 | 0,150,72 | 5.04 |
-+| idle | 0,117,58 | 0,92,16 | 0,115,56 | 3.24 |
-+| line | 0,63,28 | 0,48,0 | 0,60,24 | 1.53 |
-+| rx | 0,196,105 | 0,156,40 | 0,195,104 | 8.23 |
-+| tx | 89,229,165 | 88,180,64 | 88,225,152 | 11.69 |
++| face (fg) | 0,216,113 | 0,166,48 | 0,208,120 | 9.74 |
++| focus | 0,176,91 | 0,135,37 | 0,169,98 | 6.48 |
++| dim | 0,150,77 | 0,115,30 | 0,144,84 | 4.84 |
++| idle | 0,117,58 | 0,90,21 | 0,112,66 | 3.21 |
++| line | 0,63,28 | 0,48,6 | 0,60,36 | 1.58 |
++| rx | 0,196,105 | 0,151,44 | 0,189,112 | 8.06 |
++| tx | 89,229,165 | 88,176,74 | 88,220,172 | 11.59 |
 +
 +The amber theme still writes its sRGB values and so still lands at 45–53° on this panel; correcting it the same way
 +is open. Re-measure before changing the divisors: photograph the face, sample the glyph cores, and compare with the
-+value the palette writes. A one-off model and comparison sheet live outside the tree
++value the palette writes — and then confirm on the radio by eye, since the camera undershoots the yellow shift the
++eye sees. A one-off model and comparison sheet live outside the tree
 +(`panel-model.py` in the workspace) because they need PIL.
 +
  ---
