@@ -488,7 +488,7 @@
  }
  
  static const ui_scr_def_t group_screen = {
-@@ -10997,6 +11020,175 @@
+@@ -10997,6 +11020,196 @@
  #define confirm_screen	settings_screen
  #endif
  
@@ -504,9 +504,12 @@
 +static uint8_t poc_out_text[POCSAG_MAX_TEXT_CHARS + 1];
 +static uint8_t poc_func;			// POCSAG_FUNC_ALNUM or POCSAG_FUNC_NUM1
 +static bool poc_done;
++static bool poc_result;		// showing the answer instead of the cards
 +
 +static void poc_row(const font_t *f, int y, tr_id_t name, const char *value, bool focus)
 +{
++	if (y + f->h > ui_layout.hint_y - 2)
++		return;			// the hint bar's strip is not ours to paint
 +	const char *label = tr(name);
 +	gfx_text(f, 6, y, label, focus ? ui_col.warn : ui_col.dim);
 +	gfx_text(f, 6 + gfx_text_width(f, label) + 6, y, value, focus ? ui_col.warn : ui_col.fg);
@@ -516,8 +519,19 @@
 +{
 +	ui_layout_t *L = &ui_layout;
 +	uint16_t focus = ui_frame()->focus;
++	// The frame keeps whatever the screen before this one painted: every screen starts by
++	// clearing it (ui_draw_list does the same), or the list it was opened from shows through.
++	gfx_clear(ui_col.bg);
 +	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_TITLE, "Paging test"), NULL) + 2;
 +	const font_t *f = L->small;
++	if (poc_result) {
++		// The answer takes the whole screen: the four cards and the answer do not fit above the
++		// hint bar together on a 128x64 panel
++		poc_row(f, y, TRN(POCSAG_ID, "ID"), poc_out_ric, false);
++		poc_row(f, y + f->h + 3, TRN(POCSAG_BODY, "Body"), (const char *)poc_out_text, false);
++		ui_draw_bottom(&ui_st, TR(POCSAG_RESULT_HINT, "OK edit  Back"));
++		return;
++	}
 +	poc_row(f, y, TRN(POCSAG_RIC, "RIC"), poc_ric[0] != 0 ? poc_ric : "-", focus == 0);
 +	y += f->h + 3;
 +	poc_row(f, y, TRN(POCSAG_PAGE, "Page"), poc_text[0] != 0 ? poc_text : "-", focus == 1);
@@ -526,13 +540,7 @@
 +			TRN(POCSAG_TYPE_ALNUM, "Alphanumeric")), focus == 2);
 +	y += f->h + 3;
 +	poc_row(f, y, TRN(POCSAG_RUN, "Run"), TR(POCSAG_RUN_HINT, "encode, decode"), focus == 3);
-+	y += f->h + 5;
-+	// What came back out of the codec: the ID the batch carried and the body it decoded to
-+	if (poc_done && poc_out_ric[0] != 0) {
-+		poc_row(f, y, TRN(POCSAG_ID, "ID"), poc_out_ric, false);
-+		y += f->h + 3;
-+		poc_row(f, y, TRN(POCSAG_BODY, "Body"), (const char *)poc_out_text, false);
-+	}
++	ui_draw_bottom(&ui_st, TR(POCSAG_HINT, "Back delete  </> change  OK run"));
 +}
 +
 +// On push: a fresh page each time the screen is opened, never the last one's result
@@ -544,9 +552,11 @@
 +	poc_out_text[0] = 0;
 +	poc_func = POCSAG_FUNC_ALNUM;
 +	poc_done = false;
++	poc_result = false;
 +}
 +
-+static void poc_run(void)
++// Returns false when the page does not fit one batch: nothing was built, and the cards stay up
++static bool poc_run(void)
 +{
 +	uint32_t ric = 0;
 +	for (const char *p = poc_ric; *p != 0; p++)
@@ -572,8 +582,9 @@
 +	sb_str(&b, " f");
 +	sb_u32(&b, got_func, 1);
 +	poc_out_text[got_len] = 0;
-+	poc_done = true;
++	poc_done = n != 0;
 +	ui_dirty();
++	return n != 0;
 +}
 +
 +static bool poc_key(const input_event_t *ev)
@@ -582,11 +593,21 @@
 +		"TUV8", "WXYZ9" };
 +	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
 +	uint16_t focus = ui_frame()->focus;
++	if (poc_result) {
++		// The answer is read only: Back drops it and shows the cards again, so a second Back leaves
++		if (ev->gesture == GESTURE_LONG && ev->action == ACT_BACK)
++			return false;	// long Back keeps its one meaning on every screen
++		if (press && (ev->action == ACT_SELECT || ev->action == ACT_BACK)) {
++			poc_result = false;
++			ui_dirty();
++		}
++		return true;
++	}
 +	if (press && ev->action == ACT_SELECT) {
 +		if (focus == 2)
 +			poc_func = poc_func == POCSAG_FUNC_NUM1 ? POCSAG_FUNC_ALNUM : POCSAG_FUNC_NUM1;
 +		else if (focus == 3)
-+			poc_run();
++			poc_result = poc_run();	// a page too long for one batch is refused, so the cards stay
 +		poc_done = poc_done && focus == 3;
 +		ui_dirty();
 +		return true;
@@ -644,7 +665,7 @@
 +	return false;
 +}
 +
-+static uint16_t poc_count(void) { return 4u; }
++static uint16_t poc_count(void) { return poc_result ? 1u : 4u; }
 +
 +static void poc_item(uint16_t i, ui_item_t *it)
 +{
@@ -664,7 +685,7 @@
  // ======================= Talk target picker (SK2, quick 8) =======================
  
  #define PICK_MAX	12
-@@ -11539,6 +11731,9 @@
+@@ -11539,6 +11752,9 @@
  #if CONFIG_DMR
  	[SCR_DMR_DIAL] = &ui_dmr_dial_screen,
  #endif
@@ -999,7 +1020,7 @@
  		if (n == 0 || n > CODEPLUG_CONTACTS_MAX) {
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -476,6 +476,18 @@
+@@ -476,6 +476,21 @@
  	{ "S freq trim: past 10.0 ppm is refused", "trim ok 7 up ok up ok 1 0", "1", "toast=Up_to_10.0", 1, false },
  	{ "S freq trim: OK leaves", "trim ok 7 up ok up ok", "ok", "screen=group shows=Freq_trim", 1, false },
  	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
@@ -1014,10 +1035,62 @@
 +	// Type turned to numeric first: the same run must come back addressed with function bits 0
 +	{ "S paging test: a numeric page", "paging", "down down ok down ok", "screen=paging-test shows=f0", 6,
 +	  false },
++	// The answer is read only: Back drops it and shows the cards again, so a second Back leaves
++	{ "S paging test: Back returns to the cards", "paging", "1 6 down 7 down down ok back",
++	  "screen=paging-test focus=Run shows=Run", 9, false },
 +#endif
  #if CONFIG_BACKLIGHT_TEST
  	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three
  	// rates, 7324 Hz standard), so the compare value page comes first
+@@ -2794,6 +2809,40 @@
+ 	return r == 0 && g >= 32 && g >= 3 * b;
+ }
+ 
++// A screen paints its own frame. The simulator's frame keeps whatever the screen before it drew, so a
++// screen that forgets gfx_clear leaves that screen showing through: Settings > Advanced > Paging test
++// opened from the settings list drew its cards over the list's remaining rows.
++static void paging_frame_checks(void)
++{
++#if CONFIG_POCSAG
++	char err[256];
++	sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_K);
++	err[0] = 0;
++	if (!sim_run("ok 7", err, sizeof err)) {
++		printf("FAIL paging test frame: the settings list does not open: %s\n", err);
++		fails++;
++		return;
++	}
++	err[0] = 0;
++	if (!sim_run("paging", err, sizeof err)) {
++		printf("FAIL paging test frame: the screen does not open: %s\n", err);
++		fails++;
++		return;
++	}
++	// Well below the four cards: whatever is there came from the list underneath
++	int stale = 0;
++	for (int y = ui_layout.hint_y / 2; y < ui_layout.hint_y - 3; y += 2)
++		for (int x = 3; x < gfx_width() - 3; x += 5)
++			if (gfx_get_pixel(x, y) != ui_col.bg)
++				stale++;
++	if (stale != 0) {
++		printf("FAIL paging test frame: %d pixels of the settings list show through\n", stale);
++		fails++;
++	}
++	printf("# paging test frame checked\n");
++#endif
++}
++
+ static void p1_checks(void)
+ {
+ 	static const char *const sizes[] = { "160x120i5", "240x320i10x5" };
+@@ -3304,6 +3353,7 @@
+ 	black_orange_checks();
+ 	plasma_checks();
+ 	p1_checks();
++	paging_frame_checks();
+ #endif
+ 	scan_and_dv_checks();
+ #if CONFIG_DSTAR
 --- /dev/null
 +++ b/docs/spec/pocsag.md
 @@ -0,0 +1,116 @@
@@ -1139,7 +1212,7 @@
 +- Any check against a real pager. Until one exists, treat the codec as host tested, not wire tested.
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -449,6 +449,30 @@
+@@ -449,6 +449,39 @@
  | Lengths | A translation may be longer than its English. Text goes into fixed buffers through `str_copy` or `sb_str`, which cut it; a row too long for the screen is shortened as any row is (`gfx_text_fit`, text alternates) |
  | Not translated | Search words of the settings (Find matches the English words and the shown name), debug link names and values, protocol text sent off the radio (APRS, the debug link). The canned text messages are the exception: sent in the language in use |
  
@@ -1149,6 +1222,8 @@
 +the codec ([pocsag.md](pocsag.md)) can be tried on the radio before any air layer exists. It is a debug screen, not a
 +product feature: it transmits nothing and receives nothing.
 +
++The cards take the screen while a page is being entered:
++
 +| Row | |
 +|---|---|
 +| RIC | the 21-bit pager identity, typed in hex |
@@ -1156,13 +1231,20 @@
 +| Type | Alphanumeric (function bits 3) or Numeric (0), toggled with OK |
 +| Run | builds the batch and decodes it; OK on this row runs it |
 +
-+After a run two more rows appear: ID, the RIC and the function bits as they were read back off the built batch, and
-+Body, the page the decoder returned. Reading the ID off the batch rather than echoing what was typed is what makes the
-+screen a test: a mistake in the address word, the function bits or the batch frame shows up there.
++The answer takes the screen in their place: ID, the RIC and the function bits as they were read back off the built
++batch, and Body, the page the decoder returned. Reading the ID off the batch rather than echoing what was typed is what
++makes the screen a test: a mistake in the address word, the function bits or the batch frame shows up there. The answer
++is read only — BACK or OK drops it and shows the cards again, a second BACK leaves — because the cards and the answer
++together do not rise above the hint bar on a 128x64 panel.
 +
 +Digits type into the focused row; `</>` (or the knob) steps the character under the cursor, A..F included for the RIC.
 +Up and Down move between rows, BACK deletes a character and leaves from the first. A page that would not fit one batch
-+(the codec refuses it rather than cutting it short) leaves the ID and Body rows as they were: nothing was built.
++(the codec refuses it rather than cutting it short) leaves the cards up: nothing was built, so there is no answer
++to show.
++
++Like every screen that draws its own rows, this one clears the frame first and draws its hint bar. A screen that does
++neither shows the list it was opened from through its own rows: the frame is kept between screens, and only a clear
++removes the rows the last screen painted below the ones it draws itself.
 +
 +Two flows cover it: `S paging test: the codec's round trip` (a RIC typed in hex, the function bits read back) and
 +`S paging test: a numeric page` (the Type toggle and function bits 0).
