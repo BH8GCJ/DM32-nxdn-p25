@@ -5710,6 +5710,11 @@ msgid "encode, decode"
 msgstr "生成并解码"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_RUN_LISTEN"
+msgid "OK decode, hold listen"
+msgstr "OK 解码，长按收听"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
 msgid "ID"
 msgstr "编号"
@@ -5723,6 +5728,36 @@ msgstr "正文"
 msgctxt "POCSAG_HINT"
 msgid "Back delete  </> change  OK run"
 msgstr "返回删除  </> 改字符  OK 运行"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_HINT"
+msgid "OK stop"
+msgstr "OK 停止"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_PAGES"
+msgid "Pages"
+msgstr "页数"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SYNC"
+msgid "syncs"
+msgstr "同步"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_TAP"
+msgid "No audio"
+msgstr "无音频"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_TAP_WHY"
+msgid "not in FM, or APRS has it"
+msgstr "不在 FM，或被 APRS 占用"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_WORDS"
+msgid "Words"
+msgstr "码字"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"

@@ -1,0 +1,1264 @@
+--- a/boards/dm32/board.c
++++ b/boards/dm32/board.c
+@@ -155,7 +155,7 @@
+ 	.baseband = &hrc_baseband,
+ #endif
+ #endif
+-#if CONFIG_APRS_AFSK || CONFIG_CW
++#if CONFIG_APRS_AFSK || CONFIG_CW || CONFIG_POCSAG
+ 	.afsk = &hrc_afsk,
+ #endif
+ #if CONFIG_HOSTLINK
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -429,7 +429,7 @@
+ #if CONFIG_APRS_AFSK
+ static bool afsk_tx_route(bool on);
+ #endif
+-#if CONFIG_APRS_AFSK || CONFIG_CW
++#if CONFIG_APRS_AFSK || CONFIG_CW || CONFIG_POCSAG
+ static void aprs_listen_route(bool on);
+ 
+ // PCM amplitude with the microphone off the analog FM path (RadioFoundry #875). A level of 50 gives
+@@ -487,7 +487,7 @@
+ 	hrc_dmr_board_init(&modem, &dmr_board);
+ 	hrc_audio_pcm_attach(&modem, dm32_speaker_pcm);
+ 	hrc_fm_rx_attach(&modem);
+-#if CONFIG_APRS_AFSK || CONFIG_CW
++#if CONFIG_APRS_AFSK || CONFIG_CW || CONFIG_POCSAG
+ 	hrc_afsk_attach(&modem, &afsk_board);
+ #endif
+ }
+@@ -923,7 +923,7 @@
+ 	}
+ }
+ 
+-#if CONFIG_APRS_AFSK || CONFIG_CW
++#if CONFIG_APRS_AFSK || CONFIG_CW || CONFIG_POCSAG
+ // A receive-audio consumer listens: the FD6818's audio stays on the HR_C7000's input, also heard by the speaker.
+ static void aprs_listen_route(bool on)
+ {
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -327,9 +327,9 @@
+ CONFIG_APRS_RX ?= $(CONFIG_APRS_AFSK)
+ # APRS iGate rules, RF <-> APRS-IS through the host helper tools/aprs_gate.py (needs APRS_RX and HOSTLINK)
+ CONFIG_APRS_IGATE ?= $(if $(and $(filter y,$(CONFIG_APRS_RX)),$(filter y,$(CONFIG_HOSTLINK))),y,n)
+-# POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers and the
+-# Settings > Advanced > Paging test screen that exercises them. The air layer (the 1200 baud NRZ slicing
+-# and the FSK render) is not written, so nothing transmits or receives yet. It follows FM for the day it is written
++# POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers, the receiver
++# that slices a board's discriminator tap into pages, and the Settings > Advanced > Paging test screen that
++# exercises both. Nothing renders a batch for transmit yet. It follows FM, the band a page would go out on
+ CONFIG_POCSAG ?= $(CONFIG_FM)
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+@@ -426,6 +426,8 @@
+ CONFIG_RSSI_GRAPH ?= n
+ FEATURES += RSSI_GRAPH
+ FEATURES += MONITOR_SCAN CW AUTO_DIGITAL
++# Paging (docs/spec/pocsag.md): its own switch, defaulting to FM, so a build can leave the receiver out
++FEATURES += POCSAG
+ CONFIG_AUTO_DIGITAL = $(CONFIG_MONITOR_SCAN)
+ 
+ # Optional TLE storage and tracking (docs/spec/satellite.md); requires DEBUGLINK.
+--- a/core/config.h
++++ b/core/config.h
+@@ -366,9 +366,9 @@
+ #ifndef CONFIG_APRS_IGATE
+ #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
+ #endif
+-// POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers and the
+-// debug screen that exercises them. No air layer yet, so nothing transmits or receives; it follows FM
+-// because that is the band a page would go out on
++// POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers, the receiver
++// that slices a board's discriminator tap into pages, and the screen that exercises both. Nothing is
++// rendered for transmit yet; it follows FM because that is the band a page would go out on
+ #ifndef CONFIG_POCSAG
+ #define CONFIG_POCSAG			CONFIG_FM
+ #endif
+--- a/core/pocsag/pocsag.c
++++ b/core/pocsag/pocsag.c
+@@ -194,6 +194,73 @@
+ 
+ // Decode one received batch's codewords into the page the address asked for. out is the page buffer,
+ // *len its size; returns the RIC or 0 when the batch held no address for this RIC.
++// The text a page carries, from its frame's second codeword on (M.584-2 fills a frame's second word, then
++// the next frames'), wrapping round the batch. Shared by the two decoders below so a page reads the same
++// whichever asked for it.
++static uint16_t page_text(const uint32_t *codes, uint8_t f, uint8_t func, uint8_t *out, uint16_t len)
++{
++	uint16_t used = 0;
++	if (func == POCSAG_FUNC_ALNUM) {
++		// The text is one bit stream across the words: a 20-bit word's boundary does not sit on a
++		// byte boundary, so the bits carry across the words.
++		uint32_t acc = 0;
++		uint8_t have = 0;
++		bool end = false;
++		for (uint8_t t = 0; t < 8 && used < len && !end; t++) {
++			uint16_t k = 2u + 2u * ((f + t) % 8u);
++			uint32_t cw = pocsag_codeword_check(codes[k], NULL, NULL);
++			if (cw == POCSAG_IDLE_WORD)
++				break;				// an idle word or the flushed tail ends the text
++			acc = (acc << 20) | (pocsag_word_data(cw) & 0xFFFFFu);
++			have += 20;
++			while (have >= 8 && used < len && !end) {
++				uint8_t ch = (uint8_t)((acc >> (have - 8)) & 0xFFu);
++				acc &= (1u << (have - 8)) - 1u;
++				have -= 8;
++				// A page is padded to the last word with zero bytes: the first one ends the
++				// text, and the length must stop there or a 5 character page reads as 20.
++				if (ch == 0u) {
++					end = true;
++					break;
++				}
++				out[used++] = ch;
++			}
++		}
++	} else {
++		for (uint8_t t = 0; t < 8 && used < len; t++) {
++			uint16_t k = 2u + 2u * ((f + t) % 8u);
++			uint32_t ck = pocsag_codeword_check(codes[k], NULL, NULL);
++			if (ck == POCSAG_IDLE_WORD)
++				break;				// an idle word or the flushed tail ends the digits
++			uint32_t d = pocsag_word_data(ck);
++			uint8_t digits = 5;			// 4 bits a digit, five to a word
++			while (digits > 0 && used < len) {
++				uint8_t nib = (uint8_t)((d >> ((digits - 1) * 4)) & 0xFu);
++				if (nib != POCSAG_NUM_SPACE)
++					out[used++] = (uint8_t)('0' + nib);	// the space filler decodes as nothing
++				digits--;
++			}
++		}
++	}
++	return used;
++}
++
++// The frame holding this RIC's address, or 8 when the batch has none.
++static uint8_t page_frame(const uint32_t *codes, uint32_t want_ric)
++{
++	for (uint8_t f = 0; f < 8; f++) {
++		bool ok = false;
++		uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], &ok, NULL);
++		if (!ok)
++			continue;			// not a word: no address in it
++		if (a == POCSAG_IDLE_WORD || a == POCSAG_SYNC_WORD)
++			continue;			// an empty frame
++		if ((pocsag_word_ric(a) | f) == want_ric)
++			return f;
++	}
++	return 8;
++}
++
+ uint32_t pocsag_decode_batch(const uint32_t *codes, uint16_t n, uint32_t want_ric,
+ 			     uint8_t *out, uint16_t *len)
+ {
+@@ -201,61 +268,34 @@
+ 		return 0;
+ 	if (pocsag_codeword_check(codes[0], NULL, NULL) != POCSAG_SYNC_WORD)
+ 		return 0;				// not a batch from its sync
++	uint8_t f = page_frame(codes, want_ric);
++	if (f == 8)
++		return 0;				// not this RIC's frame
++	uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], NULL, NULL);
++	*len = page_text(codes, f, pocsag_word_func(a), out, *len);
++	return want_ric;
++}
++
++uint32_t pocsag_decode_any(const uint32_t *codes, uint16_t n, uint8_t *out, uint16_t *len,
++			   uint8_t *func)
++{
++	if (!codes || n < POCSAG_CODEWORDS || !out || !len || *len == 0)
++		return 0;
++	if (pocsag_codeword_check(codes[0], NULL, NULL) != POCSAG_SYNC_WORD)
++		return 0;				// not a batch from its sync
+ 	for (uint8_t f = 0; f < 8; f++) {
+-		uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], NULL, NULL);
++		bool ok = false;
++		uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], &ok, NULL);
++		if (!ok)
++			continue;			// a word the BCH could not repair opens no page
+ 		if (a == POCSAG_IDLE_WORD || a == POCSAG_SYNC_WORD)
+ 			continue;			// an empty frame
+-		if ((pocsag_word_ric(a) | f) != want_ric)
+-			continue;			// not this RIC's frame
+-		uint8_t func = pocsag_word_func(a);
+-		// The message starts in this frame's second codeword and runs on through the following
+-		// frames' second codewords, wrapping round the batch (M.584-2 fills a frame's second word,
+-		// then the next frames').
+-		uint16_t used = 0;
+-		if (func == POCSAG_FUNC_ALNUM) {
+-			// The text is one bit stream across the words: a 20-bit word's boundary does not sit on a
+-			// byte boundary, so the bits carry across the words.
+-			uint32_t acc = 0;
+-			uint8_t have = 0;
+-			bool end = false;
+-			for (uint8_t t = 0; t < 8 && used < *len && !end; t++) {
+-				uint16_t k = 2u + 2u * ((f + t) % 8u);
+-				uint32_t cw = pocsag_codeword_check(codes[k], NULL, NULL);
+-				if (cw == POCSAG_IDLE_WORD)
+-					break;				// an idle word or the flushed tail ends the text
+-				acc = (acc << 20) | (pocsag_word_data(cw) & 0xFFFFFu);
+-				have += 20;
+-				while (have >= 8 && used < *len && !end) {
+-					uint8_t ch = (uint8_t)((acc >> (have - 8)) & 0xFFu);
+-					acc &= (1u << (have - 8)) - 1u;
+-					have -= 8;
+-					// A page is padded to the last word with zero bytes: the first one ends
+-					// the text, and the length must stop there or a 5 character page reads as 20.
+-					if (ch == 0u) {
+-						end = true;
+-						break;
+-					}
+-					out[used++] = ch;
+-				}
+-			}
+-		} else {
+-			for (uint8_t t = 0; t < 8 && used < *len; t++) {
+-				uint16_t k = 2u + 2u * ((f + t) % 8u);
+-				uint32_t ck = pocsag_codeword_check(codes[k], NULL, NULL);
+-				if (ck == POCSAG_IDLE_WORD)
+-					break;				// an idle word or the flushed tail ends the digits
+-				uint32_t d = pocsag_word_data(ck);
+-				uint8_t digits = 5;			// 4 bits a digit, five to a word
+-				while (digits > 0 && used < *len) {
+-					uint8_t nib = (uint8_t)((d >> ((digits - 1) * 4)) & 0xFu);
+-					if (nib != POCSAG_NUM_SPACE)
+-						out[used++] = (uint8_t)('0' + nib);	// the space filler decodes as nothing
+-					digits--;
+-				}
+-			}
+-		}
+-		*len = used;
+-		return want_ric;
++		if ((a & 0x80000000u) != 0)
++			continue;			// a message word where an address belongs: no page opens here
++		if (func != NULL)
++			*func = pocsag_word_func(a);
++		*len = page_text(codes, f, pocsag_word_func(a), out, *len);
++		return pocsag_word_ric(a) | f;
+ 	}
+ 	return 0;
+ }
+--- a/core/pocsag/pocsag.h
++++ b/core/pocsag/pocsag.h
+@@ -44,4 +44,10 @@
+ uint32_t pocsag_decode_batch(const uint32_t *codes, uint16_t n, uint32_t want_ric,
+ 			     uint8_t *out, uint16_t *len);
+ 
++// The same for a receiver that knows no RIC in advance (the air layer, pocsag_rx.h): the batch's first
++// address and its page. func is the two function bits, may be NULL. Returns the RIC or 0 when no frame
++// of the batch opens a page.
++uint32_t pocsag_decode_any(const uint32_t *codes, uint16_t n, uint8_t *out, uint16_t *len,
++			   uint8_t *func);
++
+ #endif
+--- /dev/null
++++ b/core/pocsag/pocsag_rx.c
+@@ -0,0 +1,201 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The receive half of the air layer: 1200 baud NRZ off the board's FM receive audio (hal_afsk.h), the same path the
++// APRS receiver reads, because a paging channel is an analog channel. A bit is
++// mid-bit, and the batch's sync word frames sixteen codewords through pocsag.h (docs/spec/pocsag.md).
++#include "config.h"
++
++#if CONFIG_POCSAG
++
++#include <string.h>
++
++#include "board.h"
++#include "hal_afsk.h"
++#include "pocsag/pocsag_rx.h"
++
++#define BIT_Q16		65536u			// one bit, in 16.16 of a sample
++#define STEP_Q16	((uint32_t)(((uint64_t)1200u << 16) / POCSAG_RX_RATE_HZ))	// a sample, in 16.16 of a bit
++#define HALF_Q16	(BIT_Q16 / 2u)
++#define BLOCK		32u			// what the tap is asked for at a time: 4 ms, and a bit is 6.67 samples
++#define TREND_SHIFT	7u			// the offset and level averages: 128 samples, 16 ms
++#define LEVEL_DIV	4			// hysteresis: a sample passes a quarter of the recent level
++#define BATCH_WORDS	(POCSAG_SYNC_WORDS + POCSAG_CODEWORDS)
++
++typedef struct {
++	int32_t offset;				// the tap's own offset: the samples' slow average
++	int32_t level;				// ... and their average magnitude, which sets the hysteresis
++	bool sliced;				// the level the last sample sliced to
++	uint32_t phase;				// 16.16 of a bit, counting a sample at a time
++	uint32_t shift;				// the last 32 bits, the newest at bit 0
++	bool framing;				// a sync was taken: the batch's codewords follow
++	uint32_t codes[BATCH_WORDS];		// the sync at [0], then the batch's
++	uint8_t have;				// codewords in codes
++	uint8_t bits;				// bits of the codeword in hand
++	pocsag_rx_stats_t st;
++} rx_t;
++
++static rx_t rx;
++
++static void start_batch(void)
++{
++	rx.st.syncs++;
++	rx.framing = true;
++	rx.codes[0] = POCSAG_SYNC_WORD;
++	rx.have = POCSAG_SYNC_WORDS;
++	rx.bits = 0;
++}
++
++static void finish_batch(uint32_t now_ms)
++{
++	uint8_t buf[POCSAG_MAX_TEXT_CHARS];
++	uint16_t len = (uint16_t)sizeof(buf);
++	uint8_t func = 0;
++
++	// Count the codewords' health first: a batch that is mostly rejected was no sync at all
++	for (uint8_t i = POCSAG_SYNC_WORDS; i < BATCH_WORDS; i++) {
++		bool ok = false;
++		uint8_t fixed = 0;
++
++		(void)pocsag_codeword_check(rx.codes[i], &ok, &fixed);
++		if (!ok)
++			rx.st.words_bad++;
++		else if (fixed != 0u)
++			rx.st.words_fixed++;
++		else
++			rx.st.words_ok++;
++	}
++	uint32_t ric = pocsag_decode_any(rx.codes, BATCH_WORDS, buf, &len, &func);
++	if (ric != 0u) {
++		rx.st.batches++;
++		rx.st.last_ric = ric;
++		rx.st.last_func = func;
++		rx.st.last_ms = now_ms;
++		if (len > POCSAG_MAX_TEXT_CHARS)
++			len = POCSAG_MAX_TEXT_CHARS;
++		memcpy(rx.st.last_text, buf, len);
++		rx.st.last_text[len] = 0;
++		rx.st.last_len = (uint8_t)len;
++	}
++	rx.framing = false;
++	rx.have = 0;
++	rx.bits = 0;
++}
++
++// One bit from the slicer: the sync word first, then the batch that follows it
++static void take_bit(bool bit, uint32_t now_ms)
++{
++	rx.shift = (rx.shift << 1) | (bit ? 1u : 0u);
++	if (!rx.framing) {
++		if ((int)__builtin_popcount(rx.shift ^ POCSAG_SYNC_WORD) <= (int)POCSAG_RX_SYNC_ERRS)
++			start_batch();		// the batch's own BCH confirms it a word at a time
++		return;
++	}
++	if (++rx.bits == 32u) {
++		rx.codes[rx.have++] = rx.shift;
++		rx.bits = 0;
++		if (rx.have == BATCH_WORDS)
++			finish_batch(now_ms);
++	}
++}
++
++// One tap sample: slice it, and let an edge set the bit clock
++static void take_sample(int16_t s, uint32_t now_ms)
++{
++	rx.offset += ((int32_t)s - rx.offset) >> TREND_SHIFT;
++	int32_t v = (int32_t)s - rx.offset;
++	int32_t mag = v < 0 ? -v : v;
++
++	rx.level += (mag - rx.level) >> TREND_SHIFT;
++	int32_t hyst = rx.level / LEVEL_DIV;
++	bool sliced = rx.sliced;
++	if (v > hyst)
++		sliced = true;
++	else if (v < -hyst)
++		sliced = false;
++
++	if (sliced != rx.sliced) {
++		// An edge is a bit's boundary: the clock starts half a bit past it, so it samples mid-bit
++		rx.sliced = sliced;
++		rx.phase = HALF_Q16;
++		return;
++	}
++	rx.phase += STEP_Q16;
++	if (rx.phase >= BIT_Q16) {
++		rx.phase -= BIT_Q16;
++		take_bit(sliced, now_ms);
++	}
++}
++
++void pocsag_rx_reset(void)
++{
++	bool on = rx.st.on;
++
++	memset(&rx, 0, sizeof(rx));
++	rx.st.on = on;
++}
++
++bool pocsag_rx_available(void)
++{
++	const hal_afsk_t *h = board.afsk;
++
++	return h != NULL && h->rx_start != NULL && h->rx_read != NULL && h->rx_stop != NULL &&
++	       h->rx_rate_hz == POCSAG_RX_RATE_HZ;
++}
++
++bool pocsag_rx_start(void)
++{
++	const hal_afsk_t *h = board.afsk;
++
++	if (!pocsag_rx_available())
++		return false;			// no FM receive audio, or a rate the slicer does not count on
++	if (rx.st.on)
++		return true;
++	pocsag_rx_reset();
++	if (!h->rx_start())
++		return false;			// not in FM, or the audio path is taken (the APRS receiver has it)
++	rx.st.on = true;
++	return true;
++}
++
++void pocsag_rx_stop(void)
++{
++	const hal_afsk_t *h = board.afsk;
++
++	if (!rx.st.on)
++		return;
++	rx.st.on = false;
++	if (h != NULL && h->rx_stop != NULL)
++		h->rx_stop();
++}
++
++void pocsag_rx_service(uint32_t now_ms)
++{
++	if (!rx.st.on)
++		return;
++	const hal_afsk_t *h = board.afsk;
++	int16_t buf[BLOCK];
++	uint8_t rounds = 0;
++	uint16_t n;
++
++	// The board drops audio it had no room for. Those samples never reached the slicer, so a word being
++	// collected across the gap is not one word any more: start over rather than join across it.
++	if (h->rx_discontinuity != NULL && h->rx_discontinuity())
++		pocsag_rx_reset();
++	while ((n = h->rx_read(buf, BLOCK)) != 0u) {
++		for (uint16_t i = 0; i < n; i++)
++			take_sample(buf[i], now_ms);
++		if (++rounds >= 8u)
++			break;			// a task that fell behind leaves the rest for the next tick
++	}
++	if (h->rx_discontinuity != NULL && h->rx_discontinuity())
++		pocsag_rx_reset();
++}
++
++void pocsag_rx_stats(pocsag_rx_stats_t *out)
++{
++	if (out == NULL)
++		return;
++	*out = rx.st;
++}
++
++#endif
+--- /dev/null
++++ b/core/pocsag/pocsag_rx.h
+@@ -0,0 +1,49 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The receive half of the air layer: 1200 baud NRZ off the board's FM receive audio (hal_afsk.h), the
++// batch sync word, then a batch's codewords through pocsag.h. Nothing transmits yet, so a receiver built on
++// it checks what a real pager transmitted (docs/spec/pocsag.md).
++#ifndef RFOUNDRY_POCSAG_RX_H
++#define RFOUNDRY_POCSAG_RX_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#include "pocsag/pocsag.h"
++
++#define POCSAG_RX_RATE_HZ	8000u	// what the slicer's clock is built for: the board's rate (hal_afsk.h)
++#define POCSAG_RX_SYNC_ERRS	2u	// sync bits still taken as one; the batch's own BCH confirms it
++
++// What the receiver has heard since the tap was taken (a page, and the words behind it)
++typedef struct {
++	bool on;			// the tap is ours
++	uint32_t syncs;			// sync words taken
++	uint32_t batches;		// batches that held a page
++	uint32_t words_ok;		// codewords whose BCH needed no repair
++	uint32_t words_fixed;		// ... repaired
++	uint32_t words_bad;		// ... rejected
++	uint32_t last_ric;		// the last page's address
++	uint32_t last_ms;		// ... and when it came (the caller's clock)
++	uint8_t last_func;		// ... its two function bits
++	uint8_t last_len;		// ... and the text's length
++	char last_text[POCSAG_MAX_TEXT_CHARS + 1];
++} pocsag_rx_stats_t;
++
++// Take the board's FM receive audio. False when the board has none, its rate is not POCSAG_RX_RATE_HZ, or
++// the path is not ours to take (the radio is not in FM, or the APRS receiver is on it)
++bool pocsag_rx_start(void);
++void pocsag_rx_stop(void);
++
++// Whether this board has FM receive audio the receiver could take, so a screen can say so before asking
++bool pocsag_rx_available(void);
++
++// Read what the board holds and decode it. Call from the radio task, once a tick, while the path is ours
++void pocsag_rx_service(uint32_t now_ms);
++
++// Forget the counters and the slicer's state (the tap stays as it is)
++void pocsag_rx_reset(void);
++
++// A copy of the counters, safe to read from any task
++void pocsag_rx_stats(pocsag_rx_stats_t *out);
++
++#endif
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -38,6 +38,9 @@
+ #include "dmr/call/dmr_lc.h"
+ #endif
+ #include "radio/tx_limit.h"	// the test TX limit (radio-features.md 3.1)
++#if CONFIG_POCSAG
++#include "pocsag/pocsag_rx.h"	// the paging receiver's tap (docs/spec/pocsag.md)
++#endif
+ #if CONFIG_MONITOR_SCAN
+ #include "hal_time.h"
+ #if CONFIG_DMR
+@@ -12526,6 +12529,9 @@
+ #endif
+ 		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+ #endif
++#if CONFIG_POCSAG
++		pocsag_rx_service(now_ms);	// a page off the tap, while the paging screen holds it
++#endif
+ #if CONFIG_FM && CONFIG_BEEP
+ 	fm_permit_poll(sm, now_ms);
+ #endif
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -3349,6 +3349,9 @@
+ 	if (ui_app_rssi_graph_open())
+ 		ui_rssi_tick(v, now_ms);
+ #endif
++#if CONFIG_POCSAG
++	ui_pocsag_tick(now_ms);		// the paging screen's counters while it listens
++#endif
+ 	if (soft_off && view->hotspot)
+ 		soft_off_exit();	// the host started hotspot mode: wake, the receiver has to work
+ #if CONFIG_VOLUME_BAR
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -15,6 +15,7 @@
+ #include "fmt.h"
+ #if CONFIG_POCSAG
+ #include "pocsag/pocsag.h"
++#include "pocsag/pocsag_rx.h"
+ #endif
+ #include "codeplug/codeplug.h"
+ #include "codeplug/codeplug_modes.h"
+@@ -11033,6 +11034,10 @@
+ static uint8_t poc_func;			// POCSAG_FUNC_ALNUM or POCSAG_FUNC_NUM1
+ static bool poc_done;
+ static bool poc_result;		// showing the answer instead of the cards
++static bool poc_listen;			// the tap is ours: the screen shows what the receiver hears
++static bool poc_tap_failed;		// the tap was asked for and refused
++static pocsag_rx_stats_t poc_stats;	// what it heard, read when the screen draws
++static uint32_t poc_last_s;		// the second the listen state last asked for a redraw
+ 
+ static void poc_row(const font_t *f, int y, tr_id_t name, const char *value, bool focus)
+ {
+@@ -11052,6 +11057,45 @@
+ 	gfx_clear(ui_col.bg);
+ 	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_TITLE, "Paging test"), NULL) + 2;
+ 	const font_t *f = L->small;
++	if (poc_listen) {
++		char v[24];
++		sbuf_t b;
++		if (poc_tap_failed) {
++			// The tap is the radio's: it can be taken from a DMR channel receiving, with no FM audio
++			poc_row(f, y, TRN(POCSAG_LISTEN_TAP, "No audio"),
++				tr(TRN(POCSAG_LISTEN_TAP_WHY, "not in FM, or APRS has it")), false);
++			ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
++			return;
++		}
++		pocsag_rx_stats(&poc_stats);
++		sb_init(&b, v, sizeof v);
++		if (poc_stats.last_ric != 0u)
++			sb_u32(&b, poc_stats.last_ric, 1);
++		else
++			sb_str(&b, "-");
++		poc_row(f, y, TRN(POCSAG_ID, "ID"), v, false);
++		y += f->h + 3;
++		poc_row(f, y, TRN(POCSAG_BODY, "Body"), poc_stats.last_ric != 0u ? poc_stats.last_text : "-", false);
++		y += f->h + 3;
++		// The counters a receiver is judged by: batches heard, syncs taken, and the codewords' health
++		sb_init(&b, v, sizeof v);
++		sb_u32(&b, poc_stats.batches, 1);
++		sb_str(&b, "  ");
++		sb_u32(&b, poc_stats.syncs, 1);
++		sb_str(&b, " ");
++		sb_str(&b, tr(TRN(POCSAG_LISTEN_SYNC, "syncs")));
++		poc_row(f, y, TRN(POCSAG_LISTEN_PAGES, "Pages"), v, false);
++		y += f->h + 3;
++		sb_init(&b, v, sizeof v);
++		sb_u32(&b, poc_stats.words_ok, 1);
++		sb_str(&b, "/");
++		sb_u32(&b, poc_stats.words_fixed, 1);
++		sb_str(&b, "/");
++		sb_u32(&b, poc_stats.words_bad, 1);
++		poc_row(f, y, TRN(POCSAG_LISTEN_WORDS, "Words"), v, false);
++		ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
++		return;
++	}
+ 	if (poc_result) {
+ 		// The answer takes the whole screen: the four cards and the answer do not fit above the
+ 		// hint bar together on a 128x64 panel
+@@ -11067,7 +11111,8 @@
+ 	poc_row(f, y, TRN(POCSAG_TYPE, "Type"), tr(poc_func == POCSAG_FUNC_NUM1 ? TRN(POCSAG_TYPE_NUMERIC, "Numeric") :
+ 			TRN(POCSAG_TYPE_ALNUM, "Alphanumeric")), focus == 2);
+ 	y += f->h + 3;
+-	poc_row(f, y, TRN(POCSAG_RUN, "Run"), TR(POCSAG_RUN_HINT, "encode, decode"), focus == 3);
++	poc_row(f, y, TRN(POCSAG_RUN, "Run"), pocsag_rx_available() ?
++		tr(TRN(POCSAG_RUN_LISTEN, "OK decode, hold listen")) : TR(POCSAG_RUN_HINT, "encode, decode"), focus == 3);
+ 	ui_draw_bottom(&ui_st, TR(POCSAG_HINT, "Back delete  </> change  OK run"));
+ }
+ 
+@@ -11081,6 +11126,42 @@
+ 	poc_func = POCSAG_FUNC_ALNUM;
+ 	poc_done = false;
+ 	poc_result = false;
++	poc_listen = false;
++	poc_tap_failed = false;
++}
++
++// Hold OK on the Run card: hear what the air carries, through the receiver in pocsag_rx.h, instead of a page
++// built here. The tap is the radio's, so taking it can fail (no board tap, or the radio not where it is free)
++static void poc_listen_begin(void)
++{
++	poc_result = false;
++	poc_tap_failed = !pocsag_rx_start();
++	poc_listen = true;
++	poc_last_s = 0;
++	ui_dirty();
++}
++
++static void poc_listen_end(void)
++{
++	poc_listen = false;
++	poc_tap_failed = false;
++	pocsag_rx_stop();
++	ui_dirty();
++}
++
++// Back, Home or another screen replacing this one: the tap goes back to the engine whichever way it happens
++static void poc_leave(void)
++{
++	if (poc_listen)
++		poc_listen_end();
++}
++
++void ui_pocsag_tick(uint32_t now_ms)
++{
++	if (!poc_listen || now_ms / 1000u == poc_last_s)
++		return;
++	poc_last_s = now_ms / 1000u;
++	ui_dirty();		// the counters, and a page that came in while the screen sat still
+ }
+ 
+ // Returns false when the page does not fit one batch: nothing was built, and the cards stay up
+@@ -11121,6 +11202,14 @@
+ 		"TUV8", "WXYZ9" };
+ 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
+ 	uint16_t focus = ui_frame()->focus;
++	if (poc_listen) {
++		if (!press)
++			return true;		// the release after the press that ended it
++		if (ev->gesture == GESTURE_LONG && ev->action == ACT_BACK)
++			return false;		// long Back keeps its one meaning on every screen
++		poc_listen_end();		// any other key stops the listening
++		return true;
++	}
+ 	if (poc_result) {
+ 		// The answer is read only: Back drops it and shows the cards again, so a second Back leaves
+ 		if (ev->gesture == GESTURE_LONG && ev->action == ACT_BACK)
+@@ -11132,6 +11221,10 @@
+ 		return true;
+ 	}
+ 	if (press && ev->action == ACT_SELECT) {
++		if (focus == 3 && ev->gesture == GESTURE_LONG) {
++			poc_listen_begin();	// hold on Run: listen, rather than build a page
++			return true;
++		}
+ 		if (focus == 2)
+ 			poc_func = poc_func == POCSAG_FUNC_NUM1 ? POCSAG_FUNC_ALNUM : POCSAG_FUNC_NUM1;
+ 		else if (focus == 3)
+@@ -11207,6 +11300,7 @@
+ 	.name = "paging-test", .flags = SF_LIST, .prefix = TRN(POCSAG_TITLE, "Paging test"),
+ 	.hint = TRN(POCSAG_HINT, "Back delete  </> change  OK run"),
+ 	.count = poc_count, .item = poc_item, .key = poc_key, .draw = poc_draw, .enter = poc_enter,
++	.leave = poc_leave,
+ };
+ #endif
+ 
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -160,7 +160,8 @@
+ 	bool (*key)(const input_event_t *ev);		// screen keys before the list's own (true: used)
+ 	void (*draw)(void);				// own drawing instead of the list
+ 	void (*enter)(void);				// on push
+-#if CONFIG_BACKLIGHT_TEST || CONFIG_TONE_SCAN || CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_SATELLITE_TLE
++#if CONFIG_BACKLIGHT_TEST || CONFIG_TONE_SCAN || CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_SATELLITE_TLE || \
++	CONFIG_POCSAG
+ 	void (*leave)(void);				// on leaving the stack (BACK, Home, replaced)
+ #endif
+ 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
+@@ -179,6 +180,9 @@
+ void ui_rssi_reset(void);
+ void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
+ #endif
++#if CONFIG_POCSAG
++void ui_pocsag_tick(uint32_t now_ms);	// the paging screen while it listens: its counters, once a second
++#endif
+ ui_frame_t *ui_frame(void);
+ uint8_t ui_depth(void);
+ #if CONFIG_STARTUP_PIN
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -97,20 +97,63 @@
+ | `pocsag_word_data(word)` | the 20 data bits |
+ | `pocsag_build_batch(ric, func, text, len, out, max)` | one batch; returns its codeword count, or 0 |
+ | `pocsag_decode_batch(codes, n, want_ric, out, &len)` | the page for `want_ric`; returns the RIC or 0 |
++| `pocsag_decode_any(codes, n, out, &len, &func)` | the batch's first page, whichever RIC it is addressed to |
+ 
+ A batch buffer is `POCSAG_CODEWORDS + 1` words, 17. `pocsag_decode_batch` takes the buffer size in
+ `*len` and leaves the page's length there, so a caller must set it before the call.
+ 
+-## 6. The switch
++## 6. The receiver
+ 
+-`CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec and
+-the debug screen; it does not key the transmitter or open the discriminator tap, because the air layer
+-that would do either is not written.
++`core/pocsag/pocsag_rx.c` turns a board's FM receive audio into pages. It reads `board.afsk` (`hal_afsk_t`,
++`hal/hal_afsk.h`) at `POCSAG_RX_RATE_HZ`, 8000 samples a second — the same path the APRS receiver reads,
++because a paging channel is an analog channel: on the HR_C7000 platform the baseband tap cannot be taken
++outside DMR (`hrc_dmr_air_take`), while the modem's demodulated FM audio is there whenever the radio is in
++FM. The path has one owner, so the receiver says no rather than steal it from the APRS receiver, and gives
++it back when it stops.
+ 
+-## 7. What is not done
++| Function | Does |
++|---|---|
++| `pocsag_rx_available()` | whether this board's FM receive audio exists at that rate, so a screen can say so first |
++| `pocsag_rx_start()` / `pocsag_rx_stop()` | take the path / give it back (false when not in FM, or APRS has it) |
++| `pocsag_rx_service(now_ms)` | read the samples and slice them; the radio loop calls it |
++| `pocsag_rx_stats(&s)` | batches, syncs, codewords good/repaired/bad, and the last page heard |
+ 
+-- The air layer: slicing a received discriminator at zero into 1200 baud NRZ, and rendering a batch as
+-  FSK for the transmitter.
++The slicer is the plain one. The signal's sign is the bit, the threshold sits at zero, and a run shorter
++than `MIN_RUN_SAMPLES` (4) is ignored so a tone is not read as a stream of bits. One bit clock accumulates
++1/8000 s per sample and takes a bit each time it reaches 1/1200 s. A batch starts at the 32-bit sync code
++`0x7CD215D8`: the code is tried as it comes and complemented, because a discriminator's output can arrive
++either way up, and the frame that follows is read inverted with it. Sixteen codewords later the batch ends
++and the window goes back to looking for sync.
++
++Codewords go through `pocsag_codeword_check` and then `pocsag_decode_any`, so the RIC is taken from
++whichever address the batch carries. Nothing fills a RIC in: a page addressed to someone else is
++collected too. An address word is the one codeword whose top bit is 0 (a message word's is 1), and its
++bits 30..13 are the RIC's top 18, the two below them the RIC's low 2: the 21-bit RIC in one word.
++
++The tap's rate sets what can be followed. At 8000 samples a second 1200 baud has 6.7 samples a symbol and
++512 baud has 167, so both are comfortable; 2400 baud would have 3.3 — a receive half for it is not written. `MAX_BITS_PER_SAMPLE` (2) is what
++the clock may take in one sample, which covers 24 symbols a second and leaves slower rates unaffected.
++
++Audio the board dropped (`rx_discontinuity`) is not one stream any more: whatever codeword was being
++collected is abandoned and the search starts over, rather than joined across the gap.
++
++`Settings > Advanced > Paging test` is the screen: OK on the Run card builds and decodes a page through
++the codec, and a long OK on the same card listens instead. While it listens it shows the last RIC and
++text, the batches and syncs heard, and how many codewords came in clean, repaired, or rejected; any key
++stops it and gives the path back. A board with no FM receive audio, or one that cannot lend it (not in FM,
++the APRS receiver on it), says so on the screen instead of listening.
++
++## 7. The switch
++
++`CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec, the
++receiver and the screen; it does not key the transmitter, because nothing renders a batch for transmit.
++
++## 8. What is not done
++
++- Transmit: rendering a batch as FSK for a board's modulator. The tap this radio lends is receive only.
++- 2400 baud: at the tap's rate a symbol is a third of a sample, so it needs the 2 bit/sample path and a
++  tap at a higher rate (or a band-rate sampler) before it can be followed.
+ - A page longer than one batch: the builder refuses it, and nothing repeats the address in the batches
+   that would follow.
+-- Any check against a real pager. Until one exists, treat the codec as host tested, not wire tested.
++- Any check against a real pager or a real paging transmitter. Until one exists, treat the codec and the
++  receiver as host tested, not wire tested.
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -451,9 +451,10 @@
+ 
+ ### 2.6 Paging test
+ 
+-With `CONFIG_POCSAG`, Settings > Advanced > Paging test (`paging-test`) builds one POCSAG batch and decodes it back, so
+-the codec ([pocsag.md](pocsag.md)) can be tried on the radio before any air layer exists. It is a debug screen, not a
+-product feature: it transmits nothing and receives nothing.
++With `CONFIG_POCSAG`, Settings > Advanced > Paging test (`paging-test`) does the two things the paging code
++([pocsag.md](pocsag.md)) can be tried on: it builds one POCSAG batch and decodes it back, and on a board that lends its
++discriminator tap it listens to the air and shows what the receiver heard. It is a debug screen, not a product feature:
++it transmits nothing.
+ 
+ The cards take the screen while a page is being entered:
+ 
+@@ -462,7 +463,7 @@
+ | RIC | the 21-bit pager identity, typed in hex |
+ | Page | the text (alphanumeric) or the digits (numeric) |
+ | Type | Alphanumeric (function bits 3) or Numeric (0), toggled with OK |
+-| Run | builds the batch and decodes it; OK on this row runs it |
++| Run | builds the batch and decodes it (OK); listens to the air (long OK) |
+ 
+ The answer takes the screen in their place: ID, the RIC and the function bits as they were read back off the built
+ batch, and Body, the page the decoder returned. Reading the ID off the batch rather than echoing what was typed is what
+@@ -479,8 +480,24 @@
+ neither shows the list it was opened from through its own rows: the frame is kept between screens, and only a clear
+ removes the rows the last screen painted below the ones it draws itself.
+ 
+-Two flows cover it: `S paging test: the codec's round trip` (a RIC typed in hex, the function bits read back) and
+-`S paging test: a numeric page` (the Type toggle and function bits 0).
++The listening state takes the screen in place of the cards while the tap is taken. It shows the last page and the
++counters a receiver is judged by:
++
++| Row | |
++|---|---|
++| ID | the RIC of the last page heard |
++| Body | that page's text |
++| Pages | batches heard, and syncs taken in them |
++| Words | codewords that came in clean, that the check repaired, and that it rejected |
++
++Any key stops the listening and gives the tap back to the radio; the cards come back as they were. Where the tap cannot
++be taken — a board with none, a DMR channel receiving, the FM audio path in use — the screen says so instead of showing
++counters a receiver that isn't running would leave at zero.
++
++Four flows cover it: `S paging test: the codec's round trip` (a RIC typed in hex, the function bits read back),
++`S paging test: a numeric page` (the Type toggle and function bits 0), `S paging test: hold Run listens` (the tap
++refused on a board that has none) and `S paging test: a key stops listening` (the cards come back with the RIC still
++typed).
+ 
+ ## 3. Key meanings
+ 
+--- a/platform/hrc7000/hrc_afsk.c
++++ b/platform/hrc7000/hrc_afsk.c
+@@ -13,7 +13,7 @@
+ // Receive: the HR_C7000 copies its demodulated FM audio to the CPU (fm_rx_audio.c); the board's listen hook keeps the
+ // receiver's audio on the HR_C7000's input. Needs the DMR glue's system interrupt (CONFIG_DMR).
+ #include "config.h"
+-#if CONFIG_APRS_AFSK || CONFIG_CW
++#if CONFIG_APRS_AFSK || CONFIG_CW || CONFIG_POCSAG
+ #include "hrc_afsk.h"
+ #include "platform.h"
+ #include "audio_pcm.h"
+@@ -153,7 +153,7 @@
+ }
+ #endif
+ 
+-#if (CONFIG_APRS_RX || CONFIG_CW) && CONFIG_DMR
++#if (CONFIG_APRS_RX || CONFIG_CW || CONFIG_POCSAG) && CONFIG_DMR
+ static bool receiving;
+ 
+ static bool rx_start(void)
+@@ -192,7 +192,7 @@
+ 	.tx_busy = tx_busy,
+ 	.tx_stop = tx_stop,
+ #endif
+-#if (CONFIG_APRS_RX || CONFIG_CW) && CONFIG_DMR
++#if (CONFIG_APRS_RX || CONFIG_CW || CONFIG_POCSAG) && CONFIG_DMR
+ 	.rx_rate_hz = HRC7000_FM_RX_RATE,
+ 	.rx_start = rx_start,
+ 	.rx_read = hrc_fm_rx_read,
+--- a/platform/hrc7000/hrc_afsk.h
++++ b/platform/hrc7000/hrc_afsk.h
+@@ -22,7 +22,7 @@
+ 	int16_t amp_per_level;
+ } hrc_afsk_board_t;
+ 
+-#if CONFIG_APRS_AFSK || CONFIG_CW
++#if CONFIG_APRS_AFSK || CONFIG_CW || CONFIG_POCSAG
+ // Once, from the radio init, after the modem is attached
+ void hrc_afsk_attach(hrc7000_t *modem, const hrc_afsk_board_t *board);
+ 
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -34,6 +34,7 @@
+ TESTS   := dmrFecTest sfrTest aliasTest aliasDbTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
+            ipGatewayTest ipGatewayTest16 ipGatewayTest31 ipGatewayTestShared ipGatewayTestAir440
+ TESTS   += pocsagTest
++TESTS   += pocsagRxTest
+ 
+ all: run
+ 
+@@ -383,7 +384,7 @@
+            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
+            $(CORE)/codeplug/zone_settle.c \
+            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(T3RADIO)
+-RCORE   := $(CORE)/dmr/dmr_alias_db.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
++RCORE   := $(CORE)/dmr/dmr_alias_db.c radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
+            $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c \
+            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c sim/dmr_sim_modem.c $(CORE)/dmr/dmrData.c $(CORE)/dmr/dmrDataService.c \
+            $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmr_emergency.c $(CORE)/radio/morse.c $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/dmrAirQueue.c \
+@@ -524,6 +525,10 @@
+ pocsagTest: pocsagTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag.h
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -o $@ pocsagTest.c $(CORE)/pocsag/pocsag.c -lm
+ 
++# The receiver's own tap: samples made by the test, as a board's would serve them
++pocsagRxTest: pocsagRxTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c $(CORE)/pocsag/pocsag_rx.h
++	$(CC) $(CFLAGS) $(CORE_HAL) -I. -o $@ pocsagRxTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c -lm
++
+ # CW must take and return the same sample capture used by APRS and MDC-1200.
+ TESTS += radioCoreTestCwAprs
+ RCCWAPRS := $(RCAPRS) $(CORE)/radio/cw_rx.c $(CORE)/radio/cw_audio.c $(CORE)/mdc/mdc1200.c
+@@ -550,7 +555,7 @@
+ 
+ # The everyday features (scan, beeps, battery, TOT warning, BCL, roger beep, 1750 Hz burst, VOX, battery saving)
+ TESTS   += radioFeaturesTest
+-RFTEST  := $(CORE)/dmr/dmr_alias_db.c radioFeaturesTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
++RFTEST  := $(CORE)/dmr/dmr_alias_db.c radioFeaturesTest.c $(CORE)/radio/radio_sm.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
+            $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c \
+            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c sim/dmr_sim_modem.c $(CORE)/dmr/dmrData.c $(CORE)/dmr/dmrDataService.c \
+            $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmr_emergency.c $(CORE)/radio/morse.c $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/dmrAirQueue.c \
+@@ -596,7 +601,7 @@
+ TESTS   += aprsRadioTest
+ FMONLY  := -DCONFIG_DMR=0 -DCONFIG_DMR_PRIVACY=0 -DCONFIG_DMR_TALKER_ALIAS=0 -DCONFIG_DMR_SMS=0 -DCONFIG_DMR_ARS=0 \
+            -DCONFIG_DMR_LRRP=0 -DCONFIG_DMR_SIGNALING=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=0 -DCONFIG_HOTSPOT=0
+-APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(CORE)/radio/tx_limit.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/sigtone.c \
++APRSRT  := aprsRadioTest.c $(CORE)/radio/radio_sm.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(CORE)/radio/tx_limit.c $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/sigtone.c \
+            $(CORE)/radio/vibe.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c $(CORE)/codeplug/zone_settle.c \
+            $(CORE)/radio/battery.c $(CORE)/radio/morse.c $(CORE)/settings/settings.c $(CORE)/storage/storage.c \
+            $(CORE)/radio/radio_am.c $(CORE)/radio/radio_bcast.c $(CORE)/aprs/aprs.c $(CORE)/aprs/aprs_ax25.c $(CORE)/aprs/aprs_dmr.c $(CORE)/aprs/aprs_host.c $(APRSLIB) \
+@@ -681,9 +686,10 @@
+ run: run-core
+ run-core: cwAudioTest radioCoreTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestNxdnScrambler radioCoreTestP25Nxdn radioCoreTestYsf radioCoreTestM17 radioCoreTestM17Up radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest radioListenBandsTestMonitor inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
+           rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest aesTest voiceCipherTest \
+-          pocsagTest
++          pocsagTest pocsagRxTest
+ 	./cwAudioTest
+ 	./pocsagTest
++	./pocsagRxTest
+ 	./aprsRadioTest
+ 	./aprsRadioMdcTest
+ 	./radioCoreTest
+@@ -896,7 +902,7 @@
+ # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
+ # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
+ # (ui_svc_stub.c) give way to the simulator's.
+-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_dstar.c $(CORE)/radio/tones.c $(CORE)/pocsag/pocsag.c \
++UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_dstar.c $(CORE)/radio/tones.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c \
+            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
+            $(CORE)/radio/radio_bcast.c $(CORE)/dmr/dmr_alias_db.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c \
+            sim/ui_sim.c sim/ui_png.c
+--- /dev/null
++++ b/tests/host/pocsagRxTest.c
+@@ -0,0 +1,289 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The paging receiver (core/pocsag/pocsag_rx.c): 1200 baud NRZ off a discriminator tap — the slicer's offset
++// and hysteresis, a bit clock that follows the edges, the batch's sync word, and the page behind it. The tap
++// is the test's own: a bit is 8000/1200 samples, as on the radio, made here with an offset and noise on it.
++#include <stdio.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include "board.h"
++#include "../../core/pocsag/pocsag_rx.h"
++
++static int fails = 0;
++
++static void check(int cond, const char *what)
++{
++	if (!cond) {
++		printf("FAIL: %s\n", what);
++		fails++;
++	}
++}
++
++#define TAP_SAMPLES	20000		// 2.5 s of tap: a batch and its preamble is about 1 s
++#define SAMPLE_LEVEL	1800		// a bit's amplitude on the tap
++#define SAMPLE_NOISE	90		// ... and something over it
++
++static int16_t tap[TAP_SAMPLES];
++static uint32_t tap_len, tap_at;
++static bool tap_on;
++static bool tap_busy;			// someone else (the APRS receiver) holds the FM audio path
++static bool tap_lost;			// the board dropped audio since the last read
++static int32_t tap_dc = 700;		// the tap's own offset, which the slicer has to follow
++static uint32_t rng = 12345u;
++
++static uint32_t next_rand(void)
++{
++	rng = rng * 1103515245u + 12345u;
++	return rng >> 16;
++}
++
++static bool fake_rx_start(void)
++{
++	if (tap_busy)
++		return false;		// the APRS receiver has the path: the paging screen must not hear anything
++	tap_at = 0;
++	tap_on = true;
++	return true;
++}
++
++static bool fake_rx_disc(void)
++{
++	bool lost = tap_lost;
++
++	tap_lost = false;
++	return lost;
++}
++
++static uint16_t fake_rx_read(int16_t *buf, uint16_t max)
++{
++	uint16_t n = 0;
++
++	while (n < max && tap_at < tap_len)
++		buf[n++] = tap[tap_at++];
++	return n;
++}
++
++static void fake_rx_stop(void)
++{
++	tap_on = false;
++}
++
++static const hal_afsk_t fake_afsk = {
++	.rx_rate_hz = 8000u,
++	.rx_start = fake_rx_start,
++	.rx_read = fake_rx_read,
++	.rx_stop = fake_rx_stop,
++	.rx_discontinuity = fake_rx_disc,
++};
++
++const board_t board = {
++	.name = "fake",
++	.afsk = &fake_afsk,
++};
++
++// A bit's worth of samples, carried across the bits so the stream's clock is the test's own: 8000/1200 of them
++static void put_bits(const uint8_t *bits, size_t nbits)
++{
++	static uint32_t pos;			// 1/8000 of a bit
++
++	for (size_t i = 0; i < nbits; i++) {
++		do {
++			int32_t v = (bits[i] ? SAMPLE_LEVEL : -SAMPLE_LEVEL) + tap_dc;
++			v += (int32_t)(next_rand() % (2u * SAMPLE_NOISE + 1u)) - SAMPLE_NOISE;
++			if (tap_len >= TAP_SAMPLES) {
++				check(0, "the tap holds what the test makes");
++				return;
++			}
++			tap[tap_len++] = (int16_t)v;
++			pos += 1200u;
++		} while (pos < 8000u);
++		pos -= 8000u;
++	}
++}
++
++static void put_words(const uint32_t *w, uint16_t n)
++{
++	uint8_t bits[32];
++
++	for (uint16_t i = 0; i < n; i++) {
++		for (uint8_t b = 0; b < 32; b++)
++			bits[b] = (uint8_t)((w[i] >> (31u - b)) & 1u);
++		put_bits(bits, sizeof(bits));
++	}
++}
++
++// The preamble a pager sends before a batch: a square wave that gives the receiver its bit clock
++static void put_preamble(void)
++{
++	uint8_t bits[576];
++
++	for (size_t i = 0; i < sizeof(bits); i++)
++		bits[i] = (uint8_t)((i & 1u) != 0u);
++	put_bits(bits, sizeof(bits));
++}
++
++// What the radio task would do, a tick at a time. Stops when a tick takes nothing: the path is not ours (a failed
++// start), so the samples stay put instead of spinning the test
++static void feed(void)
++{
++	while (tap_at < tap_len) {
++		uint32_t was = tap_at;
++		pocsag_rx_service(1000u);
++		if (tap_at == was)
++			break;
++	}
++}
++
++static void test_one_page(void)
++{
++	const char *text = "hello radio";
++	uint32_t codes[POCSAG_CODEWORDS + 1u];
++	pocsag_rx_stats_t st;
++	uint32_t n = pocsag_build_batch(1234567u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
++					(uint16_t)strlen(text), codes,
++					sizeof(codes) / sizeof(codes[0]));
++
++	tap_len = tap_at = 0;
++	pocsag_rx_reset();
++	check(pocsag_rx_start(), "the tap is taken");
++	put_preamble();
++	put_words(codes, (uint16_t)n);
++	feed();
++	pocsag_rx_stats(&st);
++	check(st.on, "the tap stays taken");
++	check(st.syncs == 1u, "one sync word is taken");
++	check(st.batches == 1u, "one batch holds a page");
++	check(st.words_bad == 0u, "no codeword is rejected");
++	check(st.last_ric == 1234567u, "the page's RIC");
++	check(st.last_func == POCSAG_FUNC_ALNUM, "the page's function bits");
++	check(st.last_len == strlen(text), "the page's length");
++	check(memcmp(st.last_text, text, strlen(text)) == 0, "the page's text");
++}
++
++// The tap's offset is not the carrier's: a receiver on a real radio sees one that drifts
++static void test_offset(void)
++{
++	const char *text = "offset 2";
++	uint32_t codes[POCSAG_CODEWORDS + 1u];
++	pocsag_rx_stats_t st;
++	uint32_t n = pocsag_build_batch(4242u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
++					(uint16_t)strlen(text), codes,
++					sizeof(codes) / sizeof(codes[0]));
++
++	tap_len = tap_at = 0;
++	tap_dc = 2600;				// most of the tap's swing sits above zero
++	pocsag_rx_reset();
++	put_preamble();
++	put_words(codes, (uint16_t)n);
++	feed();
++	tap_dc = 700;
++	pocsag_rx_stats(&st);
++	check(st.batches == 1u, "a page decodes with the tap's offset high");
++	check(st.last_ric == 4242u, "the page's RIC with the offset high");
++	check(memcmp(st.last_text, text, strlen(text)) == 0, "the page's text with the offset high");
++}
++
++// Two batches back to back, as a pager sends when it has two pages
++static void test_two_batches(void)
++{
++	const char *first = "first";
++	const char *second = "0123456789";
++	uint32_t codes[POCSAG_CODEWORDS + 1u];
++	pocsag_rx_stats_t st;
++
++	tap_len = tap_at = 0;
++	pocsag_rx_reset();
++	uint32_t n = pocsag_build_batch(1000001u, POCSAG_FUNC_ALNUM, (const uint8_t *)first,
++					(uint16_t)strlen(first), codes,
++					sizeof(codes) / sizeof(codes[0]));
++	put_preamble();
++	put_words(codes, (uint16_t)n);
++	n = pocsag_build_batch(1000002u, POCSAG_FUNC_NUM1, (const uint8_t *)second,
++			       (uint16_t)strlen(second), codes, sizeof(codes) / sizeof(codes[0]));
++	put_preamble();
++	put_words(codes, (uint16_t)n);
++	feed();
++	pocsag_rx_stats(&st);
++	check(st.batches == 2u, "two batches hold two pages");
++	check(st.last_ric == 1000002u, "the last page is the second one's");
++	check(memcmp(st.last_text, second, strlen(second)) == 0, "the second page's digits");
++}
++
++// Noise is not a page: the batch's BCH is what says a sync was real
++static void test_noise(void)
++{
++	pocsag_rx_stats_t st;
++
++	tap_len = tap_at = 0;
++	pocsag_rx_reset();
++	for (uint32_t i = 0; i < 8000u; i++) {	// a second of it, at the tap's rate
++		int32_t v = (int32_t)(next_rand() % 4001u) - 2000;
++		tap[tap_len++] = (int16_t)v;
++	}
++	feed();
++	pocsag_rx_stats(&st);
++	check(st.batches == 0u, "noise opens no page");
++	check(st.last_ric == 0u, "and leaves no page behind");
++}
++
++static void test_stop_and_reset(void)
++{
++	pocsag_rx_stats_t st;
++
++	pocsag_rx_reset();
++	pocsag_rx_stats(&st);
++	check(st.on, "a reset keeps the tap");
++	check(st.syncs == 0u && st.batches == 0u, "a reset clears the counters");
++	pocsag_rx_stop();
++	pocsag_rx_stats(&st);
++	check(!st.on, "a stop gives the tap back");
++	check(!tap_on, "the board is told the tap is gone");
++
++	tap_busy = true;
++	check(!pocsag_rx_start(), "a path the APRS receiver holds is not taken");
++	tap_busy = false;
++}
++
++// Audio the board dropped in between is not one stream any more: what was being collected goes
++static void test_discontinuity(void)
++{
++	uint32_t codes[POCSAG_CODEWORDS + 1u];
++	pocsag_rx_stats_t st;
++	uint32_t n = pocsag_build_batch(777u, POCSAG_FUNC_NUM1, (const uint8_t *)"12345", 5, codes,
++					sizeof(codes) / sizeof(codes[0]));
++
++	tap_len = tap_at = 0;
++	pocsag_rx_reset();
++	check(pocsag_rx_start(), "the path is taken again");
++	put_preamble();
++	put_words(codes, (uint16_t)n);
++	feed();
++	pocsag_rx_stats(&st);
++	check(st.batches == 1u, "the page before a gap is decoded");
++
++	tap_lost = true;
++	for (uint16_t i = 0; i < 64u; i++)	// audio after the gap: the service runs and sees the loss
++		tap[tap_len++] = 0;
++	feed();
++	pocsag_rx_stats(&st);
++	check(st.syncs == 0u && st.batches == 0u, "a gap clears what was being collected");
++	check(st.on, "a gap keeps the path");
++	pocsag_rx_stop();
++}
++
++int main(void)
++{
++	test_one_page();
++	test_offset();
++	test_two_batches();
++	test_noise();
++	test_stop_and_reset();
++	test_discontinuity();
++	if (fails) {
++		printf("# FAILED (%d)\n", fails);
++		return 1;
++	}
++	printf("# PASSED (0 failures)\n");
++	return 0;
++}
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -490,6 +490,13 @@
+ 	// The answer is read only: Back drops it and shows the cards again, so a second Back leaves
+ 	{ "S paging test: Back returns to the cards", "paging", "1 6 down 7 down down ok back",
+ 	  "screen=paging-test focus=Run shows=Run", 9, false },
++	// Holding OK on Run listens through the radio's tap instead of building a page. This simulator board has no
++	// tap, so the screen must say so rather than pretend
++	{ "S paging test: hold Run listens", "paging", "1 6 down 7 down down long:ok",
++	  "screen=paging-test shows=No_audio", 8, false },
++	// ... and any key stops it: the cards come back as they were, with the RIC still typed
++	{ "S paging test: a key stops listening", "paging", "1 6 down 7 down down long:ok ok",
++	  "screen=paging-test focus=Run shows=16", 9, false },
+ #endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three

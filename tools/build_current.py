@@ -635,6 +635,10 @@ def prepare(tree, dstar=False):
 	# codeword test, and Settings > Advanced > Paging test, which builds one batch and decodes it back so
 	# the codec can be tried on the radio. No air layer: nothing transmits or receives.
 	gnu_patch(tree, 'pocsag-debug-ui.patch')
+	# The receiver behind that screen (core/pocsag/pocsag_rx.c): the board's FM receive audio (hal_afsk.h, the
+	# path APRS RX reads) sliced at zero into 1200 baud NRZ, the batch found by its sync code, and the screen's
+	# listening state. Receive only; nothing renders a batch for transmit (docs/spec/pocsag.md 6, 8).
+	gnu_patch(tree, 'pocsag-receive.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

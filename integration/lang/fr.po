@@ -5708,6 +5708,11 @@ msgid "encode, decode"
 msgstr "génère et décode"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_RUN_LISTEN"
+msgid "OK decode, hold listen"
+msgstr "OK décoder, maintenir pour écouter"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
 msgid "ID"
 msgstr "ID"
@@ -5721,6 +5726,36 @@ msgstr "Corps"
 msgctxt "POCSAG_HINT"
 msgid "Back delete  </> change  OK run"
 msgstr "Retour efface  </> change  OK lance"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_HINT"
+msgid "OK stop"
+msgstr "OK arrêter"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_PAGES"
+msgid "Pages"
+msgstr "Pages"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SYNC"
+msgid "syncs"
+msgstr "sync."
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_TAP"
+msgid "No audio"
+msgstr "Pas d'audio"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_TAP_WHY"
+msgid "not in FM, or APRS has it"
+msgstr "pas en FM, ou APRS l'utilise"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_WORDS"
+msgid "Words"
+msgstr "Mots"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"
