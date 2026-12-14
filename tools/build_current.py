@@ -631,6 +631,10 @@ def prepare(tree, dstar=False):
 	# radio (docs/spec/aprs.md 4.2): board.toml carries it, the Makefile passes it to C and refuses a build
 	# without a valid one, the bench talks APZTST, and the debug link answers aprs.tocall (HIL test_aprs.py).
 	gnu_patch(tree, 'aprs-tocall.patch')
+	# POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers, the
+	# codeword test, and Settings > Advanced > Paging test, which builds one batch and decodes it back so
+	# the codec can be tried on the radio. No air layer: nothing transmits or receives.
+	gnu_patch(tree, 'pocsag-debug-ui.patch')
 	# The catalogs are fork assets: upstream rewrites them as it adds keys, and a patch that carries one has to be
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),

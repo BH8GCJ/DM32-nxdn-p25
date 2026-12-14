@@ -145,6 +145,11 @@ msgid "No position received"
 msgstr "未收到位置"
 
 #: core/ui/ui_app.c
+msgctxt "APRS_BANNER_NEW_STATION"
+msgid "New station "
+msgstr "新台站 "
+
+#: core/ui/ui_app.c
 msgctxt "HOTSPOT_BANNER_STARTED_BY_HOST"
 msgid "Hotspot started by host"
 msgstr "主机已启动热点"
@@ -4534,6 +4539,7 @@ msgctxt "SET_VALUE_THEME_PLASMA"
 msgid "Amber plasma"
 msgstr "琥珀橙"
 
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_P1"
 msgid "P1 phosphor"
 msgstr "P1 绿色"
@@ -5379,6 +5385,11 @@ msgid "Crash log"
 msgstr "崩溃日志"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_PAGING_TEST"
+msgid "Paging test"
+msgstr "寻呼测试"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_P25_TX_OFFSET"
 msgid "P25 TX offset"
 msgstr "P25 发射频偏"
@@ -5657,6 +5668,61 @@ msgstr "恢复出厂设置"
 msgctxt "SET_EMPTY_USE_QDMR"
 msgid "Set them with qdmr"
 msgstr "请用 qdmr 设置"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TITLE"
+msgid "Paging test"
+msgstr "寻呼测试"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RIC"
+msgid "RIC"
+msgstr "识别码"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_PAGE"
+msgid "Page"
+msgstr "呼文"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TYPE"
+msgid "Type"
+msgstr "类型"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TYPE_NUMERIC"
+msgid "Numeric"
+msgstr "数字"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TYPE_ALNUM"
+msgid "Alphanumeric"
+msgstr "字母数字"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RUN"
+msgid "Run"
+msgstr "运行"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RUN_HINT"
+msgid "encode, decode"
+msgstr "生成并解码"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_ID"
+msgid "ID"
+msgstr "编号"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_BODY"
+msgid "Body"
+msgstr "正文"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_HINT"
+msgid "Back delete  </> change  OK run"
+msgstr "返回删除  </> 改字符  OK 运行"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"
@@ -6162,6 +6228,11 @@ msgstr "注册已拒绝"
 msgctxt "HOME_STATE_P25T_REG"
 msgid "Registering"
 msgstr "正在注册"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr ""
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"

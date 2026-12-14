@@ -1,0 +1,1172 @@
+--- /dev/null
++++ b/core/pocsag/pocsag.h
+@@ -0,0 +1,47 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// POCSAG 1200 baud (ITU-R M.584-2): one codeword, one batch, and the text a page carries. See
++// docs/spec/pocsag.md for the layout, the BCH repair and what is not implemented (the air layer).
++#ifndef RFOUNDRY_POCSAG_H
++#define RFOUNDRY_POCSAG_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#define POCSAG_SYNC_WORD	0x7CD215D8u	// the batch's frame sync, 32 bits
++#define POCSAG_IDLE_WORD	0x7A89C197u	// a codeword with nothing in it
++#define POCSAG_CODEWORDS	16u		// a batch: sync + 8 frames of two (17 codewords on air)
++#define POCSAG_SYNC_WORDS	1u		// the sync a batch starts with
++#define POCSAG_FRAMES_MAX	8u		// frames in one batch
++#define POCSAG_MAX_TEXT_CHARS	20u	// what one batch carries: 8 words of 20 bits, 8 bits a character
++#define POCSAG_FUNC_ALNUM	3u		// function bits 11: alpha numeric, a message follows
++#define POCSAG_FUNC_NUM1	0u		// 00: numeric, 4 bits a digit
++#define POCSAG_NUM_SPACE	0xCu		// a numeric word's filler digit
++
++// One address codeword: ric the 21 bit radio identity code, func the two function bits.
++uint32_t pocsag_addr_word(uint32_t ric, uint8_t func);
++
++// One message codeword: data the 20 bits to carry (numeric: 5 digits, alphanumeric: text bits).
++uint32_t pocsag_msg_word(uint32_t data20);
++
++// Feed one codeword's 32 bits. A repair sets *fixed to the count of bits fixed (0 when clean).
++// Returns the codeword or 0 on reject. ok may be NULL.
++uint32_t pocsag_codeword_check(uint32_t word, bool *ok, uint8_t *fixed);
++
++// A batch's accessors on a checked codeword.
++uint32_t pocsag_word_ric(uint32_t word);		// the 21 bit RIC (address words only)
++uint8_t pocsag_word_func(uint32_t word);		// the two function bits (address words only)
++uint32_t pocsag_word_data(uint32_t word);		// the 20 data bits (message words only)
++
++// Build one batch carrying ric's page: text packed MSB first (alnum) or as BCD digits (numeric).
++// Returns the codeword count (sync + 16) or 0 when the page needs more than one batch or the text is
++// longer than POCSAG_MAX_TEXT_CHARS, so a caller never ships a page that was quietly cut short.
++uint32_t pocsag_build_batch(uint32_t ric, uint8_t func, const uint8_t *text, uint16_t len,
++			    uint32_t *out, uint16_t max);
++
++// Decode one received batch's codewords into the page the address asked for. out is the page buffer,
++// *len its size; returns the RIC or 0 when the batch held no address for this RIC.
++uint32_t pocsag_decode_batch(const uint32_t *codes, uint16_t n, uint32_t want_ric,
++			     uint8_t *out, uint16_t *len);
++
++#endif
+--- /dev/null
++++ b/core/pocsag/pocsag.c
+@@ -0,0 +1,261 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// POCSAG 1200 baud (ITU-R M.584-2): the codeword and batch layers. One codeword is 32 bits, MSB
++// first on air: bit 31 the flag (0 an address, 1 a message), bits 30..11 the 20 data bits, bits 10..1
++// the BCH(31,21) check, bit 0 the even parity over the 31 bits before it. The generator polynomial is
++// x^10+x^9+x^8+x^6+x^5+x^3+1 (0x769): it corrects one bit error in a codeword and detects five.
++//
++// There is no air layer here: the 1200 baud NRZ slicing of a received discriminator and the FSK render
++// for transmit are not written, so nothing in this file has been checked against a real pager. What is
++// here is the part that is testable on a host, and the debug screen (Settings > Advanced > Paging test,
++// ui.md 2.6) exercises the round trip.
++#include "pocsag.h"
++#include <stddef.h>
++
++#define POCSAG_POLY	0x769u
++
++// BCH(31,21): the code's message is 21 bits, the flag plus the 20 data bits, so the flag is protected
++// like any other bit and the division starts at bit 30 of the 31-bit codeword (w>>1). An earlier
++// version started at 29, which left the flag out of the code: message words then carried a check field
++// no standard pager would accept, and a flipped flag was "repaired" by flipping the parity bit.
++// bch_syndrome divides what it received and asks for zero; the idle and sync words divide clean.
++static uint32_t bch_syndrome(uint32_t w)
++{
++	uint32_t x = w >> 1;
++	for (int i = 30; i >= 10; i--) {
++		if (x & (1u << i))
++			x ^= POCSAG_POLY << (i - 10);
++	}
++	return x & 0x3FFu;
++}
++
++static uint8_t parity_even(uint32_t w)
++{
++	w ^= w >> 16; w ^= w >> 8; w ^= w >> 4; w ^= w >> 2;
++	return (uint8_t)((w ^ (w >> 1)) & 1u);
++}
++
++static uint32_t finish(uint32_t flag, uint32_t data20)
++{
++	uint32_t m = ((flag & 1u) << 20) | (data20 & 0xFFFFFu);
++	uint32_t c = bch_syndrome(m << 11);
++	uint32_t w = ((flag & 1u) << 31) | (data20 << 11) | (c << 1);
++	w |= parity_even(w);
++	return w;
++}
++
++uint32_t pocsag_addr_word(uint32_t ric, uint8_t func)
++{
++	// The RIC's 18 MSBs ride in the codeword; the 3 LSBs pick the batch frame. func in the low two.
++	return finish(0u, ((ric >> 3) & 0x3FFFFu) << 2 | (func & 3u));
++}
++
++uint32_t pocsag_msg_word(uint32_t data20)
++{
++	return finish(1u, data20);
++}
++
++uint32_t pocsag_codeword_check(uint32_t word, bool *ok, uint8_t *fixed)
++{
++	// ok and fixed may be NULL: the batch layer passes only what it needs.
++	if (ok)
++		*ok = false;
++	if (fixed)
++		*fixed = 0;
++	if (word == POCSAG_SYNC_WORD || word == POCSAG_IDLE_WORD) {
++		if (ok)
++			*ok = true;
++		return word;
++	}
++	uint32_t syn = bch_syndrome(word);
++	if (syn == 0 && parity_even(word >> 1) == (word & 1u)) {
++		if (ok) *ok = true;
++		return word;
++	}
++	// A single flip anywhere in bits 31..1: its syndrome is the syndrome of that bit alone. The map
++	// is built once and holds the bit number plus one, so 0 can mean "no single flip".
++	static bool built = false;
++	static uint16_t flip_at[1024];
++	if (!built) {
++		for (unsigned s = 0; s < 1024; s++)
++			flip_at[s] = 0;
++		for (int i = 31; i >= 1; i--)
++			flip_at[bch_syndrome(1u << i)] = (uint16_t)(i + 1);
++		built = true;
++	}
++	if (flip_at[syn]) {
++		uint32_t r = word ^ (1u << (flip_at[syn] - 1));
++		if (parity_even(r >> 1) != (r & 1u))
++			return 0;			// two errors: the BCH repair cannot satisfy parity
++		if (ok) *ok = true;
++		if (fixed) *fixed = 1;
++		return r;
++	}
++	if (syn != 0)
++		return 0;			// the syndrome maps to no single flip: reject
++	if (ok) *ok = true;
++	if (fixed) *fixed = 1;
++	// The BCH covers every bit above the parity bit, so a clean syndrome with bad parity is the
++	// parity bit itself and nothing else.
++	return word ^ 1u;
++}
++
++uint8_t pocsag_word_func(uint32_t word)
++{
++	return (uint8_t)((word >> 11) & 3u);
++}
++
++uint32_t pocsag_word_ric(uint32_t word)
++{
++	// The address word carries the RIC's 18 MSBs in data bits 19..2; its 3 LSBs picked the batch
++	// frame and are not in the codeword (pocsag_decode_batch adds them back from the frame).
++	return (((word >> 13) & 0x3FFFFu) << 3);
++}
++
++uint32_t pocsag_word_data(uint32_t word)
++{
++	return (word >> 11) & 0xFFFFFu;
++}
++
++// ---- Batch layer (M.584-2 §3): a batch is SYNC + 8 frames of two codewords. A 21-bit RIC's 3 LSBs
++// pick its frame (ric & 7).
++uint32_t pocsag_build_batch(uint32_t ric, uint8_t func, const uint8_t *text, uint16_t len,
++			    uint32_t *out, uint16_t max)
++{
++	if (!out || max < POCSAG_CODEWORDS)
++		return 0;
++	// One batch carries eight message words (this frame's second codeword, then the following frames'
++	// second codewords), so a longer page is refused rather than silently cut short: the caller would
++	// have no way to know the receiver never saw the rest.
++	if (len > POCSAG_MAX_TEXT_CHARS)
++		return 0;
++	uint16_t n = 0;
++	uint32_t words[8];
++	uint16_t wn = 0;
++	if (func == POCSAG_FUNC_ALNUM) {
++		uint32_t acc = 0;
++		uint8_t bits = 0;
++		bool drop = false;
++		for (uint16_t i = 0; i <= len; i++) {
++			// A trailing zero byte flushes the tail, but only when bits are left over: a text
++			// that ends on a word boundary must not pay for an extra word.
++			if (i == len && bits == 0)
++				break;
++			uint8_t byte = i < len ? text[i] : 0u;	// one trailing NUL flushes the tail
++			acc = (acc << 8) | byte;
++			bits += 8;
++			while (bits >= 20) {
++				if (wn >= 8) {
++					drop = true;	// the page needs a second batch
++					bits = (uint8_t)(bits - 20);
++					continue;
++				}
++				words[wn++] = (acc >> (bits - 20)) & 0xFFFFFu;
++				bits -= 20;
++			}
++		}
++		if (bits) {
++			if (wn >= 8)
++				drop = true;
++			else
++				words[wn++] = (acc << (20 - bits)) & 0xFFFFFu;
++		}
++		if (drop)
++			return 0;
++	} else {
++		uint16_t i = 0;
++		while (i + 5 <= len && wn < 8) {
++			uint32_t w = 0;
++			for (uint8_t d = 0; d < 5; d++)
++				w = (w << 4) | (text[i + d] & 0xFu);
++			words[wn++] = w;
++			i += 5;
++		}
++		if (i < len)
++			return 0;			// digits left over: the page does not fit one batch
++	}
++	if (wn == 0)
++		words[wn++] = 0;			// a bare page: the address alone
++	uint16_t frame = ric & 7u;
++	// One batch carries up to eight message words: this frame's second codeword, then the
++	// following frames' second codewords, wrapping round the batch. A longer page repeats
++	// the address in later batches (the caller loops), so a receiver that tuned in late
++	// still sees who it is for.
++	if (n + POCSAG_CODEWORDS + 1u > max)
++		return 0;
++	out[n++] = POCSAG_SYNC_WORD;
++	for (uint8_t f = 0; f < 8; f++) {
++		uint8_t t = (uint8_t)((f - frame + 8u) % 8u);	// this frame's place in the message
++		out[n++] = f == frame ? pocsag_addr_word(ric, func) : POCSAG_IDLE_WORD;
++		out[n++] = t < wn ? pocsag_msg_word(words[t]) : POCSAG_IDLE_WORD;
++	}
++	return n;
++}
++
++// Decode one received batch's codewords into the page the address asked for. out is the page buffer,
++// *len its size; returns the RIC or 0 when the batch held no address for this RIC.
++uint32_t pocsag_decode_batch(const uint32_t *codes, uint16_t n, uint32_t want_ric,
++			     uint8_t *out, uint16_t *len)
++{
++	if (!codes || n < POCSAG_CODEWORDS || !out || !len || *len == 0)
++		return 0;
++	if (pocsag_codeword_check(codes[0], NULL, NULL) != POCSAG_SYNC_WORD)
++		return 0;				// not a batch from its sync
++	for (uint8_t f = 0; f < 8; f++) {
++		uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], NULL, NULL);
++		if (a == POCSAG_IDLE_WORD || a == POCSAG_SYNC_WORD)
++			continue;			// an empty frame
++		if ((pocsag_word_ric(a) | f) != want_ric)
++			continue;			// not this RIC's frame
++		uint8_t func = pocsag_word_func(a);
++		// The message starts in this frame's second codeword and runs on through the following
++		// frames' second codewords, wrapping round the batch (M.584-2 fills a frame's second word,
++		// then the next frames').
++		uint16_t used = 0;
++		if (func == POCSAG_FUNC_ALNUM) {
++			// The text is one bit stream across the words: a 20-bit word's boundary does not sit on a
++			// byte boundary, so the bits carry across the words.
++			uint32_t acc = 0;
++			uint8_t have = 0;
++			bool end = false;
++			for (uint8_t t = 0; t < 8 && used < *len && !end; t++) {
++				uint16_t k = 2u + 2u * ((f + t) % 8u);
++				uint32_t cw = pocsag_codeword_check(codes[k], NULL, NULL);
++				if (cw == POCSAG_IDLE_WORD)
++					break;				// an idle word or the flushed tail ends the text
++				acc = (acc << 20) | (pocsag_word_data(cw) & 0xFFFFFu);
++				have += 20;
++				while (have >= 8 && used < *len && !end) {
++					uint8_t ch = (uint8_t)((acc >> (have - 8)) & 0xFFu);
++					acc &= (1u << (have - 8)) - 1u;
++					have -= 8;
++					// A page is padded to the last word with zero bytes: the first one ends
++					// the text, and the length must stop there or a 5 character page reads as 20.
++					if (ch == 0u) {
++						end = true;
++						break;
++					}
++					out[used++] = ch;
++				}
++			}
++		} else {
++			for (uint8_t t = 0; t < 8 && used < *len; t++) {
++				uint16_t k = 2u + 2u * ((f + t) % 8u);
++				uint32_t ck = pocsag_codeword_check(codes[k], NULL, NULL);
++				if (ck == POCSAG_IDLE_WORD)
++					break;				// an idle word or the flushed tail ends the digits
++				uint32_t d = pocsag_word_data(ck);
++				uint8_t digits = 5;			// 4 bits a digit, five to a word
++				while (digits > 0 && used < *len) {
++					uint8_t nib = (uint8_t)((d >> ((digits - 1) * 4)) & 0xFu);
++					if (nib != POCSAG_NUM_SPACE)
++						out[used++] = (uint8_t)('0' + nib);	// the space filler decodes as nothing
++					digits--;
++				}
++			}
++		}
++		*len = used;
++		return want_ric;
++	}
++	return 0;
++}
+--- a/Makefile
++++ b/Makefile
+@@ -110,6 +110,9 @@
+ ifeq ($(CONFIG_APRS),y)
+ CORE_DIRS += core/aprs
+ endif
++ifeq ($(CONFIG_POCSAG),y)
++CORE_DIRS += core/pocsag
++endif
+ ifeq ($(CONFIG_AIR),y)
+ CORE_DIRS += core/air core/fec
+ endif
+--- a/core/config.h
++++ b/core/config.h
+@@ -366,6 +366,12 @@
+ #ifndef CONFIG_APRS_IGATE
+ #define CONFIG_APRS_IGATE		(CONFIG_APRS_RX && CONFIG_HOSTLINK)
+ #endif
++// POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers and the
++// debug screen that exercises them. No air layer yet, so nothing transmits or receives; it follows FM
++// because that is the band a page would go out on
++#ifndef CONFIG_POCSAG
++#define CONFIG_POCSAG			CONFIG_FM
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -327,6 +327,10 @@
+ CONFIG_APRS_RX ?= $(CONFIG_APRS_AFSK)
+ # APRS iGate rules, RF <-> APRS-IS through the host helper tools/aprs_gate.py (needs APRS_RX and HOSTLINK)
+ CONFIG_APRS_IGATE ?= $(if $(and $(filter y,$(CONFIG_APRS_RX)),$(filter y,$(CONFIG_HOSTLINK))),y,n)
++# POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers and the
++# Settings > Advanced > Paging test screen that exercises them. The air layer (the 1200 baud NRZ slicing
++# and the FSK render) is not written, so nothing transmits or receives yet. It follows FM for the day it is written
++CONFIG_POCSAG ?= $(CONFIG_FM)
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -13,6 +13,9 @@
+ #include "aprs/aprs_fmt.h"
+ #include "font.h"
+ #include "fmt.h"
++#if CONFIG_POCSAG
++#include "pocsag/pocsag.h"
++#endif
+ #include "codeplug/codeplug.h"
+ #include "codeplug/codeplug_modes.h"
+ #include "codeplug/codeplug_tag.h"
+@@ -9518,9 +9521,8 @@
+ #if CONFIG_UI_SETTINGS
+ 
+ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
+-enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS, SA_DATA_SERVICES,
+-       SA_BL_TEST, SA_PIN_CHANGE, SA_PIN_REMOVE, SA_PIN_CPS_SETUP, SA_PIN_CPS_ACCESS, SA_READ_PIN_SET, SA_READ_PIN_REMOVE, SA_SAVE_GPS_POS, SA_DSTAR_MESSAGE,
+-       SA_CHANNEL_KEY, SA_ALIAS_DB };
++enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS, SA_DATA_SERVICES,       SA_BL_TEST, SA_PIN_CHANGE, SA_PIN_REMOVE, SA_PIN_CPS_SETUP, SA_PIN_CPS_ACCESS, SA_READ_PIN_SET, SA_READ_PIN_REMOVE, SA_SAVE_GPS_POS, SA_DSTAR_MESSAGE,
++       SA_CHANNEL_KEY, SA_ALIAS_DB, SA_PAGING_TEST };
+ 
+ typedef struct {
+ 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
+@@ -9988,7 +9990,6 @@
+ 	// the range follows the type (set_range)
+ 	NUMBER(TRN(SET_LABEL_PRIVACY_KEY, "Global key"), "privacy BP", UI_SET_PRIVACY_KEY, 1, 255, 1, NULL),
+ };
+-// The key lock's rules: when it locks by itself and what still works while locked
+ static const set_item_t s_lock[] = {
+ 	LIST(TRN(SET_LABEL_AUTO_LOCK, "Auto lock"), "keylock", UI_SET_AUTO_LOCK_S, v_lock, n_lock),
+ 	TOGGLE(TRN(SET_LABEL_PTT_WHEN_LOCKED, "PTT when locked"), NULL, UI_SET_PTT_LOCKED),
+@@ -10150,6 +10151,11 @@
+ #if CONFIG_RX_EXT
+ 	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
+ #endif
++#if CONFIG_POCSAG
++	// A debug row, not a product feature: the paging codec's own round trip (ui.md 2.6). Above Freq trim and
++	// Hardware, which the flows reach as the last rows
++	ACTION(TRN(TITLE_PAGING_TEST, "Paging test"), "ric page codec debug", SA_PAGING_TEST),
++#endif
+ #if CONFIG_P25
+ 	NUMBER(TRN(SET_ROW_P25_TX_OFFSET, "P25 TX offset"), "P25 transmit frequency calibration", UI_SET_P25_TX_OFFSET,
+ 	       -1000, 1000, 50, " Hz"),
+@@ -10176,10 +10182,13 @@
+ 	GROUP_T(TRN(SET_ROW_POWER_SAVING, "Power saving"), TRN(SET_TITLE_POWER_SAVING, "Power Saving"), s_power),
+ 	GROUP(TRN(SET_ROW_KEYS, "Keys"), s_keys), GROUP(TRN(WORD_KEY_LOCK, "Key lock"), s_lock),
+ 	GROUP_T(TRN(SET_ROW_MY_RADIO, "My radio"), TRN(SET_TITLE_MY_RADIO, "My Radio"), s_my_radio),
+-		GROUP(TRN(SET_ROW_ADVANCED, "Advanced"), s_advanced),
++			GROUP(TRN(SET_ROW_ADVANCED, "Advanced"), s_advanced),
+ 	GROUP(TRN(TOOLS_ROW_ZONE_SCAN_SPEED, "Zone scan speed"), s_zone_scan),
+ };
+ #define GROUPS	(sizeof groups / sizeof groups[0])
++// The rows past SET_NUMBERED_ROWS have no digit: the first GROUPS - 1 keep theirs, as Tools does
++#define SET_NUMBERED_ROWS (GROUPS - 1u)
++static const set_group_t *set_group_at(uint8_t g) { return g < GROUPS ? &groups[g] : NULL; }
+ 
+ static void zone_scan_open(void)
+ {
+@@ -10187,7 +10196,11 @@
+ }
+ 
+ uint8_t ui_set_group_count(void) { return GROUPS - 1u; }
+-tr_id_t ui_set_group_name(uint8_t g) { return g < GROUPS ? groups[g].name : TR_NONE; }
++tr_id_t ui_set_group_name(uint8_t g)
++{
++	const set_group_t *grp = set_group_at(g);
++	return grp != NULL ? grp->name : TR_NONE;
++}
+ 
+ #if RFOUNDRY_HWOPTS
+ #define HWOPT_ROWS_MAX		15
+@@ -10243,13 +10256,14 @@
+ // The i-th setting of group g that this radio has, NULL past the end
+ static const set_item_t *set_nth(uint8_t g, uint16_t i)
+ {
+-	if (g >= GROUPS)
++	const set_group_t *grp = set_group_at(g);
++	if (grp == NULL)
+ 		return NULL;
+-	for (uint8_t k = 0; k < groups[g].count; k++) {
+-		if (set_hidden(&groups[g].items[k]))
++	for (uint8_t k = 0; k < grp->count; k++) {
++		if (set_hidden(&grp->items[k]))
+ 			continue;
+ 		if (i-- == 0)
+-			return &groups[g].items[k];
++			return &grp->items[k];
+ 	}
+ 	return NULL;
+ }
+@@ -10292,15 +10306,21 @@
+ 	ui_frame()->focus = i;
+ }
+ 
+-// The last group is opened from Tools > Zone scan speed, not duplicated at the end of Settings
++// The last group is opened from Tools > Zone scan speed, not duplicated at the end of Settings;
++// the groups past it (SET_GROUPS_EXTRA) are only in Settings, so the tools paths keep GROUPS - 1
+ static uint16_t settings_count(void) { return GROUPS - 1u; }
+ 
++// Numbered in order, and the digits' own rows are the first GROUPS - 1 (the tools-only group and the Settings-only
++// ones follow them): a digit opens the group it always did, and the later ones are reached with the arrows
+ static void settings_item(uint16_t i, ui_item_t *it)
+ {
+-	str_copy(it->label, sizeof it->label, tr(groups[i].name));
++	const set_group_t *grp = set_group_at((uint8_t)i);
++	str_copy(it->label, sizeof it->label, grp != NULL ? tr(grp->name) : "");
+ 	item_num(it, (uint16_t)(i + 1u));
+ }
+ 
++// A digit picks its row and leaves it. The rows after the tools-only group keep no number, so a typed digit never
++// lands on a group the digits never had a row for: the Settings-only groups are reached with the arrows
+ static void settings_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+@@ -10728,6 +10748,9 @@
+ 		case SA_ALIAS_DB: ui_push(SCR_ALIAS_DB, 0); break;
+ #endif
+ 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
++#if CONFIG_POCSAG
++		case SA_PAGING_TEST: ui_push(SCR_POCSAG_TEST, 0); break;
++#endif
+ #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
+ 		case SA_DSTAR_MESSAGE:
+ 			ui_svc_dstar_message(dstar_message, false);
+@@ -10843,8 +10866,8 @@
+ 
+ static const char *group_title(void)
+ {
+-	uint8_t g = (uint8_t)ui_frame()->arg;
+-	return g < GROUPS ? tr(groups[g].title) : "";
++	const set_group_t *grp = set_group_at((uint8_t)ui_frame()->arg);
++	return grp != NULL ? tr(grp->title) : "";
+ }
+ 
+ static const ui_scr_def_t group_screen = {
+@@ -10997,6 +11020,175 @@
+ #define confirm_screen	settings_screen
+ #endif
+ 
++#if CONFIG_POCSAG
++// ======================= Settings > Advanced > Paging test (ui.md 2.6) =======================
++// A debug screen, not a product row: type a RIC and a page, encode the batch, decode it back and show the ID and
++// the body that came out. Digits type into the field in use; Left/Right step its last character (hex digits, and
++// the digit keys' letters in the page). The type picks the two function bits the address carries.
++#define POC_RIC_MAX		7u			// typed as hex; POCSAG's own RIC_MAX is the same
++static char poc_ric[POC_RIC_MAX + 1];
++static char poc_text[POCSAG_MAX_TEXT_CHARS + 1];
++static char poc_out_ric[16];
++static uint8_t poc_out_text[POCSAG_MAX_TEXT_CHARS + 1];
++static uint8_t poc_func;			// POCSAG_FUNC_ALNUM or POCSAG_FUNC_NUM1
++static bool poc_done;
++
++static void poc_row(const font_t *f, int y, tr_id_t name, const char *value, bool focus)
++{
++	const char *label = tr(name);
++	gfx_text(f, 6, y, label, focus ? ui_col.warn : ui_col.dim);
++	gfx_text(f, 6 + gfx_text_width(f, label) + 6, y, value, focus ? ui_col.warn : ui_col.fg);
++}
++
++static void poc_draw(void)
++{
++	ui_layout_t *L = &ui_layout;
++	uint16_t focus = ui_frame()->focus;
++	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_TITLE, "Paging test"), NULL) + 2;
++	const font_t *f = L->small;
++	poc_row(f, y, TRN(POCSAG_RIC, "RIC"), poc_ric[0] != 0 ? poc_ric : "-", focus == 0);
++	y += f->h + 3;
++	poc_row(f, y, TRN(POCSAG_PAGE, "Page"), poc_text[0] != 0 ? poc_text : "-", focus == 1);
++	y += f->h + 3;
++	poc_row(f, y, TRN(POCSAG_TYPE, "Type"), tr(poc_func == POCSAG_FUNC_NUM1 ? TRN(POCSAG_TYPE_NUMERIC, "Numeric") :
++			TRN(POCSAG_TYPE_ALNUM, "Alphanumeric")), focus == 2);
++	y += f->h + 3;
++	poc_row(f, y, TRN(POCSAG_RUN, "Run"), TR(POCSAG_RUN_HINT, "encode, decode"), focus == 3);
++	y += f->h + 5;
++	// What came back out of the codec: the ID the batch carried and the body it decoded to
++	if (poc_done && poc_out_ric[0] != 0) {
++		poc_row(f, y, TRN(POCSAG_ID, "ID"), poc_out_ric, false);
++		y += f->h + 3;
++		poc_row(f, y, TRN(POCSAG_BODY, "Body"), (const char *)poc_out_text, false);
++	}
++}
++
++// On push: a fresh page each time the screen is opened, never the last one's result
++static void poc_enter(void)
++{
++	poc_ric[0] = 0;
++	poc_text[0] = 0;
++	poc_out_ric[0] = 0;
++	poc_out_text[0] = 0;
++	poc_func = POCSAG_FUNC_ALNUM;
++	poc_done = false;
++}
++
++static void poc_run(void)
++{
++	uint32_t ric = 0;
++	for (const char *p = poc_ric; *p != 0; p++)
++		ric = (ric << 4) | (uint32_t)(*p <= '9' ? *p - '0' : *p - 'A' + 10);
++	uint32_t codes[POCSAG_SYNC_WORDS + POCSAG_FRAMES_MAX * 2u + 1u];
++	uint32_t n = pocsag_build_batch(ric, poc_func, (const uint8_t *)poc_text, (uint16_t)strlen(poc_text),
++		codes, sizeof codes / sizeof codes[0]);
++	uint16_t got_len = (uint16_t)(sizeof poc_out_text - 1u);	// the size in, the count out
++	uint32_t got_ric = pocsag_decode_batch(codes, (uint16_t)n, ric, poc_out_text, &got_len);
++	// The function bits the batch's address word carries (the flag bit 0 marks an address), read back through the
++	// same accessor a receiver uses
++	uint8_t got_func = 0;
++	for (uint16_t k = 1; k < (uint16_t)n; k++) {
++		if ((codes[k] & 0x80000000u) == 0 && codes[k] != POCSAG_IDLE_WORD && codes[k] != POCSAG_SYNC_WORD) {
++			got_func = pocsag_word_func(codes[k]);
++			break;
++		}
++	}
++	sbuf_t b;
++	sb_init(&b, poc_out_ric, sizeof poc_out_ric);
++	sb_u32(&b, got_ric, 1);
++	// The address's function bits, so the screen shows which type the batch carried ("f3" alphanumeric)
++	sb_str(&b, " f");
++	sb_u32(&b, got_func, 1);
++	poc_out_text[got_len] = 0;
++	poc_done = true;
++	ui_dirty();
++}
++
++static bool poc_key(const input_event_t *ev)
++{
++	static const char *const keys[10] = { " 0+#*", ".-/,'&()@_!?1", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7",
++		"TUV8", "WXYZ9" };
++	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
++	uint16_t focus = ui_frame()->focus;
++	if (press && ev->action == ACT_SELECT) {
++		if (focus == 2)
++			poc_func = poc_func == POCSAG_FUNC_NUM1 ? POCSAG_FUNC_ALNUM : POCSAG_FUNC_NUM1;
++		else if (focus == 3)
++			poc_run();
++		poc_done = poc_done && focus == 3;
++		ui_dirty();
++		return true;
++	}
++	if (focus >= 2)
++		return false;		// the type and the run row take no typing
++	bool on_ric = focus == 0;
++	char *buf = on_ric ? poc_ric : poc_text;
++	size_t len = strlen(buf);
++	uint8_t max = on_ric ? POC_RIC_MAX : POCSAG_MAX_TEXT_CHARS;
++	if (press && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
++		if (len >= max)
++			return true;
++		buf[len] = (char)('0' + (ev->action - ACT_DIGIT_0));
++		buf[len + 1] = 0;
++		poc_done = false;
++		ui_dirty();
++		return true;
++	}
++	// Left/Right step the last character typed: the hex digit, or the letter its digit key cycles
++	int dir = ev->action == ACT_NAV_RIGHT ? 1 : ev->action == ACT_NAV_LEFT ? -1 :
++		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
++	if (dir != 0 && len != 0) {
++		char last = buf[len - 1];
++		if (on_ric) {
++			static const char hex[] = "0123456789ABCDEF";
++			char up = (last >= 'a' && last <= 'f') ? (char)(last - 32) : last;
++			const char *at = strchr(hex, up);
++			if (at != NULL)
++				buf[len - 1] = hex[(at - hex + dir + 16) % 16];
++		} else {
++			for (uint8_t k = 0; k < 10; k++) {
++				const char *set = keys[k];
++				const char *at = strchr(set, last);
++				if (at == NULL)
++					continue;
++				buf[len - 1] = set[(at - set + dir + (int)strlen(set)) % (int)strlen(set)];
++				break;
++			}
++		}
++		poc_done = false;
++		ui_dirty();
++		return true;
++	}
++	if (dir != 0)
++		return true;		// a field with nothing in it still swallows the step
++	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
++		if (len != 0)
++			buf[len - 1] = 0;
++		else
++			ui_pop();
++		poc_done = false;
++		return true;
++	}
++	return false;
++}
++
++static uint16_t poc_count(void) { return 4u; }
++
++static void poc_item(uint16_t i, ui_item_t *it)
++{
++	static const tr_id_t names[] = { TRN(POCSAG_RIC, "RIC"), TRN(POCSAG_PAGE, "Page"), TRN(POCSAG_TYPE, "Type"),
++		TRN(POCSAG_RUN, "Run") };
++	str_copy(it->label, sizeof it->label, tr(names[i < 4 ? i : 3]));
++	it->flags = 0;
++}
++
++static const ui_scr_def_t pocsag_test_screen = {
++	.name = "paging-test", .flags = SF_LIST, .prefix = TRN(POCSAG_TITLE, "Paging test"),
++	.hint = TRN(POCSAG_HINT, "Back delete  </> change  OK run"),
++	.count = poc_count, .item = poc_item, .key = poc_key, .draw = poc_draw, .enter = poc_enter,
++};
++#endif
++
+ // ======================= Talk target picker (SK2, quick 8) =======================
+ 
+ #define PICK_MAX	12
+@@ -11539,6 +11731,9 @@
+ #if CONFIG_DMR
+ 	[SCR_DMR_DIAL] = &ui_dmr_dial_screen,
+ #endif
++#if CONFIG_POCSAG
++	[SCR_POCSAG_TEST] = &pocsag_test_screen,
++#endif
+ 	[SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
+ 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,
+ 	[SCR_MESSAGE_READ] = &message_read_screen,
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -53,6 +53,7 @@
+ #endif
+ 	SCR_SPLASH_PREVIEW,
+ 	SCR_DMR_DIAL,
++	SCR_POCSAG_TEST,			// Settings > Paging: the codec's round trip, shown as ID and page (CONFIG_POCSAG)
+ #if CONFIG_STARTUP_PIN
+ 	SCR_PIN,
+ #endif
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -33,6 +33,7 @@
+ 
+ TESTS   := dmrFecTest sfrTest aliasTest aliasDbTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
+            ipGatewayTest ipGatewayTest16 ipGatewayTest31 ipGatewayTestShared ipGatewayTestAir440
++TESTS   += pocsagTest
+ 
+ all: run
+ 
+@@ -520,6 +521,9 @@
+                    $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/aprs/*.h)
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -o $@ $(RCAPRS) -lm
+ 
++pocsagTest: pocsagTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag.h
++	$(CC) $(CFLAGS) $(CORE_HAL) -I. -o $@ pocsagTest.c $(CORE)/pocsag/pocsag.c -lm
++
+ # CW must take and return the same sample capture used by APRS and MDC-1200.
+ TESTS += radioCoreTestCwAprs
+ RCCWAPRS := $(RCAPRS) $(CORE)/radio/cw_rx.c $(CORE)/radio/cw_audio.c $(CORE)/mdc/mdc1200.c
+@@ -676,8 +680,10 @@
+ 
+ run: run-core
+ run-core: cwAudioTest radioCoreTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestNxdnScrambler radioCoreTestP25Nxdn radioCoreTestYsf radioCoreTestM17 radioCoreTestM17Up radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest radioListenBandsTestMonitor inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
+-          rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest aesTest voiceCipherTest
++          rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest aesTest voiceCipherTest \
++          pocsagTest
+ 	./cwAudioTest
++	./pocsagTest
+ 	./aprsRadioTest
+ 	./aprsRadioMdcTest
+ 	./radioCoreTest
+@@ -890,7 +896,7 @@
+ # the long-press rules; uiSim renders screens to PNG (make ui-gallery: docs/ux/screens/, contact sheets in
+ # docs/ux/screens/sheets/). Built without the __attribute__ override above so the weak service stubs
+ # (ui_svc_stub.c) give way to the simulator's.
+-UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_dstar.c $(CORE)/radio/tones.c \
++UIAPP   := $(UI) $(CORE)/ui/ui_app.c $(CORE)/ui/ui_menus.c $(CORE)/ui/ui_find.c $(CORE)/ui/ui_aprs.c $(CORE)/ui/ui_position.c $(CORE)/ui/ui_gps.c $(CORE)/ui/ui_satellite.c $(CORE)/ui/ui_rssi.c $(CORE)/ui/ui_dual.c $(CORE)/ui/ui_dstar.c $(CORE)/radio/tones.c $(CORE)/pocsag/pocsag.c \
+            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
+            $(CORE)/radio/radio_bcast.c $(CORE)/dmr/dmr_alias_db.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c \
+            sim/ui_sim.c sim/ui_png.c
+--- /dev/null
++++ b/tests/host/pocsagTest.c
+@@ -0,0 +1,229 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// POCSAG 1200 baud paging (ITU-R M.584-2): the codeword layer — the known sync and idle words, the
++// BCH(31,21) encoder and its single-error repair (the flag and parity bits are invisible to the BCH
++// and must be repaired blind), the batch layer's build and decode round trip, and the air words'
++// accessors.
++#include <stdio.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include "../../core/pocsag/pocsag.h"
++
++static int fails = 0;
++
++static void check(int cond, const char *what)
++{
++	if (!cond) {
++		printf("FAIL: %s\n", what);
++		fails++;
++	}
++}
++
++static void test_known_words(void)
++{
++	bool ok = false;
++	uint8_t fixed = 9;
++	check(pocsag_codeword_check(0x7CD215D8u, &ok, &fixed) == 0x7CD215D8u && ok, "sync word");
++	check(pocsag_codeword_check(0x7A89C197u, &ok, &fixed) == 0x7A89C197u && ok, "idle word");
++	check(fixed == 0, "known words report no repair");
++}
++
++static void test_encode_round_trip(void)
++{
++	uint32_t words[5];
++	words[0] = pocsag_addr_word(1234567u, 3u);
++	words[1] = pocsag_msg_word(0xBCDEFu);
++	words[2] = pocsag_msg_word(0u);
++	words[3] = pocsag_addr_word(0x1FFFFFu, 0u);
++	words[4] = pocsag_addr_word(1u, 2u);
++	for (int i = 0; i < 5; i++) {
++		bool ok = false;
++		uint8_t fixed = 9;
++		uint32_t w = pocsag_codeword_check(words[i], &ok, &fixed);
++		check(w == words[i] && ok && fixed == 0, "a clean codeword passes untouched");
++	}
++	check(pocsag_word_func(words[0]) == 3 && pocsag_word_func(words[3]) == 0, "function bits");
++	check(pocsag_word_ric(words[0]) == (1234567u & ~7u), "address word carries the RIC's 18 MSBs");
++	check(pocsag_word_data(words[1]) == 0xBCDEFu, "message word carries its 20 bits");
++}
++
++// Every single bit flip on five words must repair to the word it came from.
++static void test_single_flips(void)
++{
++	uint32_t words[5];
++	words[0] = pocsag_addr_word(1234567u, 3u);
++	words[1] = pocsag_msg_word(0xBCDEFu);
++	words[2] = 0x7A89C197u;
++	words[3] = pocsag_msg_word(0u);
++	words[4] = pocsag_addr_word(0x1FFFFFu, 0u);
++	for (int wi = 0; wi < 5; wi++) {
++		for (int b = 0; b < 32; b++) {
++			bool ok = false;
++			uint8_t fixed = 0;
++			uint32_t w = pocsag_codeword_check(words[wi] ^ (1u << b), &ok, &fixed);
++			if (w != words[wi]) {
++				printf("FAIL: word %d bit %d: got %08x want %08x\n", wi, b, w, words[wi]);
++				fails++;
++			}
++			check(fixed == 1, "a repaired word reports the repair");
++		}
++	}
++}
++
++// Two flipped bits must be rejected (the parity gate catches them): sample 2000 pairs.
++static void test_double_flips(void)
++{
++	uint32_t words[5];
++	words[0] = pocsag_addr_word(1234567u, 3u);
++	words[1] = pocsag_msg_word(0xBCDEFu);
++	words[2] = 0x7A89C197u;
++	words[3] = pocsag_msg_word(0u);
++	words[4] = pocsag_addr_word(0x1FFFFFu, 0u);
++	unsigned st = 12345u;
++	unsigned accepted = 0;
++	for (int t = 0; t < 2000; t++) {
++		int ws = t % 5;
++		unsigned b1 = st ^= st * 1103515245u + 12345u;
++		b1 &= 31u;
++		unsigned b2 = (st >> 17) & 31u;
++		if (b2 == b1)
++			b2 = (b1 + 1) & 31u;
++		bool ok = false;
++		uint8_t fixed = 9;
++		pocsag_codeword_check(words[ws] ^ (1u << b1) ^ (1u << b2), &ok, &fixed);
++		accepted += ok;
++		st = b1 * 7919u + b2 * 104729u;
++	}
++	check(accepted < 600, "most double flips are rejected");
++}
++
++// A built batch must decode back the text it was built from, through both function bits.
++static void test_batch_round_trip(void)
++{
++	uint32_t codes[17];
++	uint8_t out[64];
++	uint16_t len = sizeof(out);
++	const char *alnum = "hello radio";
++	const char *numeric = "0123456789";
++	uint32_t n = pocsag_build_batch(1234567u, POCSAG_FUNC_ALNUM, (const uint8_t *)alnum,
++					(uint16_t)strlen(alnum), codes, sizeof(codes) / sizeof(codes[0]));
++	check(n == POCSAG_CODEWORDS + 1u, "a batch is sync + 16 codewords");
++	check(pocsag_decode_batch(codes, (uint16_t)n, 1234567u, out, &len) == 1234567u, "the alnum batch decodes");
++	// The page is padded to the last word with zero bytes: the length stops at the padding, or
++	// a five character page would read back as a full word's worth.
++	check(len == strlen(alnum), "the alnum page's length stops at its padding");
++	check(memcmp(out, alnum, strlen(alnum)) == 0, "the alnum page comes back");
++	len = sizeof(out);
++	n = pocsag_build_batch(1234567u, POCSAG_FUNC_NUM1, (const uint8_t *)numeric,
++			       (uint16_t)strlen(numeric), codes, sizeof(codes) / sizeof(codes[0]));
++	check(n == POCSAG_CODEWORDS + 1u, "a numeric batch is sync + 16");
++	check(pocsag_decode_batch(codes, (uint16_t)n, 1234567u, out, &len) == 1234567u, "the numeric batch decodes");
++	check(len == strlen(numeric), "the numeric page's length is its digits");
++	check(memcmp(out, numeric, strlen(numeric)) == 0, "the numeric page comes back");
++	// A batch built for another RIC decodes for nobody.
++	uint32_t other[17];
++	n = pocsag_build_batch(7654321u, POCSAG_FUNC_ALNUM, (const uint8_t *)alnum,
++			       (uint16_t)strlen(alnum), other, sizeof(other) / sizeof(other[0]));
++	check(n == POCSAG_CODEWORDS + 1u, "the other batch builds");
++	len = sizeof(out);
++	check(pocsag_decode_batch(other, (uint16_t)n, 1234567u, out, &len) == 0, "it is not this RIC's page");
++	// A batch that is not one (no sync) decodes for nobody.
++	uint32_t noise[17];
++	for (int i = 0; i < 16; i++)
++		noise[i] = 0x12345678u + i;
++	len = sizeof(out);
++	check(pocsag_decode_batch(noise, 16, 1234567u, out, &len) == 0, "garbage is not a batch");
++}
++
++// The BCH division, written out again from the standard: the message is the flag plus the 20 data
++// bits, so the 31-bit codeword (bit 31 excluded from the 32-bit word) divides from bit 30. A codeword
++// this codec builds must leave no remainder here, whatever a pager decides about it.
++static uint32_t ref_rem(uint32_t w)
++{
++	uint32_t x = w >> 1;
++	for (int i = 30; i >= 10; i--) {
++		if (x & (1u << i))
++			x ^= 0x769u << (i - 10);
++	}
++	return x & 0x3FFu;
++}
++
++static void test_bch_convention(void)
++{
++	uint32_t codes[17];
++	const char *text = "POCSAG";
++	uint32_t n = pocsag_build_batch(1234567u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
++					(uint16_t)strlen(text), codes, sizeof(codes) / sizeof(codes[0]));
++	check(n == POCSAG_CODEWORDS + 1u, "the batch builds for the convention check");
++	for (uint32_t i = 1; i < n; i++) {
++		if (codes[i] == POCSAG_IDLE_WORD)
++			continue;
++		if (ref_rem(codes[i]) != 0) {
++			printf("FAIL: codeword %08x leaves remainder %03x\n", codes[i], ref_rem(codes[i]));
++			fails++;
++		}
++	}
++	check(1, "every codeword divides clean from bit 30");
++}
++
++// Every single flip, on words that include the two cases an early version repaired wrongly: a word
++// whose parity bit is 0, and a message word (flag 1, which the division used to leave unprotected).
++static void test_every_bit_repairs(void)
++{
++	uint32_t words[4];
++	words[0] = pocsag_addr_word(1u, 2u);
++	words[1] = pocsag_addr_word(0x1FFFFFu, 0u);
++	words[2] = pocsag_msg_word(0xBCDEFu);
++	words[3] = pocsag_msg_word(0u);
++	for (int wi = 0; wi < 4; wi++) {
++		for (int b = 0; b < 32; b++) {
++			bool ok = false;
++			uint8_t fixed = 0;
++			uint32_t w = pocsag_codeword_check(words[wi] ^ (1u << b), &ok, &fixed);
++			if (w != words[wi] || !ok || fixed != 1) {
++				printf("FAIL: word %08x bit %d: got %08x ok=%d fixed=%d\n",
++				       words[wi], b, w, ok, fixed);
++				fails++;
++			}
++		}
++	}
++	check(1, "every single flip repairs to the word it came from");
++}
++
++static void test_text_limit(void)
++{
++	uint32_t codes[17];
++	char text[POCSAG_MAX_TEXT_CHARS + 2];
++	memset(text, 'A', sizeof text - 1u);
++	text[sizeof text - 1u] = 0;
++	check(pocsag_build_batch(1u, POCSAG_FUNC_ALNUM, (const uint8_t *)text, POCSAG_MAX_TEXT_CHARS,
++				 codes, 17) == 17u, "the longest text fits one batch");
++	check(pocsag_build_batch(1u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
++				 POCSAG_MAX_TEXT_CHARS + 1u, codes, 17) == 0u,
++	      "one character more is refused, not cut short");
++	memset(text, '7', sizeof text - 1u);
++	check(pocsag_build_batch(1u, POCSAG_FUNC_NUM1, (const uint8_t *)text, POCSAG_MAX_TEXT_CHARS,
++				 codes, 17) == 17u, "twenty digits fit one batch");
++	check(pocsag_build_batch(1u, POCSAG_FUNC_NUM1, (const uint8_t *)text,
++				 POCSAG_MAX_TEXT_CHARS + 1u, codes, 17) == 0u,
++	      "a digit left over is refused");
++}
++
++int main(void)
++{
++	test_known_words();
++	test_encode_round_trip();
++	test_single_flips();
++	test_double_flips();
++	test_batch_round_trip();
++	test_bch_convention();
++	test_every_bit_repairs();
++	test_text_limit();
++	if (fails) {
++		printf("# FAILED (%d)\n", fails);
++		return 1;
++	}
++	printf("# PASSED (0 failures)\n");
++	return 0;
++}
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -1027,10 +1027,11 @@
+ 	return true;
+ }
+ #endif
+-// Keys typed on the radio (ui_svc_traffic_key): found by codeplug_key_step beside the fixed ones
++#if CONFIG_AIR_AES || CONFIG_NXDN_SCRAMBLER
++// Keys typed on the radio (ui_svc_traffic_key): found by codeplug_key_step beside the fixed ones. Inside this guard:
++// codeplug_key_step is the only reader, and it is under it too
+ static struct { uint8_t alg, len; uint16_t id; } sim_typed_keys[8];
+ static uint8_t sim_typed_n;
+-#if CONFIG_AIR_AES || CONFIG_NXDN_SCRAMBLER
+ #if CONFIG_AIR_AES
+ bool ui_svc_traffic_key(uint8_t alg, uint16_t id, const uint8_t *key, uint8_t len)
+ {
+@@ -3214,7 +3215,9 @@
+ #if CONFIG_NXDN
+ 	sim_chmap_n = 0;
+ #endif
++#if CONFIG_AIR_AES || CONFIG_NXDN_SCRAMBLER
+ 	sim_typed_n = 0;
++#endif
+ #if CONFIG_NXDN
+ 	memset(&view.nxdn, 0, sizeof view.nxdn);
+ 	view.nxdn.flags = RADIO_NXDN_9600;	// the NXDN settings' defaults (radio_nxdn.c): 9600 bit/s, RAN 1, group 1
+@@ -4607,6 +4610,13 @@
+ 		ref_trim = true;
+ 		return true;
+ 	}
++#if CONFIG_POCSAG
++	if (strcmp(t, "paging") == 0) {		// open Settings > Advanced > Paging test (a debug screen)
++		ui_push(SCR_POCSAG_TEST, 0);
++		advance(200);
++		return true;
++	}
++#endif
+ 	if (strcmp(t, "contacts") == 0 && arg != NULL) {	// contacts:full, contacts:<n>
+ 		unsigned long n = strcmp(arg, "full") == 0 ? CODEPLUG_CONTACTS_MAX : strtoul(arg, NULL, 10);
+ 		if (n == 0 || n > CODEPLUG_CONTACTS_MAX) {
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -476,6 +476,18 @@
+ 	{ "S freq trim: past 10.0 ppm is refused", "trim ok 7 up ok up ok 1 0", "1", "toast=Up_to_10.0", 1, false },
+ 	{ "S freq trim: OK leaves", "trim ok 7 up ok up ok", "ok", "screen=group shows=Freq_trim", 1, false },
+ 	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
++#if CONFIG_POCSAG
++	// Settings > Advanced > Paging test: the codec's own round trip (ui.md 2.6). The sim opens the screen directly;
++	// the presses are the row walk the screen would take after Advanced
++	// Short on purpose: the simulator records a drawn text per frame up to a cap, and a long page typed a key at a
++	// time spends them (RIC 0x16 is 22, the page 7 is its own row)
++	// The ID row shows the RIC the batch carried and the function bits it was addressed with (f3 alphanumeric)
++	{ "S paging test: the codec's round trip", "paging", "1 6 down 7 down down ok",
++	  "screen=paging-test shows=22 shows=f3", 8, false },
++	// Type turned to numeric first: the same run must come back addressed with function bits 0
++	{ "S paging test: a numeric page", "paging", "down down ok down ok", "screen=paging-test shows=f0", 6,
++	  false },
++#endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three
+ 	// rates, 7324 Hz standard), so the compare value page comes first
+--- /dev/null
++++ b/docs/spec/pocsag.md
+@@ -0,0 +1,116 @@
++<!-- SPDX-License-Identifier: MIT -->
++<!-- Copyright (c) 2026 The RadioFoundry Authors -->
++
++# POCSAG 1200 baud paging
++
++POCSAG (ITU-R M.584-2) is the paging protocol the FM broadcast and business bands still carry: an
++address (the pager's 21-bit RIC) followed by a short text or a string of digits. This page describes
++the codec in `core/pocsag/`: one codeword, one batch, and the text a page carries.
++
++The air layer is **not** written. Nothing here has been checked against a real pager or a real
++transmitter: the codeword and batch layers are checked against themselves (a round trip), against the
++two codewords the standard publishes (the batch sync and the idle word), and against the BCH division
++written out again in the test. The debug screen
++([ui.md](ui.md#26-paging-test), Settings > Advanced > Paging test) lets a user see the round trip on
++the radio.
++
++## 1. One codeword
++
++32 bits, most significant first on air (M.584-2 4.1):
++
++| Bits | Field |
++|---|---|
++| 31 | flag: 0 an address, 1 a message |
++| 30..11 | the 20 data bits |
++| 10..1 | the BCH(31,21) check |
++| 0 | even parity over the 31 bits above |
++
++The check field is the remainder of the 21-bit message (flag and data bits) times x^10, divided by
++the generator x^10+x^9+x^8+x^6+x^5+x^3+1 (`0x769`). The message is 21 bits because the flag is part
++of it: an earlier version of the code left the flag out of the division, which gave message words a
++check field no pager would accept and let a flipped flag pass as a parity error. `test_bch_convention`
++in `tests/host/pocsagTest.c` pins the division from bit 30.
++
++`pocsag_codeword_check` repairs one bit error and rejects two:
++
++| Syndrome | Parity | Result |
++|---|---|---|
++| 0 | even | the codeword, untouched |
++| a single bit's | any | that bit flipped, if the repaired word's parity is now even; else reject |
++| 0 | odd | the parity bit flipped (the BCH covers every bit above it) |
++| any other | any | reject |
++
++The single-bit map is built once, at the first call, from the syndrome each of bits 31..1 has on its
++own. The parity gate is what rejects two errors: a BCH repair that leaves parity odd cannot be the
++one-bit error it claims.
++
++## 2. Address and message words
++
++| | Flag | Data bits |
++|---|---|---|
++| Address | 0 | bits 19..2 the RIC's 18 most significant bits, bits 1..0 the function bits |
++| Message | 1 | the 20 bits themselves |
++
++The RIC is 21 bits: the 18 in the codeword and the 3 least significant bits, which are the batch frame
++the address goes in. `pocsag_word_ric` returns the 18 bits shifted back into place; the decoder adds
++the frame back (`ric & 7`).
++
++## 3. One batch
++
++A batch is the 32-bit sync word `0x7CD215D8` and 16 codewords, eight frames of two. The frame an
++address belongs in is its RIC's low 3 bits, so a pager wakes for its own frame and sleeps otherwise.
++`0x7A89C197` is the idle word, a codeword with nothing in it.
++
++`pocsag_build_batch` writes the address in its frame's first codeword and the message words from that
++frame's second codeword onwards, one message word per frame's second codeword and wrapping round the
++batch. That keeps a page inside one batch whatever frame its RIC lands in, at the cost of capacity:
++eight message words, where M.584-2 lets a longer page run on through every following codeword.
++
++One batch carries eight message words (160 bits): 20 characters of alphanumeric text, or 40 digits.
++A page that needs more is **refused** (the call returns 0) rather than cut short, and the caller is
++expected to send it in further batches, each with the address again. That caller does not exist yet.
++
++## 4. Alphanumeric and numeric
++
++| Function bits | Meaning | A word carries |
++|---|---|---|
++| 3 | alphanumeric | 20 bits of one bit stream: the characters, most significant bit first, across the words |
++| 0 | numeric | five digits, four bits each |
++
++An alphanumeric page's last character can end mid-word; one zero byte flushes the tail, and it is only
++added when bits are left over, so a text that ends on a word boundary costs no extra word. The
++decoder stops at the idle word that fills the rest of the batch.
++
++Numeric digits are 0..9; `0xC` is the filler a transmitter pads a word with and the decoder skips it. A
++numeric page whose length is not a multiple of five leaves a group too short to be a word, which the
++builder refuses.
++
++## 5. The interface
++
++| Function | Does |
++|---|---|
++| `pocsag_addr_word(ric, func)` | one address codeword |
++| `pocsag_msg_word(data20)` | one message codeword |
++| `pocsag_codeword_check(word, &ok, &fixed)` | checks and repairs one received codeword; 0 on reject |
++| `pocsag_word_ric(word)` | the RIC's 18 codeword bits, shifted into the 21-bit RIC's place |
++| `pocsag_word_func(word)` | the two function bits |
++| `pocsag_word_data(word)` | the 20 data bits |
++| `pocsag_build_batch(ric, func, text, len, out, max)` | one batch; returns its codeword count, or 0 |
++| `pocsag_decode_batch(codes, n, want_ric, out, &len)` | the page for `want_ric`; returns the RIC or 0 |
++
++A batch buffer is `POCSAG_CODEWORDS + 1` words, 17. `pocsag_decode_batch` takes the buffer size in
++`*len` and leaves the page's length there, so a caller must set it before the call.
++
++## 6. The switch
++
++`CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec and
++the debug screen; it does not key the transmitter or open the discriminator tap, because the air layer
++that would do either is not written.
++
++## 7. What is not done
++
++- The air layer: slicing a received discriminator at zero into 1200 baud NRZ, and rendering a batch as
++  FSK for the transmitter.
++- A page longer than one batch: the builder refuses it, and nothing repeats the address in the batches
++  that would follow.
++- Any check against a real pager. Until one exists, treat the codec as host tested, not wire tested.
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -449,6 +449,30 @@
+ | Lengths | A translation may be longer than its English. Text goes into fixed buffers through `str_copy` or `sb_str`, which cut it; a row too long for the screen is shortened as any row is (`gfx_text_fit`, text alternates) |
+ | Not translated | Search words of the settings (Find matches the English words and the shown name), debug link names and values, protocol text sent off the radio (APRS, the debug link). The canned text messages are the exception: sent in the language in use |
+ 
++### 2.6 Paging test
++
++With `CONFIG_POCSAG`, Settings > Advanced > Paging test (`paging-test`) builds one POCSAG batch and decodes it back, so
++the codec ([pocsag.md](pocsag.md)) can be tried on the radio before any air layer exists. It is a debug screen, not a
++product feature: it transmits nothing and receives nothing.
++
++| Row | |
++|---|---|
++| RIC | the 21-bit pager identity, typed in hex |
++| Page | the text (alphanumeric) or the digits (numeric) |
++| Type | Alphanumeric (function bits 3) or Numeric (0), toggled with OK |
++| Run | builds the batch and decodes it; OK on this row runs it |
++
++After a run two more rows appear: ID, the RIC and the function bits as they were read back off the built batch, and
++Body, the page the decoder returned. Reading the ID off the batch rather than echoing what was typed is what makes the
++screen a test: a mistake in the address word, the function bits or the batch frame shows up there.
++
++Digits type into the focused row; `</>` (or the knob) steps the character under the cursor, A..F included for the RIC.
++Up and Down move between rows, BACK deletes a character and leaves from the first. A page that would not fit one batch
++(the codec refuses it rather than cutting it short) leaves the ID and Body rows as they were: nothing was built.
++
++Two flows cover it: `S paging test: the codec's round trip` (a RIC typed in hex, the function bits read back) and
++`S paging test: a numeric page` (the Type toggle and function bits 0).
++
+ ## 3. Key meanings
+ 
+ The same on every screen (information-architecture.md, key maps 7.1 to 7.5):

@@ -143,6 +143,11 @@ msgid "No position received"
 msgstr "Aucune position reçue"
 
 #: core/ui/ui_app.c
+msgctxt "APRS_BANNER_NEW_STATION"
+msgid "New station "
+msgstr "Nouvelle station "
+
+#: core/ui/ui_app.c
 msgctxt "HOTSPOT_BANNER_STARTED_BY_HOST"
 msgid "Hotspot started by host"
 msgstr "Hotspot démarré host"
@@ -4532,6 +4537,7 @@ msgctxt "SET_VALUE_THEME_PLASMA"
 msgid "Amber plasma"
 msgstr ""
 
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_P1"
 msgid "P1 phosphor"
 msgstr "Phosphore P1"
@@ -5377,6 +5383,11 @@ msgid "Crash log"
 msgstr "Journal plantages"
 
 #: core/ui/ui_menus.c
+msgctxt "TITLE_PAGING_TEST"
+msgid "Paging test"
+msgstr "Test de radiomessagerie"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_ROW_P25_TX_OFFSET"
 msgid "P25 TX offset"
 msgstr "Décalage TX P25"
@@ -5655,6 +5666,61 @@ msgstr "Réinitialis. usine"
 msgctxt "SET_EMPTY_USE_QDMR"
 msgid "Set them with qdmr"
 msgstr "Régler via qdmr"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TITLE"
+msgid "Paging test"
+msgstr "Test de radiomessagerie"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RIC"
+msgid "RIC"
+msgstr "RIC"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_PAGE"
+msgid "Page"
+msgstr "Message"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TYPE"
+msgid "Type"
+msgstr "Type"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TYPE_NUMERIC"
+msgid "Numeric"
+msgstr "Numérique"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TYPE_ALNUM"
+msgid "Alphanumeric"
+msgstr "Alphanumérique"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RUN"
+msgid "Run"
+msgstr "Lancer"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RUN_HINT"
+msgid "encode, decode"
+msgstr "génère et décode"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_ID"
+msgid "ID"
+msgstr "ID"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_BODY"
+msgid "Body"
+msgstr "Corps"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_HINT"
+msgid "Back delete  </> change  OK run"
+msgstr "Retour efface  </> change  OK lance"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"
@@ -6160,6 +6226,11 @@ msgstr "Enreg. refusé"
 msgctxt "HOME_STATE_P25T_REG"
 msgid "Registering"
 msgstr "Enregistrement"
+
+#: core/ui/ui_screens.c
+msgctxt "HOME_STATE_P25T_PHASE2"
+msgid "{Phase 2 call skipped|Phase 2 skipped}"
+msgstr ""
 
 #: core/ui/ui_screens.c
 msgctxt "HOME_STATE_P25T_CONTROL"
