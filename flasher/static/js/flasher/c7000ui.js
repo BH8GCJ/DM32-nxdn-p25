@@ -567,6 +567,8 @@ function connectPanel(onReady, { onUpdateMode = null, restart = false } = {}) {
 			await st.configure({ ...C().boards[boardId()].stub_board, protect: C().boards[boardId()].protect || [] }, led);
 			await st.setupLed(led.red, led.green);
 			c.jedec = { progmem: await st.checkId("progmem"), [dataMem()]: await st.checkId(dataMem()) };
+			// an SPI NAND is read up to its own size, by its ID, not the largest part MEM allows for
+			if (MEM[dataMem()].nand) st.size[dataMem()] = nandSize(c.jedec[dataMem()], MEM[dataMem()].size, ctx.fb().nand_parts);
 			// RadioFoundry named the radio already; otherwise the bootloader's ID string does (48 KB, a few seconds). A radio
 			// whose loader has no ID string is the one the page was told
 			c.model = c.rfoundry || !C().boards[boardId()].bootloader_id ? boardId()
