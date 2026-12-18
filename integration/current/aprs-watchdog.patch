@@ -1,0 +1,288 @@
+--- a/core/aprs/aprs.c	2026-11-30 19:25:23.375345119 +0800
++++ b/core/aprs/aprs.c	2026-12-10 11:35:18.702300227 +0800
+@@ -57,6 +57,7 @@
+ 	c->kiss = (f & SETTINGS_APRS_KISS) != 0;
+ 	c->narrow = (f & SETTINGS_APRS_NARROW) != 0;
+ 	c->rx_on = (f & SETTINGS_APRS_RX) != 0;
++	c->rx_mute = (f2 & SETTINGS_APRS2_RX_MUTE) != 0;
+ 	c->igate = (f2 & SETTINGS_APRS2_IGATE) != 0;
+ 	c->igate_tx = (f2 & SETTINGS_APRS2_IGATE_TX) != 0;
+ 	c->messaging = (f2 & SETTINGS_APRS2_MESSAGING) != 0;
+@@ -65,7 +66,8 @@
+ 	c->region = s->aprs_region < APRS_REGION_COUNT ? s->aprs_region : APRS_REGION_NA;
+ 	c->ssid = s->aprs_ssid <= 15 ? s->aprs_ssid : APRS_SSID_DEFAULT;
+ 	c->freq_hz = s->aprs_freq_hz;
+-	c->dmr_dst = s->aprs_dmr_dst != 0 && s->aprs_dmr_dst <= 0xFFFFFFu ? s->aprs_dmr_dst : APRS_DMR_DST_DEFAULT;
++	c->dmr_dst = s->aprs_dmr_dst != 0 && s->aprs_dmr_dst <= APRS_DMR_DST_MAX ?
++		s->aprs_dmr_dst : APRS_DMR_DST_DEFAULT;
+ 	c->interval_s = s->aprs_interval_s;
+ 	c->distance_m = s->aprs_distance_m;
+ 	if (s->aprs_symbol[1] >= '!' && s->aprs_symbol[1] <= '~') {
+@@ -97,7 +99,8 @@
+ 	s->aprs_flags2 = (uint8_t)((c->igate ? SETTINGS_APRS2_IGATE : 0) | (c->igate_tx ? SETTINGS_APRS2_IGATE_TX : 0) |
+ 				   (c->messaging ? SETTINGS_APRS2_MESSAGING : 0) |
+ 				   (c->dmr_udt ? SETTINGS_APRS2_DMR_UDT : 0) | (c->to_is ? SETTINGS_APRS2_TO_IS : 0) |
+-				   (s->aprs_flags2 & SETTINGS_APRS2_DMR_GPS));
++				   (c->rx_mute ? SETTINGS_APRS2_RX_MUTE : 0) |
++				   (s->aprs_flags2 & (SETTINGS_APRS2_DMR_GPS | SETTINGS_APRS2_YSF_GPS)));
+ 	s->aprs_region = c->region;
+ 	s->aprs_ssid = c->ssid;
+ 	s->aprs_freq_hz = c->freq_hz;
+@@ -176,7 +179,7 @@
+ 	uint8_t via = via_now();
+ 	bool any = aprs_ax25_beacon(f, via != APRS_VIA_DMR);
+ #if CONFIG_APRS_DMR
+-	if (via != APRS_VIA_RF) {
++	if (via != APRS_VIA_RF && aprs_s.v.dmr_ready) {
+ 		aprs_s.dmr_due = true;
+ 		any = true;
+ 	}
+@@ -231,6 +234,13 @@
+ 	LOCK();
+ 	aprs_s.now = now_ms;
+ 	aprs_ax25_tick(now_ms);
++#if CONFIG_APRS_DMR
++	bool dmr_ready = r->on_dmr && r->own_dmr_id != 0;
++	if (aprs_s.v.dmr_ready != dmr_ready) {
++		aprs_s.v.dmr_ready = dmr_ready;
++		aprs_changed();
++	}
++#endif
+ 	// The position in use (position.h), exact: the beacon formats apply the ambiguity
+ 	position_fix_t fx;
+ 	uint8_t src = position_fix(&fx, now_ms);
+@@ -291,7 +301,7 @@
+ 
+ #if CONFIG_APRS_DMR
+ 	if (dmr_due) {
+-		bool ok = r->on_dmr && aprs_dmr_send(udt, dst, r->own_dmr_id, &dp);
++		bool ok = aprs_dmr_send(udt, dst, r->own_dmr_id, &dp);
+ 		LOCK();
+ 		if (ok) {
+ 			aprs_s.v.dmr_sent++;
+@@ -359,7 +369,11 @@
+ bool aprs_send_now(void)
+ {
+ 	LOCK();
+-	bool ok = via_now() != APRS_VIA_RF || aprs_ax25_can_send();
++	position_fix_t fix;
++	uint8_t via = via_now();
++	bool dmr = via != APRS_VIA_RF && aprs_s.v.dmr_ready;
++	bool ax25 = via != APRS_VIA_DMR ? aprs_ax25_can_send() : aprs_ax25_can_send_is();
++	bool ok = (dmr || ax25) && position_fix(&fix, aprs_s.now) != POSITION_SRC_NONE;
+ 	if (ok) {
+ 		aprs_beacon_manual(&aprs_s.bc, aprs_s.now);
+ 	}
+
+--- a/core/aprs/aprs.h	2026-11-30 19:25:24.400206907 +0800
++++ b/core/aprs/aprs.h	2026-12-10 11:35:18.702300227 +0800
+@@ -24,6 +24,7 @@
+ #define APRS_TOCALL		"APZRDF"	// destination: the experimental APZ block (docs/spec/aprs.md 4.2)
+ #define APRS_SSID_DEFAULT	7		// handheld
+ #define APRS_DMR_DST_DEFAULT	310999u		// BrandMeister's APRS gateway, <master MCC>999 (310999 for US masters); 5057 retired 2019-03-01
++#define APRS_DMR_DST_MAX		0xFFFFFFu
+ #define APRS_LEVEL_DEFAULT	50
+ #define APRS_TXDELAY_DEFAULT	30		// 300 ms of flags
+ #define APRS_INTERVAL_DEFAULT	600		// s, when automatic beacons are turned on without SmartBeaconing
+@@ -67,6 +68,7 @@
+ 	bool kiss;		// KISS TNC on the host port
+ 	bool to_is;		// our beacons to APRS-IS through the host helper
+ 	bool rx_on;		// receive on the APRS frequency (boards with a receive path)
++	bool rx_mute;		// silence the speaker on that frequency
+ 	bool igate;		// RF -> APRS-IS
+ 	bool igate_tx;		// APRS-IS -> RF
+ 	uint8_t digi;		// aprs_digi_mode_t
+@@ -79,7 +81,13 @@
+ uint32_t aprs_region_hz(uint8_t region);
+ const char *aprs_region_name(uint8_t region);
+ // In a 2 m, 1.25 m or 70 cm amateur band
+-bool aprs_amateur_hz(uint32_t hz);
++/* The ham bands this radio may send APRS on. Inline so the UI can validate a typed frequency without
++ * linking the APRS transmitter (the host UI test builds ui_aprs.c on its own). */
++static inline bool aprs_amateur_hz(uint32_t hz)
++{
++	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
++	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
++}
+ // A plausible amateur callsign (letters and digits, 3-6 characters, a digit after the first character, not N0CALL)
+ bool aprs_callsign_ok(const char *call);
+ 
+@@ -99,6 +107,7 @@
+ 	uint32_t freq_hz;
+ 	uint8_t pos_src;	// position_src_t in use
+ 	bool pos_valid;
++	bool dmr_ready;		// a DMR transmit channel and own DMR ID are available
+ 	int32_t lat, lon;
+ 	uint16_t speed_kmh;	// 0xFFFF unknown
+ 	uint16_t course;	// 0xFFFF unknown
+@@ -146,7 +155,6 @@
+ // --- The radio task ---
+ 
+ typedef struct {
+-	bool can_rf;		// an FM APRS transmission could start now (nothing else on the air, no PTT, no scan ...)
+ 	bool fm_rx;		// receiving FM (the receive path's audio is worth demodulating)
+ 	uint32_t rx_hz;		// on this frequency: APRS receive runs only on the APRS frequency
+ 	bool sonde_rx;		// receive-only FM memory in the meteorological band
+@@ -225,7 +233,7 @@
+ void aprs_get_cfg(aprs_cfg_t *c);
+ // Settings in effect now and saved (core/settings)
+ void aprs_set_cfg(const aprs_cfg_t *c, uint32_t now_ms);
+-// "Send now": a position beacon at once (on the configured paths)
++// "Send now": request a beacon on the configured paths if a position is available
+ bool aprs_send_now(void);
+ // Message options. Position appends a coordinate snapshot to the text; ACK adds a message number and retries.
+ #define APRS_MSG_ACK		0x01u
+@@ -265,6 +273,9 @@
+ // The receive path is running (the receiver must stay awake: no battery saving)
+ bool aprs_rx_listening(void);
+ #if CONFIG_APRS_RX
++bool aprs_rx_mutes(uint32_t rx_hz);
++#endif
++#if CONFIG_APRS_RX
+ // The configured APRS receive frequency, or zero when APRS receive is off (radio task only).
+ uint32_t aprs_rx_freq(void);
+ #if CONFIG_DUAL_WATCH
+
+--- a/core/config.h	2026-11-30 19:25:24.486660705 +0800
++++ b/core/config.h	2026-12-10 11:35:18.706300240 +0800
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+ // Copyright (c) 2026 lyra XE1POC (changes)
++// Copyright (c) 2026 Henri Lavikainen OH6HL (changes)
+ // Feature switches (config/features.mk sets them for firmware builds; everything defaults on here, e.g. for host
+ // tests). Always defined to 0 or 1: test with #if CONFIG_X, never #ifdef. See docs/build-config.md.
+ #ifndef RFOUNDRY_CONFIG_H
+@@ -15,15 +16,25 @@
+ #ifndef CONFIG_TONE_SCAN
+ #define CONFIG_TONE_SCAN		CONFIG_SUBTONE
+ #endif
++#ifndef CONFIG_MONITOR_SCAN
++#define CONFIG_MONITOR_SCAN 0
++#endif
+ #ifndef CONFIG_DMR
+ #define CONFIG_DMR			1
+ #endif
++#ifndef CONFIG_DMR_CRC_DIAG
++#define CONFIG_DMR_CRC_DIAG		CONFIG_DMR
++#endif
+ #ifndef CONFIG_DMR_PRIVACY
+ #define CONFIG_DMR_PRIVACY		1
+ #endif
+ #ifndef CONFIG_DMR_TALKER_ALIAS
+ #define CONFIG_DMR_TALKER_ALIAS		1
+ #endif
++// Callsigns learned from talker aliases (dmr_alias_db.h): it needs DMR and the alias to learn from
++#ifndef CONFIG_DMR_ALIAS_DB
++#define CONFIG_DMR_ALIAS_DB		(CONFIG_DMR && CONFIG_DMR_TALKER_ALIAS)
++#endif
+ #ifndef CONFIG_DMR_GPS
+ #define CONFIG_DMR_GPS			CONFIG_DMR
+ #endif
+@@ -197,11 +208,19 @@
+ #ifndef CONFIG_LANG_FR
+ #define CONFIG_LANG_FR			0
+ #endif
+-// Chinese brings its own 16x16 glyphs (core/ui/cjk_font_data.c) and UTF-8 text the text layer decodes (core/ui/gfx.c)
++// Chinese brings its own 16x16 glyphs (core/ui/cjk_font_data.c) and UTF-8 text the text layer decodes (core/ui/gfx.c):
++// Simplified (zh.po) or Traditional (zh_tw.po) -- each its own glyph table from its own face of the same font, so the
++// two are separate builds rather than two entries in one list
+ #ifndef CONFIG_LANG_ZH
+ #define CONFIG_LANG_ZH			0
+ #endif
+-#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_ZH)
++#ifndef CONFIG_LANG_ZH_TW
++#define CONFIG_LANG_ZH_TW		0
++#endif
++// A Chinese build: the glyph table, the text entry that composes characters, and the 16 px line. Guard these by this,
++// not by one of the two switches, so neither language needs its own copy of the machinery
++#define CONFIG_LANG_CJK			(CONFIG_LANG_ZH || CONFIG_LANG_ZH_TW)
++#define CONFIG_LANG_ANY			(CONFIG_LANG_ES || CONFIG_LANG_IT || CONFIG_LANG_FR || CONFIG_LANG_ZH || CONFIG_LANG_ZH_TW)
+ // The language the radio starts in until the user picks one (CONFIG_LANG_DEFAULT_<CODE>, needs its CONFIG_LANG_<CODE>):
+ // all 0 = English
+ #ifndef CONFIG_LANG_DEFAULT_ES
+@@ -216,6 +235,9 @@
+ #ifndef CONFIG_LANG_DEFAULT_ZH
+ #define CONFIG_LANG_DEFAULT_ZH		0
+ #endif
++#ifndef CONFIG_LANG_DEFAULT_ZH_TW
++#define CONFIG_LANG_DEFAULT_ZH_TW	0
++#endif
+ #ifndef CONFIG_UI_COLOR
+ #define CONFIG_UI_COLOR			1
+ #endif
+@@ -273,6 +295,9 @@
+ #ifndef CONFIG_VOX
+ #define CONFIG_VOX			CONFIG_FM
+ #endif
++#ifndef CONFIG_TALKAROUND
++#define CONFIG_TALKAROUND		(CONFIG_FM || CONFIG_DMR)
++#endif
+ #ifndef CONFIG_REF_TRIM
+ #define CONFIG_REF_TRIM			1
+ #endif
+@@ -282,6 +307,9 @@
+ #ifndef CONFIG_VIBRATE
+ #define CONFIG_VIBRATE			1
+ #endif
++#ifndef CONFIG_RTC
++#define CONFIG_RTC			1
++#endif
+ #ifndef CONFIG_GPS
+ #define CONFIG_GPS			1
+ #endif
+@@ -363,13 +391,26 @@
+ #ifndef CONFIG_DSTAR
+ #define CONFIG_DSTAR			0
+ #endif
++#ifndef CONFIG_DSTAR_TX_EQ
++#define CONFIG_DSTAR_TX_EQ		CONFIG_DSTAR
++#endif
+ #ifndef CONFIG_AIR
+ #define CONFIG_AIR			(CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF)
+ #endif
++// M17 receive through the high-fidelity Codec 2 decoder (core/codec2/codec2_hifi_3200_dec.c) instead of the fixed-point
++// spectral synthesis; Codec 2 sees it as CODEC2_HIFI_3200_DEC
++#ifndef CONFIG_M17_HIFI_DEC
++#define CONFIG_M17_HIFI_DEC		CONFIG_M17
++#endif
+ // AES-256 voice encryption of the air modes (core/crypto, docs/spec/air-encryption.md)
+ #ifndef CONFIG_AIR_AES
+ #define CONFIG_AIR_AES			CONFIG_AIR
+ #endif
++// The MMDVM hotspot as an M17 modem (core/hotspot/hotspotM17.c, docs/spec/hotspot-m17.md): raw M17 frames between an
++// M17-capable host and the air interface, no FEC or voice codec in the radio. Needs HOTSPOT and the air interface
++#ifndef CONFIG_HOTSPOT_M17
++#define CONFIG_HOTSPOT_M17		0
++#endif
+ #ifndef CONFIG_P25_DES
+ #define CONFIG_P25_DES			0
+ #endif
+@@ -385,7 +426,7 @@
+ #define CONFIG_IMBE			CONFIG_P25
+ #endif
+ #ifndef CONFIG_MBE
+-#define CONFIG_MBE			CONFIG_IMBE
++#define CONFIG_MBE			(CONFIG_IMBE || CONFIG_M17)
+ #endif
+ // Derived: zone sharing carries channels of a kind and their systems (docs/spec/zone-share.md 4.2) in a build with a
+ // mode's codec. Without it a share leaves channels of a kind out and refuses a record that has them
+@@ -605,9 +646,18 @@
+ #if CONFIG_NXDN && !CONFIG_DMR
+ #error "CONFIG_NXDN needs CONFIG_DMR (its voice is the DMR vocoder's)"
+ #endif
++#if CONFIG_M17_HIFI_DEC && !CONFIG_M17
++#error "CONFIG_M17_HIFI_DEC needs CONFIG_M17"
++#endif
++#if CONFIG_DSTAR_TX_EQ && !CONFIG_DSTAR
++#error "CONFIG_DSTAR_TX_EQ needs CONFIG_DSTAR"
++#endif
+ #if CONFIG_M17 && !CONFIG_AIR
+ #error "CONFIG_M17 needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (the air interface it runs on)"
+ #endif
++#if CONFIG_HOTSPOT_M17 && !(CONFIG_HOTSPOT && CONFIG_AIR)
++#error "CONFIG_HOTSPOT_M17 needs CONFIG_HOTSPOT and CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (the air interface it runs on)"
++#endif
+ #if CONFIG_YSF && !CONFIG_DMR
+ #error "CONFIG_YSF needs CONFIG_DMR (its voice is the DMR vocoder's)"
+ #endif
