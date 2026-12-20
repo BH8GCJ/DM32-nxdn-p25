@@ -1,0 +1,549 @@
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -247,11 +247,8 @@
+ }
+ #endif
+ 
+-void gfx_fill(int x, int y, int w, int h, color_t c)
++static void fill_rect(int x, int y, int w, int h, color_t c)
+ {
+-#ifdef GFX_FIT_TRACE
+-	trace(GFX_TRACE_FILL, x, y, w, h, NULL);
+-#endif
+ 	x += ox;
+ 	y += oy;
+ 	int x0 = x < clip_x0 ? clip_x0 : x;
+@@ -263,6 +260,22 @@
+ 			span(x0, x1, yy, c);
+ }
+ 
++void gfx_fill(int x, int y, int w, int h, color_t c)
++{
++#ifdef GFX_FIT_TRACE
++	trace(GFX_TRACE_FILL, x, y, w, h, NULL);
++#endif
++	fill_rect(x, y, w, h, c);
++}
++
++void gfx_fill_dialog(int x, int y, int w, int h, color_t c)
++{
++#ifdef GFX_FIT_TRACE
++	trace(GFX_TRACE_DIALOG, x, y, w, h, NULL);
++#endif
++	fill_rect(x, y, w, h, c);
++}
++
+ void gfx_pixel(int x, int y, color_t c)
+ {
+ 	x += ox;
+--- a/core/ui/gfx.h
++++ b/core/ui/gfx.h
+@@ -70,6 +70,8 @@
+ void gfx_rows_mark_all(void);		// a new reader: every row
+ #endif
+ void gfx_fill(int x, int y, int w, int h, color_t c);
++// A dialog's box: an opaque fill that hides the screen under it on purpose (the layout check lets it)
++void gfx_fill_dialog(int x, int y, int w, int h, color_t c);
+ void gfx_clear(color_t c);
+ void gfx_hline(int x, int y, int w, color_t c);
+ void gfx_vline(int x, int y, int h, color_t c);
+@@ -102,7 +104,7 @@
+ void gfx_fit_trace(const char *src, const char *out);
+ // Host builds only: every text, fill and clear with its rectangle in safe-area coordinates (text: the whole string,
+ // before clipping) and the clip rectangle in force (x0, y0 inclusive, x1, y1 exclusive), for the layout check
+-typedef enum { GFX_TRACE_TEXT, GFX_TRACE_FILL, GFX_TRACE_CLEAR } gfx_trace_kind_t;
++typedef enum { GFX_TRACE_TEXT, GFX_TRACE_FILL, GFX_TRACE_CLEAR, GFX_TRACE_DIALOG } gfx_trace_kind_t;
+ void gfx_draw_trace(gfx_trace_kind_t kind, int x, int y, int w, int h, const int clip[4], const char *s);
+ #endif
+ 
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -68,9 +68,9 @@
+ static uint8_t sp;			// stack[sp] is on screen; stack[0] is Home
+ static uint32_t toast_until, entry_last, last_refresh, now;
+ #if CONFIG_APRS_RX
+-#define APRS_ALERT_MS	8000u	// the new-station card's stay before it closes itself
++#define APRS_ALERT_MS	8000u	// the new-station popup's stay before it closes itself
+ static uint32_t alert_until;	// 0: a key stopped the countdown
+-static uint8_t alert_sp;	// the card's stack level
++static char alert_call[17];	// the station the popup shows
+ static bool alert_on;
+ #endif
+ #if CONFIG_VOLUME_BAR
+@@ -708,19 +708,21 @@
+ 	return false;
+ }
+ 
+-// The new-station alert: the station's card for a few seconds. A key stops the countdown (the user is reading it);
+-// Back closes it; leaving the card any other way clears the alert.
++// The new-station alert: a popup over the current screen for a few seconds. A key stops the countdown (the user is
++// reading it); Back puts it away; OK opens the station's card; the popup goes when a screen that must not be covered
++// comes up.
+ static void aprs_alert_tick(void)
+ {
+ 	if (!alert_on)
+ 		return;
+-	if (sp != alert_sp || stack[sp].scr != SCR_APRS_STATION) {
++	if (alert_blocked() || (stack[sp].scr == SCR_APRS_STATION && strcmp(ui_aprs_station_call(), alert_call) == 0)) {
+ 		alert_on = false;
++		dirty = true;
+ 		return;
+ 	}
+ 	if (alert_until != 0 && (int32_t)(now - alert_until) >= 0) {
+ 		alert_on = false;
+-		ui_pop();
++		dirty = true;
+ 	}
+ }
+ 
+@@ -728,13 +730,10 @@
+ {
+ 	if (alert_blocked())
+ 		return;
+-	bool on_card = alert_on && sp == alert_sp && stack[sp].scr == SCR_APRS_STATION;
+-	ui_aprs_station_show(call, !on_card);
+-	if (!on_card) {
+-		alert_on = true;
+-		alert_sp = sp;
+-	}
++	str_copy(alert_call, sizeof alert_call, call);
++	alert_on = true;
+ 	alert_until = now + APRS_ALERT_MS;
++	dirty = true;
+ }
+ #endif
+ 
+@@ -3176,7 +3175,7 @@
+ 	last_use_ms = now;
+ 	off_warned = false;
+ #if CONFIG_APRS_RX
+-	if (alert_on)	// a key while the new-station card is up: the user is reading it, stop the countdown
++	if (alert_on)	// a key while the new-station popup is up: the user is reading it, stop the countdown
+ 		alert_until = 0;
+ #endif
+ 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN && ui_st.locked && !ui_st.ptt_locked) {
+@@ -3240,6 +3239,21 @@
+ 		ui_toast(locked_text(true));
+ 		return;
+ 	}
++#if CONFIG_APRS_RX
++	if (alert_on && ev->gesture == GESTURE_PRESS) {
++		// The new-station popup: OK opens the station's card, Back puts the popup away; any other key goes on
++		// to the screen under it
++		if (ev->action == ACT_BACK) {
++			alert_on = false;
++			return;
++		}
++		if (ev->action == ACT_SELECT) {
++			alert_on = false;
++			ui_aprs_station_show(alert_call, true);
++			return;
++		}
++	}
++#endif
+ #if CONFIG_HOTSPOT
+ 	if (in_hotspot()) {
+ 		hotspot_key(ev);
+@@ -3897,6 +3911,10 @@
+ 	uint32_t hints = ui_hint_draws;
+ #endif
+ 	draw_screen();
++#if CONFIG_APRS_RX
++	if (alert_on)
++		ui_draw_aprs_station_popup(alert_call, alert_until, now);
++#endif
+ #if CONFIG_VOLUME_BAR
+ 	volbar_top = ui_hint_draws == hints;
+ 	if (ui_st.volbar >= 0 && stack[sp].scr != SCR_VOLUME)
+@@ -3955,6 +3973,11 @@
+ 	s->unlock_key = has_quick_key ? "quick" : has_unlock_key ? "back" : "none";
+ 	s->field_use = (d->flags & SF_FIELD) != 0;
+ 	s->banner = ui_st.banner.kind != UI_BANNER_NONE ? ui_st.banner.title : "";
++#if CONFIG_APRS_RX
++	s->popup = alert_on ? alert_call : "";
++#else
++	s->popup = "";
++#endif
+ 	s->toast = ui_st.toast != NULL ? ui_st.toast : "";
+ 	if (strchr(s->toast, TEXT_ALT_OPEN[0]) != NULL) {
+ 		// The long form of a toast with text alternates, as words (the debug link, scripted checks)
+--- a/core/ui/ui_app.h
++++ b/core/ui/ui_app.h
+@@ -50,6 +50,7 @@
+ 	const char *unlock_key;	// the key held to unlock: "quick", "back", or "none" (auto lock never locks then)
+ 	bool field_use;		// the screen is tagged "field use" (depth rule, usability-tests.md 2)
+ 	const char *banner;	// banner title, "" = none
++	const char *popup;	// the new-station popup's call, "" = none
+ 	const char *toast;	// "" = none
+ 	const char *query;	// Find text so far, "" = none
+ 	uint32_t draws;		// frames drawn so far
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -816,6 +816,16 @@
+ static char station_call[AX25_CALL_LEN + 4];
+ #endif
+ 
++// The station whose card is open ("" when none), for the UI task's alert bookkeeping
++const char *ui_aprs_station_call(void)
++{
++#if CONFIG_APRS_RX
++	return station_call;
++#else
++	return "";
++#endif
++}
++
+ // A station never heard before: its card on screen (push), or the call replaced while the card is already open (a
+ // second station heard within the few seconds the first one stays)
+ void ui_aprs_station_show(const char *call, bool push)
+@@ -830,6 +840,153 @@
+ #endif
+ }
+ 
++// The new-station popup: a box floating in the middle of the screen with the station's card facts. OK opens the full
++// card, Back puts the popup away, any other key only stops the countdown (the user is reading it)
++void ui_draw_aprs_station_popup(const char *call, uint32_t until_ms, uint32_t now_ms)
++{
++#if CONFIG_APRS_RX
++	const ui_layout_t *L = &ui_layout;
++	const font_t *fs = L->small, *fm = L->medium;
++	int w = gfx_width(), h = gfx_height();
++	aprs_station_t s;
++	bool have = ui_svc_aprs_station_find(call, &s);
++	char buf[64], sec[8];
++	sbuf_t b;
++	uint32_t meters = 0;
++	uint16_t bearing = 0;
++	bool ranged = have && s.has_pos && ui_svc_aprs_range(&s, &meters, &bearing);
++
++	// Lines of the popup, in order of importance: on a short panel the last ones are dropped
++	const char *line[7];
++	const font_t *lf[7];
++	color_t lc[7];
++	char text[6][64];
++	int n = 0;
++	line[n] = have ? s.call : call;
++	lf[n] = h >= UI_TALL_PX ? fm : fs;
++	lc[n] = ui_col.fg;
++	n++;
++	if (have && s.has_pos) {
++		sb_init(&b, buf, sizeof buf);
++		sb_coord(&b, s.lat, 'N', 'S');
++		str_copy(text[n], sizeof text[n], buf);
++		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.dim; n++;
++		sb_init(&b, buf, sizeof buf);
++		sb_coord(&b, s.lon, 'E', 'W');
++		str_copy(text[n], sizeof text[n], buf);
++		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.dim; n++;
++	}
++	if (have && s.text[0]) {
++		str_copy(text[n], sizeof text[n], s.text);
++		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.fg; n++;
++	}
++	if (have) {
++		sb_init(&b, buf, sizeof buf);
++		if (s.nvia == 0) {
++			sb_str(&b, TR(APRS_VALUE_DIRECT, "Direct"));
++		} else {
++			sb_str(&b, TR(APRS_VALUE_VIA_DIGIPEATER, "Via digipeater"));
++			sb_chr(&b, ' ');
++			sb_str(&b, s.via[0]);
++			if (s.nvia > 1) {
++				sb_str(&b, " ");
++				sb_str(&b, s.via[1]);
++			}
++		}
++		str_copy(text[n], sizeof text[n], buf);
++		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.dim; n++;
++	}
++	if (ranged) {
++		sb_init(&b, buf, sizeof buf);
++		sb_range(&b, meters, bearing);
++		str_copy(text[n], sizeof text[n], buf);
++		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.fg; n++;
++	}
++
++	const char *title = TR(APRS_POPUP_NEW_STATION, "New station");
++	const char *hint = TR(APRS_POPUP_HINT, "OK card  Back hide");
++	int margin = w >= 200 ? 8 : (w >= 140 ? 4 : 2);
++	int padx = 4, pady = h >= UI_TALL_PX ? 3 : 1;
++	int maxw = w - 2 * margin;
++	sec[0] = 0;
++	if (until_ms != 0) {
++		sb_init(&b, sec, sizeof sec);
++		uint32_t left = (int32_t)(until_ms - now_ms) > 0 ? until_ms - now_ms : 0;
++		sb_u32(&b, (left + 999u) / 1000u, 1);
++		sb_chr(&b, 's');
++	}
++	// The hint and the countdown share the box's last line, a character cell apart
++	int hint_w = gfx_text_width(fs, hint) + (sec[0] ? gfx_text_width(fs, sec) + fs->w : 0);
++	// The box holds the title, the lines and the hint row. Lines are dropped from the end until the box fits the
++	// room above the screen's hint row, so a toast there is never covered half by the box.
++	int hint_y = ui_layout.hint_y < h ? ui_layout.hint_y : h;
++	int box_h;
++	for (;;) {
++		// title + n lines + the hint/countdown line
++		box_h = (n + 2) * fs->h + (lf[0]->h - fs->h) + 2 * pady;
++		if (n == 1 || box_h <= hint_y - margin)
++			break;
++		n--;
++	}
++	int natural = gfx_text_width(fs, title);
++	if (hint_w > natural)
++		natural = hint_w;
++	for (int i = 0; i < n; i++) {
++		int tw = gfx_text_width(lf[i], line[i]);
++		if (tw > natural)
++			natural = tw;
++	}
++	int box_w = natural + 2 * padx + 2;
++	if (box_w > maxw)
++		box_w = maxw;
++	int inner = box_w - 2 * padx;
++	int x = (w - box_w) / 2;
++	// Centered on the screen; when that ends in the hint row, the box sits just above it
++	int y = (h - box_h) / 2;
++	if (y + box_h > hint_y)
++		y = hint_y - box_h;
++	if (y < 0)
++		y = 0;
++	color_t edge = ui_col.warn;
++	if (gfx_bpp() == 1) {
++		gfx_fill_dialog(x, y, box_w, box_h, ui_col.fg);
++	} else {
++		gfx_fill_dialog(x, y, box_w, box_h, ui_col.hint_bg);
++		gfx_rect(x, y, box_w, box_h, edge);
++	}
++	color_t fg = gfx_bpp() == 1 ? ui_col.bg : ui_col.fg;
++	color_t warn = gfx_bpp() == 1 ? ui_col.bg : ui_col.warn;
++	color_t dim = gfx_bpp() == 1 ? ui_col.bg : ui_col.dim;
++	int ty = y + pady;
++	gfx_text_fit(fs, title, inner, buf, sizeof buf);
++	gfx_text(fs, x + padx + (inner - gfx_text_width(fs, buf)) / 2, ty, buf, warn);
++	ty += fs->h;
++	for (int i = 0; i < n; i++) {
++		char one[64];
++		gfx_text_fit(lf[i], line[i], inner, one, sizeof one);
++		gfx_text(lf[i], x + padx + (inner - gfx_text_width(lf[i], one)) / 2, ty, one,
++			 gfx_bpp() == 1 ? fg : lc[i]);
++		ty += lf[i]->h;
++	}
++	// The keys and the countdown on the box's last line, centered together, a character cell apart
++	{
++		int hw = gfx_text_width(fs, hint);
++		int sw = sec[0] ? gfx_text_width(fs, sec) : 0;
++		int cx = x + padx + (inner - (hw + (sec[0] ? fs->w + sw : 0))) / 2;
++		// On a 1bpp panel a text that comes out one color with its background (same color as the box fill) is
++		// invisible: the fill is ui_col.fg there, so the hint and the countdown use the background color
++		color_t hc = gfx_bpp() == 1 ? fg : dim;
++		gfx_text(fs, cx, ty, hint, hc);
++		if (sec[0])
++			gfx_text(fs, cx + hw + fs->w, ty, sec, hc);
++	}
++#else
++	(void)call;
++	(void)until_ms;
++	(void)now_ms;
++#endif
++}
++
+ static uint16_t heard_count(void) { return ui_svc_aprs_station_count(); }
+ 
+ static void heard_select(uint16_t i, bool hold)
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -209,6 +209,10 @@
+ void ui_aprs_compose(const char *call);
+ // A station never heard before: show its card (push), or replace the call while the card is already open
+ void ui_aprs_station_show(const char *call, bool push);
++// The new-station popup over the current screen: its call, the countdown's end (0 = stopped) and the time now
++void ui_draw_aprs_station_popup(const char *call, uint32_t until_ms, uint32_t now_ms);
++// The station whose card is open ("" when none)
++const char *ui_aprs_station_call(void);
+ #if CONFIG_CONTACT_EDIT
+ // The contact editor on a new contact for t: its ID, type and name (a talkgroup or ID as its name when it has none)
+ void ui_new_contact(const ui_target_t *t);
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5522,8 +5522,8 @@
+ 	return n;
+ }
+ 
+-// Banner: a framed box above the hint row with the title, the text and how to act on it. Title and text take a second
+-// line each when they need it, so they are shown whole
++// Banner: a popup floating in the middle of the screen with the title, the text and how to act on it. Title and text
++// take a second line each when they need it, so they are shown whole
+ void ui_draw_banner(const ui_state_t *s)
+ {
+ 	const ui_banner_t *bn = &s->banner;
+@@ -5531,53 +5531,70 @@
+ 		return;
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *f = L->small;
+-	int w = gfx_width();
+-	char title[2][64], text[2][64];
+-	int nt;
+-	if (gfx_text_width(f, bn->title) > w - 4 && bn->name_at > 0 && bn->name_at < sizeof title[0]) {
++	int w = gfx_width(), h = gfx_height();
++	char title[2][64], text[2][64], sec[8];
++	int nt, nx;
++	const char *act = (bn->kind == UI_BANNER_MESSAGE || bn->kind == UI_BANNER_ZONE_OFFER) ?
++		TR(BANNER_HINT_OPEN, "# Open") :
++		(bn->kind == UI_BANNER_CALL_ALERT || bn->kind == UI_BANNER_PRIVATE) ?
++			TR(BANNER_HINT_ACTIONS, "# Actions") : TR(BANNER_HINT_HIDE, "Back hide");
++	sec[0] = 0;
++	if (!bn->hold) {
++		sbuf_t b;
++		sb_init(&b, sec, sizeof sec);
++		uint32_t left = (int32_t)(bn->until_ms - s->now_ms) > 0 ? bn->until_ms - s->now_ms : 0;
++		sb_u32(&b, (left + 999u) / 1000u, 1);
++		sb_chr(&b, 's');
++	}
++	int margin = w >= 200 ? 8 : (w >= 140 ? 4 : 2);
++	int padx = 4, pady = h >= UI_TALL_PX ? 3 : 1;
++	int maxw = w - 2 * margin;
++	// The box is as wide as its widest line needs (a popup), up to the screen's width less the margins
++	int natural = gfx_text_width(f, bn->title);
++	if (bn->text[0]) {
++		int tw = gfx_text_width(f, bn->text);
++		if (tw > natural)
++			natural = tw;
++	}
++	int aw = gfx_text_width(f, act) + (sec[0] ? gfx_text_width(f, sec) + f->w : 0);
++	if (aw > natural)
++		natural = aw;
++	int box_w = natural + 2 * padx + 2;
++	if (box_w > maxw)
++		box_w = maxw;
++	int inner = box_w - 2 * padx;
++	if (gfx_text_width(f, bn->title) > inner && bn->name_at > 0 && bn->name_at < sizeof title[0]) {
+ 		// "Call alert from" / "Jodi Ruiz": the station's name together on the second line
+ 		size_t n = bn->name_at;
+ 		while (n > 0 && bn->title[n - 1] == ' ')
+ 			n--;
+ 		memcpy(title[0], bn->title, n);
+ 		title[0][n] = 0;
+-		nt = 1 + wrap_lines(f, bn->title + bn->name_at, w - 4, 1, &title[1], false);
++		nt = 1 + wrap_lines(f, bn->title + bn->name_at, inner, 1, &title[1], false);
+ 	} else {
+-		nt = wrap_lines(f, bn->title, w - 4, 2, title, false);
++		nt = wrap_lines(f, bn->title, inner, 2, title, false);
+ 	}
+-	int nx = bn->text[0] ? wrap_lines(f, bn->text, w - 4, 2, text, bn->kind == UI_BANNER_MESSAGE) : 0;
+-	int pad = gfx_height() >= UI_TALL_PX ? 2 : 1;
+-	int h = (nt + nx + 1) * f->h + 2 * pad;
+-	int y = L->hint_y - h;
+-	int top = overlay_top(y);	// the box grows up to a gap between lines; its text stays at the bottom
++	nx = bn->text[0] ? wrap_lines(f, bn->text, inner, 2, text, bn->kind == UI_BANNER_MESSAGE) : 0;
++	int box_h = (nt + nx + 1) * f->h + 2 * pady;
++	int x = (w - box_w) / 2;
++	int y = (h - box_h) / 2;
+ 	color_t edge = bn->warn ? ui_col.warn : ui_col.focus;
+ 	if (gfx_bpp() == 1) {
+ 		// inverse video box (wireframe 128x64)
+-		gfx_fill(0, top, w, L->hint_y - top, ui_col.fg);
++		gfx_fill_dialog(x, y, box_w, box_h, ui_col.fg);
+ 	} else {
+-		gfx_fill(0, top, w, L->hint_y - top, ui_col.hint_bg);
+-		gfx_rect(0, top, w, L->hint_y - top, edge);
++		gfx_fill_dialog(x, y, box_w, box_h, ui_col.hint_bg);
++		gfx_rect(x, y, box_w, box_h, edge);
+ 	}
+ 	color_t fg = gfx_bpp() == 1 ? ui_col.bg : ui_col.fg;
+-	int ty = y + pad;
++	int ty = y + pady;
+ 	for (int i = 0; i < nt; i++, ty += f->h)
+-		gfx_text(f, 2, ty, title[i], gfx_bpp() == 1 ? fg : bn->warn ? ui_col.warn : ui_col.fg);
++		gfx_text(f, x + padx, ty, title[i], gfx_bpp() == 1 ? fg : bn->warn ? ui_col.warn : ui_col.fg);
+ 	for (int i = 0; i < nx; i++, ty += f->h)
+-		gfx_text(f, 2, ty, text[i], fg);
+-	const char *act = (bn->kind == UI_BANNER_MESSAGE || bn->kind == UI_BANNER_ZONE_OFFER) ?
+-		TR(BANNER_HINT_OPEN, "# Open") :
+-		(bn->kind == UI_BANNER_CALL_ALERT || bn->kind == UI_BANNER_PRIVATE) ?
+-			TR(BANNER_HINT_ACTIONS, "# Actions") : TR(BANNER_HINT_HIDE, "Back hide");
+-	gfx_text(f, 2, ty, act, gfx_bpp() == 1 ? fg : ui_col.dim);
+-	if (bn->hold)
+-		return;	// no countdown: it waits for the user
+-	char sec[8];
+-	sbuf_t b;
+-	sb_init(&b, sec, sizeof sec);
+-	uint32_t left = (int32_t)(bn->until_ms - s->now_ms) > 0 ? bn->until_ms - s->now_ms : 0;
+-	sb_u32(&b, (left + 999u) / 1000u, 1);
+-	sb_chr(&b, 's');
+-	gfx_text(f, w - 2 - gfx_text_width(f, sec), ty, sec, gfx_bpp() == 1 ? fg : ui_col.dim);
++		gfx_text(f, x + padx, ty, text[i], fg);
++	gfx_text(f, x + padx, ty, act, gfx_bpp() == 1 ? fg : ui_col.dim);
++	if (sec[0])
++		gfx_text(f, x + box_w - padx - gfx_text_width(f, sec), ty, sec, gfx_bpp() == 1 ? fg : ui_col.dim);
+ }
+ 
+ // --- List screens (Hub, Contacts, Find, Settings, ...): title, optional header and body, rows, hint ---
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -208,13 +208,19 @@
+ 	// The part drawn: inside the clip rectangle
+ 	int x0 = x > clip[0] ? x : clip[0], y0 = y > clip[1] ? y : clip[1];
+ 	int x1 = x + w < clip[2] ? x + w : clip[2], y1 = y + h < clip[3] ? y + h : clip[3];
+-	if (kind == GFX_TRACE_FILL) {
++	if (kind == GFX_TRACE_FILL || kind == GFX_TRACE_DIALOG) {
+ 		if (w < 2 || h < 2 || w * h <= 6 || x0 >= x1 || y0 >= y1)
+ 			return;
++		bool dialog = kind == GFX_TRACE_DIALOG;
+ 		bool overlay = x0 <= 0 && x1 >= vw;
+ 		for (int i = 0; i < live_n; i++) {
+ 			if (live[i].x0 >= x1 || live[i].x1 <= x0 || live[i].y0 >= y1 || live[i].y1 <= y0)
+ 				continue;
++			if (dialog) {
++				// a dialog's own box sits over the screen on purpose: what it meets is hidden, not cut
++				live[i--] = live[--live_n];
++				continue;
++			}
+ 			// Covered: no ink of the text (a pixel unlike the cell's background, its top-left corner) is left
+ 			// outside the box, or none is under it (only the cell's blank margin is)
+ 			bool covers = true, touches = false;
+@@ -3500,6 +3506,7 @@
+ 	else if (strcmp(key, "volhold") == 0) snprintf(got, sizeof got, "%u", vol_held);
+ 	else if (strcmp(key, "query") == 0) snprintf(got, sizeof got, "%s", s.query);
+ 	else if (strcmp(key, "banner") == 0) { snprintf(got, sizeof got, "%s", s.banner[0] ? s.banner : "none"); prefix = true; }
++	else if (strcmp(key, "popup") == 0) { snprintf(got, sizeof got, "%s", s.popup[0] ? s.popup : "none"); prefix = true; }
+ 	else if (strcmp(key, "toast") == 0) { snprintf(got, sizeof got, "%s", s.toast[0] ? s.toast : "none"); prefix = true; }
+ 	else if (strcmp(key, "power") == 0) snprintf(got, sizeof got, "%u", view.power);
+ 	else if (strcmp(key, "sq") == 0) snprintf(got, sizeof got, "%u", view.squelch);
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1395,14 +1395,16 @@
+ 	{ "A typed DMR ID can be a talkgroup", "ok 2",
+ 	  "ok ok 2 3 4 5 6 7 8 ok down down down down down down ok up up up up up ok",
+ 	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
+-	{ "A new APRS station opens its card", "wait:600 aprs:newstation wait:600", "",
+-	  "screen=aprs-station shows=Q0NEW-1", 0, false },
+-	{ "A new APRS station's card closes itself", "wait:600 aprs:newstation wait:600", "wait:9000",
+-	  "screen=home", 0, false },
+-	{ "A new APRS station's card closes on Back", "wait:600 aprs:newstation wait:600", "back",
+-	  "screen=home", 1, false },
+-	{ "A key stops the new-station card's countdown", "wait:600 aprs:newstation wait:600", "down wait:9000",
+-	  "screen=aprs-station", 1, false },
++	{ "A new APRS station pops up in the middle", "wait:600 aprs:newstation wait:600", "",
++	  "screen=home popup=Q0NEW-1 shows=Q0NEW-1 centered=New_station centered=Q0NEW-1", 0, false },
++	{ "The new-station popup closes itself", "wait:600 aprs:newstation wait:600", "wait:9000",
++	  "screen=home popup=none hides=Q0NEW-1", 0, false },
++	{ "The new-station popup closes on Back", "wait:600 aprs:newstation wait:600", "back",
++	  "screen=home popup=none", 1, false },
++	{ "A key stops the new-station popup's countdown", "wait:600 aprs:newstation wait:600", "down wait:9000",
++	  "screen=home popup=Q0NEW-1", 1, false },
++	{ "OK opens the new-station card", "wait:600 aprs:newstation wait:600", "ok",
++	  "screen=aprs-station popup=none shows=Q0NEW-1", 1, false },
+ 	{ "A received APRS message announces itself", "aprs:message wait:600", "", "banner=Message_from_Q4WAB-9", 0, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message wait:600 ctx", "", "screen=message shows=Hello_APRS", 0, false },
+ 	{ "A received APRS message replies over APRS", "aprs:message wait:600 ctx ok ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 2, false },
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -321,6 +321,8 @@
+ 	{ "w_aprs_station", "wait:600000 ok 6 " SIM_TOOLS_APRS " up ok ok" },
+ 	{ "w_aprs_station_text", "ok 6 " SIM_TOOLS_APRS " up ok ok up up" },
+ 	{ "w_aprs_station_evicted", "ok 6 " SIM_TOOLS_APRS " up ok ok aprs:evict down" },
++	// The card opens from the Home screen only, where the bottom row is the hint, not a toast
++	{ "w_aprs_newstation", "wait:600 aprs:newstation wait:600" },
+ 	{ "w_battery", "battery:5 ok 6 " SIM_TOOLS_BATTERY },
+ 	{ "w_my_radio", "ok 7 0 ok" },
+ 	{ "w_codeplug", "ok 7 up ok down ok" },

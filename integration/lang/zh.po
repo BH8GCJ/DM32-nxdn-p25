@@ -1201,6 +1201,16 @@ msgid "Heard"
 msgstr "收到"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_HINT"
+msgid "OK card  Back hide"
+msgstr "OK 卡片  返回 隐藏"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_NEW_STATION"
+msgid "New station"
+msgstr "新电台"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
 msgid "Nothing heard yet"
 msgstr "尚未收到"

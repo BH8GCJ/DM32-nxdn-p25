@@ -659,6 +659,8 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'aprs-symbol-comment.patch')
 	# APRS: the heard station's card, and the last hops it arrived through.
 	gnu_patch(tree, 'aprs-station-card.patch')
+	# The new-station alert, and every message banner, as a popup centered on the screen.
+	gnu_patch(tree, 'aprs-popup.patch')
 	# Home from a menu returns to the home screen, not one level up (upstream d34f75758).
 	gnu_patch(tree, 'fast-keys-home.patch')
 	# GPS: show the grid square as MGRS as well as Maidenhead (upstream 6e65ccf4b).

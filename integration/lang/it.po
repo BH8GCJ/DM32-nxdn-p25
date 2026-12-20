@@ -1199,6 +1199,16 @@ msgid "Heard"
 msgstr "Sentite"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_HINT"
+msgid "OK card  Back hide"
+msgstr "OK scheda  Indietro nascondi"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_NEW_STATION"
+msgid "New station"
+msgstr "Nuova stazione"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
 msgid "Nothing heard yet"
 msgstr "Ancora niente sentito"

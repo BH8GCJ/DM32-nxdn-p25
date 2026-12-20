@@ -1199,6 +1199,16 @@ msgid "Heard"
 msgstr "Entendu"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_HINT"
+msgid "OK card  Back hide"
+msgstr "OK fiche  Retour masquer"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_NEW_STATION"
+msgid "New station"
+msgstr "Nouvelle station"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
 msgid "Nothing heard yet"
 msgstr "Rien entendu"
