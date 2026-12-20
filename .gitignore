@@ -22,3 +22,17 @@ font-editor.sh
 
 # Agent scratch space: backups, one-off scripts, exported upstream diffs
 .scratch/
+
+# One-off audit outputs and scratch dumps (never build inputs).
+.audit-output.txt
+.audit-snapshot.json
+.tmp_*
+current-audit.txt
+git-audit-*.txt
+head-to-rfup-files.txt
+origin-to-head-files.txt
+recent-commits.txt
+review_refs.txt
+review_status.txt
+rfup-remote-heads.txt
+upstream-fd6818.patch

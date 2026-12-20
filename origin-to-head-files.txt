@@ -1,7 +1,0 @@
-A	integration/current/pocsag-debug-ui.patch
-A	integration/current/pocsag-receive.patch
-M	integration/lang/es.po
-M	integration/lang/fr.po
-M	integration/lang/it.po
-M	integration/lang/zh.po
-M	tools/build_current.py

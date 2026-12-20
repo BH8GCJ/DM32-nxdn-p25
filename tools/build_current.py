@@ -834,6 +834,20 @@ def main():
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
 	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, 'all', 'stack-check', cwd=tree)
 
+	# A patch that no longer applies is a silent feature loss: the tree still
+	# builds, so nothing else notices. The two entries below are known no-ops
+	# whose change the tree already carries (their hunks restate lines another
+	# patch has written); anything else must stop a release build.
+	# RFOUNDRY_PATCH_TOLERANT=1 keeps the old behaviour for archaeology runs.
+	known_noop = {'fork-features.patch', 'power-dot-flag.patch'}
+	unexpected = [name for name in FAILED_PATCHES if name not in known_noop]
+	if unexpected:
+		message = 'patches no longer apply: ' + ', '.join(unexpected)
+		if os.environ.get('RFOUNDRY_PATCH_TOLERANT') == '1':
+			print('warning: ' + message, file=sys.stderr)
+		else:
+			raise SystemExit(message)
+
 
 if __name__ == '__main__':
 	main()
