@@ -54,7 +54,28 @@
  	if (p->has_pos && p->type != APRS_T_OBJECT && p->type != APRS_T_ITEM) {	// an object's position isn't its sender's
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
-@@ -971,6 +971,168 @@
+@@ -816,6 +816,20 @@
+ static char station_call[AX25_CALL_LEN + 4];
+ #endif
+ 
++// A station never heard before: its card on screen (push), or the call replaced while the card is already open (a
++// second station heard within the few seconds the first one stays)
++void ui_aprs_station_show(const char *call, bool push)
++{
++#if CONFIG_APRS_RX
++	str_copy(station_call, sizeof station_call, call != NULL ? call : "");
++	if (push)
++		ui_push(SCR_APRS_STATION, 0);
++#else
++	(void)call;
++	(void)push;
++#endif
++}
++
+ static uint16_t heard_count(void) { return ui_svc_aprs_station_count(); }
+ 
+ static void heard_select(uint16_t i, bool hold)
+@@ -971,6 +985,168 @@
  		ui_aprs_compose(station_call);
  	}
  }
@@ -223,7 +244,7 @@
  #else
  static uint16_t station_count(void) { return 1; }
  static void station_item(uint16_t i, ui_item_t *it)
-@@ -994,9 +1156,17 @@
+@@ -994,9 +1170,17 @@
  	if (ui_svc_aprs_station((uint8_t)ui_frame()->arg, &s))
  		ui_aprs_compose(s.call);
  }
@@ -241,6 +262,132 @@
 +	.draw = station_card_draw,
  	.count = station_count, .item = station_item, .select = station_select, .title = station_title,
  };
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -67,6 +67,12 @@
+ static ui_frame_t stack[UI_STACK_MAX];
+ static uint8_t sp;			// stack[sp] is on screen; stack[0] is Home
+ static uint32_t toast_until, entry_last, last_refresh, now;
++#if CONFIG_APRS_RX
++#define APRS_ALERT_MS	8000u	// the new-station card's stay before it closes itself
++static uint32_t alert_until;	// 0: a key stopped the countdown
++static uint8_t alert_sp;	// the card's stack level
++static bool alert_on;
++#endif
+ #if CONFIG_VOLUME_BAR
+ static uint32_t volbar_until;
+ static int8_t knob_seen;		// the knob's last level (percent) the UI saw, -1 = none yet: no bar for the first
+@@ -688,6 +694,48 @@
+ 		seen_stations = v.stations;
+ 	}
+ }
++
++// A screen that must not be covered: the user is typing a frequency, or a question or alarm holds the stack
++static bool alert_blocked(void)
++{
++	uint8_t scr = stack[sp].scr;
++	if (ui_st.entry || scr == SCR_EMERGENCY || scr == SCR_CP_FOREIGN)
++		return true;
++#if CONFIG_STARTUP_PIN
++	if (scr == SCR_PIN)
++		return true;
++#endif
++	return false;
++}
++
++// The new-station alert: the station's card for a few seconds. A key stops the countdown (the user is reading it);
++// Back closes it; leaving the card any other way clears the alert.
++static void aprs_alert_tick(void)
++{
++	if (!alert_on)
++		return;
++	if (sp != alert_sp || stack[sp].scr != SCR_APRS_STATION) {
++		alert_on = false;
++		return;
++	}
++	if (alert_until != 0 && (int32_t)(now - alert_until) >= 0) {
++		alert_on = false;
++		ui_pop();
++	}
++}
++
++static void aprs_station_alert(const char *call)
++{
++	if (alert_blocked())
++		return;
++	bool on_card = alert_on && sp == alert_sp && stack[sp].scr == SCR_APRS_STATION;
++	ui_aprs_station_show(call, !on_card);
++	if (!on_card) {
++		alert_on = true;
++		alert_sp = sp;
++	}
++	alert_until = now + APRS_ALERT_MS;
++}
+ #endif
+ 
+ // Where station() last put a name: the banner's title breaks there, not at a word that a name or a translation may
+@@ -823,9 +871,9 @@
+ 			TR(POS_QUERY_NO_FIX, "No usable fix") : TR(POS_QUERY_NO_REPORT, "No position received"));
+ 		break;
+ 	case UI_EV_APRS_STATION:
+-		sb_str(&b, TR(APRS_BANNER_NEW_STATION, "New station "));
+-		sb_str(&b, ev->name);
+-		banner(UI_BANNER_APRS_STATION, false, 0, title, NULL);
++#if CONFIG_APRS_RX
++		aprs_station_alert(ev->name);
++#endif
+ 		if (ui_st.message_tone)
+ 			ui_svc_beep(UI_BEEP_MESSAGE);
+ 		break;
+@@ -932,8 +980,6 @@
+ 	b->kind = UI_BANNER_NONE;
+ 	if (kind == UI_BANNER_MESSAGE)
+ 		ui_push(SCR_MESSAGE, msg);	// an APRS message's index carries MSG_APRS_ARG (set with the banner)
+-	else if (kind == UI_BANNER_APRS_STATION)
+-		ui_push(SCR_APRS_HEARD, 0);	// the newest station is the list's first row
+ #if CONFIG_ZONE_SHARE
+ 	else if (kind == UI_BANNER_ZONE_OFFER)
+ 		ui_push(SCR_OFFER, 0);
+@@ -3129,6 +3175,10 @@
+ 	last_key_ms = now;
+ 	last_use_ms = now;
+ 	off_warned = false;
++#if CONFIG_APRS_RX
++	if (alert_on)	// a key while the new-station card is up: the user is reading it, stop the countdown
++		alert_until = 0;
++#endif
+ 	if (ev->action == ACT_PTT && ev->gesture == GESTURE_DOWN && ui_st.locked && !ui_st.ptt_locked) {
+ 		// The input layer kept this press from the radio (Settings > Key lock > PTT when locked)
+ 		ui_svc_beep(UI_BEEP_ERROR);
+@@ -3527,6 +3577,7 @@
+ 	ui_svc_keys_poll();
+ #if CONFIG_APRS_RX
+ 	aprs_banner_tick();
++	aprs_alert_tick();
+ #endif
+ #if CONFIG_RTC
+ 	// GPS time (CONFIG_GPS): the chip keeps its time on a coin cell the board may not have, so a fresh fix sets it,
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -207,6 +207,8 @@
+ // Open the actions for a target (SCR_ACTIONS)
+ void ui_open_actions(const ui_target_t *t);
+ void ui_aprs_compose(const char *call);
++// A station never heard before: show its card (push), or replace the call while the card is already open
++void ui_aprs_station_show(const char *call, bool push);
+ #if CONFIG_CONTACT_EDIT
+ // The contact editor on a new contact for t: its ID, type and name (a talkgroup or ID as its name when it has none)
+ void ui_new_contact(const ui_target_t *t);
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -41,7 +41,6 @@
+ 	UI_BANNER_RESULT,	// result of something we sent (radio check answered, message delivered, ...)
+ 	UI_BANNER_INFO,		// anything else ("Hotspot started by host. Back to stop.")
+ 	UI_BANNER_ZONE_OFFER,	// another radio offers a zone or channel: CONTEXT opens the offer
+-	UI_BANNER_APRS_STATION,	// a station never heard before: CONTEXT opens the heard list
+ } ui_banner_kind_t;
+ 
+ typedef struct {
 --- a/tests/host/aprsRadioTest.c
 +++ b/tests/host/aprsRadioTest.c
 @@ -1334,11 +1334,12 @@
@@ -261,7 +408,26 @@
  // The range Stations heard shows (ui_svc_aprs_range): from our position as position_now gives it, to the
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -2313,34 +2313,19 @@
+@@ -1395,10 +1395,14 @@
+ 	{ "A typed DMR ID can be a talkgroup", "ok 2",
+ 	  "ok ok 2 3 4 5 6 7 8 ok down down down down down down ok up up up up up ok",
+ 	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
+-	{ "A new APRS station announces itself", "wait:600 aprs:newstation wait:600", "",
+-	  "banner=New_station_Q0NEW-1", 0, false },
+-	{ "A new APRS station opens the heard list", "wait:600 aprs:newstation wait:600 ctx", "",
+-	  "screen=aprs-heard", 0, false },
++	{ "A new APRS station opens its card", "wait:600 aprs:newstation wait:600", "",
++	  "screen=aprs-station shows=Q0NEW-1", 0, false },
++	{ "A new APRS station's card closes itself", "wait:600 aprs:newstation wait:600", "wait:9000",
++	  "screen=home", 0, false },
++	{ "A new APRS station's card closes on Back", "wait:600 aprs:newstation wait:600", "back",
++	  "screen=home", 1, false },
++	{ "A key stops the new-station card's countdown", "wait:600 aprs:newstation wait:600", "down wait:9000",
++	  "screen=aprs-station", 1, false },
+ 	{ "A received APRS message announces itself", "aprs:message wait:600", "", "banner=Message_from_Q4WAB-9", 0, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message wait:600 ctx", "", "screen=message shows=Hello_APRS", 0, false },
+ 	{ "A received APRS message replies over APRS", "aprs:message wait:600 ctx ok ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 2, false },
+@@ -2313,34 +2317,19 @@
  static void station_checks(void)
  {
  	static const struct { const char *name, *script; } cases[] = {

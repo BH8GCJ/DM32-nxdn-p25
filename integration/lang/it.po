@@ -143,10 +143,6 @@ msgid "No position received"
 msgstr "Nessuna posizione ricevuta"
 
 #: core/ui/ui_app.c
-msgctxt "APRS_BANNER_NEW_STATION"
-msgid "New station "
-msgstr "Nuova stazione "
-
 #: core/ui/ui_app.c
 msgctxt "HOTSPOT_BANNER_STARTED_BY_HOST"
 msgid "Hotspot started by host"
