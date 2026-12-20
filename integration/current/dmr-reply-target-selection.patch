@@ -1,0 +1,211 @@
+--- a/core/dmr/call/dmr_call.c
++++ b/core/dmr/call/dmr_call.c
+@@ -2242,6 +2242,8 @@
+ 
+ void dmr_call_configure(const dmr_call_config_t *cfg)
+ {
++	// A memory move ends the previous memory's reply even when the modem settings match.
++	bool moved = cfg->memory != s.cfg.memory;
+ 	bool rf_change = !s.configured || cfg->cc != s.cfg.cc || cfg->ts != s.cfg.ts || cfg->rmo != s.cfg.rmo ||
+ 			 cfg->access != s.cfg.access ||
+ 			 cfg->own_id != s.cfg.own_id || cfg->sfr_user != s.cfg.sfr_user || cfg->tx_sync != s.cfg.tx_sync ||
+@@ -2283,7 +2285,7 @@
+ 	if (s.cfg.reply_window_private_s > 30)
+ 		s.cfg.reply_window_private_s = 30;
+ 	s.cfg.tx_alias[DMR_TA_TEXT_MAX] = '\0';
+-	if (rf_change || target_change)
++	if (moved || rf_change || target_change)
+ 		s.reply_set = false;	// temporary state ends with the channel (docs/ux 1)
+ 	s.configured = true;
+ 	s.view.cc = s.cfg.cc;
+--- a/core/dmr/call/dmr_call.h
++++ b/core/dmr/call/dmr_call.h
+@@ -141,6 +141,9 @@
+ 	// takes calls on ts only; the other slot reaches the RX tap (dmr_call_set_rx_tap)
+ 	bool recheck_headers;
+ 	bool both_slots;
++	// The memory (channel number) the settings were built for, 0 for VFO or none.
++	// A change retires the previous memory's reply target (docs/spec/dmr-voice.md).
++	uint16_t memory;
+ } dmr_call_config_t;
+ 
+ // Caller info for the UI
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -630,7 +630,8 @@
+ // a codeplug contact, or back to whoever was heard last (their ID for a private call, the talkgroup for a group call).
+ // In the VFO a typed ID or a contact is the VFO's own talk target, kept with its settings (CONFIG_VFO_DMR); the call
+ // back is for now as on a channel
+-void radio_req_dmr_target(uint32_t id, bool private_call);
++// saving: true only for the provisional choice made while writing a channel's default contact
++void radio_req_dmr_target(uint32_t id, bool private_call, bool saving);
+ void radio_req_dmr_contact(uint16_t index);
+ void radio_req_dmr_call_back(void);
+ void radio_req_dmr_target_clear(void);
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -437,9 +437,15 @@
+ void radio_req_tone(uint8_t which, subtone_t tone) { post(RREQ_TONE, radio_tone_arg(which, tone), 0); }
+ #if CONFIG_DMR
+ void radio_req_reply_cancel(void) { post(RREQ_REPLY_CANCEL, 0, 0); }
+-void radio_req_dmr_target(uint32_t id, bool private_call)
++// RREQ_DMR_TARGET argument: id | private (bit 24) | saving (bit 25)
++static int32_t radio_dmr_target_arg(uint32_t id, bool private_call, bool saving)
+ {
+-	post(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u)), 0);
++	return (int32_t)((id & 0xFFFFFFu) | (private_call ? 1u << 24 : 0u) | (saving ? 1u << 25 : 0u));
++}
++
++void radio_req_dmr_target(uint32_t id, bool private_call, bool saving)
++{
++	post(RREQ_DMR_TARGET, radio_dmr_target_arg(id, private_call, saving));
+ }
+ void radio_req_dmr_contact(uint16_t index) { post(RREQ_DMR_CONTACT, index, 0); }
+ void radio_req_dmr_call_back(void) { post(RREQ_DMR_CALL_BACK, 0, 0); }
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1662,9 +1662,12 @@
+ 	sm->talk_id = 9;		// no contact: local talkgroup 9, the usual default
+ 	sm->talk_private = false;
+ 	sm->talk_ts = 0;
+-	if (sm->manual && (sm->manual_vfo != sm->view.vfo || sm->manual_ch != sm->view.channel_number)) {
+-		sm->manual = false;	// a chosen target lasts as long as its channel (temporary state, docs/ux)
++	if (sm->manual && (sm->manual_vfo || sm->manual_ch != sm->view.channel_number)) {
++		sm->manual = false;		// chosen target lasts as long as its channel (temporary state, docs/ux)
++		sm->manual_saving = false;	// a real move retires what saving left behind
+ 	}
++	if (sm->manual && sm->manual_saving && sm->manual_ch == sm->view.channel_number)
++		sm->manual_saving = false;	// the saved channel arrived: its default is the operator's now
+ 	if (sm->one_shot && (sm->view.vfo || sm->one_shot_ch != sm->view.channel_number)) {
+ 		sm->one_shot = false;		// and a one-shot target
+ 	}
+@@ -1929,7 +1932,7 @@
+ 
+ // A talk target (typed, a contact, a call back): reconfigures the stack, which ends the reply window. On a channel
+ // it is for now; in the VFO a typed or picked one (keep) is the VFO's own target, a call back is for now
+-static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep)
++static void dmr_set_manual(radio_sm_t *sm, uint32_t id, bool private_call, uint8_t ts, bool keep, bool saving)
+ {
+ 	if (id == 0 || id > DMR_ID_MAX) {
+ 		return;
+@@ -1945,6 +1948,7 @@
+ 	}
+ 	sm->one_shot = false;		// an explicit choice replaces a one-shot target
+ 	sm->manual = true;
++	sm->manual_saving = saving;	// provisional until the saved channel is loaded
+ 	sm->manual_id = id;
+ 	sm->manual_private = private_call;
+ 	sm->manual_ts = ts;
+@@ -2489,6 +2493,9 @@
+ 		}
+ 		return;
+ 	}
++	// Reasserting the configured target leaves the call layer's reply window intact.
++	// Focus wins too.
++	dmr_call_reply_cancel();
+ 	sm->one_shot = true;
+ 	sm->one_shot_id = sm->focus_id;
+ 	sm->one_shot_private = sm->focus_private;
+@@ -9021,12 +9028,14 @@
+ 		one_shot_end(sm);
+ 		break;
+ 	case RREQ_DMR_TARGET:
+-		dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true);
++					// the provisional choice made while saving a channel's default contact is not the operator's yet
++			dmr_set_manual(sm, (uint32_t)req->arg & DMR_ID_MAX, ((uint32_t)req->arg >> 24) & 1u, 0, true,
++			               ((uint32_t)req->arg >> 25) & 1u);
+ 		break;
+ 	case RREQ_DMR_CONTACT: {
+ 		contact_t c;
+ 		if (req->arg > 0 && req->arg <= 0xFFFF && codeplug_contact((uint16_t)req->arg, &c)) {
+-			dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true);
++			dmr_set_manual(sm, c.id, c.type == CONTACT_PRIVATE, c.timeslot, true, false);
+ 		}
+ 		break;
+ 	}
+@@ -9034,7 +9043,7 @@
+ 		const dmr_call_view_t *cv = dmr_call_view();
+ 		if (sm->dmr_running && cv->last_heard_ms != 0) {
+ 			const dmr_caller_t *l = &cv->last_heard;
+-			dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false);
++			dmr_set_manual(sm, l->group ? l->dst : l->src, !l->group, 0, false, false);
+ 		}
+ 		break;
+ 	}
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -467,6 +467,7 @@
+ 	uint8_t manual_ts;
+ 	uint16_t manual_ch;
+ 	bool manual_vfo;
++	bool manual_saving;	// provisional: the default of a channel being saved
+ 	// Hear all latched (RREQ_DMR_HEAR_ALL) on channel latch_ch
+ 	bool hear_all_latch;
+ 	uint16_t latch_ch;
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -386,6 +386,8 @@
+ 		i = recent_n - 1;
+ 	memmove(&recent[1], &recent[0], i * sizeof recent[0]);
+ 	recent[0] = *r;
++	if (stack[sp].scr == SCR_RECENT)
++		update_focus_target();	// entry under cursor changed
+ 	dirty = true;
+ }
+ #endif
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -413,7 +413,7 @@
+ {
+ 	switch (life) {
+ 	case UI_TALK_TEMPORARY:
+-		radio_req_dmr_target(id, private_call);
++		radio_req_dmr_target(id, private_call, false);
+ 		return true;
+ 	case UI_TALK_DEFAULT:
+ 		radio_req_dmr_target_clear();
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -1666,7 +1666,7 @@
+ 	if (ui_svc_view.vfo) {
+ 		if (!CONFIG_VFO_DMR || ui_svc_view.hotspot)
+ 			return false;
+-		radio_req_dmr_target(id, private_call);	// the VFO's own target: kept with its settings, nothing to write
++		radio_req_dmr_target(id, private_call, false);	// the VFO's own target: kept with its settings, nothing to write
+ 		return true;
+ 	}
+ 	if (!take_channel())
+@@ -1675,7 +1675,7 @@
+ 	job.private_call = private_call;
+ 	if (!cp_post(save_target_job))
+ 		return false;
+-	radio_req_dmr_target(id, private_call);	// in effect at once; the job makes it the channel's
++	radio_req_dmr_target(id, private_call, true);	// in effect at once; the job makes it the channel's
+ 	return true;
+ }
+ #endif
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -551,7 +551,7 @@
+ 		break;
+ #if CONFIG_DMR
+ 	case OP_DMR_TARGET:	// u32 LE: ID in bits 23:0, bit 24 private
+-		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u);
++		radio_req_dmr_target(get32(a) & 0xFFFFFFu, (get32(a) >> 24) & 1u, false);
+ 		break;
+ 	case OP_DMR_CONTACT:
+ 		radio_req_dmr_contact(get16(a));
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -4016,7 +4016,10 @@
+ 	radio_sm_request(&sm, &r, now);
+ }
+ void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
+-void radio_req_dmr_target(uint32_t id, bool p) { req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0))); }
++void radio_req_dmr_target(uint32_t id, bool p, bool saving)
++{
++	req(RREQ_DMR_TARGET, (int32_t)((id & 0xFFFFFFu) | (p ? 1u << 24 : 0u) | (saving ? 1u << 25 : 0u)));
++}
+ void radio_req_dmr_target_clear(void) { req(RREQ_DMR_TARGET_CLEAR, 0); }
+ void radio_req_dmr_timeslot(uint8_t ts) { req(RREQ_DMR_TS, ts); }
+ void radio_req_dmr_color_code(uint8_t cc) { req(RREQ_DMR_CC, cc); }

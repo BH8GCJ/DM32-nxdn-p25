@@ -1,0 +1,259 @@
+diff --git a/core/dmr/sfr.c b/core/dmr/sfr.c
+index 7a92a50b0..12cb3d370 100644
+--- a/core/dmr/sfr.c
++++ b/core/dmr/sfr.c
+@@ -12,6 +12,7 @@
+ #include <string.h>
+ #include "dmr/sfr.h"
+ #include "dmr/dmrData.h"
++#include "dmr/call/dmr_lc.h"
+ #include "fec/crc16.h"
+ 
+ // ETSI TS 102 361-1 table D.2, I(95) first
+@@ -518,11 +519,17 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
+ 		{
+ 			memcpy(e->txLc, (origin ? e->netLc : e->rfLc), SFR_LC_LENGTH);
+ 			e->txLcOrigin = origin;
++			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
+ 		}
+ 		else if (isLcBurst(out))
+ 		{
+ 			memcpy(e->txLc, out->payload, SFR_LC_LENGTH);
+ 			e->txLcOrigin = origin;
++			e->hangVoice = sfrLcKnown(e->txLc) && dmr_lc_is_voice(e->txLc);
++		}
++		else
++		{
++			e->hangVoice = false;
+ 		}
+ 
+ 		// The MMDVM busy flag ends when the inbound call's terminator has been repeated, not with the hang time
+@@ -540,9 +547,23 @@ sfrTxAction_t sfrEngineOutboundSlot(sfrEngine_t *e, uint32_t nowMs, sfrBurst_t *
+ 
+ 	if (e->keyed)
+ 	{
+-		// Gaps in a call (a burst lost on the inbound slot, the host late) and the hang time are filled with idle bursts
+-		if ((e->rfCall && !e->rfTot) || e->netStream || ((nowMs - e->lastTrafficMs) < e->cfg.hangMs))
++		// Gaps in a call (a burst lost on the inbound slot, the host late) are filled with idle bursts
++		if ((e->rfCall && !e->rfTot) || e->netStream)
++		{
++			return SFR_TX_IDLE;
++		}
++		if ((nowMs - e->lastTrafficMs) < e->cfg.hangMs)
+ 		{
++			if (e->hangVoice)
++			{
++				memset(out, 0, sizeof(*out));
++				out->kind = SFR_BURST_DATA;
++				out->type = DMR_TYPE_TERMINATOR_LC;
++				out->length = DMR_LC_FULL_BYTES;
++				out->flags = SFR_BURST_FLAG_MCU_CRC;
++				dmr_lc_encode_full(e->txLc, DMR_RS_MASK_TERMINATOR, out->payload);
++				return SFR_TX_BURST;
++			}
+ 			return SFR_TX_IDLE;
+ 		}
+ 
+diff --git a/core/dmr/sfr.h b/core/dmr/sfr.h
+index 3264a4410..1bac7253b 100644
+--- a/core/dmr/sfr.h
++++ b/core/dmr/sfr.h
+@@ -179,7 +179,7 @@ typedef enum
+ {
+ 	SFR_TX_NONE = 0,			// not transmitting: the outbound slot stays off
+ 	SFR_TX_BURST,				// *out to send
+-	SFR_TX_IDLE,				// an idle burst (gaps in a call, hang time)
++	SFR_TX_IDLE,				// idle fill (a call or network gap, or non-voice hang time)
+ 	SFR_TX_END					// the transmission is over (this slot stays off)
+ } sfrTxAction_t;
+ 
+@@ -218,9 +218,10 @@ typedef struct
+ 
+ 	// The outbound slot
+ 	bool        keyed;
+-	uint32_t    lastTrafficMs;	// last burst sent that wasn't idle
++	uint32_t    lastTrafficMs;	// start of the current hang: the last queued traffic burst sent
+ 	uint8_t     txLc[SFR_LC_LENGTH];// the LC of the voice burst returned (its embedded LC)
+ 	uint8_t     txLcOrigin;		// SFR_BURST_FLAG_NET or 0, of the LC in txLc
++	bool        hangVoice;		// the last traffic was voice with a known LC: repeat its terminator through the hang
+ } sfrEngine_t;
+ 
+ void          sfrEngineInit(sfrEngine_t *e, const sfrConfig_t *cfg);
+diff --git a/docs/spec/gotchas.md b/docs/spec/gotchas.md
+index 0bcc9faee..68eda560a 100644
+--- a/docs/spec/gotchas.md
++++ b/docs/spec/gotchas.md
+@@ -834,7 +834,10 @@ the repeat on a second transmitter (`tx_split`) there is no check, else a call o
+ repeat goes out 90 ms later (measured 90.02-90.05 ms). Read bursts at their Sys interrupt (deferred reads found reg 0x51
+ cleared). The raw 264-bit RX RAM areas (0x30 / 0x60) only held a fill pattern in this mode.
+ 
+-**14.4 No idle fill inside a call; idle bursts without CRC_MCU_Control.**
++**14.4 Call gaps stay empty; voice call hang repeats its Terminator with LC.** A missed inbound burst leaves the
++outbound slot empty so the repeater can receive there. After an ended voice call, the configured call hang carries
++Terminator-with-LC bursts with that call's LC. Idle bursts are only for network gaps, non-voice hang and beacons, and
++are sent without CRC_MCU_Control.
+ 
+ **14.5 Late entry needs A then B 60 ms later** (a lone voice A is noise).
+ 
+diff --git a/docs/spec/sfr.md b/docs/spec/sfr.md
+index 89955b097..fd8838e14 100644
+--- a/docs/spec/sfr.md
++++ b/docs/spec/sfr.md
+@@ -63,8 +63,9 @@ level SFR did (raw RX RAM reads, RF switching per burst) and holds the extra sta
+     decision per outbound slot; a gap inside an inbound call (a burst missed) is `DMR_BURST_EMPTY`: the slot stays
+     empty and is received, never an idle burst, which corrupts the inbound burst decoded next to it (gotchas 14.4,
+     `sfr.tx_gaps`); a burst heard while such placeholders wait in the modem takes the oldest one's slot (`tx_fill`),
+-    so it still goes out 90 ms later; idle bursts only in the hang and a network stream's gaps; `DMR_EV_TX_REJECTED`
+-    unkeys.
++    so it still goes out 90 ms later; after a voice call ends, Terminator-with-LC bursts carrying that call's LC fill
++    its configured hang, then the repeater unkeys. Idle bursts are only for network stream gaps, non-voice hang and
++    beacons; `DMR_EV_TX_REJECTED` unkeys.
+ - **Idle beacon** (optional, off by default): with the radio setting `rpt_beacon` on, the runner keys its outbound
+   with idle bursts for `roam_beacon_len_s` every `roam_beacon_s` while it carries nothing, so roaming radios can
+   measure the site (`sfrRunnerSetBeacon`, `hotspot_sfr_set_beacon`; `dmr-roaming.md` 7). Traffic has priority. The
+@@ -117,7 +118,7 @@ only; `hrc6000DmrTest` test_tx_listen checks it. Two more things were needed on
+ switch back to RX goes receiver off, RX frequency, RX supply, RX on (it went from DMR TX straight to RX on), and a gap
+ in the inbound call leaves our slot empty (`DMR_BURST_EMPTY`) instead of an idle burst. On air (HIL 2026-10-12,
+ 06c5bc6): the bench's 3-superframe call goes up whole (18 voice frames and the terminator) and is repeated whole on
+-TS2 (17-18 of 18 voice bursts, the terminator, then the hang's idle bursts). The voice repeat came 210 ms after the
++TS2 (17-18 of 18 voice bursts, the terminator, then the old hang's idle bursts). The voice repeat came 210 ms after the
+ inbound burst, not 90 ms, and only 2 of the bench's 8 headers were repeated: the echo rule dropped the identical
+ headers, and the gap left two placeholders queued ahead of the voice (gotchas 14.10). Both fixed in the runner
+ (host tested), to be confirmed on air.
+@@ -177,13 +178,14 @@ A user whose inbound slot is TS2 has TS1 as its outbound slot, so two users on t
+ inbound slots still hear each other: they are users of two different repeater set-ups, which can't share one frequency.
+ 
+ No CACH: the repeater keys only its own slot (it listens on the other one), so there is no continuous BS outbound to
+-carry it. Users find the slots from the outbound slot's sync (TS framing) and the hang's idle bursts.
++carry it. Users find the slots from the outbound slot's sync (TS framing) and the hang's Terminator-with-LC bursts.
+ 
+ On air (SDR bench, 2026-10-19), the numbers on the radios' own hardware pages:
+ 
+ - The user's call goes out on slot A with the TS1 direct mode sync; the repeater repeats it on slot B with the TS2
+-  sync, every voice burst 90.2 ms after the original (72 of 72), then the hang's idle bursts. The repeat carried 2 of
+-  the 3 headers and no terminator (the users' fade time ends the call), and its voice frames needed Golay
++  sync, every voice burst 90.2 ms after the original (72 of 72). That build followed it with Idle hang
++  bursts; the current engine's Terminator-with-LC hang is host-tested but not rechecked on air. The repeat carried 2
++  of the 3 headers and no terminator (the users' fade time ends the call), and its voice frames needed Golay
+   corrections where the direct copy was clean: an HR_C7000 repeater's receiver takes bit errors while it switches per
+   burst (gotchas 14.13). Both open.
+ - An HR_C6000 user played a bench call (TS1 sync) whole, no frame lost. It never reported the repeated copy during
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index af64a73dc..69f26e52a 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -272,7 +272,7 @@ dmrPrivacyTest: dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrPrivacy
+ 	$(CC) $(CFLAGS) -o $@ dmrPrivacyTest.c $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/ambe/ambeFec.c
+ 
+ # The single frequency repeater's generic logic (with BPTC for the idle message)
+-SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(DATA) $(FRAME)
++SFRSRC  := sfrTest.c $(CORE)/dmr/sfr.c $(CORE)/dmr/call/dmr_lc.c $(DATA) $(FRAME)
+ 
+ sfrTest: $(SFRSRC) $(CORE)/dmr/sfr.h
+ 	$(CC) $(CFLAGS) -DHAS_SFR -o $@ $(SFRSRC) $(CRC16)
+diff --git a/tests/host/hotspotSfrTest.c b/tests/host/hotspotSfrTest.c
+index 9d272b3c2..c08d1e8eb 100644
+--- a/tests/host/hotspotSfrTest.c
++++ b/tests/host/hotspotSfrTest.c
+@@ -397,7 +397,7 @@ static void test_rf_call(void)
+ 	}
+ 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);
+ 	rx_then_wait();
+-	unsigned in_call = sim.air_count;
++	unsigned hang_start = sim.air_count;
+ 	rx_lc(DMR_BURST_TERMINATOR_LC, LC1, 1, DMR_SYNC_TS1);	// the second terminator: not repeated again
+ 	slots(6);
+ 
+@@ -440,17 +440,27 @@ static void test_rf_call(void)
+ 		}
+ 	}
+ 	// The gap and the slots before the repeat started stay empty (received), never an idle burst (gotchas 14.4)
+-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)in_call);
++	CHECK(air_count_kind(DMR_BURST_IDLE, 0) == 0 || air_find(DMR_BURST_IDLE, DMR_SYNC_TS2, 0) >= (int)hang_start);
+ 	CHECK(sim.empty_slots >= 1);
+ 	CHECK(sim.emb_lc_set && memcmp(sim.emb_lc, LC1, 9) == 0);
+-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
++	bool hang_terminators = sim.cfg.cc == 1 && sim.air_count > hang_start;
++	for (unsigned i = hang_start; i < sim.air_count; i++) {
++		uint8_t lc[DMR_LC_BYTES];
++
++		hang_terminators = hang_terminators && sim.air[i].kind == DMR_BURST_TERMINATOR_LC &&
++			sim.air[i].sync == DMR_SYNC_TS2 && sim.air[i].ts == 2 && sim.air[i].host_crc &&
++			sim.air[i].len == DMR_LC_FULL_BYTES &&
++			dmr_lc_decode_full(sim.air[i].payload, DMR_RS_MASK_TERMINATOR, lc) >= 0 &&
++			memcmp(lc, LC1, DMR_LC_BYTES) == 0;
++	}
++	CHECK(hang_terminators);
+ 	st = status();
+ 	CHECK(st && (st[5] & MMDVM_STATUS_INBOUND_BUSY) == 0);	// busy ends with the terminator repeated, not the hang
+ 	CHECK(st && (st[13 + 11] & 0x01));			// still keyed: the hang
+ 
+-	// The hang (1 s) with idle bursts, then unkeyed
++	// The hang (1 s) carries the ended call's LC, then the repeater unkeys
+ 	slots(40);
+-	CHECK(air_count_kind(DMR_BURST_IDLE, 0) > 10);
++	CHECK(air_count_kind(DMR_BURST_IDLE, hang_start) == 0);
+ 	CHECK(!sim.tx_active && !hotspot_transmitting());
+ 	hotspot_sfr_view_t v;
+ 	hotspot_sfr_get_view(&v);
+@@ -475,7 +485,7 @@ static void test_net_stream(void)
+ 	CHECK(sim.first_timing == DMR_TIMING_OWN && sim.first_ts == 2);	// nothing heard: our own slot clock
+ 	int h = air_find(DMR_BURST_VOICE_LC_HEADER, DMR_SYNC_TS2, 0);
+ 	CHECK(h >= 0 && memcmp(sim.air[h].payload, LC2, 9) == 0);
+-	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
++	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 6 && air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);
+ 	for (unsigned i = 0; i < sim.air_count; i++) {
+ 		if (sim.air[i].kind == DMR_BURST_VOICE && sim.air[i].voice_index == 2) {
+ 			uint8_t frame[33], voice[27];
+@@ -566,12 +576,13 @@ static void silent_call(void)
+ 	slots(6);
+ 	hotspot_sfr_get_view(&v);
+ 	CHECK(v.stats.rx_bad_crc == 0 && v.stats.rx_lc_rebuilt == 1);
+-	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) == 1);
++	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) >= 1);	// the late second-transmitter copy has no hang terminator yet
+ 	CHECK(v.stats.rx_echo == 0);
+ 	CHECK(v.stats.rx_repeated == 20);
+ 	CHECK(count_out(MMDVM_DMR_DATA1, o) == 20);	// the terminator too
+ 	CHECK(air_count_kind(DMR_BURST_VOICE, 0) == 18);
+ 	slots(60);
++	CHECK(air_count_kind(DMR_BURST_TERMINATOR_LC, 0) > 1);	// the hang repeats the terminator
+ }
+ 
+ static void test_keyed_voice_rejoin(void)
+diff --git a/tests/host/sfrTest.c b/tests/host/sfrTest.c
+index 65b1438f0..5bb888fd8 100644
+--- a/tests/host/sfrTest.c
++++ b/tests/host/sfrTest.c
+@@ -236,9 +236,11 @@ static void testEngineRepeat(void)
+ 	CHECK((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (out.type == DMR_TYPE_TERMINATOR_LC), "terminator sent");
+ 	CHECK(!sfrEngineRfBusy(&e), "not busy once it's repeated");
+ 
+-	// Hang: idle bursts for cfg.hangMs after the last traffic, then the end
+-	CHECK(sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_IDLE, "hang");
+-	CHECK(sfrEngineOutboundSlot(&e, t + 30 + 990, &out) == SFR_TX_IDLE, "still hang");
++	// Hang: the ended call's terminator for cfg.hangMs after the last traffic, then the end
++	CHECK(sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC &&
++	      memcmp(out.payload, LC1, SFR_LC_LENGTH) == 0, "hang terminator");
++	CHECK(sfrEngineOutboundSlot(&e, t + 30 + 990, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC &&
++	      memcmp(out.payload, LC1, SFR_LC_LENGTH) == 0, "still hang");
+ 	CHECK(sfrEngineOutboundSlot(&e, t + 30 + 1010, &out) == SFR_TX_END, "hang over");
+ 	CHECK(!sfrEngineKeyed(&e) && (sfrEngineOutboundSlot(&e, t + 1100, &out) == SFR_TX_NONE), "unkeyed");
+ 
+@@ -682,7 +684,7 @@ static void testDataThenVoice(void)
+ 	// goes out after it
+ 	for (int n = 0; n < 20; n++, t += 60)
+ 	{
+-		if ((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (sent < 40))
++		if ((sfrEngineOutboundSlot(&e, t + 30, &out) == SFR_TX_BURST) && (sent < repeated))
+ 		{
+ 			types[sent++] = (out.kind == SFR_BURST_VOICE) ? (0x20 | out.type) : out.type;
+ 		}
+@@ -715,7 +717,7 @@ static void testDataHold(void)
+ 	sfrEngineRfBurst(&e, &b, 1, SFR_SYNC_MS, t + 60);
+ 	CHECK(sfrEngineOutboundSlot(&e, t + 90, &out) == SFR_TX_BURST, "header");
+ 	CHECK(sfrEngineOutboundSlot(&e, t + 150, &out) == SFR_TX_BURST, "terminator");
+-	CHECK(sfrEngineOutboundSlot(&e, t + 210, &out) == SFR_TX_IDLE, "hang");
++	CHECK(sfrEngineOutboundSlot(&e, t + 210, &out) == SFR_TX_BURST && out.type == DMR_TYPE_TERMINATOR_LC, "hang");
+ 
+ 	// The data call in the hang: the hang ends for it (sfrEngineEndHang(), the glue's), it's held
+ 	t += 300;

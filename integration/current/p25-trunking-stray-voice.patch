@@ -1,0 +1,141 @@
+diff --git a/core/p25/p25.h b/core/p25/p25.h
+index 0b7ca4690..9e56dcadb 100644
+--- a/core/p25/p25.h
++++ b/core/p25/p25.h
+@@ -191,6 +191,9 @@ typedef struct {
+ 	const p25_call_sink_t *sink;
+ 	void *ctx;
+ 	bool active;
++#if CONFIG_P25_TRUNK
++	bool control_only;	// pass units to the follower without opening a voice call
++#endif
+ 	p25_call_t call;
+ 	p25_call_stats_t stats;
+ } p25_call_rx_t;
+diff --git a/core/p25/p25_call.c b/core/p25/p25_call.c
+index bfe944322..788a9b9d3 100644
+--- a/core/p25/p25_call.c
++++ b/core/p25/p25_call.c
+@@ -47,6 +47,9 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
+ 		c->stats.sys_no_tx++;
+ 	if (c->sink->unit)
+ 		c->sink->unit(u, c->ctx);
++	// A stray header or late-entry voice unit on the control channel has no grant and may have no terminator.
++	if (c->control_only)
++		return;
+ #endif
+ 	switch (u->duid) {
+ 	case P25_DUID_HDU:
+diff --git a/core/p25/p25_engine.c b/core/p25/p25_engine.c
+index 410c31b9b..60cab30ba 100644
+--- a/core/p25/p25_engine.c
++++ b/core/p25/p25_engine.c
+@@ -175,6 +175,7 @@ bool p25_engine_begin(p25_engine_t *e, const hal_air_t *air, const p25_engine_cf
+ 	p25_call_rx_init(&e->rx, cfg->rx_nac, &sink, e);
+ #if CONFIG_P25_TRUNK
+ 	e->rx.rx.trunk = cfg->trunk;
++	e->rx.control_only = cfg->control_only;
+ #endif
+ 	return air_session_open(&e->session, air, &p25_air_mode, &e->rx.rx, e->frame, NULL, P25_UNIT_SYMS_MAX, &ops, e);
+ }
+@@ -203,6 +204,7 @@ void p25_engine_set(p25_engine_t *e, const p25_engine_cfg_t *cfg)
+ 	e->rx.rx.nac = cfg->rx_nac;
+ #if CONFIG_P25_TRUNK
+ 	e->rx.rx.trunk = cfg->trunk;
++	e->rx.control_only = cfg->control_only;
+ #endif
+ 	e->recheck = true;
+ }
+diff --git a/core/p25/p25_engine.h b/core/p25/p25_engine.h
+index 43494caba..09911a712 100644
+--- a/core/p25/p25_engine.h
++++ b/core/p25/p25_engine.h
+@@ -39,6 +39,7 @@ typedef struct {
+ 	bool talkaround;	// status symbols say direct (P25_SS_TALKAROUND); else unknown, as to a repeater
+ 	const uint8_t *silence;	// a voice frame of silence (P25_IMBE_BYTES), from the vocoder
+ #if CONFIG_P25_TRUNK
++	bool control_only;	// hunting or holding a control channel
+ 	bool trunk;		// trunking signaling is received too (a control channel, or a voice channel it granted)
+ #endif
+ } p25_engine_cfg_t;
+diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
+index 5c7b263ed..70e4f21db 100644
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -542,6 +542,7 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, bool tx, bool
+ 	cfg->unit_id = c->unit_id;
+ 	talk_lc(&cfg->tx_lc, false, l->talk_group);
+ 	cfg->trunk = true;
++	cfg->control_only = true;
+ }
+ 
+ // A skipped Phase 2 call stays on the screen this long after its last grant, in t_tdma's 64 ms steps
+@@ -787,6 +788,7 @@ static void trunk_service(p25_mem_t *m)
+ 		uint32_t hz = t->hz;
+ 		p25_engine_cfg_t c = *engine_cfg(m);
+ 
++		c.control_only = t->what == P25_FOLLOW_TUNE_CONTROL;
+ 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
+ #if P25_P2_RX
+ 		// A call on a two-slot carrier: its slot's receiver instead of the Phase 1 engine, opened after the tune
+diff --git a/docs/spec/p25-trunking.md b/docs/spec/p25-trunking.md
+index bf2b555ab..f812ef523 100644
+--- a/docs/spec/p25-trunking.md
++++ b/docs/spec/p25-trunking.md
+@@ -307,6 +307,10 @@ memory the board places for P25 (the vocoder's, where it lends it); the system r
+ path's part, which it needs only until the voice path starts. The radio task keeps a copy of the follower's view for
+ other tasks (about 150 bytes).
+ 
++While hunting or holding a control channel, the call layer passes units to the follower but ignores voice
++headers and voice frames. Only a tune to a granted voice channel enables call reception. A stray voice unit
++therefore cannot open the speaker, light the receive LED or leave Home showing RX on a control channel.
++
+ What the user sees: `p25.trunk` in the radio view (`RADIO_P25_TRUNK_*`: finding the system, on the control channel,
+ following a call). Home's talk line says "Finding system" or "Following TG 201" (the grant's group until the call's
+ own fields are in) instead of what PTT calls. Idle on the control channel, a system that can't transmit (the transmit
+diff --git a/docs/user/06-home-screen.md b/docs/user/06-home-screen.md
+index 8819363ab..8af987154 100644
+--- a/docs/user/06-home-screen.md
++++ b/docs/user/06-home-screen.md
+@@ -62,6 +62,8 @@ listen to), "Encrypted: not played" and "No codec: voice off". Hold **Monitor**
+ 
+ On FM, the activity region shows "Receiving" while the squelch is open, or "Squelch open" (monitor).
+ 
++On a trunked P25 channel, the radio waits for a voice grant before playing a call or lighting the green receive LED.
++
+ ## Transmitting
+ 
+ While you hold **PTT**, the screen shows TALKING, the target, the timeslot and color code (DMR), the time on air and
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index a30a63101..19715a3d6 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -9208,6 +9208,20 @@ static void test_p25_trunk(void)
+ 	p25_view_text(buf, sizeof buf);
+ 	CHECK(strstr(buf, "p25.run.rx_nac=659\n") != NULL && strstr(buf, "p25.run.unit_id=4321\n") != NULL);
+ 
++	// A stray voice header on the control frequency, then signaling again without a terminator.
++	// No grant was followed, so it must never open the speaker or leave the radio showing a call.
++	site.on = false;
++	far_begin(TS_NAC, 1001, false, 0);
++	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
++	far_tx = true;
++	run(180);
++	far_stop();
++	site.on = true;
++	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
++	CHECK(!hw.led[LED_GREEN] && !hw.audio && !(v->flags & (RADIO_P25_RX | RADIO_P25_PLAYED)));
++	run(600);
++	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
++
+ 	// PTT on a trunked channel: refused, nothing keyed
+ 	int keyed = hw.tx_calls;
+ 	req(RREQ_PTT, 1);
+@@ -9242,6 +9256,7 @@ static void test_p25_trunk(void)
+ 	site.grant_tg = 0;
+ 	run(600);
+ 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE);
++	CHECK(!hw.led[LED_GREEN] && !hw.audio);
+ 	imbeVoiceGetStats(&vs);
+ 	radio_p25_stats(&st);
+ 	CHECK(vs.rx_calls == 1 && vs.rx_in > 0 && st.trunk_retunes >= 2 && st.trunk_untuned == 0 && st.tx_calls == 0);

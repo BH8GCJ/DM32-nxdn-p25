@@ -1,0 +1,30 @@
+841a760df (rfup/main, rfup/HEAD) Flasher: whole-NAND backups, sized by chip ID (#1968)
+cdd096bf8 P25: a blocked system blocks only itself (#1960)
+7cdaf075c DM-32UV: FD6818 AFC off in FM receive (#1958)
+31d6bc768 SCT DMR: rejoin a call after a slot change (#1930)
+3059a85df Build: move every firmware build to GCC 15 (#1878)
+fb744e4be SCT: end a stream fault when the stream closes (#1909)
+56d289b5f Docs: status text as state phrases (#1913)
+eab2c0213 HR_C7000 air: chip's tx_pre_on while transmitting (#1911)
+2f1d9a321 HR_C6000 air: no soft modem while TX is queued (#1907)
+96232b728 YSF: DN and VW voice, DG-IDs, Rooms, positions (#1358)
+ea41712e1 Soft modem: CTCSS and DCS removal for YSF (#1059)
+59fa5a156 Build: fold switches from #935 (#1882)
+0a3e13537 FD6818: receive ranges to the measured lock edges (#1879)
+dd4233230 Build: add the macOS flags to build-csky-toolchain.sh (#1581)
+b67aaf6d9 Docker: publish the C-SKY image for amd64 and arm64 hosts under one tag (#1395)
+e70d97b84 SCT: restart a stalled PCM stream sooner (#1875)
+1994193ad FD6818: receive range, gain and squelch per band (#1852)
+8f7eabccc Tests: skip the sdrmon floor tests without numpy (#1803)
+e23496fd8 Codeplug: a hang time too long for its field is the longest time (#1800)
+96c6ba2be Codeplug Editor: Preserve airband AM channels on CHIRP CSV import and export (#1772)
+25de2cbb5 DMR AES and privacy RX: keep each frame's channel errors (#1750)
+858fac92b Roaming: a discovery visit's survey level with a long beacon (#1798)
+b765ee032 DMR: a one-shot call keeps the TG heard (#1831)
+c392c9f7e MD-9600: VHF low levels on a low row (#1830)
+e74e2a7e8 (HEAD -> main) POCSAG: listen on the board's FM receive audio, not the baseband tap
+cbde67fc0 POCSAG: the paging test paints its own frame and fits a small panel
+00162ce9e POCSAG: the codeword and batch layers, and a paging test screen
+8bc3deebe (origin/gh-pages) Pages rebuild trigger
+6cf56e748 Firmware 2026.12.14-8aca6f31: the manifest the release was missing
+7ddfe34c5 Firmware 2026.12.14-8aca6f31: the registered APRDF3 tocall (#671)

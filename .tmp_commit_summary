@@ -1,0 +1,21 @@
+N 200
+DMR: 39
+31d6bc7683 SCT DMR: rejoin a call after a slot change (#1930) | 25de2cbb59 DMR AES and privacy RX: keep each frame's channel errors (#1750) | b765ee0325 DMR: a one-shot call keeps the TG heard (#1831) | 2eab66fd09 HRC DMR: late entry after a change or past A (#1785) | b8fbab8039 Scan: leaving a stop ends its DMR reply window (#1609) | 202b11c6be SCT DMR: keep received frames in step after a PI header (#1745)
+YSF/P25/analog: 36
+cdd096bf8b P25: a blocked system blocks only itself (#1960) | 7cdaf075cc DM-32UV: FD6818 AFC off in FM receive (#1958) | fb744e4bef SCT: end a stream fault when the stream closes (#1909) | 96232b7283 YSF: DN and VW voice, DG-IDs, Rooms, positions (#1358) | ea41712e1f Soft modem: CTCSS and DCS removal for YSF (#1059) | e70d97b845 SCT: restart a stalled PCM stream sooner (#1875)
+Other: 33
+2241d78d4c DM-36: bring-up (#607) | dc2b52340a CPS: refuse a request whose header is cut short (#1790) | 49a08515cf RF bus: reads give the chip's output time to settle (#1767) | c39cf39f86 UI: Left and Right step zones in dual watch on a board with an A/B key (#1526) | 58aab74299 Debug link: move bands to the board section (#1722) | 3326a29b48 Soft modem: undo a board's RX/TX path response (#1700)
+Core/radio: 32
+0a3e135375 FD6818: receive ranges to the measured lock edges (#1879) | e23496fd81 Codeplug: a hang time too long for its field is the longest time (#1800) | c392c9f7eb MD-9600: VHF low levels on a low row (#1830) | 23ab8aaf26 UI: one scratch zone and channel record (#1789) | 9bbb44ecc1 HR_C7000: no beep fault without a modem (#1761) | 5080c95d9a Power levels from calibration on every radio (#1453)
+Web/flasher: 12
+841a760df2 Flasher: whole-NAND backups, sized by chip ID (#1968) | f1f677586a Site test: pin the date of the TLE profile checks (#1812) | cdd9d718d1 Web flasher: say which features a version lacks (#1758) | 9f66cf2c0f Web installer: friendlier wording when the radio's features aren't known (#1634) | ad2cf4c95c Web: a new channel from a CSV file never takes the blank channel's TX frequency (#1506) | ae945c26a4 Web: no stray "null" in the flasher's panels (#1326)
+Tests/HIL: 12
+eab2c02130 HR_C7000 air: chip's tx_pre_on while transmitting (#1911) | 2f1d9a3216 HR_C6000 air: no soft modem while TX is queued (#1907) | 8f7eabcccb Tests: skip the sdrmon floor tests without numpy (#1803) | 7412c9df69 RF bus: one timing setting, tests for each path (#1779) | bb039cedff HR_C7000: CPU headroom while transmitting (#1439) | 07b0618054 HIL: DM-32UV codec check accepts 047 (#1374)
+Build/CI: 11
+3059a85dfa Build: move every firmware build to GCC 15 (#1878) | 59fa5a156e Build: fold switches from #935 (#1882) | dd42332306 Build: add the macOS flags to build-csky-toolchain.sh (#1581) | b67aaf6d94 Docker: publish the C-SKY image for amd64 and arm64 hosts under one tag (#1395) | 3822119e3d Build: CONFIG_DMR=n turns APRS off without AFSK (#1762) | 9ffe1586e3 Reduce set of paths for Discord release notification workflow (#1638)
+I/O/storage: 11
+dd35ee19e1 NAND ID range: a claim for foreign data (#1786) | ba9c6bf748 DB25-D: a 16 MB ID database range in NAND (#1621) | 3af567842a Shared PTT: noise on the serial line no longer keys the radio (#1525) | f8f2a0db1b USB: CDC FIFO sizes a board can set (#1400) | b993e20451 Satellite: the Doppler range rate counts the observer's motion with the Earth (#1371) | 49b99180a7 HIL: satellite exit test skips at once with no TLEs (#1357)
+APRS: 9
+0eddb58f6c DB25-D: APRS on FM, hand mic speaker, mic keys, vehicle screen, 1 Gbit storage, scan timing (#1716) | 642ef6c9ae DB25-D, MD-380: list APRS AFSK as not written (#1653) | 7fe2fbab3c APRS: the wait after a failed transmission is not compared again later (#1504) | 5cb29baf38 APRS: less RAM (#1316) | e400cf880c APRS gate: serial ports on Windows (#1215) | 475f621564 APRS: keep the radio's frequency on first look (#1197)
+Docs/i18n: 5
+56d289b5f8 Docs: status text as state phrases (#1913) | 12fa0566ef gd88: maximal build leaves the languages out (#1663) | 5168a55d47 Credits: Mark Pratt KE4AXW in .mailmap (#1200) | 35b89ad2ce i18n: add 模拟 to the Chinese glyph table (#1093) | 4eced06b79 i18n: pack only the strings a build uses (#1091)

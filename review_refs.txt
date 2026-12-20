@@ -1,0 +1,76 @@
+backup/pre-144 3351f2686 Fix host gfx test link after the portrait merge
+backup/pre-upstream-8bbc010 ec9eee5ba Merge upstream 4ebc641: FM squelch, M17 timing, mic gain and TMS fixes
+gh-pages bf73a09d9 Firmware 2026.12.06-b966b89c from DM32-nxdn-p25 v2026.12.06-b966b89c
+gh-pages-remote cc9547d5d Publish the site again, for the DM-32UV alone
+gh-pages-remote2 fe7f130ef Firmware 2026.12.08-c0fb831d from DM32-nxdn-p25 v2026.12.08-c0fb831d
+main e74e2a7e8 POCSAG: listen on the board's FM receive audio, not the baseband tap
+rtc-clock cf900869f RTC: regenerate the strip patch so it applies to the tree it ships with
+rtc-upstream 72242ab0c HR_C7000: CTCSS at 375 Hz, 1750 Hz tone at 1.5 kHz (#1420)
+rfup 841a760df Flasher: whole-NAND backups, sized by chip ID (#1968)
+rfup/archive/udp-control-gps f847816a9 Feature matrix: debuglink and crash_log results need a re-run after the dl_deg change
+rfup/audio-cal-md9600-db25d 8116be7f9 Merge remote-tracking branch 'origin/main' into audio-cal-md9600-db25d
+rfup/bt-core 3980608d4 Bluetooth: spec, user docs, feature matrix
+rfup/ci-affected c2a33138a affected: skip submodules in the diff; one-line status
+rfup/core-tx-done-wake 4267a77a2 DMR: wake the radio task when a TX ends
+rfup/d578uv-bringup fca7c0176 SCT: one baseband version check for every SCT radio
+rfup/db25D_afsk 472eb4c62 DB25-D notes: APRS receive and iGate are on
+rfup/dl-brightness 4e61cff24 HIL: the debug link brightness holds and clears
+rfup/dm32-rx-ext-measured c45a16f86 DM-32UV: extra receive ranges where it hears
+rfup/docs/backlight-floor-comfort 790bed1ec Update backlight curve guidelines for user comfort
+rfup/docs/faq-scope 63c2d661c FAQ: scope, forks and bricking near the top
+rfup/docs/md380-stock-file 0547f59db codecs/README: MD-380 supports many stock files, not only D2.32
+rfup/docs/pr-size-impact bb9b06d5b Size rule: CI's table is the one source; local look via the link's Memory region lines
+rfup/docs/radio-lineage-fixes b47b2c5e9 Docs: fix the DM-1801 lineage and MD-UV390 Plus 5 W
+rfup/docs/radio-support-status fb003017c Radio support: Clarify GD-88 bands and test status
+rfup/docs/readme-improvements-1 9168edfa1 Merge main into docs/readme-improvements-1
+rfup/docs/restructure 2599f5087 Feature matrix: regenerate after the merge
+rfup/drop-http-gzip-switch 5a1dca542 Drop the NET_HTTP_GZIP switch: gzip always on
+rfup/dual-watch-nac-ran 9c0d60501 Gallery: dual watch transmit screens and the new panes on ham channels
+rfup/feat/backlight-test-hooks 465f39dfb Display: add backlight test page hooks to all display boards
+rfup/feat/ci-discord-release-notify 8e0539afd CI: add Discord release notification for pushes to main
+rfup/feat/ui-text-format-strings 3f842c4d5 UI text: ten more sentences with values; the other-system lines as two formats
+rfup/feature/db25d-sfr 288b68e99 HIL: per-board pass limit overrides; the DB25-D's DMR TX ramp limit
+rfup/feature/dm36 0d7da6157 dm32: the shared PTT gate's state and noise releases on the diag line
+rfup/feature/gd77_bringup ec6b4d1c5 Merge origin/main into GD-77 bring-up
+rfup/feature/gd88-codec-from-a 6fb20839f GD-88 docs: both SoCs run A's codec
+rfup/feature/gd88_bringup 464d5141a Merge remote-tracking branch 'origin/main' into HEAD
+rfup/feature/scan-speed 73f75ea56 Merge remote-tracking branch 'origin/main' into feature/scan-speed
+rfup/feature/scan-timing-db25d 68df232a2 DB25-D: scan timing measured on the SDR bench (#356)
+rfup/feature/scan-timing-dm32 b70f7dca9 Scan: the timing parameters described as overridable board defines
+rfup/feature/scan-timing-md380 b3db4341e Merge branch 'feature/scan-board-timing' into feature/scan-timing-md380
+rfup/feature/usrp-adpcm f1aea6551 Merge remote-tracking branch 'origin/main' into feature/usrp-adpcm
+rfup/fix-924-editor-tx 6227be7ff Editor: Tom Select for the tone fields
+rfup/fix/1251-radio-knob-tx-hold 3b2714829 Merge main into fix/1251-radio-knob-tx-hold
+rfup/fix/1759-late-entry-retune 740dcf363 DMR: monitor off ends an other-CC call
+rfup/fix/d578uv-nand-bad-block-table 98c99ceb2 AnyTone D578UV: calibration reads go through the bad-block table
+rfup/fix/dfu-interface-strings 9aa1bc679 Flasher: version read and backup open normal mode
+rfup/fix/dm32-stock-channels 0cfc2a338 DM-32UV stock codeplug: a channel block with no page is empty, and the read goes on to the count
+rfup/fix/hotspot-no-idle-exit 5ca6a83a6 Docs: quiet hosts are BlueDV and older DroidStar
+rfup/fix/hrc7000-ui-rest 559079f32 Host link: a TFTP codeplug commit keeps the 5 ms pass too
+rfup/fix/late-entry-slots 421104a13 HR_C5000: name a first C, D or F; voice CRC count
+rfup/fix/quick-ts-sfr-user 3c6d4d4ce Quick timeslot: refused on an SFR user channel
+rfup/flash-bounds 5d9d67e19 Flash bounds: third review fixes
+rfup/flasher/progress-retry-notices c95e37217 Flasher: show slow reads and retries
+rfup/hil-carrier-modes f2bda0d33 HIL mode switch: key the mode, don't measure it
+rfup/hrc6000-rx-sync 8ad4d3294 DMR call: one config compare; modem spec rows
+rfup/hrc7000-rate12 5013371bd HR_C7000 spec: which receivers drop rate 3/4
+rfup/main 841a760df Flasher: whole-NAND backups, sized by chip ID (#1968)
+rfup/md2017-bringup 4f872dd18 Merge origin/main into md2017-bringup
+rfup/mduv380-variants 706495def Flasher: restore warning hedges the factory line
+rfup/nxdn-hil-frame f9c27c0be HIL NXDN: give the bench the sync's period
+rfup/pa-keyup-steps 90cf41b02 PA key-up: shared board points and timer steps
+rfup/pa-low-levels a4f482cd4 bench_line: keep a run's first transmit fault
+rfup/power-tune 545d59e4b DM-1701 maximal: fit the app region again
+rfup/process-plan 47b214cca CI: no workflow on lab hardware; nightly by hand
+rfup/refactor/debuglink-binary-log ad6398369 Debug link: dlog() stores binary records, formats on read
+rfup/reset-why ef23d63cd Crash log: one reboot helper; reset.why only for software resets
+rfup/rt73-support 8df71401e Merge origin/main into rt73-support
+rfup/stub-install-failsafe 8b3f32ca0 Stub installs: the commit page goes in last
+rfup/test/usrp-adpcm-headroom c829a4466 Merge remote-tracking branch 'origin/fix/hrc7000-ui-rest' into test/usrp-adpcm-headroom
+rfup/ui-partial-redraw efd54e2da UI gallery: 320x240 last-heard age
+rfup/ui-previews e50e0e877 UI gallery: pull request #1801 at 421104a
+rfup/ui-shared-page-text 63488dd8a UI: four more list bodies share the page text
+rfup/usb-counters 80b2fe4b1 USB: count CDC replies and the IN data toggle
+rfup/vw+ysf-gps 81ecdf42f Merge #999's head (ysf, affd34263: main dd35ee19e merged) into vw+ysf-gps
+rfup/ysf affd34263 Merge main (dd35ee19e) into ysf
+rfup/ysf-all-1402 734dbe583 Test branch: feature matrix regenerated

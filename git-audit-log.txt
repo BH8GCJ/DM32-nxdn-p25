@@ -1,0 +1,1986 @@
+> 841a760df Flasher: whole-NAND backups, sized by chip ID (#1968)
+> cdd096bf8 P25: a blocked system blocks only itself (#1960)
+> 7cdaf075c DM-32UV: FD6818 AFC off in FM receive (#1958)
+> 31d6bc768 SCT DMR: rejoin a call after a slot change (#1930)
+> 3059a85df Build: move every firmware build to GCC 15 (#1878)
+> fb744e4be SCT: end a stream fault when the stream closes (#1909)
+> 56d289b5f Docs: status text as state phrases (#1913)
+> eab2c0213 HR_C7000 air: chip's tx_pre_on while transmitting (#1911)
+> 2f1d9a321 HR_C6000 air: no soft modem while TX is queued (#1907)
+> 96232b728 YSF: DN and VW voice, DG-IDs, Rooms, positions (#1358)
+> ea41712e1 Soft modem: CTCSS and DCS removal for YSF (#1059)
+> 59fa5a156 Build: fold switches from #935 (#1882)
+> 0a3e13537 FD6818: receive ranges to the measured lock edges (#1879)
+> dd4233230 Build: add the macOS flags to build-csky-toolchain.sh (#1581)
+> b67aaf6d9 Docker: publish the C-SKY image for amd64 and arm64 hosts under one tag (#1395)
+> e70d97b84 SCT: restart a stalled PCM stream sooner (#1875)
+> 1994193ad FD6818: receive range, gain and squelch per band (#1852)
+> 8f7eabccc Tests: skip the sdrmon floor tests without numpy (#1803)
+> e23496fd8 Codeplug: a hang time too long for its field is the longest time (#1800)
+> 96c6ba2be Codeplug Editor: Preserve airband AM channels on CHIRP CSV import and export (#1772)
+> 25de2cbb5 DMR AES and privacy RX: keep each frame's channel errors (#1750)
+> 858fac92b Roaming: a discovery visit's survey level with a long beacon (#1798)
+> b765ee032 DMR: a one-shot call keeps the TG heard (#1831)
+> c392c9f7e MD-9600: VHF low levels on a low row (#1830)
+< e74e2a7e8 POCSAG: listen on the board's FM receive audio, not the baseband tap
+< cbde67fc0 POCSAG: the paging test paints its own frame and fits a small panel
+< 00162ce9e POCSAG: the codeword and batch layers, and a paging test screen
+< 8aca6f31a APRS: the tocall is the registered APRDF3 (#671)
+< 712c415bd APRS: the message and the new station announce themselves
+> 2eab66fd0 HRC DMR: late entry after a change or past A (#1785)
+> 2241d78d4 DM-36: bring-up (#607)
+< 6e00dda93 P1 by eye: the camera reads the panel cooler than the observer does
+< c3e801a1a P1 against the panel: divide the bias out, keep the tests on the shape
+< 50cb6bc76 Settings > Display: the P1 theme, the amber tube under a green phosphor
+> f1f677586 Site test: pin the date of the TLE profile checks (#1812)
+< ba7e4c5b5 Upstream batch: DMR glue, open-firmware header, scan reply window, P25 route
+< 3dc037a91 Dual watch: the arrows are the zone keys where the board has an A/B key (#1526)
+< c13799d94 DM-32UV: DMR receive levels on the classic RF section (#1755, #1763)
+< 1567f7c3b DMR data: reject invalid block coding rates (#1567)
+> dd35ee19e NAND ID range: a claim for foreign data (#1786)
+> 23ab8aaf2 UI: one scratch zone and channel record (#1789)
+> d8007e8c3 Signaling tones: FM start tone on the speaker on HR_C7000 radios (#974)
+> b8fbab803 Scan: leaving a stop ends its DMR reply window (#1609)
+> dafda2248 Battery saver: a channel with an RX tone opens again (#1432)
+> 67bad9f58 MD-UV390 Plus 10 W: P25 and NXDN received through the FM copy (#1747)
+> 202b11c6b SCT DMR: keep received frames in step after a PI header (#1745)
+> dc2b52340 CPS: refuse a request whose header is cut short (#1790)
+> ba9c6bf74 DB25-D: a 16 MB ID database range in NAND (#1621)
+> 0eddb58f6 DB25-D: APRS on FM, hand mic speaker, mic keys, vehicle screen, 1 Gbit storage, scan timing (#1716)
+> 7412c9df6 RF bus: one timing setting, tests for each path (#1779)
+> 606f3fe3a DM-32UV: DMR AF level in the FD6818 table (#1763)
+> 3822119e3 Build: CONFIG_DMR=n turns APRS off without AFSK (#1762)
+> 9bbb44ecc HR_C7000: no beep fault without a modem (#1761)
+> 49a08515c RF bus: reads give the chip's output time to settle (#1767)
+> 5080c95d9 Power levels from calibration on every radio (#1453)
+> 0cfa10583 SCT DMR: report frames that fail their CRC (#1754)
+> 3c06a5aab DM-32UV: DMR receive levels, wider window (#1755)
+> cdd9d718d Web flasher: say which features a version lacks (#1758)
+> e2b614e6b UI: keep the open DMR message when a new one arrives (#1547)
+> cb61ae59d DMR data: reject invalid block coding rates (#1567)
+> c39cf39f8 UI: Left and Right step zones in dual watch on a board with an A/B key (#1526)
+> bd82d0f0a SFR: keep keyed HR_C7000 voice in the repeated call (#1596)
+> cd0a0b13f D578: DMR receive in VFO mode is no longer open (#1696)
+> 107052773 BK4819 DMR: stop clipping off-frequency 4FSK (#1742)
+> bb039cedf HR_C7000: CPU headroom while transmitting (#1439)
+> 158b89486 SCT DMR: keep a slot count for received bursts (#1734)
+> 909a540fa P25 trunking: receive Phase 2 voice (#1711)
+> 58aab7429 Debug link: move bands to the board section (#1722)
+> 952e336e1 HIL: call the DMR channel's own talk group (#1724)
+< 18b528f9d APRS: the settings copy out of the radio task's deepest path (#945)
+< 0942b7bf4 HR_C7000: CTCSS at 375 Hz, the 1750 Hz burst at 1.5 kHz (#1420)
+< 6e378fef8 Fix: the master radio power showed as a temporary setting (#1388)
+< 69d5f2f63 APRS: the wait after a failed transmission is not compared again (#1504)
+< 97ef11c8c DMR Tier III: registration, de-registration and random access (#1557)
+< c2e3c1ac5 P25 trunking: say when a Phase 2 call is skipped (#1694)
+< 5d1bbaa4f Host link: rest when the idle task is shut out (#1361)
+< ab92ed15a DMR: keep direct-mode calls on their own timeslot (#1551)
+< afeab7eff DMR: obey the first cease from a dedicated reverse channel burst (#1559)
+< d4f5887f7 Radio: keep the DMR target fixed while transmitting (#1548)
+< d75044af0 Shared PTT: noise on the serial line no longer keys the radio (#1525)
+< d70acefcd FM squelch: hold through voice peaks (#918)
+< 661e8115e DMR: the EMB PI bit is not a privacy flag (#1524)
+< 4eaece52e Fix the mic limiter patch for a fresh chain: the Makefile section applies to the chain's Makefile (the run group gains miclimitTest, its build rule rides the ambe group), and the Q8 micGainTest rewrite rides along — check-run refused the test and micGainTest linked no ambeVoiceSetMicGainQ8
+> 642ef6c9a DB25-D, MD-380: list APRS AFSK as not written (#1653)
+< d546b915b Beep stream handoff and the mic PCM limiter (#1036)
+< 3d4101625 Ignore the local uiSim out/ and release dist/ trees
+< 82a303ee9 Revert beep-timing: the stream-lost handshake and the poll-clock timing go
+> 3326a29b4 Soft modem: undo a board's RX/TX path response (#1700)
+< df5287a76 Dual watch: the Tier III and the VFO digits, and the talk target on dual Home
+< 2828a2fc9 Busy channel lockout sees the open squelch (upstream #1372)
+> 16d5ab0e5 P25 trunking: say when a Phase 2 call is skipped (#1694)
+< d8758d021 Dual watch: lift a pane with a call to the focus step, not the RX color
+< 227e2a8cb Dual watch UI: drop the DW chip, light the whole pane on a call
+< 4a514120b i18n: add 珀 and 琥 to the Chinese glyph table
+> 9f66cf2c0 Web installer: friendlier wording when the radio's features aren't known (#1634)
+< ba5f1c1c0 Beep timing: patterns keep their rate, and a stopped stream ends them cleanly
+> 9ffe1586e Reduce set of paths for Discord release notification workflow (#1638)
+> e4b16a298 Add .agents/ to .gitignore (#1648)
+> 8afe07fba Fix typo in Discord notification message (#1639)
+> eb6b0e365 Host link: rest when the idle task is shut out (#1361)
+> 468d9bc25 DMR: obey the first cease from a dedicated reverse channel burst (#1559)
+> c4a675d79 DMR Tier III: registration, de-registration and random access fixes (#1557)
+> 00850f128 DMR: keep direct-mode calls on their own timeslot (#1551)
+> f334507df Radio: keep the DMR target fixed while transmitting (#1548)
+> f96c21ce0 DMR: the EMB PI bit is not a privacy flag (#1524)
+> 3af567842 Shared PTT: noise on the serial line no longer keys the radio (#1525)
+> 12fa0566e gd88: maximal build leaves the languages out (#1663)
+> 47a750831 DMR: accept AES-256 PI ID 0x05 and fix Dual Watch labels (#1069)
+< d86241d63 Keep the Home page's call storage under its callers' guard and ship the strip's polish as a patch
+> 7fe2fbab3 APRS: the wait after a failed transmission is not compared again later (#1504)
+> ad2cf4c95 Web: a new channel from a CSV file never takes the blank channel's TX frequency (#1506)
+> 984297cab Editor: RX only cell redraws when set to on (#1527)
+> 37b56efaa AT-D578UV: bring-up (#291)
+> 5ee99d592 DM-32UV: DMR AF level to the modem at its top on set-up B (0x48 = B2FF) (#909)
+< 0efa342af Add an amber plasma theme and sixteen Home text colors
+< 1dda8950a Say what the Chinese settings mean
+> ca42987bd CI: notify Discord #firmware-releases on pushes to main (#1495)
+> 316194610 GD-88: bring-up (#183)
+< 7a47e78ac Give the signal reading its own setting, and cap a loud station
+> 62c516ff6 MD-380: scan timing measured on the SDR bench (#1331)
+> f77e17f2c DM-32UV: scan timing measured on the SDR bench (#1332)
+> 8e4ca588d Scan: overridable board defines for the scan timing parameters (#1469)
+< ad679613b Count the Traditional Chinese switch in the language aggregate
+< 4fea125b7 Build the Traditional Chinese image, and keep the meters off the bezel
+< bffbb6a13 Name the RF section on the About page
+< 4625075d3 Stop the APRS region cycle short of Custom and translate the page
+< 43da0c034 Call the D-STAR TX tone a tone
+< d381592ce Keep the trailing space the joined privacy notes need
+< 6f87c40ca Translate the settings pages into Chinese
+< 0b0dcca25 Give the battery three choices, and write MON as a word
+< 12b29604d Let the battery pick the icon or the figure, and call the chip MON
+< 5ecb8f31d Keep the clock rows in one patch
+< e643fa1de Bring the strip clock and the battery figure back
+< 440a0796a Say what the CRC row counts
+< c0fb831da Carry the fork's features on the merged tree
+< 3f73a26fe Merge remote-tracking branch 'origin/main'
+< d571b2344 Configure FM and DMR APRS on the DM32
+< a5b6a9408 Merge pull request #302 from donttellmeimcute/fix/dm32-nxdn-encrypted-rx
+< dd51fd0ba Preserve DM32 NXDN scrambled audio through isolated control errors
+< 0e9d40d5c Keep new P25 voice grants through trailing terminators from a previous call
+< 9a39612f0 Ship protected CPS backups and multi-key ARC4 editing in the web and offline editor
+< 405c4b784 Add bulk DMR privacy assignments and assignment-only CSV to the web CPS
+< 2ac25c228 Skip DM-32 receiver status reads while the RF chip is transmitting
+< 83e6b965f Follow Motorola P25 Phase 1 patched talkgroups on receive
+< e5ca417bf Keep P25 receive audio playing across short hotspot padding gaps
+< e830cd530 Play FM DTMF digits through the monitor speaker on supported radios
+< ed530345c Keep APRS shortcuts and check the updated YSF DG-ID behavior
+< 417480687 Fix Morse Send confirmation and improve APRS and Frequency Scan listening
+< f5dbe61b3 Fix Dual Watch AM labels, reset YSF DG-ID and improve trunking receive
+< c8c32fcf0 Restore RadioFoundry FM squelch thresholds on DM-32UV UHF
+< f27b80c6e Merge pull request #295 from donttellmeimcute/fix/dm32-vhf-squelch
+< b76cf6bed Merge pull request #275 from ea1nk/fix-274-low-band-name
+< 7fcce2eea Restore RadioFoundry FM squelch thresholds on DM-32UV VHF
+< 1294d99ca Fix DM-32UV analog APRS GPS beacon encoding
+< ab7977c4d Publish the site for the one radio this fork ships
+< 06bac531d Send a startup image band from its own first row
+< 6a459d9fe Include receive-only AUTO channels in the firmware release codeplug editor
+< 64855aacd Persist per-site receive channel mappings and resolve AUTO grants from the radio
+< c602a8f49 Exercise passive P25 discovery in the host radio simulator
+< 07e7b334d Add receive-only AUTO digital acquisition and passive grant following
+< 27d18472d Read zero as no reading, as the S meter always did
+< 6bb5bd9a4 Guard the signal flows where the reading's key exists
+< deb6c8c73 Draw the startup image in 256 colors across the whole panel
+< 16ac40823 Make the reading and the LEDs settings of their own
+< bbe82114b Transmit YSF station identity and optional position in voice calls
+< b966b89cb Read the received signal on the S meter's scale
+< 2f06336ea Let the battery figure show in the Classic skin too
+< 2ab67f5f4 Show the battery as an icon or the figure, and blink the LEDs when idle
+< c17b6a459 Fit the low band split test channel name in channel_t.name
+> a4b7d594f radios: update in-progress and planned port statuses (#1462)
+< 46a4e9c33 Fix Morse decoding of received FM audio
+< 7c181a83c Restore Frequency Scan and Morse in standard firmware
+< d5149a8a6 Keep scanner builds portable without D-STAR and register the new test
+< 7dbaf9043 Scan all active RX bands and restore the original VFO split
+< 46a1338e4 Fix Tier III transmit access and modem refusal recovery
+> 813adf8f1 Debug link: view sections keep fixed numbers (#1491)
+< 31479366e Apply cloned themes with existing programming clients
+< 23fbc9923 Expose receive counters on public DM-32 builds for field verification
+< 1314b25da Fix DM-32 display, cloning, CSV and receive regressions
+> 990df1e40 DMR glue: fit air_softmodem_t across txq..last_hdr (#1442)
+< cb302f905 Preserve explicit YSF hotspot deviation in firmware and release CPS
+< 82dc0e338 Fix black/orange transmit and emergency text contrast
+< da4d7d082 Add D-STAR transmit tone presets and black/orange display theme
+< f95ac5d0b Use normal C4FM deviation for all YSF hotspot modes
+< aad38e351 Select YSF once and derive stored channel deviation from the data type
+> 33e07055b HR_C6000 mic gain: follow-ups from review (#1399)
+> f8f2a0db1 USB: CDC FIFO sizes a board can set (#1400)
+> b33afb41f Quick Menu: Power: always three levels (#1443)
+< b5a52b9c7 Mute the physical FM microphone for the duration of a DTMF digit
+< b09bde350 Exclude stale data from portable codeplugs and reject unreadable settings
+< e0315a15c Restore RF receive setup after split-channel PTT and advertise the DN callsign cycle
+< d0a708dbe Allow selective portable cloning of DM-32 settings and codeplugs
+< db3d9abc5 Add digital speaker bass and treble and ship FM MDC-1200 channel controls
+< 93d2f9ec4 Show digital monitor beside the mode, number YSF memories and shorten the CPS lock label
+< a0bae490e Integrate javibri's manual NXDN Type-C voice channel table (#251)
+< 50cd347fe Run the recent-call and clock flows from main
+< 30c8dee17 Keep only the Chinese catalog in the fork
+< 1a6094aec Skip the es catalog patch the merged sync no longer matches
+< ffdd5c6c1 Merge upstream 9869ba4d: text keys, DM36 CPS work, DMR echo and RX IQ
+< d0ba4777d Preserve installed keys when writing a CPS Read PIN snapshot (#249)
+> 352a320e4 MD-UV380: Italian out of the maximal build (#1458)
+> 03b6674ab Talkaround and reverse on one key (#1234)
+> 9bfebb64b Tools: Rig Control Demo, one HTML page over /ws (#1083)
+> b993e2045 Satellite: the Doppler range rate counts the observer's motion with the Earth (#1371)
+> 2e8d41eb0 Radio: busy channel lockout sees the open squelch (#1372)
+> 95db89f93 Fix: Master radio power showed as a temporary setting (#1388)
+> 81b2888c2 DM-32UV: 500 mW from the radio's own rows (#1452)
+< 9869ba4db Merge pull request #245 and keep valid codeplug identity on built-in channels
+< 5d86423d4 Identify the DM-36 from the shipped offline CPS board catalog
+< 30d365c00 Read valid codeplug identity when operating with built-in channels
+< 9256c4530 Restore fast same-ID simplex playback and capture RF receiver counters
+< 23024ce44 Reserve modem callback stack on reduced YSF presets
+< 8668eb371 Copy portable settings between DM-32UV radios with readback verification
+< e76073eb0 Preserve DM36 P25 and P25T channels on codeplug transfers
+< 993141c37 Restore VFO monitor defaults and integrate keypad key selection
+< 383495c2d Merge pull request #244 from mjwgeek/compact-last-heard-callsigns
+< f342ebc7d Apply shared Last Heard formatting fix for all visual styles
+< 4351cdbd4 Fix #243: retain complete callsigns in compact DMR history rows
+< 52caccf5d RTC: give position.c the header hal_millis() comes from
+< 1d1b7de94 Keep a clear talker when one bit of noise says 'privacy'
+< 61ac6a8ea Draw Chinese text sharp, in 61 KB of flash
+< 1349be4ec RTC: regenerate the strip patch against the tree it applies to
+< a04699171 Fix DM32 scan, digital receive display, and CPS key reads
+< e462f88ee Keep the DM32 startup PIN off when migrating unconfigured settings
+< 09f66ba99 Keep the clock in the status strip, on the RTC the DM-32UV has
+> 72242ab0c HR_C7000: CTCSS at 375 Hz, 1750 Hz tone at 1.5 kHz (#1420)
+< b0efc29b9 Name the DM-32UV power levels in watts
+< a2b462cc4 Land the three rebases the merge needed
+< dccfb2231 Merge upstream f72c12b: M17 hi-fi decoder, #PARROT, M17 hotspot, Dec 2 radio and CPS work
+< 60350e3de Show the call page on every digital mode
+< f72c12bdd Enable GPS and BeiDou by default on DM-32UV
+< 76d97f680 Mark encryption only in the strip
+< dc586951a Fix DM-32UV FM receive display and DTMF keypad
+< 1180baefa Run the typed-DMR-ID flows on every key map
+< 63b75f42c Start a message of your own from the Messages screen
+< 7eb12b352 Remove the portrait call helpers that lost their caller
+< 995be855d Carry text outside Latin-1 in every message format
+< 2290f85e4 List the calls heard on Home for a P25 channel
+< e7a56259b Keep the CPS read PIN text in the catalog patch
+< 1d4d279d0 Integrate reviewed DM-32UV audio, Classic UI and M17 changes
+< 62e15d71b Guard the portrait call helpers with the caller that is left
+< bda9023ce Keep the Classic Home rows where the style puts them
+< 5f6088a2d Merge latest upstream radio/CPS revision into Classic UI follow-up
+< 57cfa6e58 Preserve extended P25 lists during CPS writes and stamp the matching release
+< 9b91c95cd Merge upstream 62a4e71 and rebase the Chinese work onto it
+< fe79467ea Merge upstream Dec 2 radio and CPS updates into Classic UI follow-up
+< edc1b90c4 Fix DM-32UV radio and codeplug issues and ship a matching editor
+< b9374ef3e Fix DM-32UV radio and codeplug issues and ship a matching editor
+> a8941a69a DM-32UV: power levels in watts, PA ramps (#1049)
+> c3386fd63 HIL: mic gain test keeps the reopened link (#1389)
+> 3518f0cb2 Debug link: power keys in their own view section (#1393)
+< cf3494f8d Say in the DMR guide that clear voice shows no strip mark
+> acd7cd692 HR_C6000: Mic gain sets FM and DMR level (#869)
+> c0c62f152 MD-380: a backlight curve that looks even (#1319)
+> 4b8b4eaca FD6818: tone squelch closes after a match (#1301)
+< 131ecb3ba Apply the clear-voice removal with fuzz for the satellite build
+< 57aabb34c Show no clear-voice chip in the status strip
+> 95ad81254 MD-9600: refuse PA levels one by one, not the band (#741)
+< dad941c3c M17: high-fidelity integer Codec 2 3200 decoder as the default (CONFIG_M17_HIFI_DEC)
+< 887a92fdb M17: '#' addresses (#PARROT): 40^9 plus base-40 of up to 8 characters, sent and shown
+< 6224d9ccc Hotspot: M17 modem mode for MMDVM hosts (CONFIG_HOTSPOT_M17)
+< dfe13ee6c Debug link: m17 view section
+< 15dd272d3 Merge branch 'donttellmeimcute:main' into main
+< 43ed70096 Merge upstream main preserving Classic follow-up and Tools shortcuts
+> 5cb29baf3 APRS: less RAM (#1316)
+> 07b061805 HIL: DM-32UV codec check accepts 047 (#1374)
+< 62a4e71a9 Number Tools shortcuts by visible row on the DM32
+> 6991ea321 Broadcast FM: test Monitor through a refused PTT (#1188)
+> e400cf880 APRS gate: serial ports on Windows (#1215)
+> 0f3c1a11e Docs: roaming waits while digital monitor is on (#1265)
+> 399b84c21 Codeplug: a blank radio saves its first contact (#1276)
+> c21b600ae Settings: Default power for channels set to the radio's (#1328)
+> 5854edde3 Roaming: keep the detail out of the view (#1325)
+> 079c11976 HTTP: channel tones in the status JSON (#1311)
+> 49b99180a HIL: satellite exit test skips at once with no TLEs (#1357)
+> ae945c26a Web: no stray "null" in the flasher's panels (#1326)
+< ce4a7c998 Align Classic regression test entry point with merged upstream
+< 1a504351f Omit split-duplex hotspot and over-the-air zone sharing from DM32 defaults
+< 8bc0b9b7d Extend Factory Classic to persistent multimode home screens
+< c97ba8bf8 Merge Factory Classic display style (#188) alongside current DM32 features
+< 9e2fb4173 Update digital-rx-auto-level.patch
+< 904a489a9 Merge branch 'donttellmeimcute:main' into main
+< 322a28809 Omit diagnostic menus and runtime logging from DM32 images
+< c15fa152a Add retained D-STAR reception and configurable monitor and scan keys
+< 869aa7c02 Restore automatic AM reception and remove an inactive malformed patch
+< a3c5c645d Sync upstream digital RSSI and AM receive fixes
+< e17191f6a Gate AM mode on board receive capability
+< cb4c9710c Fix false RSSI indication on digital idle
+< 348038e6c Merge upstream main and preserve Classic UI build integration
+> 2ed71e802 HIL: stop at rig errors, resume where stopped (#1345)
+< e36bdada7 Fix M17 hotspot acquisition and silent voice transmissions (#197)
+< ac48cbf3f Honor RX group lists on P25 trunked channels (#195)
+< 67417edb8 Fix Monitor Scan skipping confirmed DMR repeater voice (#194)
+< 3c5208bc1 Merge upstream M17, scan and D-STAR updates into Classic UI
+< 1b0725e92 Add D-STAR DV text and D-PRS, and fix scan and M17 display (#192)
+< 72348d767 Run Classic color-layout regression checks in firmware CI
+< be3de3eb1 Add optional Factory Classic display style with original artwork and UI tests
+< 6a4d12a85 Update build_current.py
+< 7f2c74e50 Update build_current.py
+< 4f2a3fd99 Update digital-rx-auto-level.patch
+< c4659ef83 Merge branch 'donttellmeimcute:main' into main
+< 785576ea9 Keep live caller and talkgroup names visible on Home (#174) (#180)
+< 7c4ee98ec Update build_current.py
+< 6b5e17517 Add files via upload
+< cac9f8aaf Restore trailing context in the #174 build patch (#177)
+< 311fdfef1 Merge pull request #176 from donttellmeimcute/fix/issue174-p25-nxdn-contact-display
+< 4667b5096 Use existing stored trunk contact in grant regression test
+< dca8bd2d5 Preserve P25 and NXDN contact labels on narrow Home displays (#174)
+< c7e571cc6 Merge pull request #175 from donttellmeimcute/fix/issue169-tier3-rx-validation
+< f476c1bd0 DMR Tier III: independently verify flagged RX-only control blocks (#169)
+< 9517bee73 Merge pull request #171 from donttellmeimcute/codex/vox-talkaround-nxdn-155
+< 95080ac7c Add FM VOX and Talkaround and send NXDN RAN-only calls
+< e2626acc5 Keep the VFO's manual AM RX in the dual watch snapshot (#166)
+< 50a3159e5 Add a radio-wide MDC-1200 PTT ID for FM
+< ce1eb94f9 Honor blank TX contacts on conventional NXDN channels
+< bf0e83768 Fix NXDN48 hotspot transmit timing and selective receive
+< 02b352f72 Sync the gettext catalogs for the new pinyin and APRS strings
+< 9181d6f57 Add pinyin input, APRS custom frequency and a shared call screen
+> 62db1bae3 MD-380: all three backlight test pages (#831)
+< 66c8e99aa Use fixed-point Codec 2 synthesis for M17 receive
+< bf12c377c Use T9 pinyin with a compose row and show the APRS frequency
+< cf1b1bc79 Build the pinyin table from the 2500 common characters
+< 5f81e9461 Fit the full experimental DM32 preset in RAM
+> 55bfb9ab3 Host tests: snmp_peer_check no longer hangs on a loaded machine (#1249)
+< f708b9474 Add optional DMR CRC reject diagnostics per channel
+< 7536fd35d Add a pinyin input method and an APRS custom frequency
+< 1919cb925 Merge pull request #164 from donttellmeimcute/feat/ysf-wires-x
+< 79967d55b Keep WIRES-X buffers outside DM32 main RAM
+< 6877c451d Add WIRES-X node and room control to YSF
+< af1688b84 List the release manifests without the IP services
+< 398d4c0c8 Build without the IP services on the serial host link
+> 36df40788 Web: faster site builds, --serve rebuilds on changes (#1252)
+> 8735fc7c6 rfoundry: a local build takes the radio's build options (#1085)
+< 46ddd8054 Keep the Chinese destination quick label alternation
+< d3c605591 Merge upstream c1c6f9b: DMR/P25/NXDN fixes and the host suite
+< 16ff0aa80 Build a satellite plus experimental firmware image
+< 89af92ca9 Remove the Pink theme and add firmware summary glyphs [skip ci]
+< c1c6f9bdf Restore the complete default host test suite
+< 9655f412b Merge DM32 radio and firmware fixes (#160)
+< d7d20a833 Fix the open DM32 radio and firmware issues
+< 6753b6493 Show the P25/NXDN call's talk group on Large text Home (#156)
+< ac5636c8d Name P25/NXDN talk groups from contacts and call all without one (#155, #156)
+< 65958182f Keep a D-STAR call through bit errors in its sync and end patterns
+< a62baffb8 Hold Monitor Scan on validated DMR Tier III control traffic
+< b7734d923 Use the legacy YSF home layout
+< 4f3cdf244 Accept the satellite image without a synthetic D-STAR off entry
+< 1fc67cf52 Drop the weak caller-text stub that duplicates the host test definition
+< 44e82bfd3 Merge upstream 144fc77: satellite tracking and DMR/M17/NXDN/Morse fixes
+< 3351f2686 Fix host gfx test link after the portrait merge
+> 108d464ba DMR: play a fast parrot on simplex (#1275)
+< abab91621 Merge upstream b10572d: portrait DMR/C4FM screens and recent history
+< 144fc7739 Fix DM-32UV DMR, M17, NXDN and Morse and add satellite tracking
+< 60c3ea1b8 Merge upstream DMR caller text fixes
+< b10572d8f Adapt portrait DMR and C4FM screens, recent history and fix patch anchors
+< 2b64e99e7 Reduce DMR caller text RAM and show actual RX frequency
+< fdb43bc5e Document latest community CHIRP multimode driver from issue #152
+< 1e757842f Fix DMR RX display for full 48-character ID database records
+< 549196f12 Merge upstream 8bbc010: D-STAR routing, zone scan and APRS updates
+< 8bbc01004 Read the active D-STAR route at PTT and display the transmitted URCALL
+< 5f5d75f2e Give simplex D-STAR receivers time to acquire bit sync before the RF header
+< 00e8ea1ba Merge zone scan display option and RAM fix (#144)
+< 3b459f10c Reuse transient zone storage in menus
+< af7e563eb Make channel numbers optional during zone scans
+< a59379c41 Improve D-STAR TX speech presence and unvoiced amplitude estimates
+< 9089f8142 Repeat the D-STAR RF header in DV slow data and verify late entry with MMDVM
+< 1ca8665d9 Add per-zone priority watch and resolve digital caller labels
+> d8fbded6c MD-380 DMR RX: port read first, carrier hunt (#1235)
+< c70c77004 Merge legacy startup and CPS PIN migration guard (#125)
+< beaea1249 Merge verified DMR duplex, repeater timing and PI regressions
+< 81a55b18d Include legacy PIN migration regression in firmware builds
+< afc99fe6c Guard incomplete legacy PIN records and add flash migration tests (#125)
+< 2136f0964 Include DMR fixes and host regressions in firmware build
+< 92ef5cfda Fix duplex embedded LC ownership and sparse DMR timing; duplicate initial PI
+< 20ecda4d3 Add nearby GPS scan, mixed receive, APRS diagnostics and experimental iMet decoder
+< 581435bce Add experimental RF Morse transmission and wide FM reception
+< a7528342d Raise the D-STAR microphone level on DM-32UV
+< ead4a853f Apply Digital Monitor changes during a running zone scan
+> 5168a55d4 Credits: Mark Pratt KE4AXW in .mailmap (#1200)
+< ec9eee5ba Merge upstream 4ebc641: FM squelch, M17 timing, mic gain and TMS fixes
+< 05f90717e Publish stable and experimental images with English release notes [skip ci]
+< 4ebc641ea Fix FM receive, M17 voice timing, mic gain and Motorola SMS
+< 1cd3cd77f Keep every status strip chip in English
+< ac290f01f Keep the status chip in English in every language
+< 02cfabef8 Expect DW in the dual-watch host flow test
+< 4d4a9589c Add 云贵川渝 and 全球组 glyphs
+< 34e721b9d Keep the AGC hint on the Mic gain row only
+< c77d4564a Space the home zone line from the status strip and clear action values
+< 9615f1ab1 Use DW for dual watch in every language
+< 53336c19e Show DW for dual watch in the status bar
+< 188576e88 Align CJK glyphs to the Latin baseline
+< 573d5f7bd Translate CPS read PIN menu and prompts
+< 3f3a02857 Polish Chinese README wording
+< 0e1ab4ed3 Clarify RSSI squelch wording
+< b0f21971b Rewrite README in English and add Chinese translation
+< 7feb42dc7 Polish Chinese UI wording and add missing CJK glyphs
+< c214f2544 Add Chinese channel names, UTF-8 codeplug names, and CJK UI fixes
+< 55d9c4aea Fix Tier III startup and preserve trunked codeplug channels
+< f4c742de3 Hold Dual Watch for APRS frames on the DM32
+> f5f086d23 MBE core: shared codec pieces and a 2400 bit/s codec (#1195)
+< 41b2f07a5 Keep NXDN active during VFO scans and enable call replay
+> 475f62156 APRS: keep the radio's frequency on first look (#1197)
+< 3fed94834 Publish optional Monitor Scan and Morse builds, and fix KISS TNC
+< 599ec3029 Support 128x128 color startup images on DM-32UV
+> 4e24a5e14 DM-32UV: APRS receive on the newer RF section (#1192)
+> f2869f775 Settings: Privacy's Key type row keeps its label whole (#1163)
+< 08d9fa0bd Integrate experimental Monitor Scan and Morse receive tools (#120)
+< 085cad660 Integrate experimental Monitor Scan and Morse receive tools
+< 04f9b3580 Preserve TX microphone gain in DMR and D-STAR
+< ea47371be Document host build gate and radio adapter integration boundary
+< d2e0a3ab6 Cover monitor RX ownership, failed retune, probe and restore in host tests
+< 3cefb4cb2 Add radio-task RX ownership and fail-closed monitor session adapter contract
+< 24114b657 Run Monitor Scan and Morse host regression before firmware builds
+> 7c79187f2 APRS: custom frequency on the radio and in CPS (#1185)
+< fa30b9b3d Document RF constraints and firmware integration gates
+< 3325f5cc7 Add portable monitor and Morse regression test
+< 5e123a6c4 Prototype RX-only monitor state machine and Morse codec
+> 384ae0c03 DB25-D: mic PTT, squelch and start-up fixes (#769)
+> b4b1fecd1 UI: ring on a received call alert (#1121)
+> 35b89ad2c i18n: add 模拟 to the Chinese glyph table (#1093)
+> 55b1af63e Dual watch: Up/Down set to Talk target step the talk target (#1169)
+> 21519d100 Broadcast FM: a refused PTT silences the station (#1170)
+> 2acd84188 Radio: the VFO step setting works without air band receive (#1126)
+> c5611dc21 Settings: SETTINGS_FIELD fails to compile for a field that isn't 1, 2 or 4 bytes (#957)
+< e199804ae Keep signaling records out of shared settings snapshots
+< af69b6f97 Support customizable FM and DMR signaling tones
+> 3ebdbe501 MD-380: speaker levels, knob-scaled beeps (#1167)
+< dc83bdf4b Preserve leading characters in Motorola TMS texts
+< 8ec4a85df Rebuild firmware after restoring automatic YSF selection
+< 075310f88 Reinstate automatic YSF deviation selection
+< 59b576e95 Restore independent YSF Wide/Narrow selection after audio regression report
+< 2c59b9890 Fit the fixed D-STAR 6.25k label on small displays
+< 4fd2151ac Fix D-STAR VFO simulator patch context after broadcast support
+< 96e3831be Default D-STAR VFO to the 6.25 kHz channel raster
+< 6f21994e5 Restore clean D-STAR transmit PCM and prevent gain clipping
+< d6befaae6 Preserve UTF-8 in the FM roger integration patch
+< 52d2bea83 Add XTS 3000 FM roger and boost D-STAR transmit audio
+> 34e7bddbe Dual watch: VFO digits on B go to the entry, not to Find (#1154)
+> 8dc078669 AT1846S: reg 0x05 mode word by channel (#1166)
+> e3aa76c81 Speaker second output: beeps while DMR keys (#1118)
+> e468abc66 Debug link over the air: tuning ops, registers (#1164)
+> ee6c66049 MD-380: volume bar from the knob position (#1096)
+< 1614c9251 Apply D-STAR mic gain and correct digital channel save validation
+< 2afc4b9d0 Recall 255.550 MHz satellite memories with extended RX off
+< c281ea4c9 Scan empty DMR zone and VFO channels in 50 ms
+> c617b8b4e CPS: build date from the commit, not __DATE__/__TIME__ (#1106)
+> d0db4f539 DM-32UV: FD6818 TX words, AM, shared driver (#1156)
+< 0c9715edc Gate firmware releases on MMDVM receive interoperability
+> ebbe59874 Web: list AIOC (1209:7388) in the serial port chooser and CLI tools (#1127)
+> 3dc709544 Docker: an arm64 C-SKY image gets -arm64 tags, never the x86_64 ones (#1129)
+> b4901fd3d Site: mark glossary terms 3x faster (111 s -> 35 s build) (#1143)
+> 14fcaaa8b Host control on /ws: zone, channel and GPS fix; UDP 4191 control removed (#770) (#914)
+< 19fb03f6c Check published mode flags in the release manifest
+< da9d83363 Require digital voice decode checks before publishing firmware
+< a22d03ee6 Fix VFO mode-cycle tests for automatic YSF bandwidth
+< 244c37886 YSF: single VFO mode with automatic deviation (#113)
+< 8cd657497 Add receive-only AM to the DM-32UV VFO (#112)
+< 7446a534b Include 220–230 MHz bench TX in the web flasher firmware
+< 6d4d0b2d5 Publish the 220–230 MHz bench build with each firmware release
+< d87baa2a1 Clarify D-STAR Quick width and add opt-in 220–230 MHz bench TX
+> 900427cb8 P25 trunking: a blocked system keeps its home line; the editor shows it as listen only (#1080)
+< f8203c193 Allow 12.5 and 25 kHz FM receive on 66–88 MHz (#106)
+< fc02ae9ee Publish precompiled DM-32UV digital-mode combinations (#104)
+> 45059819a Debug link over DMR IP and the detour (#1119)
+< 13d56b1d6 Fix VFO scan limits and skip rejected digital calls sooner (#103)
+< 79b7bd4cf Add YSF VFO voice format selection and enable the DN default (#102)
+< 9768db623 Fix the YSF VFO label and default to DN voice (#101)
+< 3097ffc32 Keep D-STAR voice running through brief codec delays (#100)
+< f7bfbc024 Add scan delay, digital monitor details and firmware presets (#99)
+> 39b69c016 Morse: a late poll stretches one element instead of rushing the rest (#1115)
+> 058d8b08d Docker: C-SKY images build on a Mac and default to CI's GCC (#1108)
+> d3d30e895 Flasher: Firefox installs cable radios; warn only about USB ones (#1024) (#1084)
+> bed7937f7 Web: WebUSB drives the RT Systems cable; the pre-release notice has its own text (#371, #938) (#1073)
+> d3425b3be DMR: radio check and call alert on AES channels (#1110)
+< 5554f0a3c Improve D-STAR acquisition from filtered GMSK
+< 8ff024b3f Merge DM-32UV live RSSI graph (#96)
+> 293d819b8 Mute the mic while a beep plays in TX (#561)
+> 4eced06b7 i18n: pack only the strings a build uses (#1091)
+< 1ab68b00d Apply the RSSI graph patch with or without D-STAR
+< bee67f24a Add a live RSSI graph to the DM-32UV Tools menu
+> 5172c91ab HIL: USB network packet decoded on air (#1089)
+< 604abb46d YSF: preserve DN Wide and recover valid callsigns (#94)
+> 86e014841 IP: ETSI addressing, radio 12.<ID>, PC 13.<ID> (#1063)
+> f1d18d1fd Privacy: key types by size, TMS message format (#1081)
+> 4328fe25d HIL: AES PTT test uses the run's TX frequency (#1082)
+> bac4b209c Follow-ups to #1036 from review (#1054)
+> c39915adf Home: FM channel shows its RX frequency (#1043)
+< e4ef124c0 Restore DM-32UV broadcast FM reception from the VFO (#91)
+< 997ccddcf Tune broadcast FM from the DM-32UV VFO alongside low-band NFM
+< dcd58b479 Merge pull request #89 from donttellmeimcute/fix/dstar-channel-editor-and-tools
+< f55497d7e Edit D-STAR routes on the radio and simplify the Tools menu
+< e20b1b4d1 Merge pull request #86 from donttellmeimcute/fix/dm32-issue-batch-2026-11-24
+< daaf35f24 Preserve D-STAR hotspot routing in CSV round trips
+< 424caa15d Route D-STAR voice calls through an external hotspot
+< 13d0d603e Validate current NXDN48 transmit frames with MMDVMHost
+< fd6204a87 Verify D-STAR and the MMDVM modem interface in firmware CI
+< 8ad13f377 Backport RadioFoundry HR_C7000 air receive recovery
+< abd00f6ee Release FM audio capture before opening digital air modes
+< 4dbe3d413 Handle stored FM presets after the low-band change
+< f67fc8b2d Enable receive-only narrow FM at 66–88 MHz
+< a5e19668c Check the DMR recording hint across wrapped text
+< c44796945 Fix DM-32UV scan timing, GPS state and receive display
+> dd67ecd65 Editor: AES key list fix; ham-band crypto warning (#1046)
+< 173c35d68 Merge pull request #84 from donttellmeimcute/feat/independent-optional-pins
+< 3adc67cef Add independent optional startup and codeplug read PINs
+< 4e10c758a Merge pull request #83 from donttellmeimcute/fix/tier3-receive-codeplug
+< e99892fb7 Restore receive-only Tier III site learning and recover damaged control headers
+< bf25d6e2b Document all digital modes and D-STAR channel setup
+> e406f5d8c Editor: remove an oversized or skipped DMR ID database; cut one too big to fit (#1039) (#1048)
+< 4fc9a3d44 Merge D-STAR DV channel memories into main
+< d27d4123e Import the tested D-STAR DV branch with channel memories
+> 4cd7c8764 Web: the editor shows the transfer warning, not its key (#938) (#1051)
+> 476c20194 Web: the editor's port chooser lists RT Systems cables (#371) (#1050)
+> 48abcc907 USRP off on the radios whose host link is the programming cable (#703) (#912)
+> 38af29fd6 New-radio issue template: check existing requests first (#1038)
+< bf0e73b90 Disable HTTP status and SFR in the default DM-32UV build
+< 9cf7fc9ae Add local programming privacy, DMR replay and stock AES migration (#42, #53, #62)
+< b8f9f6a25 Keep admitted dual-watch calls and preserve P25 audio across wrap (#76, #29)
+< 9cff44584 Add DMR AES-128, P25 DES-OFB and the NXDN voice scrambler
+< aae744f41 Add tone search, keypad DMR dialing and numeric P25 destination editing
+< 3118a8d47 Finish the reported DM-32UV firmware fixes
+> e62d0fcf2 Debug link: satellite arrays in a static buffer (#896)
+< 9cfaa6a35 Fix scan acquisition, broadcast FM, GPS and Home indicators
+> 263a62a6d Mic gain: DMR software gain through a peak limiter (DM-32UV +12 dB) (#1036)
+> c7d3dc049 P25: fix control-channel acquisition and MD-9600 band switching (#989)
+< 380da52d4 Fix APRS preset, Fusion CSV, dual watch and Battery view
+> a8fdcaf68 UI: a Monitor toggle key function that latches the monitor (#1005)
+> 07d3fc11e Tests: handle spaces in simulator and release-tool paths (#983)
+> 18398ba9f Build: isolate board registry queries from inherited feature flags (#982)
+> 4c78c3f80 coverage.sh: let gcovr 7 skip block lines past 9999 (#1022)
+> bb8007b3d Hotspot: RF level FF keeps the radio's power (#1032)
+< e766cc529 M17: stop the fixed TX encoder from sending the pitch an octave up
+< bfac561d9 NXDN48/NXDN96 Type-C trunking with TX, radio and editor options
+> ca0dfeaf7 HR_C6000 air: restart a stopped receive copy (#1007)
+> a89bf8be1 UI: a Scan skip key function for the side keys (#990)
+> cc1c72447 Lock Out Common WACNs and SysIDs (#745)
+> 749571b7b DMR: AES-256 voice encryption with per-channel keys (#758)
+> 0bd1810c9 Worktrees: build from a shared third_party (#1009)
+> f142ffcb4 Editor: preserve imported settings and source-radio baseline (#980)
+> 9e50fada3 Update loader: settle the line, read past stray bytes at step 1, drop late answers (#795)
+< 655849e03 RX past bands: every mode receives there, and channels store to 1.12 GHz
+> 57ded099a i18n: complete Chinese translations for satellite page and feature matrix (#991)
+> 2a56d58d8 APRS: popup and last-activity for inbound messages (#872)
+< 6d1091713 Docs: tell VFO owners how GHz entry works and what gates it
+< 19768798f P25 TX: soft-limit the encoder input instead of hard clipping it
+< e336e029f CPS: keep conventional NXDN channels in CSV import/export
+> f28373b71 DMR modem: hold timing on a listening over (#954)
+> c17042db9 Radio: one function per request in radio_sm_request (#965)
+> 5e49c937e HR_C5000: hear BS-framed direct calls (#986)
+< 803fafd79 DM32: add optional extended RX to Tools
+< d2ce8135e CI: keep release manifest features in sync
+< 09fe98552 M17: fixed-point TX and experimental DM32 RX to 1120 MHz
+> c2551ffed Editor: Tom Select for the tone fields (#953)
+> 0ecb3b491 Satellite TLE: clear error on single-band radios (#940)
+> 3d5764214 REUSE: the whole tree passes reuse lint (#920)
+> 05b42e729 Settings: dim the Privacy row when privacy is compiled out (#962)
+< 4088fe0d3 M17: refuse voice instead of freezing when Codec 2 is too slow
+< a2670a3f6 M17: fit dm32 RAM by lending the idle vocoder code window to Codec 2
+< c5d92c6dd Build M17 by default (--no-m17 leaves it out); run M17 and FD6818 tests in CI
+< dda1cbb07 Fix digital TX after a channel change; add M17 mode (--m17)
+< 440556b24 Fix NXDN trunked receive and digital monitor state
+< 8bd76c1fd Fix YSF cross-mode voice receive
+< 8333c75ea Fix NXDN dual-watch DMon and DMR row layout
+< bc2c86827 Raise P25 transmit voice level
+> 454a5b76b RAM: one settings slot buffer, the start-up stack in the RTOS heap, a safe-area frame buffer (#792)
+> ddd061a7b Editor: TX follows RX in listen bands on load (#946)
+> f5d2fd172 HR_C7000: terminator ends the polite busy window (#943)
+> 3bbaa6bb3 Fix two task stack overruns off CI's stack check (#945)
+> c6704c3ca HIL: report a missing SMS bench and protect shared inboxes (#652)
+> 55dae2d98 HIL: restore the radio’s VFO settings after a test reconnects (#653)
+> 1dcdd8deb HIL: BS-direct test allows a few air losses (#937)
+> 3d5940b78 HR_C7000 air: restart a lost receive copy (#929)
+> 2093f64e8 HR_C7000: no BS slot labels without a CACH (#933)
+> 18fdd2923 FM squelch: hold through voice peaks (#918)
+> e84258bc6 HR_C6000: no slot labels without a CACH (#919)
+> 0923f596f Radio check: FID 0x10 form as portables send it (#917)
+> 8948a41d7 i18n: Chinese on the 160 px class, a Chinese README and an author credit (#497)
+> e1bd686c8 rigctld: dump_state ends whole on a board with four or more bands (#649)
+> e0a16167a editor: keep the selected RadioID country (#886)
+> ccd75fff1 Follow-ups to #856 and #857 from review (#889)
+> dc1de556c Stack check: a comparison stores no pointer (#892)
+> 9ce3512b9 UI: read one settings field, not the whole record (#894)
+> 3006fcaa4 MD-9600: note the V4A/V5 DMR TX report (#888)
+> b0b18d1d6 APRS: mute APRS audio setting (#819)
+< 8f668a4c0 Include scan UI timing expectations
+< 31e17a0fa Allow short dual-watch alternation in scan tests
+< 8f1d7ed9a Fix 25 ms scan persistence expectation
+< dbc93b749 Use 25 ms scan timing everywhere
+< 4d3401955 Scan empty zone channels after 25 ms
+< 848231293 Scan empty digital zone channels after 50 ms
+< a17b3c0e3 P25: exclude air sync bit from bench vocoder comparison
+< 0f8e1663e P25: fix voice comparison test signature
+< a43212351 P25: fix IMBE sync patch context
+< a7c414799 P25: correct IMBE sync patch context
+< 9e6ede259 P25: restore alternating IMBE frame sync
+> 4f45a7619 DM-32UV: mic off the FM path during APRS tones (#875)
+> 2f97ed41a Voice streams: send the speaker route on start (#891)
+> 90e425717 Debug link: clear the panel info before the hook (#900)
+< a03af0e7a Speed up DMR scan and fix AM audio gain
+> eb17fce44 DMR: slot numbers alone never bring a repeater up (#858)
+< 1937ec20a Fix DMR activity and add zone scan speed
+< 7605e083b Update README.md
+> 0e609cba1 P25 voice: faster full-rate decode on C-SKY (#857)
+> c3abc45c3 Dual watch: fit the DMR row, never cut the CC (#856)
+> 0b1212806 Translating: CJK link in the summary (#853)
+> 5931dd708 Doc link check: Windows paths (#866)
+< b23e66f5a Bulk Edit: lay out Field and Value as form rows
+< 8df2e8c6b Host tests: guard the VFO AES flows behind CONFIG_AIR_AES
+< 3c5421d26 Quick menu: NAC/RAN/DG-ID and TG/destination selectors on P25, NXDN and YSF
+> e51c5e81c Satellite TLE tracking with Doppler (#657)
+> c62a56b11 Test voice set for every digital mode (#814)
+> 5d945e547 User guide: shared trunked channels keep TX (#855)
+> 0f032d18f DB25-D FM-only: define __image_end (#854)
+> 2635a19e1 MD-UV380: 10 W marker warns, never blocks TX (#824)
+> 625b9214f FD6818: sub-audio off on entering DMR (#825)
+> 6d63e8de8 Recommended ham trunked systems, qdmr modes (#832)
+< 7ed9dee56 Fix RX Only channel bulk editing
+> ff23ce6c2 Hotspot: new power level after the transmission (#835)
+> acc5401e9 FM beeps through the HR_C6000 prompt FIFO (#826)
+> aca353b1e UV380 family: steady backlight during audio (#829)
+< 74f8f0f32 Add per-channel always-open FM squelch
+> c568488f5 Tier III: stay camped on a weak TSCC (#840)
+< b8ef49af6 Scan: double empty-channel scanning speed
+< 55d9d595c YSF: transmit standard callsign metadata sequences
+< afc1c4970 YSF: send Yaesu Group/CQ destination on the air
+> b7e877c1c Support tab, FAQ and radio support info (#697)
+> 6747db6c3 UI: Night theme, shades of pure red on black (#766)
+< 5387d4b5e Revert "UHF: trim TX deviation x0.895 in bf_cal_modcal (Pluto 435 MHz: 1508 Hz vs 1350 nominal)"
+> 53ba778cc Zone and channel control over UDP, with change notices (#706)
+> 7ae1cbfdc APRS: release FM receive audio before retuning (#816)
+> b4204a611 Status strip: GPS icon, a satellite dish (#768)
+> 4e53509a8 HR_C6000: recover a fresh voice burst when A sync is missed (#801)
+> fd9176b14 DMR: soft combining, invalid CRC, other systems (#818)
+> f4b19e9f9 Keying gates, net page checks, LRRP and Emergency fixes (#827)
+> 22b27e890 DMR text: drop C1 controls and DEL (#790)
+> f659b855b Site: flasher lists the APRS features again (#775)
+> 4357ab7c3 Hotspot split: net_burst sets its burst (#810)
+> a1ddf20f9 DMR FEC: faster BPTC, soft decoder, CCM heap (#817)
+> a8285a41a Tier III: incoming call screen (#734)
+> 361151674 Tier III: ring and answer incoming FOACSU calls (#732)
+> e5a0ca62c Tier III: keep a ringing private call pending (#729)
+> 699459214 NXDN receive: speaker through the prompt FIFO (#815)
+> 574aa1e46 Tier III: Hytera packet grants and SMS as UDT (#737)
+< 587836f6a UHF: trim TX deviation x0.895 in bf_cal_modcal (Pluto 435 MHz: 1508 Hz vs 1350 nominal)
+> 07877330c Hotspot: unkey before a new power level (#789)
+> eb12f849a Dual watch: refuse a Tier III channel (#760)
+> 1e7107ce1 UV380 calibration: fall back per band (#808)
+> f2e232028 DM-32UV: Boya data flash 684018 (#794)
+> f35a11aff DM-32 import: DCS codes as BCD digits (#776)
+> 9e05c7186 DM-32UV: a second radio confirms set-up B (#793)
+< f6f9426f8 Audio: port RadioFoundry #660 speaker FIFO refill (fixes choppy P25/NXDN RX)
+> 03b18806f HIL: DM-32UV health check accepts Winbond EF4018 (#756)
+> d10fca502 Tests: PPP fakes, Node 20 navigator, ci.sh loop (#791)
+< 611acaad6 YSF: ignore a stored Wide bit on V/D-1, Data FR and DN
+< 9a3edbd32 Merge pull request #7 from kgasso/feature-mdc1200-id
+> 2cc5fcef8 Tier III: count each send refusal reason (#798)
+> fa5240813 P25 bench tool: build again; CI builds bench tools (#800)
+> afb378b38 Feature: NXDN 15-bit Scrambler Support with Multi-Key List (#704)
+> aba0a7e99 Tier III: follow every talkgroup, learn the system code (#742)
+> 030e35086 Tier III: Response_Check in the radio's ACKU (#761)
+> b93be316a hrc7000: cold buffers in modem SRAM (DM-32UV) (#777)
+> 8174b7035 Hotspot split: net_burst always sets its LC out-parameter (#748)
+> 123770ad1 UI gallery: Signaling Tones page as it draws (#762)
+> 932d1d4bd Tests: NXDN call stats read when the call ends (#764)
+< ccee3f851 MDC-1200 ID on FM channels
+< 39f82e8a5 Merge pull request #46 from donttellmeimcute/docs-stock-dm32-aes
+< ea88187d6 Merge pull request #45 from donttellmeimcute/dm32-transmit-splash
+< 8922027e3 Document stock DM-32UV DMR AES-256 interoperability
+< e942e70f1 Unify PTT screens and customize the DM32 boot display
+< 6945a401b YSF: default DN and V/D modes to Narrow deviation
+> b4c6d8b10 UI: multi-line text editor (#460)
+< b27be1d35 Merge pull request #44 from donttellmeimcute/dmr-motorola-privacy
+< 4ba5850a5 Preserve digital TX audio and identities through repeater acquisition
+< d87cdcec0 Support Motorola DMR Basic and Enhanced Privacy by channel
+< 423e1ffd9 Select digital modes and AES keys on the VFO
+< 79eda63dc Use the CPS YSF callsign on the VFO
+> d0ed04d37 Tier III: name the system heard; PTT reasons (#739)
+< a974007ae DMR AES-256: late entry, TX single block + RX MI fragments (#40)
+< ddaee332a Start the YSF half-rate microphone after enabling the transmit PHY
+< 132626097 Restore extended receive in the VFO after firmware upgrades
+< b68f8c5a9 Select channel AES-256 keys and validate YSF V/D-1 audio
+> 9e9e69610 MD-380: actually turn P25 and NXDN off (#731)
+> fbac46688 Editor: TX contact and RX list on Tier III (#728)
+> 5f2d94d8f P25 trunking: affiliation request field positions (#725)
+> 48658c8d8 HIL: repeater inbound voice FEC check (#665)
+< 47c00ad05 Reduce the default DM32 network RAM footprint
+> ad03ef703 DMR data: SMS and data follow the privacy key (#718)
+< fdca54437 Preserve compiler attributes in host bench tools
+< 72dc712f6 Restore standalone P25 and NXDN bench builds
+< 841913b70 Implement full-rate VW voice for YSF
+> 1a0880638 UV380 family: backlight 2 kHz idle, 40 kHz in TX/RX audio (#544)
+< f9b2fae8d Preserve YSF half-rate voice when the data channel fails
+< c475961a9 YSF: restart the voice stream per over, force the terminator after 10 frames
+< 4c787863d YSF: share the engine RX/TX frame buffers (RAM overflow)
+< 8117eecd4 YSF: channel kind 6 (codeplug, radio core, UI, editor module)
+> 254112b99 DM-32UV: GPS bring-up results (#715)
+> 7847f0ebc HIL restore(): undo a temporary mode on low power (#714)
+< 2c798fb0c YSF/C4FM: port to the firmware (RX, TX, half-rate voice)
+< cd7c8f5c3 P25 trunk: 0 hears any WACN/System ID (the user guide promises it)
+> 790890cb2 Codeplug editor: open CHIRP CSV and UV-5R .img (#576)
+> 2a3938388 HIL: fsk4 bench TX leads with 40 ms of carrier (#707)
+> 73ea3e2a7 RT10: guard the AFSK path with CONFIG_APRS_AFSK (#691)
+> 845f9ad58 Audio: prevent HR_C7000 speaker FIFO starvation (#660)
+> a3ac97d7c Signaling tones: start, end, idle chains for DMR and FM (#599)
+< 01204d556 DMR: hear RAS repeaters with digital monitor (port of 0021/0045)
+< 263bd9db5 APO: soft off when the latch can't cut the power (DM32 knob holds the supply)
+< a62daed97 README: all-call ported to base.patch (e6c105f); 40 Hz has no equivalent in this build (3e83541)
+< ce94d74ef docs: the 40 Hz NXDN TX fix has no equivalent in the current build (d30230a not portable)
+< 01f350ad2 NXDN: a channel with no talkgroup transmits all-call (port of 333739d)
+< 986728290 README: update state to 18 Nov — DSD+ NXDN96, permit fix pending air check, Kawaii back, 40 Hz/all-call pending port to base.patch
+< 32029cf90 README: donations support development time, not firmware/AMBE; AES only for authorized commercial use
+< d265013bf DMR: first PTT after NXDN/FM/P25 takes the speaker route back
+< 87d7704e1 NXDN TX: pre-compensate the TX RAM high-pass (40 Hz, inferred)
+> 34091ef0a STM32 codec: one state block for enc and dec (#631)
+> d6ca6c252 UV380 family: DMR TX through idle except SFR (#540)
+< 33cb8b401 NXDN conventional TX: a channel without a talkgroup sends the all-call destination
+> 47568430c HR_C7000: keep each slot's pending call LC (#500)
+> c34dc440a AT1846S DMR: fix strong-signal bit errors (AGC) (#680)
+> d1856621d HIL: reconnect() waits for the UI's first draw (#654)
+> 0571b3c2b Debug link: read the radio state, not the view (#658)
+> d09b2bbf2 UI: digital monitor toast shows the new state (#633)
+> 6e30f18c6 APRS tocall docs: one list entry so far (#674)
+< 5cdc8d2a8 Kawaii UI layer for the DM-32 (light pink, user photo boot screen)
+> 7c5cdafed APRS: registered tocall APRDF?, per radio (#671)
+< b62008df1 CI: run the DMR AES tests too (dmrAesTest, dmrCallTestAes)
+< edd2605b2 DMR AES-256 and Motorola-style talk permit tones
+> dab4bb204 Flasher field fixes; 9 codec maps (#668)
+> bd312187b MD-380: store settings on a 1 MB SPI flash (#667)
+< d87caca94 Build on current RadioFoundry (e89121e9) instead of the patch series
+> 9c39f1dac Stub install errors, mixed scan, HR_C5000 fit (#645)
+> 06d1aad1d Dual watch: name each pane's own mode (#656)
+> de07642fd Channel editor: Mode steps through every mode (#655)
+< 68abb2d94 DMR AES-256 receive: checked against a real recording, no longer lost to a fade, and the screen says why (0048)
+> e89121e97 HR_C6000: late entry in another color code (#642)
+> 577c2424b P25/NXDN TX deviation: measured, both chips (#644)
+> aed9ab43b Update: keep the variant and start language (#643)
+> 8f05bb72a Update: start language by build time (#641)
+> cbb43dca6 Update: keep new start languages off (#640)
+> 4e7b50cbf MD-380: P25 and NXDN off until receive works (#637)
+> 9ccc7ab30 P25/NXDN: MD-9600, MD-380, DM-1801 Pro, DB25-D (#636)
+> f6fa1e19a RT10: bring-up (#421)
+> 85fd7c3b1 Site and editor go multi-mode; P25 needs DMR (#632)
+> a3e9ee429 P25 and NXDN voice, P25 trunking (#630)
+< ed5d2af04 P25 AES-256 receive: checked against OP25, more tolerant, and the radio says why (0047)
+< 9c60f9814 Leave the diagnostics page out of the images: 1.4 KB of RAM, 4 KB of flash
+> a1ae366e7 Tier III trunked mobile station (#621)
+< 5d1b31826 AM air band: gain loop corrected so the demodulator leaves overload (0046)
+> ff0d50017 GPS: setting off cuts module power, all radios (#624)
+> 27a8e5b64 UI: French translation (#346)
+> 8621a15fc APRS: take the SSID from the codeplug, set it (#616)
+> 6a900a154 CI: Arm toolchain from our image (#627)
+< 342f76006 DMR digital monitor: any color code and timeslot; RAS voice reaches the stack
+< 5ed38a3fc AES-256: report DV_AES; key slot in the radio's channel menu
+< 084c87e3b Fix the silent first DMR PTT: the voice stream takes the speaker route
+> ebe126b49 DM-1701 key-up: figures across 70 cm (#619)
+< b13c3368e README and FUNDING: Ko-fi link next to the Throne wishlist
+< 9e776d5f4 Fix silent first DMR PTT after P25/NXDN; trunk PTT registers first
+< 79db39c11 Fix digital mode handoff and configurable P25 trunking
+> 5519a6683 MD-380 key-up: figures across 70 cm (#610)
+< 3284a7bc2 Fix scan monitor retention and P25 trunk channel configuration
+< 376de0db2 NXDN: say the ID is above 65519 instead of asking for a DMR ID in qdmr
+> 86e880826 Key-up rule and five power levels, all radios (#463)
+> 9e1f7209c DM32: claim microphone route before transmit setup (#606)
+> 8208733b0 Codeplug: framework for more digital modes (#605)
+> 727fbb758 UI: Backlight tests bench pages (#601)
+< 77b55d9fb Release builds lean: 4.5 KB more free RAM
+< 8ec4dfff9 Docs: hotspot, repeater and NXDN interop checks for issues #3 and #4
+< 39b9c2601 Hotfix: revert the regressed AM receiver backport
+> cd416f00f Web flasher: report anytime, DFU timeouts (#554)
+> 84094e7d4 MD-380, MD-9600: move the codec, free app flash (#505)
+> 876763df6 Scan: keep digital monitor at every stop (#596)
+< 9fddc580c Hotfix AM strong-signal reception with upstream gain control
+> 8cd58067d UI text: keys named by area, role and meaning (#589)
+> 966b0ce82 UI text: keys compile to numbers (#585)
+> 3d444b71d HR_C6000: deframe any color code in DMon (#593)
+< 2c2cd8383 Check DMR repeater recovery without rebooting
+< c6e80c534 Add FM, DMR, P25, and NXDN to the VFO for the Hotfix
+> d04cc2ea7 Dual watch: show the channel's TS steadily (#592)
+< 3e580a014 Bound DMR PTT release; add the NXDN-P25 boot picture
+< d72d9a43d Air band squelch opens on the DM-32; receive-only 174-260, 350-400, 480-520 MHz
+> a6000352a Hotspot: ignore line noise on the host link (#586)
+> dc1140bfa FD6818: AM gain loop steps the gain down over its target (#558)
+> d1a7ae40e Digital monitor: any color code, both slots (#583)
+> 9c277900b Toolchain images for arm64 Macs (#588)
+> 98c233aa7 Radio: bcast step/LED, quiet BCL, P1/P2 keys (#584)
+> 1a6ede292 HR_C7000: transmit on the channel's color code (#499)
+> 9a1b2b51e Home: repeater chip always reads "Rpt" (#577)
+> f9ce5d6ef MD-9600: UHF TX refused mid-band on some radios (#575)
+< 7f73f111f CI: every commit to main publishes a firmware release
+> 947c1398f HR_C7000: polite access expires when slot interrupts stop (#541)
+< dc2eef0db README: wishlist link at the top
+< 35b4a3b4a CI: a manual run with a version publishes the release v<version>
+> 580d70608 UI: Full message for a message the screen shortens (#555)
+< b0ca645ca CI: build the codec-free firmware image and attach it to each release
+< 4a4720ae3 FUNDING: only the maintainer's wishlist
+< f803c523d FUNDING: keep tylerwatt12's Ko-fi and Sponsors links next to the wishlist
+< 920da8d03 README: wishlist link to fund ports to other radios; GitHub Sponsor button
+< e0c2e4cd2 DMR: hear RAS repeaters with digital monitor; keep stock air band channels
+> a67f6968c VFO: keep power and squelch set in quick settings (#542)
+< cc72b9ded README: patch table in series order
+< fb5e67400 Digital monitor on P25 and NXDN channels, as on DMR
+< 3c2e38596 Per-channel RX any RAN on NXDN; F7E/F7F typed as RX any on P25
+> 66c41f7e0 Codeplug editor: date and time in saved file names (#474)
+< 54b1e2d9e Type the P25 NAC on the radio; editor P25 channels get a talkgroup
+> aedab85e5 Channel editor: RX only DMR channels follow the FM band rules (#535)
+> e0bf2e345 Licensing guide for derived projects; credits (#559)
+< 52d4c2176 Mute P25 speaker between calls without resetting PCM
+< edcc41460 Document official stock firmware download and AMBE licensing
+< 904a0df3f Enable typed DMR messages with recipient review
+< 755dd373b Codeplug editor: P25 <-> NXDN keeps a valid NAC/RAN; status text
+< a6ccddbe9 README: restore LF line endings
+< c3aa40c51 README: NXDN transmit works (decoded by the firmware receiver and dsd-fme)
+< 4684f77e2 DM32-nxdn-p25: NXDN receive, Motorola talk permit, pink theme, APRS
+> 838c041fe DMR: scan strength floor, same-LC late entry (#549)
+> 37cb51f59 MD-380: TX lead restored only once read (#547)
+> e6d1d4d3e MD-380: listen to the repeater while sending (#546)
+> 88283f6ce Build fixes: two switches, clang, GCC 15 (#543)
+> cdb12fc23 DM-32UV: newer RF section, NRFB codec (#490)
+> bd06e1d88 DMR repeater key-ups refused or not repeated (#536)
+> 91133a3b0 Settings > Sound: a setting for every tone (#492)
+> eed438f74 UV380 family: DMR receive gain and UHF offset (#533)
+> c214b1e4d Site update: keep build dependencies together (#531)
+> b82502fba APRS: receive messages inside third-party packets (#489)
+> bbb565dd3 APRS: fix beacons not being sent while in dual watch mode (#418)
+< 656569ef2 Measure the multi-mode image; add the hardware checklist and user guide
+< 8b3f87f3e Document Phase 3: P25 trunking, Phase 2, measurements, open hardware checks
+< 5d606ac99 Show where a P25 trunk channel stands on the system
+< c68e12e66 Run P25 trunking channels on the radio
+< 1d9aac3eb Run Phase 2 voice channels in the simulated site
+< 05011e4a5 Add P25 Phase 2 above the physical layer, checked by dsd-fme and OP25
+< e0be4b4ca Add the trunked subscriber logic and a simulated site
+> c9bf8f823 APRS: keep heard station selection stable and show details (#491)
+< 72e2611bd Add trunking messages, checked by OP25 and dsd-fme
+< a31a2b69d Add P25 trunking signalling blocks and TSDU frames
+< e901140e4 Decode the NID of any P25 DUID for trunking
+< 831b09541 Document Phase 2: NXDN48 channels, measurements, open hardware checks
+< 59ada62fc Show and edit NXDN channels on the radio
+< 22aac6499 Build NXDN channels into the DM-32 image behind CONFIG_NXDN
+< 2bc97fc8c Run NXDN channels through radio_dv with the DMR voice bridge
+< 8ab1e872a Find NXDN calls in unsquelched audio, with a smaller TX ring
+> ba42fa60f DM-1701: DMR receive offset, CHIP_REG (#507)
+> 426afd38f UI: build with CHANNEL_EDIT off (#523)
+< dbc72402d Add the NXDN link between the radio's FM audio and voice slots
+> 31802d5f2 Network mode: the tools and web pages reach a radio in USB network mode (#423) (#468)
+< d544972e1 Validate NXDN48 against dsd-fme and MMDVM's transmit shaping
+< 8a53f4119 Send MMDVM's NXDN preamble and acquire on either preamble
+< e1a4acec1 Keep NXDN receive sync off noise and join calls sooner
+> 1d709fc44 FM channels: a per-channel 1750 Hz tone burst (#462)
+> 59a5f3682 md380_migrate flash: say what was written, and when the radio stays in the bootloader (#520)
+< 9d40d1d82 Compensate a receiver's de-emphasis in the NXDN demodulator
+< b7d725414 Document the NXDN48 modem simulation and the route chosen
+< 24a82daf2 Simulate the NXDN48 modem through an FM channel
+< 1f1fd1b8f Add the NXDN48 software modem at 8 kHz
+< cd501f2d9 Add the NXDN48 frame and call layers
+< 92112973b Document Phase 1 and fit the P25 TX line on every screen
+< dbcc6d46c Validate the P25 transmit chain with dsd-fme
+< 4e467f26f Edit P25, NXDN and trunking channels in the web editor and CSV
+< 1ba5fdbd7 Show P25 channels on the radio's screens and channel editor
+< 81d0471c8 Run P25 as a radio core channel mode on the native modem
+< 50bc13b91 Filter the P25 NAC at admission, not in the framer
+< 236f5860b Store P25, NXDN and P25 trunking channels in the codeplug
+< 89bdab375 Apply a patch series to the RadioFoundry derivative
+< bd943c4e3 Hand TX blocks to the modem in PHY_RDY, not on the TX-slot vector
+< e632d56c1 Record the Phase 0 build and test baseline
+> 8d7cd0f7d Flash Optimization: 5-31 KB savings (#504)
+> 0928e3027 MD-9600: no TX arm, detect V4A/V5, ask once (#496)
+> 1caa7c864 Codeplug: settings area kept on every write (#331)
+> 6ee3245bc Stub: show --board with --attach in the guide and messages (#502)
+> c127cba36 Channel editor: Mode shows AM on an AM channel (#494)
+> 5d8ad053e UI: Chinese, 16x16 glyphs, CONFIG_LANG_ZH (#365)
+> 6f20444f2 UI: talk line icon, TG name first (#340)
+> 2b8ded704 APRS: TX APRS pill while sending a beacon (#372)
+> aa15c6ae3 Tools: backup_codeplug.py (#229)
+> 3acd37560 pytest: anchor the rootdir at the repository (#480)
+> a8bb453fa Position over DMR without APRS; APRS backends (#485)
+> dfdbd0677 Web flasher tests: bound memory use when binary comparisons fail (#476)
+> 6b7fd4bb7 LRRP distance: single precision, no libm (#477)
+> 4994b5fcd VFO: single-frequency repeater role (#461)
+> c127fa260 MD-380 maximal: flash room (APRS, LRRP, FONT_BIG) (#470)
+> c162ec028 FTDI latency timer: 1-2 ms in tools and flasher (#409)
+> 388fe92ed Receive past the rated bands (RX_EXT) (#456)
+> c3df40fd2 DM-32: simplex switch after the inbound burst (#465)
+> 0adc03583 DM-32: DMR PA key-up sized by the cal table (#457)
+> 93ae3065a UI gallery comment: one group per PR, leased push
+> 5dad39ca2 UI: Knob when locked, Key lock settings (#434)
+> d7ff64749 UI: show the volume bar when the knob turns (#435)
+> 493969daf Side keys: a 1750 Hz tone burst for FM repeater access (#417)
+> d7cdd96ca UI: VFO/Channel as a side key function (#443)
+> 01d6e1842 Display: backlight choices that dim and stay on (#437)
+> 397d48c28 Dual Watch: Support changing frequencies while using VFOs (#419)
+> fafdb1e0e HIL: steadier runs; MD-9600 supported (#454)
+> fe398e4af APRS: add message sending and receiving (#317)
+> b095d37cc APRS: Stations heard shows distance and bearing (#431)
+> 03405d242 APRS: default the DMR destination to the BrandMeister gateway 310999, not the retired 5057 (#432)
+> 6e811962b DMR data: positions heard as NMEA on UDP 10110 go into the APRS station list (#430)
+> 621b42b53 Backlight: PWM at 40 kHz, out of the FM audio band (#444)
+> 047306161 MD-380: web control follows NET_HTTP_GZIP, so gzip off fits (#447)
+> c34541a54 HIL: count link ACK answers, gate real timing (#449)
+> 29e1017e6 MD-9600: bring-up (#182)
+> 81fa4db32 DB25-D: prompt FIFO fix, speaker sweep, squelch (#438)
+> a0664450f Shared fixes from the radio bring-ups (#422)
+> 09046211a DMR data: TMS with BrandMeister and MOTOTRBO (#400)
+> 376b7f57e Fix: HR_C5000 loses every silent voice burst (#426)
+> aa3839acf Tools: give dmrconf the radio's port on macOS (#414)
+> 5e5fde3cc Migration tools: load stockfw from the package, ship all of it in kits (#405)
+> 0e8d587a3 Tools: rfoundry flash shows progress while it reads the codec back (#407)
+> 3ae587635 HIL: skip the audio test modules when numpy is missing (#408)
+> e4975d4a5 Use repo-relative paths in CONTRIBUTING.md (#412)
+> ad79ab67b FD6818: air band AM receive, squelch on noise (#411)
+< 4d7fd7113 Add Ko-fi as a funding option
+< 1fef41f9b Publish Open25-DM32 research source and roadmap
+> 36fa6679a codeplug_port: opengd77 DfuSe files keep EEPROM (#398)
+> 8dc37bc6e UI: Power saving, and a short Power word in es (#385)
+> bae60d63e UI: start menus on the first available row (#379)
+> 3edf195a4 HIL: TX guard, inhibit, CW ID power (#392)
+> 8a0ad7ec3 Codeplug: a failed read isn't a free channel (#390)
+> a3d130efc HIL: review cleanups, serial_back (#388)
+> 916ac2697 HR_C7000 IRQ health, CHIP_REG, fast Find (#389)
+> e6d8e4233 HIL rework: rig config, bench boards, FM (#341)
+> dfbaf20c4 HIL link limits: #381-#384, own-RF PTT latch (#386)
+> 2d789bddb DMR: talk permit before keying on HR_C7000 radios (#315)
+> 90447ee77 HR_C5000: keep each slot's call LC (#364)
+> 69fa8e3dd Fix: Tweak Spanish translation of the webpage (#345)
+> 9f91327bb HR_C5000: keep each slot's voice apart (#363)
+> 051963d5b Installer: restart a radio left in loader mode (#362)
+> 4ba400af7 DMR: play a parrot's echo of our own call (#361)
+> 2e7de7662 Web: actionable errors, loader backup after install (#339)
+> c7209049e Codeplug: convert the stock DM-32UV codeplug, in the editor, Tools and the install (#247) (#333)
+> 13ea31c9d UI: a read or deleted message isn't news again (#337)
+> 567fbbe79 Tone picker: each DCS code's N then I (#351)
+> b5d025d0c HR_C7000: PTT refused after a data response (#350)
+> 0e423581d HIL: dual watch test waits for the UI (#334)
+> 04335e84b Tools: beep reel, a video of every beep (w/ surrounding scene) (#308)
+> 5d4b30276 Web tools on Android: serial over WebUSB (#312)
+> 5a38a8ac1 HIL: encoder interrupt watch test is optional (#335)
+> e2dd6b5b1 MD-380: DCS transmit polarity inverted (#338)
+> 70ce96594 DCS decode: slice with hysteresis around the DC (#332)
+> a0fe10c57 UI: About under Settings > My radio (#324)
+> ab2451416 UI: New contact in Contacts (#74) (#328)
+> 3340e5676 UI: Select contact in the talk target picker; long lists reach their end (#327) (#329)
+> 97688b726 Codeplug: ignore another firmware's codeplug (#318)
+> d6bb8cd3f HR_C7000: per-board tx_pre_on (#268) (#271)
+> 9f60455c3 Codeplug: the channel editor's flags reach the record (#322)
+> 7298682bc Revise security vulnerability reporting instructions (#304)
+> 148178c1c Flasher: confirm an install without the codec (#326)
+> 9dd79ca2b Web: backups and editor on small memory chips (#325)
+> 6a8807cc3 DM-1701: declare the bootloader's DFU layout (#319)
+> 057478091 Improve Spanish translations (#311)
+> 25cbc42ba Fix: Explain why channel changes cannot be saved (#261)
+> feda1dd42 Host sim: aligned TX honors the requested timeslot (#306)
+> a2d9668b5 DMR data: recover from a modem refusal inside txStart (#305)
+> d133bda29 Field fixes: flasher, editor, DMR scan (#314)
+> acc5ec810 Dual watch: take on a start right after a stop (#316)
+> b0b69d25b DB25-D: drive the PRO's band flags (VHF RX) (#302)
+> 6409edcb2 MD-380: calibration points and odd-point fill (#303)
+> 067e56371 CI: build maximal in pull requests (#301)
+> 415252063 MD-380: release CTC/DCS_OUT when idle (#300)
+> c96bfcbac CI: MD-380 maximal fits; packaging in PR jobs (#295)
+> b7f3bc15d Flasher: radio language builds it in; too big (#296)
+> 59b3fac11 UI: languages, Spanish and Italian (#290)
+> 0b669ac5c Site: serve screenshots scaled up, not pixelated (#292)
+> ca6fd26c2 Web UX: Update task, editor and flasher fixes (#283)
+> 7244ade0a CI: build the site in the checks job (#289)
+> c134e154c Radio UI fixes, VFO split, encoder recovery (#286)
+> b71fee895 Codeplug: fast protocol, compact ID database (#280)
+> dcfad7cb7 Fix the build with CONFIG_DMR=n (#281)
+> dd2795f98 Find: tune VFO, create contact; share to an ID (#278)
+> 75c46ea46 Zone share: accept by default, sticky banner (#277)
+> b8f6eb98d Freq trim: user frequency trim on every radio (#262)
+> b4bcdfea2 Debug link: packed screenshots (LZ4, native depth) (#274)
+> bab874690 GPS: Position screen fix, sky plot and signal (#273)
+> 3594de14b ci.sh: prune build trees by default
+> 1155510a5 DB25-D: drive all four RF chip batches (#270)
+> e4859d330 Keep Contacts context hint visible on narrow screens (#259)
+> 0d028dbae CI: fork PRs get tests, hosted runners only
+> 1d37793fb DB25-D: codec from the 2023-07-06 file, wider table window
+> 671843485 Codec maps for MD-UV380/390 18.03, P19.33
+> 3be1d80d0 Codec map for MD-380 D14.004
+> f2fee6600 Web installer: bring the stock channels over after an install (#247) (#248)
+> 1458278ea DB25-D: no TX at power-on without the hand mic (#230) (#245)
+> fc05502a9 Flasher: restore fixes, beta notice, build spinner (#264)
+> 090c53138 DM-32: codec map for the NRF 049 build
+> b391a4964 DMR repeater timing: aligned slots, HR_C6000 slot counting, timeslot change during data (#250)
+> f420a6116 flasher: stock firmware offer from Back Up (#254)
+> 348fd05ca DB25-D: hardware variants, check before writing (#252)
+> 8ea430ad8 UDP over DMR: burst tests, air MTU to the host (#210)
+> bc136a974 Improved error logging
+> fd6e821af MD-380: panel type from the factory byte, on the debug link (#242)
+> 1c80a3431 Stub v7 back, with a wrong-radio guard (#243)
+> d4e2601f7 Revert stub v7 (#238) (#240)
+> 4f92e513e Stub v7: sector WRITE and automatic baud (#238)
+> 8a3c7f0fb Protected flash regions per board (#236)
+> 993216bc6 Flasher: back up every memory on every radio (#233)
+> 9760a3b28 Fix layout tests for new codec maps (#231)
+> 67d961e81 Codec maps for 33 MD-380 family, MD-9600 files
+> 7768fa748 Release names vYY.M on the radio and site (#226)
+> e3dd0e160 Flasher: full backup on short flash, lost port (#227)
+> f72c4a36c C7000 boot ROM: slow cable mode, measured timing (#225)
+> ed65d176c Flasher: field fixes, factory mode, manual kit (#222)
+> 9818f6a43 Fix warnings; retry GitHub rate limit
+> 518cb79fc DM-1701: GPS on by default, for an owner-fitted module on PA10 / PA9 (#220)
+> f74fc245d STM32F4: keep the RTOS syscall priority even, for APM32F4 clones (3 priority bits) (#219)
+> 75553dc89 Web flasher: back up and install from another open firmware without a stock file; MD-9600 codecs on the DM-1701; cable radio backup times (#216)
+> c82bb40b2 Backlight: wake only for what needs the user; Backlight Dim/Off (#217)
+> fef41d8be DM-1701: codec maps for every stock build; web flasher warns about unsupported stock files, recognizes other open firmware, shows each radio and its update-mode keys (#215)
+> 924ef9a01 Flash log test: generic radio and build names (AGENTS.md rule 4)
+> 2a7c1df94 Codec: name a known file without the codec by SHA-256 and refuse it cleanly
+> f624064aa STM32F4 stub: read and write the SPI flash's security registers (protocol 5)
+> ffab59828 Web tools: every error says it was reported, with the likely cause; editor double connect fixed (#214)
+> e5cdd84a3 Web flasher: log the vendor file's and the readout's length and SHA-256
+> 712728842 Web flasher: any vendor file for any radio; MD-UV380 / RT3S builds; send a file for analysis (#213)
+> cbda6cda7 MD-UV380 / MD-UV390 / RT3S: bring-up (#200)
+> 1780572c0 Codeplug Editor: TX timeout 0 is "Radio Default", never "infinite" (#207)
+> 3d552e34e UI: edit the DMR ID in Settings > My radio (all radios) (#199)
+> 2ac27ce9c Standalone SFR (experimental): repeater and user roles, CW ID, DM-1701 direct burst keying (#180)
+> e65d3a93d Fix the link with the channel editor off and zone sharing on (#201)
+> 2e0d4d312 UI: "Share zone/channel to..." with share and download icons; share from the channel editor (#197)
+> 387ea3f4a Web site: link preview image of every radio (#196)
+> a31117d92 Sort the build's wildcard lists so macOS and CI link the same code
+> ac1054f39 Web site: a screenshots page for every radio (#195)
+> 745e887b3 Zone and channel sharing over DMR data; data TX queue and chaining (#186)
+> 712f99e99 Web site: Cloudflare Pages builds from Git, with branch previews (#194)
+> bab101795 Web site: deploy to Cloudflare Pages (#193)
+> bd9f3adbc UI: page titles in Title Case, centered; no battery figure on page titles (#192)
+> 57960fad7 Bump the actions group across 1 directory with 7 updates (#190)
+> 84408985c Home page: a screenshot carousel (#191)
+> dd756b6a4 release.yml: publish on GitHub's runners, firmware back on the self-hosted runner
+> b7b45c6a3 release.yml: a pull request's C-SKY packaging skips with a notice without the image
+> 219555bd2 Jobs with a write token run on GitHub's runners only
+> 79c0837ff Job gate test: run a disarmed copy of the gate
+> 51d518560 AUTHORS: Alan Barrow KM4BA; About lists one author per line
+> 15c7ef671 Job gate: kill the runner on a refusal
+> 333c3fcf3 Zone editor: move, add, copy and remove channels; copy, rename, delete zones (#185)
+> b94d7a7bf Runner image: chmod the job gate in a RUN; COPY --chmod needs BuildKit, which the runner host's Docker lacks
+> 914fa0602 Self-hosted runner: take only main's and release tags' workflows (job gate)
+> a1ec7bbb8 SECURITY.md and a CONTRIBUTING.md pointer for GitHub's community profile
+> 9c7ea866f CI for a public repository: pinned actions, no toolchain cache, no self-hosted runner
+> 95d744531 Ignore keys, dumps, recordings and local agent notes
+> 53c6fabe1 DMR IP: real IPv4 addresses, TTL and an off-net gateway route (#184)
+> c5b50a7c5 UI settings: keep changes made elsewhere (fixes #178) (#187)
+> ccbc98341 Web control page: front panel, keys, status and RX audio over /ws (#110) (#188)
+> 7e450defa Drop the Tier III plan references; reword calibration comments and ignore rules
+> 9a3e75d82 Home page: See All Features and View All Screenshots links, USRP in the network row
+> ca2af7dca Docs overhaul: web-first install, generic docs, facts only; home page polish (#171)
+> 84d41eb14 Home page: Radios in Development, Request a Radio, band lists, shorter feature cards (#170)
+> b2003a728 Air band AM and FM broadcast receive, chosen by the frequency (#157)
+> 2e7744051 Site deploy: stamp the new release and never prune it (#168)
+> a263546a1 Home page: dual watch shot, fuller feature cards, DM-32 battery width (#166)
+> 488b99b2f Home page: DM-32 hero with a larger screen, screenshot strip (#165)
+> d6b8319f9 Site icon: skyline, PNG fallbacks, cache-busting (#164)
+> da3a79ada Deploy the web site to radiofoundry.org (#163)
+> 5e81a981e Rename the project to RadioFoundry (#162)
+> 914ee457a Site: DM-1801 Pro drawn from a front view; nav says Install
+> c347d9172 UI sim: boot text placeholder name is Jamie Thompson
+> 02e5d8ad3 UI sim: boot text name uses the whole line (Alexandra Morgan)
+> 48fa714db UI sim: boot text placeholder name is Jane Doe
+> ceaa315e3 Crash log: record version 2, a snapshot of the other tasks (#161)
+> 325a8708b FAQ: ways to help as a list; bug form asks for the crash log
+> 9c4d43638 README: clearer layout, three-radio screenshots, AI FAQ entry
+> a1024bce6 README radio table: show what an open pull request has; On the radio from records
+> 25011ce0c AGENTS.md and docs: generic radio pointers, no reference-folder paths
+> 3a5379057 Crash log: a hang record before the watchdog's reset (#159)
+> 182e97c8b Radio survey: six more planned radios
+> 3f935e685 Site: six featured screens per radio page, two rows of three
+> 849d48f05 Board registry and bring-up checklist (#106) (#152)
+> ca75fcc91 Shared PTT pin: hold 20 ms, not two scans (phantom PTT under PPP) (#153)
+> c8d447148 DMR data on the air shows TX, data heard shows RX (#148) (#150)
+> 2ec7fb6c9 Split duplex: UTC-aligned slots (ALIGN, scheduled TX) for multi-site (#138)
+> 6bb810455 DTMF transmit on FM: keypad digits while PTT is held (#113)
+> 6de4bf861 Frame buffers sized to the panel: 4 bpp on the color boards, 1 bpp on the DM-1801 Pro (#149)
+> 7e57cf4b4 APRS: receive with the volume at zero on the DM-1701, "Send via" AFSK, docs (#81)
+> 606dad64c HIL: the bench fixture deletes the run directories it made
+> 138c040d8 Dual watch: A/B on Home, any zone or VFO, PTT on the selected channel (#96) (#131)
+> 58fbe7406 f4stub wire check: retry hello while the simulator starts (flaked under load)
+> d6db0cb4f HIL: DMR mic path by UART injection, voice.tx_mic_* content stats (#141)
+> 7f6fdb2db HIL: DMR audio smoke both ways, plus voice-burst host regressions (#139)
+> 7db2ae0c0 HIL: bench-side burst decoding and bench hardware markers (#103)
+> 203e4104a Stub entry: its own feature, apart from the debug link (#142)
+> 69dac03e8 Radio lists: GD-77, MD-9600 and GD-88 are in progress, with their draft PRs
+> 8fa1ac815 HIL: Quick 4 on a channel is Copy to VFO; VFO tests set FM (#135)
+> 6d57c262c ui: the indexed blend lookup only with CONFIG_FONT_AA (#134)
+> c7aa3b385 Encode options: SETTING 31 on the debug link (30 is dual watch's delay)
+> 1210ca0cd Merge remote-tracking branch 'origin/main' into tmp-q41
+> 421a42405 UI task stack: 512 to 517 words, the deepest UI chain over by up to 12 bytes
+> b81c3432e DM-1801 Pro: PTB14 high on DMR transmit (the mic reached the vocoder as the ADC's floor)
+> 40b9d7bdd Stub entry on by default on every radio, the DM-1701 included
+> b28f05c65 sdr_fm_check, HIL: report and require the DCS turn-off tail
+> 8b6bdf8f1 Software sub-audio / MD-380: DCS tail from the PWM generator
+> 9ffde949b AT1846S / DM-1701: DCS tail as a 134.4 Hz CTCSS tone
+> ce0f80b20 HR_C7000 / DM-32UV, DM-1801 Pro: DCS tail by dropping FM_PTT
+> 15f2eebd6 BK4819 / DB25-D: DCS tail through 0x52 bit 15
+> ac056042c DCS turn-off tail: core timing and the tx_tail HAL hook
+> 5c826e071 Merge remote-tracking branch 'origin/main' into tmp-n41
+> cded1fc4f HR_C7000: DCS at three times the CTCSS sub-audio value
+> 816413d39 AT1846S: DCS code word bit-reversed in 0x4B/0x4C
+> b7d8893f7 DB25-D: DCS on the BK4819, send and receive
+> e223a4063 HIL: FM VFO for the VFO tests, Copy to VFO, 16-color screenshots, no-battery radios
+> 9684e1915 Tools: fixed numbers, Battery last
+> da6cab7f4 INFO_CHIP on the HR_C7000: the data flash's unique ID, and a family byte
+> 83c4ba061 HR_C7000: UART set-up retries until the divisor sticks
+> 2807ea9c9 Input: injected key holds count key scans, not only ms
+> 5037535bc UI: wait a frame while a screen capture holds redraws
+> 9d998a9b4 HR_C7000: voice-access flag on the slot LAYER2_STATUS shows (DM-1801 Pro RX silent)
+> 5c44176e8 Split duplex on the HR_C7000: physical layer BS outbound and slot clock (#109)
+> 15ff3d812 Merge origin/main into feature/vocoder_encode_options
+> e46ebaadb flasher: DB25-D stuck in update mode (white screen, red LED) (#133)
+> d7cacfaa1 stubtool: --replace-stage overrides the first-stage check; README explains it
+> 011faa82e stubtool: --write-app refuses the application alone over ODR's first stage
+> 80168bba1 Hardware watchdog petted from the idle task (all radios), and the fault trace (#121)
+> bce0e56a6 Merge fix/rf_off_on_fault: transmitter off on any fault, crash, reset or early boot (PR 120)
+> 35be284c8 Crash log spec: no CRASH_TEST_TX switch
+> 073e5735e Revert "Crash test while transmitting (CONFIG_CRASH_TEST_TX, test builds only)"
+> e066440d6 Revert "Debug link: list CRASH_TEST_TX in VERSION's features"
+> e19ff6ce9 Web flasher: MD-380 key-only stock file notice, stock download link (#122)
+> 4ddc67c5f Debug link: list CRASH_TEST_TX in VERSION's features
+> 08db37060 MD-380 follow-ups: open items after #63 (#100)
+> 906f44cd0 Docs: transmitter off on any fault or reset
+> 2f99b053f Crash test while transmitting (CONFIG_CRASH_TEST_TX, test builds only)
+> 390a1245d DB25-D first stage: transmitter pins off right after the power latch
+> 115134c10 RF off on any fault, crash, reset or early boot: board_rf_safe
+> ce42e0e2d DM-1801 Pro: give PPP its netif; PPP checked on the radio (#114)
+> 235e01609 license_grep: codeplug_port.py writes qdmr's openGD77 key (the #93 fix)
+> 304686567 Codeplug port: contacts get timeslot override None before the encode (#93)
+> 18f01f133 Crash log and crash report (CONFIG_CRASH_LOG, CONFIG_CRASH_REPORT) (#69)
+> 4e07db039 Glossary: the DMR spec acronyms the docs use (BS/MS, PI/MI, TACT, Tier III messages and more)
+> b1c749a7b Glossary markup: leave a table's first column unmarked
+> 842994b7d Glossary: one data file, generated pages, hoverable terms on the site
+> a1c9fe13c Docs: say what is checked on each radio, and that split duplex has no role on the HR_C7000 radios
+> 301d78bb1 Site and radio guide: DB25-D and DM-32UV notes match the README
+> 73509b21d MD-380 follow-up: open issues and support gaps (#63)
+> d70e40083 DB25-D: drop "Bring-up, not for general use" from the site note
+> b8099ff8e DB25-D: show as Supported on the site
+> 6b02b5632 Codec placement: move the stock codec where ODR wants it (#88)
+> a3fe8a088 odrflash: fix the TypeError when no bootloader is found
+> 72684ec29 DM-1801 Pro: RF TX interrupt 2.0 ms ahead; DB25-D: shared-line PTT gate (#90)
+> b2e1aa0d7 DM-32UV: DMR receive voice on the right slot (HRC7000_RX_NEXT_SLOT_XOR=0) (#61)
+> c843aa191 license_grep: exempt the qdmr codeplug files
+> b7a7b64e2 PR tests: the PR checks status posts the result without failing its own job
+> 48de876dc stubtool: take a pyserial URL as the port (rfc2217://) (#82)
+> 2458b6b29 Web tools: codeplug writes on radios fresh from stock, stock codeplugs converted
+> 62e789328 HR_C7000: split channels hear the repeater, repeater TX slot from the CACH TC, short-press wake tones, SFR timing checks (#75)
+> 26ee2ae31 Web tools: error logging, bug report download, Sentry error reports
+> fae828be2 MD-380: fast codeplug protocol off by default; its feature matrix row (#87)
+> 70613c3f3 Codeplug Editor, fast codeplug protocol, ID database over TFTP (#86)
+> 42510140c release: a board with a first stage (DB25-D) releases its install image
+> c059ed5fd stubtool: --odr-enter accepts the STM32F4 stub again (DM-1701, MD-380) (#78)
+> dae0b351b Web flasher: DB25-D stock radio through the stock console's stub; factory update mode as recovery (#80)
+> 7648872fa HIL: test_dmr_tx_encode_options, one over per vocoder encode flags word
+> 5ccb30f92 HIL: voice.enc_flags is the word the codec was last given
+> 4b80ef625 Debug link: SETTING 30 sets the vocoder's encode options in RAM
+> fc2fb877f USB network: a suspended bus is a link that is down (unplug drops the link) (#68)
+> 33a803536 Merge fix-ups: mic gain clamp without a sign-compare warning, setting ids after main's, profile test initializer
+> 36d096673 Merge branch 'main' into feature/vocoder_encode_options
+> 30ae6922c DB25-D PRO bring-up (#57)
+> 629a93d95 CI: check out third_party from the runner image's clones; PR checks status on the UI runner
+> faec5f686 UI: channel editor, New channel from current settings, keypad text entry; long * locks only on Home (#50)
+> a132ca963 UI: status strip shows UDP / DATA while USB is a network adapter (#62)
+> 229d6d78f CI: the unit tests job's gallery step makes build/ci itself and shows its failures
+> 88dec25db CI: one firmware job per toolchain; Python and license checks on every pull request
+> df9927897 CI: the UI gallery gets a runner of its own
+> 1fd31392a UI: high-contrast theme fills the status bar white
+> 101786552 UI: layout check finds invisible text, in every theme; theme pages in the gallery
+> 7af3db9df UI: draw the middle dot and degree sign on 128x64 displays
+> f77d39d52 UI: digit keys do nothing while transmitting (#53)
+> a417965e9 UI: DM-32 at full resolution, anti-aliased fonts (#65)
+> da16aef5f Display: highlight color and filled status bar; the pill says RX while the squelch is open (#51)
+> e032d24a1 UI gallery comment: display class headings one size up
+> 91fad7bc2 UI gallery comment: allow up to 40 screen names per composite
+> c4405504f UI gallery comment: edit the comment in place, fold tall composites
+> 6bb0e46b7 CI: build every C-SKY radio, not only the DM-32UV
+> 1973c7e3c CI runner: size memory for six runners on an 8 GB host
+> 49c455c5d stub: the loader LED is orange, not yellow, in the user guide and stubtool
+> c41f0bad2 Merge feature/web_flasher_stm32: web flasher for the STM32 and HR_C7000 radios, backends and readers registries
+> eb1d3b677 Web flasher: STM32 backups through the RAM loader; radio access backends and bulk readers as registries
+> 8a4f00fe4 Merge origin/main (STM32F4 RAM flash stub, PR 43) into feature/web_flasher_stm32
+> 5e03e0813 odrflash: the synthetic program flash test gives its profile the code SHA-256 and table fingerprint locate() checks
+> 4e2508849 STM32F4 RAM flash stub: install and back up without the bootloader key press (#43)
+> 26b6a1a18 Radio status after the DM-32UV and DM-1801 Pro bring-up; web flasher asks for a power cycle after an HR_C7000 install
+> 9c1829eb7 CI: check each change once, and run the unit tests once per check
+> 09e2c5478 Merge origin/main (DM-1801 Pro and DM-32UV bring-up) into feature/web_flasher_stm32
+> 9ec532c54 Merge feature/dm32_bringup: Baofeng DM-32UV port (PR 40)
+> 2f0806ac5 CI runner image: the shared libpython for PyInstaller
+> a669bda9a CI runner: a systemd template unit per runner instead of cron
+> e627fa75a Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 2e698ff33 CI: release.yml on the self-hosted runner; more runners in parallel
+> eb4867f9d Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 59782faa9 docs: DM-32 bring-up open item, FM transmit voice deviation measured at 12.5 kHz
+> 76261a73f docs: DM-1801 Pro SFR repeating works; VHF transmit is unchecked
+> 41595d845 DM-32UV: FM TX limiter 5 at 12.5 kHz, 0x0F at 25 kHz (the DM-1801 Pro's values)
+> edc4a2444 Merge feature/dm1801pro_bringup: Baofeng DM-1801 Pro port (PR 38)
+> 623b3e7a3 DM-1801 Pro: DMR bursts switch the FD6818 straight between RX and TX
+> 455b1e28f Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 064e642a8 Merge main into feature/dm1801pro_bringup
+> dc03cadec FD6818: optional per-burst tables that switch straight between RX and TX
+> ebf8e771c Merge main into feature/dm1801pro_bringup
+> dcb207dd6 Spec: HR_C7000 AF receive input, reference control level and DAC_CONTROL fields
+> 668de799b Spec: DM-1801 Pro FD6818 register fields from the programming guide
+> 26f47edb8 Spec: DM-1801 Pro SFR losses come from the FD6818's TX / RX change
+> 4c180536d Merge remote-tracking branch 'origin/main' into HEAD
+> acd26401d Baofeng cal: bf_cal_tx_byte reads a row at the page's own TX points
+> ce94326a6 DM-1801 Pro: APRS amplitude 46; test_aprs passes on air (3.25 kHz peak)
+> 6dd9130aa Spec: DM-1801 Pro unknown parts and the update file, from the stock firmware
+> 4aa3329b9 DM-1801 Pro: drive PTB16 low at start-up, as the stock firmware
+> bd115dd51 Spec: DM-1801 Pro VHF transmit from the stock firmware
+> aae5aec91 DM-1801 Pro: TX drive, modulation and FM 0x40 from the radio's own lookup
+> 5e677cf90 Baofeng cal: bf_cal_tx_byte reads a row at the page's own TX points
+> 09ed3330a DM-1801 Pro: FM TX limiter 0x0F at 25 kHz, 5 at 12.5 kHz; APRS amplitude 68
+> ddc36bd21 Merge remote-tracking branch 'origin/main' into HEAD
+> a1d7ab719 HR_C7000: per-bandwidth FM transmit limiter set by the board
+> 8950f7e29 DM-1801 Pro: FD6818 0x3F = 0 in DMR, as the stock radio
+> fd78f6bdd Spec: DM-1801 Pro DMR per-burst handlers from the stock firmware
+> d62a7719d DM-1801 Pro: APRS AFSK through the codec mixer; positions decode off air
+> 628e99202 Merge remote-tracking branch 'origin/main' into HEAD
+> ff78ea008 HR_C7000: codec mixer route for CPU-made FM transmit audio
+> 5950cde37 docs: DM-1801 Pro SFR inbound losses, measured facts and ranked candidates
+> b56ea7474 DM-1801 Pro: rank the causes of the toneless APRS AFSK, add the DS audio routes
+> 7ebed90ae Spec: DM-1801 Pro calibration page fields from the stock firmware
+> c93eae83d DM-1801 Pro diagnostics: L / M / H PA drive, and the last TX's drive
+> 134dd0dd5 CI: optional self-hosted runner for the Linux jobs (ODR_CI_RUNNER) (#46)
+> 8af7d7700 web flasher: the update-mode LED is orange, not yellow
+> cd270610a web flasher: professional wording, one action per step on the backup and restore tasks
+> 45803febf Merge branch 'agent/1801-micgain' into HEAD
+> 32acb2ed2 HR_C7000: AUDIO_CONTROL shadow updates under the interrupt lock
+> cb1558ea1 HIL: FM mic gain against deviation, one manual over per step
+> a16b8096b Mic gain: FM and DMR levels on the DM-1801 Pro, the setting drives both
+> 174179284 Merge remote-tracking branch 'origin/main' into HEAD
+> 741dbabf4 docs: DM-1801 Pro 12.5 / 25 kHz FM deviation on air, power level spacing open
+> c3fd12775 DM-1701, MD-380: mic level from miclevel_log(), drop the board copies
+> 4ade66b38 Drivers: shared VOX mic level scale (drivers/audio/miclevel) with host test
+> 0f5e634c1 web flasher: walkie-talkie radio picture, calibration backup, short backup names
+> aa67885f7 stubtool: LED pins are the same on the DM-1801 Pro and the DM-32UV (comment)
+> 1797e4f0f docs: DM-32 bring-up open item, DMR receive degraded after long uptime
+> b9ca7eb92 DM-1801 Pro: vibration alerts on (CONFIG_VIBRATE)
+> 90ec3d4ea Merge remote-tracking branch 'origin/main' into HEAD
+> 2099244db Docs: vibration alerts (radio-features 4.1, user manual)
+> 3907cf7d9 Debug link: vibe.* view keys and RADIO op 29 (vibrate)
+> 7e8c82591 UI: vibrate for messages, call alerts, private calls and emergencies
+> 8eb47df75 Radio core: vibration patterns on hal_power_t.vibrate (CONFIG_VIBRATE)
+> 05b8778c1 DM-32UV: leave its VOX hook to the DM-32 bring-up
+> 285181e5e Merge branch 'agent/1801-vox' into HEAD
+> bc7ad9e50 Voice RX: count uncorrectable frames by their place in the burst (voice.rx_bad_at)
+> 826058f7b Docs: VOX level sources, the DM-1801 Pro's mic meter and mic gain notes
+> bd155dac7 Debug link: vox.level, and a radio-only HIL test of the mic level
+> 17cad6337 Voice RX: count uncorrectable frames by their place in the burst (voice.rx_bad_at)
+> 808c57290 HR_C7000: VOX mic level from the mic PCM (DM-1801 Pro, DM-32UV)
+> 4a4eb3375 miclevel: VOX mic level from PCM blocks, for radios without an analog tap
+> 1f04a7581 Merge branch 'agent/1801-release' into HEAD
+> 947930afe Merge remote-tracking branch 'origin/main' into HEAD
+> 35dd40d81 Docs: odrflash's serial route and the DM-1801 Pro release package
+> 80c5df711 sdrmon analyze: report AMBE FEC per voice frame
+> 1a2263252 Release workflow: a DM-1801 Pro job behind a variable, and the serial tools in odrflash
+> d983734bc odrflash: a serial route for the DM-1801 Pro, and its release package
+> a64b9bac1 DM-32UV: battery scale raw / 8.32, checked against a meter on the pack
+> 81f74e4a8 DM-1801 Pro: battery scale from a measurement, 103 counts per volt
+> dd83033d2 site: plainer wording in the flasher and start page
+> 4322efc94 web flasher: help after a failed install, version links, one action per step on the HR_C7000 steps
+> 128ea40ed site: compact layout; flasher: one action per step, plain wording
+> 03b5663a3 docs: DM-32 bring-up open items (APRS test frequency, host link loss, boot stub reset and LED)
+> b7a36e77f Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 3a576b277 Merge remote-tracking branch 'origin/main' into HEAD
+> a392f9082 HR_C7000: SFR repeat on air (aligned start from the receive slot, empty slots, tx_fill)
+> a471af6bf web flasher: update STM32 radios running ODR through the F4 loader
+> 83bfd65b7 DM-1801 Pro: TX path per DMR burst, so a keyed hotspot receives
+> 09f6e7fbb Merge branch 'feature/stm32_ram_stub' into feature/web_flasher_stm32
+> 0b8d79c28 f4stub: embed the stub build, pinned by SHA-256; CI checks it against a fresh build
+> 45b43c534 Merge branch 'feature/stm32_ram_stub' into feature/web_flasher_stm32
+> a2721a6ad stub/stm32f4: read and write the external SPI flash
+> b740d5794 DM-1801 Pro: PTT through the shared serial line gate; the unrequested keyups were host data
+> 203d69289 Merge branch 'feature/stm32_ram_stub' into feature/web_flasher_stm32
+> 4a26d75dd Merge remote-tracking branch 'origin/main' into HEAD
+> 66ba260b0 HR_C7000: PTT on the cable's serial line, a shared gate and the UART's last good byte
+> f8f1dd120 DM-32UV: LED colors, display insets, PTT on the shared serial line, stub splash backlight (#42)
+> 0a33865c0 stub spec: the MD-380 image fits with CONFIG_STUB_ENTRY on
+> 7f6a9924e stubtool: STM32 hand-over over UDP for a radio in USB network mode; first DM-1701 hardware results
+> ca37697b5 docs: DM-1801 Pro AFSK, the PTB14 / PTB15 settings don't bring the tones
+> 51ec337c9 DM-1801 Pro: diagnostics lines with the HR_C7000 codec bytes; they match the DM-32UV during AFSK
+> 43df42b56 DM-1801 Pro spec: PTB14's role confirmed on air
+> 734931785 DM-1801 Pro spec: the microphone reaches FM through the HR_C7000 (PTB14 high); the prompt FIFO still doesn't
+> a31ef2308 hal_system: stub_run_addr only in CONFIG_STUB_ENTRY builds
+> 5ec4d2eb5 docs, ci: the STM32F4 flash stub spec; CI builds the stub and runs its self-test
+> 15a0f8c7f stub: host side for the STM32F4 stub (f4stub.py), driven by stubtool.py
+> 80c5c6d6a stub/stm32f4: flash stub for the STM32F405 radios, with host tests
+> 051902a6d stm32f4: runtime entry to a RAM flash stub (CONFIG_STUB_ENTRY)
+> 17e658700 DM-1801 Pro: diagnostics line with the HR_C7000's audio registers; AFSK findings
+> e4bf04085 DM-1801 Pro spec: the microphone reaches FM transmit; the prompt FIFO doesn't, muted or not
+> b6dab8022 DM-1801 Pro spec: the cable can't cut the AFSK tones (the prompt FIFO path is inside the HR_C7000)
+> fd0e0d468 DM-1801 Pro spec: the APRS run had the programming cable in, which cuts the microphone
+> 030468bfc HIL: bench_service tests don't need --allow-service-stop on a shared bench
+> b73f9fe85 Merge remote-tracking branch 'origin/main' into HEAD
+> 94d6d78ed DM-1801 Pro: APRS AFSK goes out as a bare carrier; record it as open
+> 4371f7364 HIL: APRS on-air tests default to 446.050 MHz, and take 70 cm frequencies
+> 192e3413d Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 51ee42482 Bench: use a shared bench daemon when the bench runs one
+> a32dfb095 web flasher: HR_C7000 radios through the boot stub
+> 3acb992b4 stubtool: check a dump against the radio's sector sums and read bad sectors again
+> 54961ce5c HR_C7000 radios: loader hand-over (CONFIG_STUB_ENTRY) on by default
+> be3b66719 HR_C7000 codec: profiles for every DM-32UV stock build (032 to 049)
+> aabb38c05 Merge remote-tracking branch 'origin/main' into HEAD
+> cc0b45562 Input: log every PTT press with its source, count them in the debug view
+> d3c0982de DM-32 bring-up: APRS receive decodes off air; the 320-400 Hz and FD6818 page 1 left open
+> d96b1d577 Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 9b0917bc4 APRS: decode with two paths, the audio as received and high passed
+> c8a45b2fe Merge remote-tracking branch 'origin/main' into feature/vocoder_encode_options
+> 9f77bb310 Mic AGC: the vocoder's input AGC as a setting next to Mic gain, off by default
+> 1b47f8cd3 md380: leave SNMP out of the maximal configuration
+> 769545877 AGENTS.md: remove build/ci after CI work is done
+> 48d162b9d Merge remote-tracking branch 'origin/main' into HEAD
+> e8a14e7f8 Debug link: count radio requests handled and lost, and failed channel reads
+> 61e587fcc odr_debug: open the port with serial_for_url, so a radio on another machine works (rfc2217://host:port)
+> 758f811fe Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 0d7efff33 HIL: test_dmr_voice allows the end-of-call underrun race
+> fdb376d8d DM-1801 Pro: path pin bands confirmed by on-air results (RX both bands, UHF TX); VHF TX still open
+> d6dcf9ace DM-1801 Pro: 12.5 kHz FM uses the DMR bandwidth word 0x3048, as the radio's firmware does
+> cf7218456 Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> ed82d568e debug link: voice.rx_underrun_at, where in a call the playback ran dry
+> a33c37350 Merge remote-tracking branch 'origin/main' into HEAD
+> e47b310f6 HR_C7000: an SFR's listening slot follows the received slot edges (LAYER2_CONTROL b3)
+> d5855c37f DM-1801 Pro: shared HR_C7000 AFSK wired in; power levels traced; docs to the current state
+> fae29d721 Merge remote-tracking branch 'origin/main' into HEAD
+> 16dba7f5d APRS: name the step a failed RF transmission stopped at (aprs.rf_fail)
+> 1f0f1d807 Merge remote-tracking branch 'origin/main' into HEAD
+> c24e6d34a Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> f5d1df7d5 HR_C7000: sub-audio deviation from the reset value, not the register
+> 1e886f3a3 Codec specs: the encode flags word is a set of feature bits
+> fc4004b63 Debug link: the vocoder's encode options in the dmr_stats view
+> a342f44ee Settings: Mic noise reduction (Talk & listen), on by default
+> 3fbdeacb7 Vocoder hosts: one encode flags word on every call, noise reduction and tone frames on
+> b31516d2c Vocoder: generic encode options in hal_vocoder_t (noise reduction, tone frames)
+> 23027f04d Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> f4848ec60 Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 950a735a5 HR_C7000: shared APRS AFSK (prompt FIFO transmit, FM receive audio)
+> 14ae7d7c2 Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> c3eed8dfc HR_C7000: APRS AFSK as shared platform code (hrc_afsk)
+> 0637cda1b HR_C7000: TDMA direct mode sync detected, per-burst send sync, tx_listen; the SFR keys get their own view section
+> e31d42e7a DM-32: receive between DMR bursts while keyed
+> 460b7b3f2 DM-32: APRS AFSK transmit through the HR_C7000 prompt FIFO
+> 744447238 Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> 96e30b4c4 DM-1801 Pro: FD6818 tone squelch, no ring play while transmitting, hotspot receive
+> 98b3237e1 Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 99be19cc5 docs: aprs.md, the integer demodulator and its sweep
+> 2508630fe APRS: the AFSK demodulator in integer arithmetic
+> ea0638b50 APRS: a board AFSK may be receive only (tx_start NULL)
+> f62c591c4 docs: aprs.md, the integer demodulator and its sweep
+> 216639185 APRS: the AFSK demodulator in integer arithmetic
+> 34d309d9e HIL: data_settings reads the ETSI radio check and SMS format before the test, not after
+> 5ec142d6e debug link: vox.mic says whether the radio reads its mic level; the VOX HIL test skips without it
+> fc859115a DM-32UV: APRS receive only with DMR built (its interrupt is the DMR glue's)
+> 412b84d50 docs: HR_C7000 FM receive audio (modem 8.5), DM-32UV APRS receive, GPS seen on the radio
+> 547a4ffc7 Merge branch 'feature/dm32_gps' into feature/dm32_bringup
+> b5bce01e5 HR_C7000: FM receive audio to the CPU; DM-32UV APRS receive on it
+> 4c3ba5fca APRS: a board AFSK may be receive only (tx_start NULL)
+> f7736f5f9 DM-32UV: GPS driver (ATGM336H on UART1, 9600 8N1) feeding the APRS position source
+> bed613e98 HR_C7000: UART set-up and receive interrupt loop as shared helpers (hrc_uart_*)
+> 512efd64a gps: shared receive ring and module detection (drivers/gps/gps_rx), the MD-380 driver on it
+> 9aecdf913 docs: the DM-32UV runs on a radio now; what works, no beeps during TX, uncalibrated dBm
+> 28e5ee9c9 FD6818: receiver sleep and wake; no more read cycles in the DM-32 init and DMR tables
+> b323f6ad6 DM-32: receiver battery saving in FM; the bring-up checklist's settled items
+> 6927c0329 FD6818: receiver sleep and wake; no more read cycles in the DM-32 init and DMR tables
+> cdafd806a Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> dfd953ed0 docs: feature matrix row for CONFIG_STUB_ENTRY
+> 685babd82 docs: DM-1801 Pro bring-up state: late entry, DMR data and toned FM transmit checked; the codec runs
+> e02800322 Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 9590d8b70 DM-32: no speaker PCM through the codec while transmitting; the talk permit tone was garbling the DMR headers
+> 82ac2a5bb Merge remote-tracking branch 'origin/main' into feature/fd6818_rx_tones
+> d5a5da60b HIL: a two-color 16-bit screen is not blank
+> 8109e43ae HIL: the DM-32 modem tick test skips on a quiet channel
+> 8cd525249 Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> d64113de9 DMR late entry: hold an LC that comes with the first burst until the pair is complete
+> 2a5909084 Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 59446c57c Merge branch 'feature/fd6818_rx_tones' into feature/dm32_bringup
+> 2b8b4e3f8 FD6818: receive CTCSS and DCS detection; the DM-32 takes its RX tones from it
+> 41891d369 docs: DM-32 bring-up checklist records the FM audio and DMR receive routes found on the radio
+> b2ac2aa79 HR_C7000: park the hosted codec before the stub loads into its RAM window
+> 7cc1022ce CPS: C 6 0 / 1 reboot only in programming mode (after C 0)
+> 8f8a7a1c5 RF drivers: the DCS Golay word moves out of the AT1846S driver into drivers/rf/subaudio
+> 192a946e5 DM-32: PTB15 also feeds the FD6818's audio to the HR_C7000; DMR receive works
+> 593763dac DM-32: FM receive audio from the FD6818 on the speaker; beeps hold the amplifier
+> 6662e149d HIL: split duplex half tests skip when the radio doesn't offer the role
+> dbacec37f DM-1801 Pro: receiver battery save and the FD6818 noise offset; spec lists what is checked
+> 93174535b Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> af3157192 FD6818: lift the noise reading above the core's squelch levels; battery-save test turns VOX off
+> 482fb6122 DM-1801 Pro: host the radio's own AMBE+2 codec in the slot (DMR voice)
+> 6d66a881b Merge remote-tracking branch 'origin/main' into feature/dm32_bringup
+> 2a0fa7b42 Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> b7a7cbe3d HR_C7000: XIP flash in quad mode at divider 2 even when the bootloader started the PLL
+> 1b7e71524 dm32_migrate: cut the ID database to what fits below ODR's window ceiling
+> 944336d3c Battery save: report whether the radio can switch its receiver off; the HIL test skips where it can't
+> 3a0f14649 DM-32UV diagnostics: host port traffic, host link heartbeat, data flash lock holder
+> 3d34d0945 Beeps: release the speaker route when the audio clock stops; MD-380 SNMP off for flash (#36)
+> 5e4ce70d4 Merge main into feature/dm1801pro_bringup
+> 7a93d85a6 Shared drivers and core from the DM-1801 Pro bring-up
+> fc837ab83 CPS over a UART host port: drop line noise, wait for split requests, report the image offset
+> 0473ef948 Merge main into feature/dm1801pro_bringup
+> f9c885aa4 HR_C7000: move the stock codec host to the platform; slot tool per radio
+> 18896a271 UI: build the digital monitor toast only with DMR
+> 5c79473ab bench tools: say when a --ppm or --center overrides the configured or recorded value
+> edc57faf7 HR_C7000: restart the receiver when its slot timing goes stale
+> 9a5ff510e bench tools: leave the SDR ppm and the modem offsets to the SDR bench
+> 0d3964066 bench tools: leave the SDR ppm and the modem offsets to the SDR bench
+> 784f72a2a HR_C7000: restart the receiver when its slot timing goes stale; DM-1801 Pro DAC C 0x067E
+> 7480d27ca cps_client: writes verify each sector and redo it; the HIL CPS tests use the radio's image offset
+> 83bac681f cps_client: repeat a read whose reply is missing, malformed or '-'
+> 9b6f58539 CPS: drop line noise instead of answering it; count UART line errors on the HR_C7000
+> 2c188b83a HIL: skip what a radio doesn't have instead of failing (DM-1801 Pro run)
+> b82d510b6 UI: the Quick VOX tile refuses on a radio that can't measure the mic
+> 0f17881eb CPS: a request split by a pause waits for its rest instead of being refused
+> 61268586b UI: show the RSSI meter while the monitor holds an FM channel open
+> cd585a8cc HR_C7000 platform: PWM0 backlight shared; DM-1801 Pro dims its backlight and has its LED colors right
+> 9820b3a30 HR_C7000: DCS TX code set before FM_PTT, in CDCSS_ADDR b8:0 as the guide has it
+> 37619c5a1 FD6818: RSSI in dBm from the programming guide (reg 0x67 / 2 - 160)
+> 4a94438c3 FD6818: RSSI in dBm from the programming guide (reg 0x67 / 2 - 160)
+> 75e6bf86f Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> 50d63b6f4 stub: --write-app installs an ODR build over the stub, no bootloader entry
+> 9c8799657 Merge remote-tracking branch 'origin/main' into feature/dm1801pro_bringup
+> 84ef61934 HR_C7000: FM TX tones, sub-audio deviation per bandwidth, DCS TX code field
+> 14981d339 stub: rename c7000_dump.py to stubtool.py
+> 43c03fe92 stub: host tool, monitor images and user guide for flash access on the HR_C7000 radios
+> 0be11d936 debuglink: draw a "PC Loader Connected" splash before entering the stub
+> 086f586e2 docs: describe runtime stub entry (RAM region, command, open questions)
+> e52e8877d tests/host: unit-test the RAM monitor loader state machine
+> cb3314d59 debuglink: add STUB command to load and enter the RAM monitor
+> 612350f4c hrc7000: add runtime stub-entry HAL hook (quiesce and jump)
+> 180a837f1 build: add CONFIG_STUB_ENTRY switch for the RAM monitor loader
+> 8071d1f52 Host tests: dm32CalTest finds the shared HR_C7000 headers
+> 9b2a0097d Beeps: route the speaker one silent block before the tone and hold it 80 ms after
+> 6777511ac HR_C7000: speaker PCM through the prompt FIFO; FM receive keeps the mic PCM on
+> 9bdbef8b9 DM-32: speaker line out gain 0 dB (GCR_DACL 0x80), scale comment fixed
+> 0dded6ae3 Input: radios without an encoder no longer call a NULL hook
+> 5ce037236 HR_C7000 platform: DMR modem glue and PCM audio shared by the boards
+> 280439d08 HR_C7000 platform: shared SPI0 data flash and ADC
+> 89077ced7 FD6818: per-board register sets (variants); ST7567 monochrome LCD driver
+> bd784db00 DM-1801 Pro docs: speaker paths, the FD6818 0x47 word, FM receive and beeps checked
+> 4800f98aa DM-1801 Pro: FM receive audio and beeps on the speaker
+> 06bc36173 Beeps: route the speaker one silent block before the tone and hold it 80 ms after
+> e82ba4e5a HR_C7000: speaker PCM through the prompt FIFO; FM receive keeps the mic PCM on
+> 9e969414e DM-1801 Pro docs: first power-on results
+> 53c14cd12 LIS3DH: accept the SC7A20; DM-1801 Pro diagnostics show the chip's ID
+> 0d4c12a53 DM-1801 Pro: first power-on: display upright, key map, speaker amplifier
+> 3d4c98431 site: DM-1801 Pro drawing, side flange and body outline follow the photo
+> b00622c92 site: DM-1801 Pro support note matches the bring-up state
+> 54d88b271 site: DM-1801 Pro front-view drawing
+> 3f794c3a4 DM-32: speaker line out gain 0 dB (GCR_DACL 0x80), scale comment fixed
+> 9b864db20 Input: radios without an encoder no longer call a NULL hook
+> fbfe3a549 Codec specs: correct the encode flags description, record the decoder flags behavior and the cross-check
+> 82ca51856 DM-1801 Pro: how the codec is called (init, encode, decode arguments), checked against the DM-32UV host
+> 584c80b20 DM-1801 Pro: map the codec in the program flash (offsets, length, checksums)
+> 4733bb806 DM-1801 Pro: flash through the Baofeng update loader (dm32_flash --model, odrflash board entry)
+> 2f83d31ca DM-1801 Pro: DMR signaling and data on the shared HR_C7000 glue
+> 9d7d63b1f HR_C7000 platform: DMR modem glue and PCM audio shared by the boards
+> 9a8c5e9b5 DM-1801 Pro: vibration motor through an optional hal_power_t.vibrate
+> 63cea4346 DM-1801 Pro: LIS3DH accelerometer driver and a diagnostics line
+> 13f589ac6 DM-1801 Pro: broadcast FM tuner as a shared RDA5807M hal_bcast_t
+> 05dd79068 DM-1801 Pro bring-up: board, shared Baofeng calibration reader, UI key map and docs
+> 56698b641 HR_C7000 platform: shared SPI0 data flash and ADC
+> 5f015831c FD6818: per-board register sets (variants); ST7567 monochrome LCD driver
+> 74d83e8fa CI: UI gallery previews branch is rebuilt as one commit and keeps a window of pull requests
+> 668f6677c CI: UI gallery comment links pictures on a ui-previews branch (gh --attach needs a user session)
+> 8da9e3bee CI: UI gallery comment: fix the post (gh needs -R outside a checkout), group by monochrome and color
+> 6e88168ce MD380: fix HR_C5000 and SKY72310 bus pins, clock polarity and VCO select (#28)
+> 45c7edf69 UI: hub Zones and a new Channels list with a channel's settings (#20)
+> 146420c5b Monitor key: digital monitor on DMR (toggle), squelch monitor on FM (held) (#24)
+> 274960ef4 Side keys: Home zone goes back to the codeplug's first zone (#23)
+> 90f8ced64 CI: UI gallery comment attaches composites, not one picture per screen
+> 7768018cf CI: UI gallery comment on pull requests that change the screens
+> d07736454 MD-380: control station mode off by default for room
+> f18b6808a Side keys: hear all, monitor on/off, key lock and call back (#16)
+> a4399e4e5 DM-1701: link the read-only data into flash sector 9 (#27)
+> 7fd8f7d39 DMR: default talk target falls back to the RX group list before TG 9 (#14)
+> ce7c9d467 HIL: the data settings test waits for every value it asserts
+> 38a69fa90 Squelch: close_polls() out of the VOX guard
+> 2acecb785 HIL: long # opens the talk target picker; Recent is reached from the hub
+> c48f2b085 Review instructions: tests for new and fixed code, and the other pull request checks
+> 83e767e37 Hardware specs: grade facts without an independent basis as unverified
+> ab9f8917b UI: hold # opens the talk target picker (TG pick or a typed ID) (#22)
+> cb488a4a2 Fix: the channel knob always steps the channel, whatever Up/Down on Home says (#26)
+> 3bf11f064 Hardware specs: cite public hardware notes, mark unsupported facts unverified
+> 37869b234 Tools: shared codeplug port for the migration tools; group list clean-up, TX contacts kept, CPS write (#10)
+> a62ef9898 MD-380: power the 5C rail (SAVE) and pull up the PLL lock detect (#13)
+> 844f27417 Fix: DMR transmit locks up when the modem sends nothing (#6)
+> e420d66eb MD-380: power off with the volume knob switch (#8)
+> 0fe071709 CI: every CI job on pull requests from main's copy, gated by one PR checks status (#12)
+> 00f3f0e5e ARS: tests for the deregistration at power off
+> fd31e22b0 APRS: the squelch holds 300 ms while APRS receive listens
+> 87dc7eb10 APRS: receive diagnostics in the debug link view
+> 0856ad3b7 APRS: receive on the DM-1701, from the HR_C6000's FM receive audio on the I2S stream
+> 240bd638a Side keys: reassignable in Settings > Keys and in the codeplug's quick-key slots
+> 0c16fbbea APRS: a Path row on the APRS page, kept in step with the codeplug's APRS record
+> 1a28d6d33 Contributing: feature branch and pull request workflow, naming, required unit tests
+> 5dc57dcf9 APRS: a Position page with the fixed position typed in, and APRS's own power level
+> 408f16dbc MD-380: compressed UDP/IP headers off by default for flash
+> d1fa27d15 HIL: APRS on air with the debug link timed; test_kiss_tcp no longer transmits
+> a93b05caa HIL: the network services module hands the session link back; SNMP walks on a DMR channel; FM TX SINAD measured
+> 9dbad4746 Site: the home page's manual button goes to docs/user/index.html; the build checks its links
+> 03f68f676 Docs: USRP audio linking (usb-audio.md 9.1), MMDVM FM frames left for a bench capture (9.2)
+> ca83f3843 USRP voice over UDP in network mode (CONFIG_NET_USRP); FM transmit audio from the host on the DM-1701
+> d86439ba8 pcm_slip: a release fence in push, so a consumer in an interrupt sees each sample in place
+> 6f18d58e5 Host link: the network services see the link go down when the radio leaves network mode
+> 7d10f5eb1 usb-audio spec: ED-137, TCI and Mumble among the audio-over-IP options
+> d4ce07e69 MD-380 updates: the codec is read back from the radio, saved locally and written again
+> 62c488481 MD-380 codec message: ODR's layout erases part of the codec, not the radio or its firmware
+> 394acead1 Feature picker: features a radio can't run are listed, grayed and struck through
+> 8b3910674 website.md: site.json carries the build date, not the time
+> c11bde832 Site: a faint build stamp in the footer, the commit and the build time
+> 2c5e08d56 Web flasher: Start over restores the initial state instead of nulling it
+> 4fec19a6c Merge branch 'worktree-agent-a355a2b060cb84a99'
+> 362f36bf0 TX screen: a private call shows the contact's name and says "Private"
+> b454a54e6 Contact names follow codeplug changes; the contact search takes the storage lock
+> 801762e90 Release checklist: a comprehensive legal scan of what the release ships
+> 419802e61 Windows bootloader driver: Zadig steps where they're needed, and the device's real name
+> 58f75406c Web flasher: the MD-380, with its band
+> f0c8a9196 Web flasher: one button bar per step, a codec step that says what to do, backup choices with time estimates
+> 56d45a2e4 Release notes: the key from the radio, and a flash size estimate for the feature picker (later)
+> b9625a702 CPS reads up to 32 KB: the reply is streamed, so 2045 bytes was only the original firmware's buffer
+> 986132931 odrflash: --stock with a merged image gives only the bootloader key
+> 85a7c796a odrflash flashes images with the codec merged in
+> 84870f09e Updates need no stock file: the bootloader key is read from a radio that runs ODR
+> 0af02fa08 Flasher privacy notice: the contact address is put together by the page script
+> 8758bf506 Web flasher: every image comes from the build service, prebuilt choices included
+> 08d993bd2 Backup reads survive a busy page: bigger serial buffer, reads retried, USB writes wait for a stalled host
+> 1c04cd683 Flasher privacy notice: one collapsed line with the opt-out beside it; shorter text
+> 0f6121df3 Site: the flasher's reporting notice moves to the footer; tighter spacing
+> d9e91d85f radios.md, DB25-D: research findings and the port's current state
+> 2073a2090 "Open-firmware" and "the aftermarket firmware" in place of "legacy"
+> bc3950b76 SPI NAND driver (read side); DB25-D reads the NAND calibration copy
+> 88063cb25 Flashers: one id per use, shared by its build requests and its write; the task and image source are sent; the backup task is logged too
+> 67ee506d9 Web flasher: build requests name the tool and its version
+> e7e078c12 Flashers: the reporting comments no longer say anonymous (IPs are kept); the notice says they also serve abuse tracking
+> 0d4845aa4 Web flasher: a notice under every step saying what is sent about each write, with a link that turns it off
+> 7bf5dd498 Hardware and codec pages: plainer wording in a few places
+> ffe9b6148 capabilities.md: say it is the replaced firmware's baseline; ODR status lives in the feature matrix
+> b95ec248e README: shorter testing section; one layout table (AGENTS.md links to it)
+> 1afdd6e1f Flashers: custom builds on request, start and result of each flash sent to the ODR project
+> dd2f2b56b Bench tools and docs: odr_sdrbench in place of RadioDesk; drop the alert test
+> 78ea20669 Calibration curve: inline, with an even-grid form; DM-1701 back to its size
+> b42be41de User manual, USB network: generic PPP default, fixed control station table, rewrapped paragraphs
+> d7a070edf mmdvm-protocol, cps-protocol: say ODR where the text meant every radio, not one
+> cd8dbfc48 feature-matrix: APRS receive and split duplex notes match the bench results
+> f76b48452 docs/dev/codec.md: verb agreement after "Each tool"
+> 879c19ee8 DB25-D calibration reader; shared calibration curve and chip helpers
+> c854d8e57 README: build and codec sections point to the developer docs instead of repeating them
+> 566128906 Radio status: one "Planned" label for radios not built yet
+> 7db96ec90 Specs: size notes and UX flows without radio-specific figures and key names
+> a269e7b28 Docs: an index for docs/ and a grouped index for docs/spec
+> 71a5774d5 Flash maps: the DM-1701 sector map on its hardware page, one sector-map table
+> aa93ca816 User manual: generic install chapter; radio and key tables only in the radio reference
+> 39bbd7d31 Docs: image sizes in one place, stale APRS receive notes, fewer RadioDesk mentions
+> 52612101d Specs: per-radio and per-chip findings move to their own pages
+> 1eba3e492 USB audio spec: generic design; the DM-1701 bench study moves to its hardware page
+> 342854e6d Web flasher: the info button follows the feature name; its bubble opens under it
+> 640fcfe4f Web flasher: an info button on each feature
+> 77aa1aed7 Web flasher: feature groups show a turning chevron, so they read as accordions
+> 828ddf631 Web flasher build step: Custom card, feature groups with counts, nesting
+> f78974773 Docs: generic behavior specs, radio values in the hardware pages
+> 6e5216e64 User manual: generic chapters, per-radio facts in a radio reference
+> 92ea00a13 Site copy: say what visitors need, nothing about how the site is made
+> 03c49948c Web flasher: one unsupported-browser banner when both APIs are missing
+> bced7af2d Pull request template and issue forms; site workflow waits for Pages
+> e37215d97 Web site and web flasher, generated from the repository
+> c6a3a4d34 Build variants: VARIANT=amateur and VARIANT=commercial presets
+> 280895eff US English spelling throughout; credit Cort Buffington by his name
+> b2aba5467 Audio probe: the 0x04 path is flat to 6 kHz; SINAD reference test
+> 2db348590 Audio probe: PWM audio on PC8 into the mic input, measured on air
+> 57bf562fa Audio probe: PC8's beep net reaches the mic input; pins 16-20 unwired
+> 7b8ed6df7 README: DB25-D PRO with the radios in progress; DM-1801 Pro listed
+> 0d3447041 Spec: DB25-D calibration page layout
+> feee558a0 Audio probe: LINEIN2 is an open input, not a loop; the two mod paths
+> 3098681fa HR_C6000 register reference from the Chinese manual; FM transmit bench results
+> 2ade2eb75 Audio probe: FM transmit through the MOD1 offset, the TX RAM feed, and the bench tests that found them
+> 70a4fac23 ci: build the DM-1701 audio-probe configuration with LTO
+> 86cd2e91c DB25-D PRO board: FM receive bring-up (display, keys, encoder, power, host link)
+> 37c135dd1 ci: BOARD_REQUIRED, switches a board can't build without get no no- build
+> 9487c249d BK4819 driver: main transceiver and superhet LO on one shared 3-wire bus
+> c600bb2d7 hrc7000: the host port's UART is a board choice (UART0 on the DM-32, UART1 on the DB25-D)
+> d219c5bd9 Spec: DB25-D PRO hardware (pins, the superhet's two BK4819s, storage, calibration, update path)
+> e8a26cda2 radios: DM-1801 Pro / current DM-1801 (HR_C7000) and the look-alike DR-1801 (Auctus AM6102)
+> 6a1a6a6bf Docs: name the two SFR kinds MMDVM SFR and Standalone SFR
+> f79cac420 README: SFR hotspot mode and split duplex pass on air; what is still open
+> f0e419144 Split duplex HIL: TX half voice test (a host group call decoded off air with our framing); coverage updated
+> 934e4990f Split duplex TX half on the HR_C6000: our framing by default (physical layer mode, the core's 288 bits per slot to both TX RAM halves)
+> 74b2cf04b Split duplex TX half: the physical layer mode sends our raw slot as given (CACH included), every other slot only; variants 8-12 look for the other slot's TX buffer
+> 07bb7ca2c Split duplex TX half: raw slot experiment (variants 6, 7): the MCU builds the CACH and burst, written to TX RAM in the physical layer mode or with Decode_Mode 00
+> 1ad3ae608 Split duplex: on-air result with the CACH written (still all zero in every variant); HIL test takes raw writes from ODR_SPLIT_REGS
+> 2bc79cc05 Split duplex: BS outbound counters on the DM-1701 diag lines; the TX half test reports the CACH
+> bb91dd2c1 Split duplex TX half: write the CACH's AT / TC (0x52) and short LC (TX RAM 0x24)
+> de484c788 SFR: repeat 90 ms after the inbound burst (tx_fill) and the whole header run
+> 01ab73979 sfr.md, gotchas 14.9: commit hashes after the rebase
+> 879969f72 SFR on air: the whole call heard and repeated; test asserts it
+> 6d245e1d7 DM-1701: per-burst RX switch goes receiver off, RX frequency, LNA on, RX on
+> 06b9420c9 SFR: leave our slot empty in a gap of the inbound call (DMR_BURST_EMPTY)
+> 91964c575 SFR: receive the inbound slot between our bursts (tx_listen)
+> 8a8e3ccff DM-1701: FONT_XL unsupported (no use on a 160x120 panel); CI maximal 10 KB free
+> 72e60a876 CI maximal: leave out NET_PPP on the USB radios and AUDIO_PROBE everywhere; the DM-1701 maximal fits again
+> 7335363f0 docs: Anytone 868/878/578 hardware spec (SCT3258 baseband, update path, port needs, open questions)
+> 9b025d20d Audio probe: prompt tone FIFO op and a keyed register sweep; no FM transmit path on the DM-1701
+> 8b1068f90 UI simulator: contact sheets, every gallery screen of a display class on one page
+> 4ab2c9b2b FM audio over USB: bench results on the DM-1701 (RX RAM carries ungated 8 kHz audio; no TX path yet)
+> 0c2a0c134 UI: the boot mark on 128x64, beside the name (too short to stack it above)
+> 98d2d8eb2 USB audio design: FM audio as voice or flat (discriminator / direct modulation) for data modems
+> 333ead91a Audio probe: HR_C6000 RAM access and FM flag watch, HIL tests for the chip's FM data buffers
+> 87fb4701f tests/hil: control station / DMR IP tests read counters one view section at a time over UDP, and take ints from the view
+> e04cd6fc6 USB network: back to TinyUSB's own NCM class (the copy's SET_INTERFACE reset wasn't the fix); test_mdns asks the radio itself
+> a21c63bbd tests/hil: test_fixed_link goes back to serial before the settings are cleared (it moved the radio off 192.168.10.1 first)
+> 0d8001c38 USB network: the link no longer dies for good under bursts (tud_network_recv_renew after every frame); TinyUSB to 1a0e402
+> 6a67c52f1 USB network: re-enumerate on every quiet switch (not once per boot), back to serial after two tries; TX stall watchdog; netif counters in the net view
+> 663457c2f HIL: mDNS test reads dns-sd's pipe as raw bytes (text-mode non-blocking read fails on Python 3.12)
+> 2f7c3ef5b README: DM-1701 status: most features pass on the radio; SFR and split duplex open
+> b2b37830b Merge agent/md9600-codec: MD-9600 codec from stock 06.09 and 16.45 (decryption, entries, windows, emulator-verified)
+> 572e2810d docs/spec: MD-9600 codec from its own stock files (V06.09, V16.45): key derivation, entry points, windows, emulator check; PLL1590 confirmed
+> 8f4de8eab Merge agent/mduv380-spec: MD-UV380 hardware and codec specs (codec windows for V19.26 CSV; other variants TODO)
+> 56eb5d5f3 docs/spec: MD-UV380 hardware differences from the DM-1701 and its stock 19.26 codec
+> c6a2b7f97 Merge agent/md9600-spec: MD-9600 hardware and codec specs (codec part incomplete: stock file not on hand)
+> e245511d3 docs/spec: MD-9600 hardware and codec specs (board revisions, per-revision synthesizer and IF, pin map, calibration); radios.md row corrected
+> d12a823f0 Host tests: ODR-MIB naming check skipped when the standard SMI MIBs aren't installed (Ubuntu's net-snmp leaves them out)
+> 0e4258291 README: acknowledgements
+> 5655e1b90 README: acknowledgements held back for review
+> a7756661a Merge agent/dm32ram: DM-32 core state in RAM_LO; PPP, IP gateway and all network services on by default; nightly DM-32 matrix passes; Linux SANITIZE build
+> e7101788d DM-32: ODR_CPU_RAM state in RAM_LO; PPP, the IP gateway and every network service on by default
+> 898dfbe36 Host tests: SANITIZE=1 builds on Linux (not optimized, so glibc's extern inline and fortified headers stay off)
+> f06c8cece README: acknowledgements; license_grep skips that section
+> 6c6d2191c README: MD-380 listed right after the DM-32UV
+> 7a616ded9 Merge agent/ppp: PPP on the serial host link (CONFIG_NET_PPP, off by default; RFC 1661/1662/1332), IP gateway over USB network or PPP, interop tested with pppd
+> a0b737608 PPP docs: sizes at 28e3580 (the host port personality)
+> 2df6ac34f PPP: a personality of the host port, not a host link mode
+> 0bb599c49 PPP: spec with the size measurements and a DM-32 network proposal, host helper, pppd interop test
+> abbcf333f PPP on the serial host link: IPv4 into the IP gateway over a UART (CONFIG_NET_PPP, off)
+> afa0e97a4 radios.md: two HR_C7000s confirmed by the GD-88 stock firmware
+> 14b121f62 Merge agent/gd88usb: GD-88 hardware facts (programs over a USB-serial cable on SoC A's UART1, no native USB use; UART map, IAP entry)
+> aaee18965 docs/spec: GD-88 hardware facts (USB-serial K1 cable to SoC A UART1 at 115200; no USB port, stock never uses the USB core)
+> 0e2e77e79 Merge agent/dm32usb-spec: DM-32 USB facts (USB-C is on the battery pack, charge only; stock never uses the SoC USB core; DWC OTG core details for later radios), stock PC programming protocol spec
+> 861bc47e7 docs: DM-32UV USB facts (controller unused, USB-C is on the battery) and the stock programming protocol
+> 880068315 Merge agent/dm32mig: DM-32 serial flasher (Baofeng update mode) and stock codeplug migration (dm32_flash.py, dm32_migrate.py), cps_client address offset
+> 0c2ec41a1 dm32_migrate: catch the shared session code's errors; no foreign project names in the DfuSe test data
+> 8531aae24 DM-32UV: dm32_flash.py (Baofeng bootloader over the programming cable) and dm32_migrate.py (stock codeplug to ODR)
+> 24d391b6d Merge agent/uiread: original line spacing back, Quick tile labels in the label font with short names, TG number and name on the TX/RX big line, no shrinking to fit; readability rule in uiSim --layout
+> b62b2850c feature-matrix: MD-380 image size after the readability round (279,444 B, 2,224 free)
+> 426c8f99c UI readability: original row spacing, Quick tile names in the label font, TX target with its number
+> 308eb622e US spelling: "Emergency canceled" on screen, in the HIL check and in docs and comments
+> 8ec7d5635 Merge agent/uiaudit: DM-1701 top/bottom inset 0, DM-32 120x160 display class, layout fixes, uiSim --layout check over 890 screens in CI, shorter consistent on-screen wording
+> 42667fb66 UI audit: layout check in run-ui, gallery regenerated (DM-1701 without top/bottom inset, DM-32 120x160 added), docs
+> 9e3e1fdb4 Merge main into agent/uiaudit
+> af80002cf Merge agent/docs2: docs audit (stale and incorrect statements, user manual gaps: network services, control station, MD-380; dev docs index; one size source; US spelling)
+> cb627d226 Feature matrix and MD-380 size table from tools/ci.sh at c9ab3c0 (defaults grew about 1 KB; MD-380 with LTO_3P=0 no longer fits); specs point at the matrix instead of copying image sizes
+> 6af168761 build-config: LTO alone saves about 17 KB on the DM-1701 (20 KB with LTO_3P); ETSI GPS Info is sent per the Tools > APRS setting
+> 113e71de2 Specs: debug link command table (SNMP 0x19) and op order, dmr-data section numbers (11 SAP 3, 12 confirmed, 13 tests) and confirmed ETSI IP text, gotchas numbering, SFR / split duplex / VOX defaults, on-air results for tones, APRS, emergency, GPS Info and battery save, MD-380 codec and size notes, rigctld done on the radio, US spelling
+> b02367ecc Developer docs: index with common tasks, MD-380 build and flashing, coverage / sanitizers / fuzzing, architecture of core/net, core/snmp and the rest, adding-a-radio fields and steps, stale USB / planned notes in testing docs and bench tool help, on-air coverage rows for the new HIL tests and the deviation fix, owner infrastructure out of ci.md, SPDX on CLEANROOM.md
+> 4aaf97aef User manual: status from the on-air coverage, the USB network services (HTTP, rigctld, KISS, APRS-IS, mDNS, TFTP, SNMP) and control station mode, MD-380 differences and image, odrflash troubleshooting, APRS and MD-380 chapters before troubleshooting / FAQ / glossary, glossary terms, duplicates and filler cut
+> 98f04ffef build-config: flash sizes only in feature-matrix.md (several here were stale), per-board defaults in the table, the split board-variable table joined; features.mk: ARS, LRRP and signaling are ported; LTO saves about 20 KB on the DM-1701; CW ID is not an FM TX tones feature
+> c07cbe3a5 README: on-air status from the HIL coverage table, the USB network services and control station, MD-380 build and codec notes, HR_C5000 / SKY72310 in the hardware list, less filler
+> abf86b3e4 UI audit: DM-1701 top/bottom inset 0, layout check in the simulator, DM-32 geometry, wording pass
+> 1a5b32e2b Host tests: snmp_peer_check waits until snmpPeer answers (fixed 0.3 s start-up flaked under -j8); ci.md coverage totals after the parser and storage tests
+> 7891da58e Merge agent/covdata: SPI NOR chip model, power-cut tests for settings/storage/codeplug, radio state machine error paths, APRS UI flows; 3 fixes (SPI NOR capacity above 16 MB, settings worn sector, legacy records across a sector end written as one transaction)
+> 927476036 Merge branch 'main' into agent/covdata
+> ec368059a Merge agent/covin: sanitizer host test mode, seeded fuzzing, SNMP agent / net / LRRP / APRS / dmrData tests; 6 fixes (SNMP OID order, rigctld long lines, ARP checks, LRRP length overflow, APRS compressed bytes, ARS/UDP bounds)
+> 2f3514e3c docs/dev/ci.md: sanitizers and fuzzing; snmp_agent.c and LRRP now under host test
+> ef2dd79d3 dmrDataTest: mutation fuzz of the over-the-air decoders and the burst receive state machine
+> 12e227d88 dmrData: ARS length octets read only when there, GetUDP refuses IHL < 5 and fragments
+> 24d6c41b3 aprsTest: what's heard at the edges of the formats, and a mutation fuzz of AX.25 decode + the APRS parse
+> 1d39d2e22 APRS: compressed course / speed / altitude only from base-91 bytes
+> 1bf3e11f5 lrrpTest: request decoding, the answers' bounds, the distance, and a mutation fuzz
+> 2d61dcd61 LRRP: a document length near 2^32 no longer overflows the end offset
+> e6dea4a2e ipGatewayTest: malformed host frames, and a mutation fuzz of ipGatewayEthernetIn
+> 6478cdc2a ipGateway: answer ARP only for IPv4 over Ethernet (RFC 826 types and lengths)
+> e01fcc331 netSvcTest: mutated input to KISS, HTTP and rigctld through the real TCP
+> ca67488fe rigctld: a line longer than the buffer is answered -1, not run cut short
+> b29cb9506 mdnsTest: compressed names from the network, and a mutation fuzz of mdnsReceive
+> 3ff4c0490 tftpTest: codeplug.bin writes at the edges, and a stateful mutation fuzz of tftpReceive
+> e80f48aea snmpAgentTest: the SNMP agent's firmware glue (snmp_agent.c) on fakes, now under host test
+> 7d054ba3f snmpTest: malformed requests and a seeded mutation fuzz loop (tests/host/fuzz.h)
+> 310f06695 SNMP: OIDs ordered subidentifier by subidentifier (GetNext skipped our MIB from e.g. 1.3.6.1.4.1.10000)
+> 46a2f14f7 Host tests: SANITIZE=1 (ASan + UBSan), ODR_CI_SANITIZE in ci.sh, a sanitizer step in CI's coverage job
+> ffe2cf1d1 docs/dev/ci.md: coverage rows for radio_sm.c, aprs.c, ui_svc_storage.c, ui_aprs.c; spi_nor.c is tested now
+> 222008be1 cpsTest: requests a host shouldn't send, a failing commit, a commit cut by a power loss
+> c03cddcae codeplugTest: the legacy APRS configuration records and the boot text
+> 280c2cfd2 radioCoreTest: save to channel with every temporary change, factory reset on a flash
+> 2a95f6c5f uiFlowTest: Tools > APRS, every row, with a simulated APRS service
+> 7577c6be4 aprsRadioTest: the APRS configuration in the settings store, RF transmission failures
+> 11191de2c radioFeaturesTest: the TX time-out with a tone on the air, settings clamped on arrival
+> 65a4b8356 radioCoreTest: radio core error paths
+> de64111aa radioCoreTest: the DMR data service through the radio core's data glue
+> aa7e4f3c9 radioCoreTest: every setting ui_svc_storage.c answers, its clamps, the privacy key slot, job refusals
+> a40f04581 storage: a codeplug write that crosses a sector end is one journal transaction
+> 73af0aac2 settings: a save never erases the sector holding the newest valid record
+> a188dcdeb settingsTest: the frozen layout, records that must not load, sequence wraparound, a ring of torn slots
+> e60c1a3a9 spi_nor: a part larger than 16 MB is used as 16 MB (capacity code 0x20 shifted by 32)
+> 783f97d4a Host tests: spiNorTest, the SPI NOR driver against a chip model at the bus
+> 8547909ab Merge agent/ci: CI workflows (per push, nightly, HIL), ci.sh steps and matrix, host test coverage, docs/dev/ci.md
+> c69511426 CI: ci.yml and nightly.yml on GitHub only with ODR_CI_GITHUB=true (hosted minutes); always on Gitea
+> b927ec097 CI workflows: per push, nightly and HIL; docs/dev/ci.md
+> aaea07a6d Host test coverage: make -C tests/host COVERAGE=1 and tools/coverage.sh (gcovr)
+> 12d72b83a ci.sh: --steps, --matrix and ODR_CI_PRUNE for the CI workflows; Arm toolchain installer, csky image run and push scripts
+> 34706cc02 Quadrature decoder: quad_t is quad_dec_t (glibc's sys/types.h has a quad_t)
+> 7467bb352 HIL: confirmed data response test uses a sender ID of its own per run (reruns within 20 s were the radio's duplicate retry)
+> 2d1a9aa74 Control station: the fixed link address is in force from the setting on, also on the serial port (op 27 readback showed 0 until the network link started)
+> aa3caff8a docs/feature-matrix.md: the network services measured on both radios, MD-380 figures with LTO, whole-image table
+> cae8eb0c0 Merge agent/integrate: TCP, KISS, HTTP, rigctld, APRS-IS, mDNS, TFTP, SNMP, control station, ETSI IP text, gzip assets, LTO (MD-380 on)
+> 4475d8a6c Makefile: the network services' text formatting (dl_fmt.c) without the debug link
+> c33ac5218 Link time optimization (LTO=1), on for the MD-380, which now has every IP service
+> 155d92c42 HTTP: static files from core/net/http_assets, gzip compressed at build time (CONFIG_NET_HTTP_GZIP)
+> a10ca960e Merge agent/snmp: SNMPv2c agent on UDP 161 over the USB network and IP over DMR
+> 28b8349a5 SNMP: SNMPv2c agent on UDP 161 over the USB network and IP over DMR, ODR enterprise MIB, notifications (CONFIG_SNMP)
+> f1b6b067d Merge agent/dispatch: ETSI IP text by default, CONFIG_DMR_TMS, control station mode
+> c8823e94f ETSI IP text as the default message format, CONFIG_DMR_TMS, control station mode on the USB network link
+> e5a1157cd Merge agent/mdnstftp: mDNS / DNS-SD responder, TFTP codeplug server
+> 029fc10de odr_debug.py: resolve a UDP host name once (odr-<id>.local)
+> 546250ad7 mDNS/DNS-SD responder and TFTP codeplug server on the USB network link (CONFIG_MDNS, CONFIG_TFTP)
+> d3a938311 IP gateway: local UDP port table (bind, payload buffer, send) for the radio's own services
+> 563f9a94d Merge agent/tcp: TCP, KISS over TCP, HTTP status, rigctld, APRS-IS client
+> 4fcbb1115 http.c: its spec section is 5
+> c36ff49a5 APRS-IS client from the radio (CONFIG_NET_APRSIS); HIL test, user docs; MD-380 without TCP
+> 4c96a6c40 rigctld on port 4532 (CONFIG_NET_RIGCTL)
+> 61e6d10fa HTTP status server on port 80 (CONFIG_NET_HTTP); TCP: SND.MAX, 4 connections
+> 368750ef6 KISS over TCP on port 8001 (CONFIG_NET_KISS)
+> 880afc070 TCP for the radio's own services on the USB network link (CONFIG_NET_TCP)
+> c6445c739 docs/feature-matrix.md: every feature, its switch, ARM flash cost and per-radio default / optional / not compatible
+> a5d6f9fd6 Merge branch 'agent/md380mig'
+> cdaf5a35e Docs: moving an MD-380 from stock or md380tools firmware (user guide, spec note)
+> b7f2af375 tools/md380_migrate.py: MD-380 / MD-390 / RT3 migration from stock or md380tools firmware
+> eafd1bb34 DM-32 toolchain as a Docker image: builder and CI Dockerfiles, build.sh; pinned source checksums, stripped install, per-stage cleanup
+> 2388ed93e Merge agent/sap3: SAP 3 compressed UDP/IP on transmit, confirmed data for IP packets
+> d7b2f9709 Docs and HIL: SAP 3 and confirmed IP data (format, policy, airtime, settings)
+> 042c2020a DMR data service: SAP 3 and confirmed delivery for IP packets, settings, debug link
+> 525675880 DMR data: SAP 3 compressed UDP/IP headers on transmit, confirmed data blocks
+> 475bbc440 UI gallery: the boot text placeholder reads "Your Name" (it's the user's own text from the codeplug)
+> 1ce5f30a0 HIL: split duplex and KISS over UDP in the USB network personality; split_duplex_host takes udp:<ip> ports
+> 743f3c67a test_split_rx_half_labels: the label flip within one call (the simplex bench's calls land on either slot at random)
+> 7c1920ab8 Split duplex: TX half ring had no storage for its spare place (every 4th TS2 burst a zeroed PI header); framing variant results; HIL test fixes
+> 21b041ca8 at1846sTest: 0x59 is 0x0B90 at both bandwidths
+> 66e50c3ee AT1846S: 25 kHz keeps the 12.5 kHz CTCSS/DCS deviation field (0x59 bits 5:0); the 25 kHz mode already doubles it
+> adf988449 Merge branch 'agent/hilcov'
+> c79d4cc08 docs/testing/on-air-coverage.md, tests/hil: results on 7bcd207 (burst and roger beep on air, USB network passes, talker alias TX, RadioDesk alert, split duplex findings)
+> 664461395 Merge main into agent/hilcov
+> ff6ca4b14 test_radiodesk_alert: a 1 s key-up first so RadioDesk has a route to the radio (radio_tx); AlertStatus printed when no call comes
+> f2bfd5678 Merge main into agent/hilcov
+> 71530da81 tests/hil: SFR repeat on air (whole call xfail until RX between bursts), VOX quiet, hotspot_cases summary-line fix; docs: on-air coverage table, README criteria for this bench
+> 86e19b9d5 Merge main into agent/hilcov
+> a90ac9066 tests/hil: CW ID needs the Morse tone on air; DMR TX waveform checks not judged on a clipped capture; power levels skip a saturated SDR; privacy LC filter; TOT bound 5.4 s
+> f912c6a3c Merge main into agent/hilcov
+> bc54653c6 tests/hil: RX tone squelch on NOAA, battery save, VFO scan and dual watch holding on a bench call, hotspot on air (hotspot_cases under the lease)
+> 8fb4b975c Merge main into agent/hilcov
+> ab90c8b68 tests/hil: on-air tests for roger beep, 1750 burst, power levels, privacy and talker alias TX; robust bench listening
+> b894bd0fb APRS: the iGate's station lookups only with CONFIG_APRS_IGATE (DM-32 no-HOSTLINK / no-APRS_IGATE builds warned)
+> eb0dd2824 Merge branch 'agent/md380codec'
+> 543582eaa docs: codec-md380.md (windows, entry points, ABI, state sizes, emulator verification)
+> 93a1032ea MD-380: host the stock D002.032 AMBE+2 codec in place; app ends at 0x08050C44
+> 06c4bb011 Codec tools: the MD-380 D002.032 profile (six windows), key derivation for TYT files
+> c7654781d codec_auto: skip dangling links in codecs/ (the build stopped with FileNotFoundError)
+> c795ef13a hardware-dm1701.md 10.3: encoder measured on the radio (2 steps per detent, exact counts, clockwise forward)
+> 1455e2517 UI: "DMR modem off" only after 1.5 s off; a mode change or retune no longer flashes it up
+> 2addf9f89 MD-380: the CCM layout of the DM-1701 (task stacks, slot engine, zeroed .ccmbss, DMA_RAM_OK); main RAM 89 % -> 68 %
+> 06e1f520d USB network: back to serial 10 s after a run-time switch the host never configured
+> 8cdce3d43 Merge branch 'agent/md380'
+> 6eafde9a8 MD-380: hardware spec with sources and confidence tags, bring-up checklist, TIM7 PA hold, bench knobs, status docs
+> 6869f232f odrflash: MD-380 board entry (not releasable, codec sectors 7-11 kept), the single-segment TYT container
+> 20ac5f833 MD-380: board (STM32F405 + HR_C5000 + SKY72310), GPS detected at run time, UHF and VHF images
+> 0499edd7b Drivers for the MD-380: SKY72310 synthesizer, the HR_C5000 as an HR_C6000 variant, NMEA line framing
+> 5f59f1bbf Merge branch 'agent/aprshil'
+> 317434bdd HIL test_aprs: 14 s captures (a message went out 5.7 s after the request and the 8 s capture cut it off)
+> 3374b9537 Merge branch 'agent/ui3'
+> 930bb654b HIL: test_encoder (knob directions; detent counts with a person, --manual)
+> 895d76902 Gallery and user manual: tighter rows, Back on the right, About, text fixes
+> 11612d42a UI text: no middle ellipsis on any gallery screen or settings page
+> 3428250ca About: a text page with every word shown and no status strip
+> ae3d14395 UI: no padding beyond the text cell on small displays; Back hint pinned right
+> 0b8ce262f uiSim --ellipsis: list every text the screens shorten with an ellipsis
+> e4f8f1670 Encoder: table-driven quadrature decoder on both lines; knob moves list focus down
+> b6fd8b68d HIL test_aprs: wait out an earlier test's message ack window before a session starts
+> 8db8a10e5 DM-1701: tone deviation 0x1C (about 3.1 kHz) for the 1750 Hz burst, CW ID and APRS AFSK; 0x40 measured 7.2 kHz on air
+> 02e5ff620 Merge branch 'agent/aprshil'
+> a9fb2dbfc Docs: APRS on-air HIL tests (where and how they transmit, criteria, results so far)
+> 1bdba194f Merge commit '7638bbd'
+> a98499d96 Merge main into agent/aprshil
+> 2727e7bb7 HIL: APRS on air with the SDR bench decoding: AFSK at 50 mW on 145.090 MHz, positions over DMR
+> 0ca8bb3b8 DM-1701: FM TX tones select the AT1846S voice source in reg 0x3A bits 14:12 (AFSK and the 1750 Hz burst were silent)
+> 80ccb800e Merge branch 'agent/dbmobile'
+> 58446a70c radios.md: DB25-D and DB40-D sections; README wish-list rows
+> 15de2860d features.mk: USB network defaults to USB and HOSTLINK (and needs both); fixes the no-HOSTLINK CI build
+> ae807d749 Every feature on by default where the radio can have it; DM-1701 task stacks and slot state in the CCM
+> 4c997c669 README: GD-77 and GD-88 need hardware
+> edb0a0e70 Merge branch 'agent/aprshil'
+> a2d7d76c7 APRS: key at the radio's current power level, not the settings' default; aprs.tx_power view key
+> 444f4ccea Update README.md
+> ace0f78d6 Find: the Roaming and APRS pages by name and by their settings' words (survey, beacon, KISS, ...)
+> 84a5d24b5 SFR: idle message bytes 8 and 11 per ETSI TS 102 361-1 table D.2 (E7, 91; were CF, 41); sfrTest checks all 12 bytes
+> 73b3793c6 README, introduction: status after the roaming, APRS, split duplex and air band merges; zone scan verified on the radio
+> e91e062d6 ODR_CPU_RAM: core state for the board's CPU-only RAM (DM-1701 CCM); the APRS state goes there
+> d9c28f604 tests/host: radio_am.c in aprsRadioTest, APRS off in radioAmTest (both use radio_sm after the merges); gallery: Tools has APRS
+> 39c1b5922 Merge branch 'agent/aprs'
+> a0e8d4dda APRS: spec, user chapter, host helper (aprs_gate.py), Direwolf WAV check, HIL tests
+> 3ec8c7960 DMR: ETSI GPS Info in the embedded LC (CONFIG_DMR_GPS): decode, show, send from the APRS position
+> 6d0f982eb APRS: Tools > APRS page, stations heard, debug link view sections and APRS command
+> 6c02afb25 APRS engine, radio core block, DM-1701 AFSK, KISS TNC mode, build switches
+> 075c77753 APRS: AX.25, HDLC, Bell 202 AFSK, KISS, APRS formats, NMEA, beacon triggers, iGate rules + host tests
+> 4a31cc452 Merge branch 'agent/bcast'
+> 9a107b503 Air band and broadcast FM: spec, bring-up steps, switch docs; parked
+> 114bd4480 Broadcast FM receiver behavior (core/bcast), host tested
+> 9b0f9d25c RDA5807M broadcast FM receiver driver and a bit-banged I2C master
+> 57305e0be Air band AM receive in the radio core (CONFIG_AM_RX)
+> cd13885a2 Merge branch 'agent/roam2'
+> 794aee439 Roaming survey: spec (beacons, window, survey, decisions, our repeater beacon), debug link, settings store, user docs; sfr.tx_beacons key
+> 16a11a36f Roaming: window tried from one beacon, discovery test; bench repeater beacons; HIL beacon tests
+> 7f68d7940 SFR: optional idle beacon on the outbound slot (rpt_beacon), so roaming radios can measure an idle ODR repeater
+> 8d041b470 Roaming: survey settings in Tools > Roaming, debug link keys and setting ids 25-28
+> abc438d9c Roaming: beacon survey of idle wide-area sites (synchronized window and per-site schedules)
+> fd598c7ea UI: About page (authors, licenses); ages fall back from "14min ago" to "14m"; DM-1701 power in mW
+> 082a23a19 debuglink.h: SPLIT is section 3.15 after the merge
+> f3f426b82 Merge branch 'agent/splitdup'
+> f1880fdec Split duplex: docs (build switch, MMDVM 0xD6, debug link SPLIT, HR_C6000 BS outbound, testing)
+> b6411ea0d Split duplex: sdrmon.py analyze --cach and the opt-in HIL tests
+> 7bc490b44 Split duplex: host tool, CACH coding in Python, simulated pair test
+> 611ae4265 Split duplex: debug link SPLIT command (0x15) and odr_debug.py split
+> ab2f218a7 Split duplex: HR_C6000 BS outbound engine and the DM-1701 glue
+> 4ec49b113 Split duplex: CACH / short LC coding, continuous BS outbound, RX slot labels, command 0xD6 (CONFIG_HOTSPOT_SPLIT)
+> 374347abd docs/spec/split-duplex.md: split duplex repeater design (two radios as one duplex MMDVM modem)
+> bbc6ba045 HIL: talker alias on air in the DMR TX test; dmr.tx_alias view key; sdrmon keeps the raw embedded LC
+> 41465950b DMR: no phantom call from the last voice bursts reported after a terminator
+> 3d34d3784 gitignore: local notes file
+> acc5c3d0a Docs: status matrix after today's merges and HIL runs; roaming in the user manual
+> 0e565971f AGENTS.md: name the legacy trees the way CLEANROOM.md does (license_grep)
+> 13f9c098b Merge agent/usbaudio: USB audio design (docs/spec/usb-audio.md), core/usbaudio USRP and jitter buffer (host tested), CONFIG_AUDIO_PROBE bench probe
+> 3ca584621 docs: USB / IP voice feasibility and design (docs/spec/usb-audio.md)
+> 25cb48417 Audio probe (CONFIG_AUDIO_PROBE, off): HR_C6000 registers and I2S levels over the debug link
+> 849744e81 USB audio: USRP framing, PTT watchdog and jitter buffer (core/usbaudio, host tested)
+> 5db4b8295 DMR: a call heard as not ours is rechecked when the listen rules change with the RF the same
+> c598f11a4 AGENTS.md for coding agents (CLAUDE.md imports it): hard rules, build and test, layout, how to work, git hygiene
+> 84e1638cd Build: merge the codec automatically when the radio's stock firmware is in codecs/
+> e7c52c593 Merge agent/release
+> 88d8669f2 docs/testing: the flashing tool tests in the CI steps; codec_extract drops an unused import
+> 56bbcd826 Release workflow (codec-less firmware, manifests, odrflash executables) and docs for the no-build install flow
+> 60a437856 odrflash: flash release images keeping the radio's codec; DM-1701 app kept out of the codec sectors; codec= in VERSION
+> 8b554a926 Merge agent/uifix
+> b2ff1e52d UI: emergency key follows the radio core, low battery color follows the setting, docs, HIL tests
+> 836c5718b UI: the dead settings work, emergency on the DM-1701 top key, fixed UI texts
+> 4bb552ec1 Merge agent/rxfix2: scan holds on DMR calls in progress; late entry re-reads the LC page at the next burst A; LC trace
+> e5f5af64f Scan: hold on a DMR call already in progress (direct mode carrier latch, probe extended on sync)
+> 39eef0b9b HR_C6000 late entry: look for a new LC again at the next burst A; the sticky LC trace on the debug link
+> 7b9d4f828 Merge agent/chips: radio hardware survey (docs/spec/radios.md, sourced), corrected radio claims
+> c067484c3 docs: radio hardware survey (docs/spec/radios.md) with sourced chips, reuse map and port order
+> 3b28cf6c8 HIL: picker focus test walks the rows instead of assuming the second is a talk target
+> c7e88d21c Merge agent/roaming: DMR repeater roaming (per-zone, RSSI and repeater-sync based, ETSI only), CONFIG_DMR_ROAMING
+> bb4aed2de Roaming docs: build switch, debug link section 12 / op 26 / settings 21-24, settings store fields, UI screen table; spec matches the UI and HIL tests; radioCoreTest fakes radio_req_roam
+> 9c54c99f3 Roaming: HIL tests (roam section, settings, zone flag, passive roam now, lock; wake probe to the bench repeater), DMR_ROAMING in the feature list
+> 97e1bb571 Roaming UI: Tools > Roaming (zone on/off, roam now, lock), Home chip (Roam / Lock / Roam?), ROAM in the strip during a search, Moved to toast; UI flows
+> 5e985c84b Roaming: host tests (engine choice, hysteresis, dwell, lock, abort; radio core with fake repeaters: block list, PTT abort, TX fail, wake probe)
+> 9cf3f39cb DMR roaming: engine (core/radio/roam.c), radio core integration, CONFIG_DMR_ROAMING, settings, debug link roam section and op 26
+> 9a908a527 docs/spec/dmr-roaming.md: DMR repeater roaming spec (sites from a roaming zone, RSSI + BS sync, hysteresis, dwell, wake probe, legal position)
+> 89abe8ad9 Developer docs: link the Tier III plan
+> dfe0bb17b Merge agent/docs: the user manual (docs/user, PDF built per release tag), developer docs (docs/dev), doc link check
+> 06d61d142 README: one row per radio with status symbols, a Documentation section, links to the dev docs; specs: privacy key persists, hear-all latch outlives the call
+> c40e394ec CI: the user manual workflow (doc link check, PDF on every docs change, attached to the release on v* tags)
+> e11bf6389 tools/check_doc_links.py: relative links, images and anchors in the Markdown resolve; run by ci.sh
+> 42fc5059e Developer docs: docs/dev (architecture, building, adding a radio, testing, debug link, CPS, codec, contributing, releases)
+> d7a2f2604 User manual: the new boot screen (logo, the codeplug's two boot text lines, model and version)
+> 262063e84 User manual: docs/user (19 chapters, DM-1701 screens) and the PDF build (pandoc + typst)
+> ec55b8195 Merge agent/rxfix: late entry waited twice for the stale LC check; the bench sent Latin-1 ETSI text as 7-bit
+> 266727014 ETSI SMS: the bench sent ISO 8859-1 text with the 7-bit DD format; a vector from the standard
+> bac298be0 DMR RX late entry: the stale LC check once, in the driver (a superframe was lost twice)
+> 04a227e35 Merge agent/tier3: ETSI DMR Tier III trunking plan and a host prototype of the control channel messages
+> 17b44fe52 docs/spec/dmr-tier3-plan.md: ETSI DMR Tier III trunking plan (MS first), host PDU prototype
+> d3734f844 README: interoperability across hardware and with other radios' formats (supported now and planned)
+> b4015ce4c README: how it's tested (unit, SIL, the UI simulator, HIL, CI) and why that matters for contributors
+> 7789ecd18 Boot screen: a drawn mark, a two-tone wordmark and the owner's two boot text lines
+> 0408e6f83 README: smaller screenshots (200 px wide)
+> 90135556e Radio core: the DMR target is published with its manual / one-shot flags; picker HIL test fix
+> 85e3162f1 Merge agent/readme: a new README (status, features, codec, building, FAQ)
+> a79dd955f README: rewrite as a short project overview that links into docs/
+> c1d6ed22b Host link: a debug link request right after another one is not CPS bytes
+> 4f1753ab3 Debug link: DMR data counters in their own view section (dmr_data_stats; together they exceeded one reply); UI: acknowledging the emergency screen dismisses the alert
+> 7aee31f4c Merge agent/dmr-ext: DMR emergency (alarm CSBK, emergency call, hot mic, alerts), ETSI short data SMS and ETSI radio check, hotspot CW ID in Morse
+> 7b1bab208 Docs: DMR emergency spec, ETSI short data and radio check form, CW ID, hang time unit status
+> 16cc617e5 Debug link and HIL: emergency and ETSI ops, the dmr_ext view section, bench ETSI text, HIL tests
+> 7e3935802 UI: the emergency key and alerts on dmr_emergency (strong ui_svc_emergency, ui_svc_feat_ext)
+> 05694c025 Merge branch 'main' into agent/dmr-ext
+> 44bc6d6d5 Merge agent/glue: UI controls on the radio core (for-now TS/CC/mode, hear-all, focus one-shot PTT, privacy/monitor/VOX), message delete, factory reset, saves off the UI task, new settings fields
+> 0f780d3da glue: HIL tests for the newly working UI controls, docs
+> 25500ad7f glue: the UI's stubbed controls on the radio core, the data service and the store
+> a7c9f30be Radio core: emergency keying and alerts, hotspot CW ID in Morse on FM (DM-1701 tx_tone_key)
+> 5f0c7747d DMR data: ETSI short data SMS, ETSI radio check form, emergency alarm CSBK, dmr_emergency module
+> 6819b81b7 uiFlowTest: name buffer sized to the signature (GCC -Wformat-truncation); ci.sh: KB/MB sizes from the csky linker
+> 4aa17344c Merge agent/dm32: DM-32UV board (CK803S/HR_C7000 platform, FreeRTOS port, FD6818, ST7789 i8080, keypad/encoder, UART host link, data flash map), host tests, codec merge tool, bring-up checklist
+> 702373193 Merge main (all packages, 3658d64) into agent/dm32; DM-32 data flash map
+> 3e999412e ci.sh: always relink so an up-to-date build still reports its size (no unbound $2)
+> e5073bf9e Merge agent/hotspot-net hotspot-net: hotspot DTR finding and fixes (audit A-1..A-15 except A-7), USB CDC-NCM network personality and IP gateway air side, SFR hotspot mode (CONFIG_SFR, off)
+> ffcba5e53 Merge main (storage-cps) into agent/hotspot-net
+> 3213227f3 Docs: SFR spec, audit status, USB network air side; view keys net.air_*
+> 8dd9e9226 Merge main (radio-features, dmr-data) into agent/hotspot-net; IP gateway on the data service
+> f6bb5bdb7 SFR: the hotspot's SFR mode on any DMR modem behind CONFIG_SFR (default off)
+> 6ef722920 Merge main into agent/hotspot-net
+> f748c0951 USB network personality (CDC-NCM on TinyUSB) and the IP gateway behind CONFIG_USB_NETWORK / CONFIG_DMR_IP_GATEWAY
+> af11dbe67 Hotspot HIL: the MMDVM client opens with DTR clear (its close ended hotspot mode); radio ops host tested
+> 596aa1f4a Merge agent/storage-cps storage: foreign-region guard (no erase or program over data that is not ours), STORAGE debug command with read window and token-gated claim
+> d3a23a9fb Foreign region guard: settings ring and journal left alone when another firmware's data is there; debug link STORAGE (info, read window, claim behind the UID token); odr_debug.py storage info / dump / claim
+> 97243ae04 Merge main (ui) into agent/dm32
+> 73077e320 Merge agent/ui: hub, settings by intent, channel/zone/contact browsing, find, banners, key lock, inbox/compose/call alert/radio check screens, host simulator and screen gallery, uiFlowTest press budgets
+> 105db0502 Merge main (storage-cps) into agent/ui; settings and save to channel through the store
+> 71f2ae8de ui: CONFIG_UI_SETTINGS switch; docs/spec/ui.md
+> dc4e5ac3e Merge main (dmr-data) into agent/ui; messages, call alert and radio check on the data API
+> 2ec48a5e0 ui: scan, key beeps, backlight and settings through radio-features
+> 415cc7ca7 Merge branch 'main' into agent/ui
+> 97842b60a ui: screen gallery, debug link UI state keys, HIL tests for the new UI
+> e95cfe777 ui: no warnings in the feature matrix (DMR, HOTSPOT, VFO_FM off)
+> 9cf8d299a Merge main into agent/ui; UI talk target through the radio core's dmr-voice requests; task flow and crawler checks
+> b7b444f14 UI: hub, lists, Find, banners, key lock and the host simulator (work in progress)
+> ec5bba2e8 Merge main (storage-cps) into agent/dm32
+> a019532e8 Merge agent/storage-cps: power-fail-safe settings ring and sector journal, codeplug editing, settings restore at boot, legacy CPS shim for qdmr, cps_client.py
+> c63c2f9e3 Merge main (dmr-data) into agent/storage-cps; DMR data settings saved; ARS deregistration at power-off
+> cae4e6b03 DMR call: voice replies align only to a station heard within 300 ms (the HR_C6000 engine keeps slot timing 390 ms; 1000 ms asked for timing it no longer had)
+> 9d35e1ab2 Merge agent/dmr-data: data service in the firmware (SMS/TMS, ARS, LRRP no-fix, CSBK call alert and radio check), data TX burst lists, debug-link DMR_DATA, end-to-end chain test
+> 6297d3012 Merge main (9c76e3e) into agent/dmr-data: third_party back to submodule links (main's earlier merge had symlinks)
+> 4f597bd5f Merge main (radio-features) into agent/dmr-data: dmr_data view section is now #8 after features
+> f103f94db Merge agent/radio-features: scan (zone, VFO, dual watch, nuisance delete), beeps, battery monitor, TOT warning, BCL/TX inhibit, roger beep, 1750 Hz burst, VOX, RX battery save
+> 8f296be8e docs: DMR data services spec (docs/spec/dmr-data.md), debug link dmr_data section and DMR_DATA command, build switches, HIL entry
+> f24863af4 UI: DMR data events as a toast (message from, call alert from, answered, no answer), the minimal hook until the Hub has an inbox
+> e2dac21f3 DMR data HIL: odr_debug.py dmr_data view and DMR_DATA requests (sms, call alert, radio check, settings, inbox), bench_tx.py csbk --octet3, data --tms, listener info octets, tests/hil/test_dmr_data.py
+> d3fba42b1 Merge main (infra, dmr-voice) into agent/dmr-data
+> 147032f6e tests/host: ignore the dmrDataChainTest binary
+> d220e49cf DMR data end to end host test (chip model, slot engine, call stack, data service, answers back out the engine); DMO data aligned only within the modem's 390 ms slot memory (was refused 390-1000 ms after a reception)
+> faaa559d0 DMR data: debug link view and command (dmr_data), API lock in the radio task, per-feature switches (SMS, ARS, LRRP, signaling)
+> 14f3efa0b DMR data service in the firmware: data / CSBK dispatch and burst list TX in the call stack, service on a host interface, radio core glue
+> abacde968 Merge main (radio-features) into agent/storage-cps; radio_settings_t persisted in the settings store
+> c7a552958 Docs: settings-store.md, codeplug-native.md (draft), cps-protocol.md; CONFIG_CPS_LEGACY row; DM-1701 flash map areas; CPS HIL in docs/testing
+> 5f0f52763 Debug link storage view section; HIL test_cps.py (read-back, settings save, opt-in codeplug write with backup / restore, restart)
+> a9ff8bc5a Merge main (infra, dmr-voice) into agent/storage-cps
+> ce0873b46 tools/cps_client.py (info / read / write / verify over the legacy CPS protocol) and cpsSim
+> 1995e4e8d Legacy CPS shim on the host port (CONFIG_CPS_LEGACY): R / W / X / C for qdmr and the legacy CPS
+> 8ee2d4665 Radio core: zone, channel, VFO and preferences from the settings at boot; saved when they change
+> 35204e6e1 Codeplug: editing model with write support (channels, zones, contacts, RX group lists, radio name, DMR ID)
+> 16cc13ded Storage: flash map in the board descriptor, power-fail-safe sector journal, settings record ring
+> d7d1ca985 DM-32: stock codec merge tool, HIL bring-up tests, bring-up checklist, CONFIG_HOSTLINK docs
+> 795bf428f DM-32 host tests: FD6818 frames on a fake chip, ST7789 stream and 2x rows, key matrix, HR_C7000 DMR engine, calibration
+> 2e2c0ec93 Merge branch 'main' into agent/dm32 (Makefile: .S rule and BIN_SECTIONS kept with main's version stamps; FEATURES with HOSTLINK and the radio features)
+> de4722d6c ci.sh: fail when third_party entries in HEAD are not submodule links
+> 6a241bf16 Merge agent/radio-features: scan (zone, VFO, dual watch, nuisance delete), beeps, battery monitor, TOT warning, BCL/TX inhibit, roger beep, 1750 Hz burst, VOX, RX battery save
+> 14b2f72b4 radio features: docs, odr_debug ops, HIL tests
+> f49f7ff12 debuglink: radio feature ops move to 20-24 (15-19 are dmr-voice's)
+> 93450d939 Merge main (agent/infra, agent/dmr-voice) into agent/radio-features
+> 1cbecdd20 HIL: bench_tx.py naming in the call-feature tests
+> 221c04fa2 Merge agent/dmr-voice: private calls, call back, Basic Privacy, talker alias RX/TX, emergency RX, DMR ID database names, per-channel TOT
+> cccc38e0e DMR voice: HIL tests for call features, docs/spec/dmr-voice.md
+> 74533023c DMR voice: debug link keys and RADIO ops for targets / call back / privacy key; call screen markers
+> 3c3141767 DMR voice: private call targets, call back, contact / DMR ID database names, codeplug hang times, TOT, alias TX, privacy key
+> 39a77561c DMR voice: talker alias TX and all-format decode, PI headers, emergency, per-type reply windows; privacy in the build
+> c46ae8c97 Merge agent/infra: CI release gate, feature matrix, SDR bench naming, HIL TX/FM/RadioDesk tests, DIAG=n fix, -dirty version
+> b114a9ef4 docs/testing/README.md: how to run everything (release gate, HIL tiers, bench cases); build-config notes
+> e7b44dbae tools/ci.sh release gate with a feature matrix and size report; usable similarity scan; build stamps fixed
+> af5d5a3d2 CONFIG_DIAG=n links again; firmware version carries -dirty
+> 3b3ba728a SDR bench naming, real HIL TX / RadioDesk tests, screenshot redraw hold
+> 7abafbe53 DM-1701 tx_tone / rx_sleep / mic level / battery levels; debug link "features" view section and radio ops 15-19; power-off on a long critical battery
+> 8589343fd Radio features in the core: scan, beeps, battery monitor, TOT warning, BCL, roger beep / 1750 Hz burst, VOX, RX battery saving
+> 1fcb276c5 DM-32UV: make BOARD=dm32 builds (HR_C7000 platform, FD6818, ST7789 i8080, key matrix, HR_C7000 FM and DMR engine)
+> a2c7604ad HR_C6000 DMR RX: late reports (serviced 12-22 ms after the tick) no longer lose every other voice burst or take CC 5; pending system interrupt serviced at the tick; PI header handling; data bursts get their own trace letters
+> 70d9e8784 SDR bench: the lease returns at once (only the guard goes to the background); HIL uploads passed as a relative path (a quoted ~ never expanded)
+> 87ceb304f hardware-dm1701.md 15.4: the stock bootloader has no software entry flag (keys or an invalid app SP only)
+> 762c2eb6a DMR RX: voice A never filtered on color code (it carries sync, not EMB); lone voice syncs held until their B; repeats by slot counter; drx/crx burst traces; rx chain host test
+> 204f1edf7 docs: debug link INFO_CHIP/READ_MEM/REBOOT; DM-1701 software bootloader entry (bench unit is RDP 1, ROM DFU closed)
+> ec66fc9a8 Debug link: INFO_CHIP, READ_MEM (flash/system areas only), REBOOT (normal, or ROM DFU gated on RDP 0 + UID token); odr_debug.py chip/dump/reboot
+> 47e3544c9 HR_C6000 DMR RX: data types only with data sync; class-0 reports taken as voice B-F only inside a live superframe on their slot
+> 1ca18594e hardware-dm1701.md: DMR TX frequency finding (3.07 kHz low without a receiver-off retune; +65 Hz with it)
+> f35b17668 DMR TX on frequency; screenshots as one frame
+> 0313415a6 gitignore personal_notes.md
+> e84a5d4e1 USB debug link and HIL test suite
+> 57ef46a33 DMR end to end on the radio core: call stack on DMR channels, voice through the stock codec, DMR and hotspot screens, hotspot radio ops
+> 3d98e6c67 MMDVM hotspot: fixes from the protocol audit (docs/testing/mmdvm-audit.md)
+> d45d270bf HR_C6000 DMR RX fixes from the first bench run: repeat-report de-dup, class only where the type is ambiguous, idle restart once per quiet period; restart reasons, 0x51 class/type and 0x5F histograms on the diagnostics page
+> 24bd421de docs/testing/mmdvm-audit.md: MMDVM implementation audit against mmdvm-protocol.md (A-1..A-15, per-client status, no structural copying found)
+> 0f90c56bc DMR, USB/MMDVM hotspot, FM tones and 25 kHz, feature switches, screen safe area
+> f448b940c DMR contracts: hal_dmr_modem (dmr-modem.md 6), hal_audio (PCM), hal_vocoder; DM-1701 stubs; core/dmr/{call,ambe,fec} in the build
+> 1e6a7c305 hardware-dm1701.md: FM TX measured on an SDR (on frequency without an offset, 2.5 kHz peak deviation, clean carrier)
+> caba1f2a6 hardware-dm1701.md: bench findings (keypad labels and side keys, ghosting, panel type 2, volume range, calibration FM I rows, soft volume)
+> 43149def6 Soft volume and interim zone keys, verified on the DM-1701
+> bd80de3db DM-1701 calibration: an all-zero gain row is valid (the bench radio's factory FM I row is 0 on both bands); per-band reasons and gain rows on the diagnostics page
+> ccf65b147 DM-1701 bench fixes: keypad ghosting, panel type 2 as type 3 RGB, measured volume range, diagnostics first
+> 4c63a3a2e Diagnostics page (long top key on the DM-1701): raw keys, encoder total, RSSI/noise, board lines (ADC raw, AT1846S flags, HR_C6000 readback, panel type, calibration source)
+> 53f4c678f UI: channel name uses the largest font it fits in before shortening from the middle; verified on the DM-1701
+> 7b852e58b DM-1701 display: flip the vertical axis (madctl_xor 0x40), keep the 8 hidden rows at the top; verified on the bench
+> 5af4e8e02 DM-1701: basic FM firmware builds (RF, display, keys, power, flash, calibration, codeplug, radio core, UI)
+> e4938c318 Core contracts: channel/zone codeplug view, radio core, logical input, UI entry; security-register API on the DM-1701
+> d35625e6b DM-1701 build skeleton: hal interfaces, STM32F4 platform, board descriptor, one Makefile for all boards
+> e5a0b0bb0 gotchas: drop an irrelevant test-frequency note; restore the section 15 heading
+> 277fcfe2e third_party: STM32F4 HAL v1.8.5, CMSIS device F4 v2.6.11, CMSIS Core v5.9.0_20250520, FreeRTOS-Kernel V11.3.1 as pinned submodules (not wired into a build yet)
+> 0f10a988e Specs: gotchas — about 100 lessons from our fixes on all five old trees, by subsystem, each with symptom, cause, rule and source commit
+> 3010f7d7c Carry over our own DMR code (MIT): data service, LRRP, privacy, IP gateway, SFR, hotspot uplink/data/frame, HR_C6000 SFR glue, DM-32 calibration reader, GPS reports, DM-32 pack and toolchain tools, host tests
+> 58b5af7d2 Specs: DM-32 hardware facts (tagged by source and confidence) and the HR_C7000 modem
+> 1e9684865 Specs: DM-1701 hardware, HR_C6000 modem, modem-neutral DMR behavior and the proposed dmr_modem HAL contract
+> b072d952f Specs: AMBE codec location and hosting in the DM-1701 (V02.01-V02.06) and DM-32 (046, 049) stock firmware
+> 09e38f776 Specs: legacy CPS and codeplug interop format (for the qdmr/legacy CPS shim), user-level capability inventory per radio
+> bcc6868e0 UX design: survey, principles, information architecture, task flows, wireframes for three display classes, usability test protocol
+> 3ae2c6217 Repository skeleton: MIT license, clean-room rules, provenance table, license grep, similarity scan, CI script

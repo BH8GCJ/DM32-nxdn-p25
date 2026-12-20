@@ -1,0 +1,53 @@
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 40f5aeb54..1db81c3c6 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -399,6 +399,8 @@ static void recent_add(const ui_recent_t *r)
+ 		recent[0].gps_dist_m = was.gps_dist_m;
+ 		recent[0].gps_bearing = was.gps_bearing;
+ 	}
++	if (stack[sp].scr == SCR_RECENT)
++		update_focus_target();	// the entry under the cursor may have changed
+ 	dirty = true;
+ }
+ #endif
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index 7e529fc2b..502967f05 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -803,4 +803,5 @@ HIL: `tests/hil/test_ui.py` (`tests/hil/README.md`) replays the main sequences o
+ - One-shot PTT: the row with the focus in the picker or a list is handed to the radio core (`radio_req_dmr_focus`);
+   PTT then talks to it once, and the radio follows it for a reply window (the reply time setting, else the
+   codeplug's hang time) before going back to the channel's talk target. A channel change, the call ending outside
+-  the window, Reply cancel or a new manual target end it.
++  the window, Reply cancel or a new manual target end it. When Recent changes while open, it hands the radio the
++  target now at the focused row, even if the row number stayed the same.
+diff --git a/docs/user/09-dmr.md b/docs/user/09-dmr.md
+index 5c5c5ea23..ee28f7b46 100644
+--- a/docs/user/09-dmr.md
++++ b/docs/user/09-dmr.md
+@@ -160,7 +160,8 @@ and starts empty after a restart.
+ <img src="../ux/screens/160x120i5/recent.png" width="200" alt="Recent">
+ 
+ **PTT** talks to the focused entry (the talkgroup a station was heard on). **OK** uses it for now. Holding **OK** makes
+-it permanent. **#** opens its actions.
++it permanent. **#** opens its actions. If a call moves entries while Recent is open, **PTT** uses the entry
++now highlighted.
+ 
+ ## Contacts
+ 
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index ff81e37a1..d71c36704 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -399,6 +399,10 @@ static const flow_t flows[] = {
+ 	{ "4 call back after the window", CALLER, "ctx ptt", "txid=91", 2, false },
+ 	{ "4 3rd station in Recent", "call:9991234,91,g call:9995678,3100,g call:9992222,93,g wait:11000",
+ 	  "ok 3 down down ptt", "txid=91", 5, false },
++	{ "4 Recent: a new private caller replaces the focused group", CALLER "ok 3",
++	  "call:9995678,1,p wait:11000 ptt", "txid=9995678 txpriv=1", 1, false },
++	{ "4 Recent: a new call shifts a group into the second row", CALLER "call:9995678,3100,g ok 3 down",
++	  "call:9992222,93,g ptt", "txid=3100 txpriv=0", 1, false },
+ 	{ "5 private call by name", "", "5 6 3 ptt", "txid=9991234 txpriv=1", 4, false },
+ 	{ "5 private call by ID", "", "9 9 9 9 9 9 9 down ptt", "txid=9999999 txpriv=1", 9, false },
+ 	{ "6 canned reply to last caller", CALLER, "ctx 3 ok", "sent=1 text=OK", 4, false },

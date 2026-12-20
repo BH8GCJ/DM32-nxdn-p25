@@ -79,107 +79,417 @@
  #endif
 --- a/core/pocsag/pocsag.c
 +++ b/core/pocsag/pocsag.c
-@@ -194,6 +194,73 @@
+@@ -1,31 +1,19 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// POCSAG 1200 baud (ITU-R M.584-2): the codeword and batch layers. One codeword is 32 bits, MSB
+-// first on air: bit 31 the flag (0 an address, 1 a message), bits 30..11 the 20 data bits, bits 10..1
+-// the BCH(31,21) check, bit 0 the even parity over the 31 bits before it. The generator polynomial is
+-// x^10+x^9+x^8+x^6+x^5+x^3+1 (0x769): it corrects one bit error in a codeword and detects five.
+-//
+-// There is no air layer here: the 1200 baud NRZ slicing of a received discriminator and the FSK render
+-// for transmit are not written, so nothing in this file has been checked against a real pager. What is
+-// here is the part that is testable on a host, and the debug screen (Settings > Advanced > Paging test,
+-// ui.md 2.6) exercises the round trip.
++// POCSAG 1200 baud (ITU-R M.584-2): codeword and page decoding.
+ #include "pocsag.h"
+ #include <stddef.h>
++#include <string.h>
  
- // Decode one received batch's codewords into the page the address asked for. out is the page buffer,
- // *len its size; returns the RIC or 0 when the batch held no address for this RIC.
-+// The text a page carries, from its frame's second codeword on (M.584-2 fills a frame's second word, then
-+// the next frames'), wrapping round the batch. Shared by the two decoders below so a page reads the same
-+// whichever asked for it.
-+static uint16_t page_text(const uint32_t *codes, uint8_t f, uint8_t func, uint8_t *out, uint16_t len)
+-#define POCSAG_POLY	0x769u
++#define POCSAG_POLY 0x769u
++#define POCSAG_DATA_MASK 0xFFFFFu
+ 
+-// BCH(31,21): the code's message is 21 bits, the flag plus the 20 data bits, so the flag is protected
+-// like any other bit and the division starts at bit 30 of the 31-bit codeword (w>>1). An earlier
+-// version started at 29, which left the flag out of the code: message words then carried a check field
+-// no standard pager would accept, and a flipped flag was "repaired" by flipping the parity bit.
+-// bch_syndrome divides what it received and asks for zero; the idle and sync words divide clean.
+ static uint32_t bch_syndrome(uint32_t w)
+ {
+ 	uint32_t x = w >> 1;
+-	for (int i = 30; i >= 10; i--) {
++	for (int i = 30; i >= 10; i--)
+ 		if (x & (1u << i))
+ 			x ^= POCSAG_POLY << (i - 10);
+-	}
+ 	return x & 0x3FFu;
+ }
+ 
+@@ -35,18 +23,30 @@
+ 	return (uint8_t)((w ^ (w >> 1)) & 1u);
+ }
+ 
++// A codeword's bit syndromes are fixed by the generator polynomial. Keep this
++// table in read-only storage: the receiver runs on the radio task's small stack.
++static const uint16_t bit_syn[32] = {
++	0x000, 0x001, 0x002, 0x004, 0x008, 0x010, 0x020, 0x040,
++	0x080, 0x100, 0x200, 0x369, 0x1bb, 0x376, 0x185, 0x30a,
++	0x17d, 0x2fa, 0x29d, 0x253, 0x3cf, 0x0f7, 0x1ee, 0x3dc,
++	0x0d1, 0x1a2, 0x344, 0x1e1, 0x3c2, 0x0ed, 0x1da, 0x3b4,
++};
++
++static bool codeword_valid(uint32_t w)
 +{
-+	uint16_t used = 0;
-+	if (func == POCSAG_FUNC_ALNUM) {
-+		// The text is one bit stream across the words: a 20-bit word's boundary does not sit on a
-+		// byte boundary, so the bits carry across the words.
-+		uint32_t acc = 0;
-+		uint8_t have = 0;
-+		bool end = false;
-+		for (uint8_t t = 0; t < 8 && used < len && !end; t++) {
-+			uint16_t k = 2u + 2u * ((f + t) % 8u);
-+			uint32_t cw = pocsag_codeword_check(codes[k], NULL, NULL);
-+			if (cw == POCSAG_IDLE_WORD)
-+				break;				// an idle word or the flushed tail ends the text
-+			acc = (acc << 20) | (pocsag_word_data(cw) & 0xFFFFFu);
-+			have += 20;
-+			while (have >= 8 && used < len && !end) {
-+				uint8_t ch = (uint8_t)((acc >> (have - 8)) & 0xFFu);
-+				acc &= (1u << (have - 8)) - 1u;
-+				have -= 8;
-+				// A page is padded to the last word with zero bytes: the first one ends the
-+				// text, and the length must stop there or a 5 character page reads as 20.
-+				if (ch == 0u) {
-+					end = true;
-+					break;
++	return bch_syndrome(w) == 0 && parity_even(w >> 1) == (w & 1u);
++}
++
+ static uint32_t finish(uint32_t flag, uint32_t data20)
+ {
+-	uint32_t m = ((flag & 1u) << 20) | (data20 & 0xFFFFFu);
++	uint32_t m = ((flag & 1u) << 20) | (data20 & POCSAG_DATA_MASK);
+ 	uint32_t c = bch_syndrome(m << 11);
+-	uint32_t w = ((flag & 1u) << 31) | (data20 << 11) | (c << 1);
+-	w |= parity_even(w);
+-	return w;
++	uint32_t w = ((flag & 1u) << 31) | ((data20 & POCSAG_DATA_MASK) << 11) | (c << 1);
++	return w | parity_even(w);
+ }
+ 
+ uint32_t pocsag_addr_word(uint32_t ric, uint8_t func)
+ {
+-	// The RIC's 18 MSBs ride in the codeword; the 3 LSBs pick the batch frame. func in the low two.
+ 	return finish(0u, ((ric >> 3) & 0x3FFFFu) << 2 | (func & 3u));
+ }
+ 
+@@ -57,205 +57,233 @@
+ 
+ uint32_t pocsag_codeword_check(uint32_t word, bool *ok, uint8_t *fixed)
+ {
+-	// ok and fixed may be NULL: the batch layer passes only what it needs.
+-	if (ok)
+-		*ok = false;
+-	if (fixed)
+-		*fixed = 0;
+-	if (word == POCSAG_SYNC_WORD || word == POCSAG_IDLE_WORD) {
+-		if (ok)
+-			*ok = true;
+-		return word;
+-	}
+-	uint32_t syn = bch_syndrome(word);
+-	if (syn == 0 && parity_even(word >> 1) == (word & 1u)) {
++	if (ok) *ok = false;
++	if (fixed) *fixed = 0;
++	if (word == POCSAG_SYNC_WORD || word == POCSAG_IDLE_WORD || codeword_valid(word)) {
+ 		if (ok) *ok = true;
+ 		return word;
+ 	}
+-	// A single flip anywhere in bits 31..1: its syndrome is the syndrome of that bit alone. The map
+-	// is built once and holds the bit number plus one, so 0 can mean "no single flip".
+-	static bool built = false;
+-	static uint16_t flip_at[1024];
+-	if (!built) {
+-		for (unsigned s = 0; s < 1024; s++)
+-			flip_at[s] = 0;
+-		for (int i = 31; i >= 1; i--)
+-			flip_at[bch_syndrome(1u << i)] = (uint16_t)(i + 1);
+-		built = true;
+-	}
+-	if (flip_at[syn]) {
+-		uint32_t r = word ^ (1u << (flip_at[syn] - 1));
+-		if (parity_even(r >> 1) != (r & 1u))
+-			return 0;			// two errors: the BCH repair cannot satisfy parity
+-		if (ok) *ok = true;
+-		if (fixed) *fixed = 1;
+-		return r;
++	// The extended BCH code has distance six. Linearity makes each pair's syndrome the XOR of its
++	// two single-bit syndromes.
++	uint32_t syn = bch_syndrome(word);
++	bool odd = parity_even(word) != 0;
++	uint32_t found = 0;
++	uint8_t weight = 0;
++	unsigned matches = 0;
++	for (unsigned a = 0; a < 32; a++) {
++		uint32_t one = word ^ (1u << a);
++		if (odd && bit_syn[a] == syn) {
++			found = one; weight = 1; matches++;
++		}
++		if (!odd)
++			for (unsigned b = a + 1; b < 32; b++)
++				if ((bit_syn[a] ^ bit_syn[b]) == syn) {
++					found = one ^ (1u << b); weight = 2; matches++;
 +				}
-+				out[used++] = ch;
-+			}
-+		}
-+	} else {
-+		for (uint8_t t = 0; t < 8 && used < len; t++) {
-+			uint16_t k = 2u + 2u * ((f + t) % 8u);
-+			uint32_t ck = pocsag_codeword_check(codes[k], NULL, NULL);
-+			if (ck == POCSAG_IDLE_WORD)
-+				break;				// an idle word or the flushed tail ends the digits
-+			uint32_t d = pocsag_word_data(ck);
-+			uint8_t digits = 5;			// 4 bits a digit, five to a word
-+			while (digits > 0 && used < len) {
-+				uint8_t nib = (uint8_t)((d >> ((digits - 1) * 4)) & 0xFu);
-+				if (nib != POCSAG_NUM_SPACE)
-+					out[used++] = (uint8_t)('0' + nib);	// the space filler decodes as nothing
-+				digits--;
-+			}
-+		}
-+	}
-+	return used;
+ 	}
+-	if (syn != 0)
+-		return 0;			// the syndrome maps to no single flip: reject
++	if (matches != 1 || !codeword_valid(found))
++		return 0;
+ 	if (ok) *ok = true;
+-	if (fixed) *fixed = 1;
+-	// The BCH covers every bit above the parity bit, so a clean syndrome with bad parity is the
+-	// parity bit itself and nothing else.
+-	return word ^ 1u;
++	if (fixed) *fixed = weight;
++	return found;
 +}
 +
-+// The frame holding this RIC's address, or 8 when the batch has none.
-+static uint8_t page_frame(const uint32_t *codes, uint32_t want_ric)
++uint8_t pocsag_word_func(uint32_t word) { return (uint8_t)((word >> 11) & 3u); }
++uint32_t pocsag_word_ric(uint32_t word) { return ((word >> 13) & 0x3FFFFu) << 3; }
++uint32_t pocsag_word_data(uint32_t word) { return (word >> 11) & POCSAG_DATA_MASK; }
++
++void pocsag_decoder_reset(pocsag_decoder_t *d)
 +{
-+	for (uint8_t f = 0; f < 8; f++) {
-+		bool ok = false;
-+		uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], &ok, NULL);
-+		if (!ok)
-+			continue;			// not a word: no address in it
-+		if (a == POCSAG_IDLE_WORD || a == POCSAG_SYNC_WORD)
-+			continue;			// an empty frame
-+		if ((pocsag_word_ric(a) | f) == want_ric)
-+			return f;
-+	}
-+	return 8;
++	if (d)
++		memset(d, 0, sizeof(*d));
 +}
 +
++static void append_char(pocsag_decoder_t *d, uint8_t c)
++{
++	if (d->page.len < POCSAG_MAX_TEXT_CHARS)
++		d->page.text[d->page.len++] = c;
++}
++
++static void feed_alnum(pocsag_decoder_t *d, uint32_t data)
++{
++	if (d->text_end)
++		return;
++	// Message bits arrive in the order data bit 19 down to bit 0. IA5 transmits each character
++	// least-significant bit first; append each bit at its character bit index.
++	for (int bit = 19; bit >= 0; bit--) {
++		if ((data >> bit) & 1u)
++			d->char_bits |= 1u << d->char_bit_count;
++		if (++d->char_bit_count == 7) {
++			uint8_t c = (uint8_t)d->char_bits;
++			if (c == 0u || c == 3u || c == 4u) {
++				d->text_end = true; // Null, ETX and EOT are specified end/padding characters.
++				return;
++			}
++			append_char(d, c);
++			d->char_bits = 0;
++			d->char_bit_count = 0;
++		}
++	}
+ }
+ 
+-uint8_t pocsag_word_func(uint32_t word)
++static uint8_t reverse_nibble(uint8_t v)
+ {
+-	return (uint8_t)((word >> 11) & 3u);
++	return (uint8_t)(((v & 1u) << 3) | ((v & 2u) << 1) | ((v & 4u) >> 1) | ((v & 8u) >> 3));
+ }
+ 
+-uint32_t pocsag_word_ric(uint32_t word)
++static void feed_numeric(pocsag_decoder_t *d, uint32_t data)
+ {
+-	// The address word carries the RIC's 18 MSBs in data bits 19..2; its 3 LSBs picked the batch
+-	// frame and are not in the codeword (pocsag_decode_batch adds them back from the frame).
+-	return (((word >> 13) & 0x3FFFFu) << 3);
++	static const uint8_t symbols[16] = {
++		'0','1','2','3','4','5','6','7','8','9','?','U',' ','-','(',')'
++	};
++	for (int nibble = 4; nibble >= 0; nibble--) {
++		uint8_t wire = (uint8_t)((data >> (nibble * 4)) & 0xFu);
++		// The MSB of this wire field arrived first, but it is b1 of the numeric character.
++		append_char(d, symbols[reverse_nibble(wire)]);
++	}
+ }
+ 
+-uint32_t pocsag_word_data(uint32_t word)
++static bool close_page(pocsag_decoder_t *d, pocsag_page_t *out)
+ {
+-	return (word >> 11) & 0xFFFFFu;
++	if (!d->active)
++		return false;
++	if (out)
++		*out = d->page;
++	d->active = false;
++	return true;
++}
++
++bool pocsag_decoder_word(pocsag_decoder_t *d, uint32_t word, uint8_t slot, pocsag_page_t *out)
++{
++	if (!d || slot >= POCSAG_CODEWORDS || word == POCSAG_SYNC_WORD)
++		return false;
++	bool ok = false;
++	uint32_t cw = pocsag_codeword_check(word, &ok, NULL);
++	if (!ok) {
++		if (d->active && ++d->bad_run >= 2)
++			return close_page(d, out);
++		if (d->active)
++			d->tainted = true; // retain trusted prefix; discard this and all later text through page end.
++		return false;
++	}
++	if (cw == POCSAG_IDLE_WORD) {
++		d->bad_run = 0;
++		return close_page(d, out);
++	}
++	if ((cw & 0x80000000u) == 0) {
++		bool ended = close_page(d, out);
++		d->active = true;
++		d->page.ric = pocsag_word_ric(cw) | (slot / 2u & 7u);
++		d->page.func = pocsag_word_func(cw);
++		d->page.len = 0;
++		d->char_bits = 0;
++		d->char_bit_count = 0;
++		d->bad_run = 0;
++		d->tainted = false;
++		d->text_end = false;
++		return ended;
++	}
++	d->bad_run = 0;
++	if (!d->active || d->tainted)
++		return false;
++	uint32_t data = pocsag_word_data(cw);
++	if (d->page.func == POCSAG_FUNC_ALNUM)
++		feed_alnum(d, data);
++	else if (d->page.func == 0u)
++		feed_numeric(d, data);
++	return false;
++}
++
++static bool numeric_value(uint8_t c, uint8_t *value)
++{
++	if (c >= '0' && c <= '9') *value = (uint8_t)(c - '0');
++	else if (c == '?') *value = 10;
++	else if (c == 'U') *value = 11;
++	else if (c == ' ') *value = 12;
++	else if (c == '-') *value = 13;
++	else if (c == '(') *value = 14;
++	else if (c == ')') *value = 15;
++	else return false;
++	return true;
+ }
+ 
+-// ---- Batch layer (M.584-2 §3): a batch is SYNC + 8 frames of two codewords. A 21-bit RIC's 3 LSBs
+-// pick its frame (ric & 7).
+ uint32_t pocsag_build_batch(uint32_t ric, uint8_t func, const uint8_t *text, uint16_t len,
+ 			    uint32_t *out, uint16_t max)
+ {
+-	if (!out || max < POCSAG_CODEWORDS)
+-		return 0;
+-	// One batch carries eight message words (this frame's second codeword, then the following frames'
+-	// second codewords), so a longer page is refused rather than silently cut short: the caller would
+-	// have no way to know the receiver never saw the rest.
+-	if (len > POCSAG_MAX_TEXT_CHARS)
++	if (!out || max < POCSAG_CODEWORDS + 1u || ric > POCSAG_RIC_MAX || len > POCSAG_MAX_TEXT_CHARS ||
++	    (len && !text) || (func != POCSAG_FUNC_ALNUM && func != 0u))
+ 		return 0;
+-	uint16_t n = 0;
+-	uint32_t words[8];
+-	uint16_t wn = 0;
++	uint8_t address_slot = (uint8_t)((ric & 7u) * 2u);
++	uint16_t required = func == POCSAG_FUNC_ALNUM ? (len * 7u + 19u) / 20u : (len + 4u) / 5u;
++	if ((uint16_t)address_slot + 1u + required >= POCSAG_CODEWORDS)
++		return 0; // Reserve an idle after all payload, and never wrap or overflow the scratch array.
++	uint32_t words[16];
++	uint8_t count = 0;
+ 	if (func == POCSAG_FUNC_ALNUM) {
+ 		uint32_t acc = 0;
+ 		uint8_t bits = 0;
+-		bool drop = false;
+-		for (uint16_t i = 0; i <= len; i++) {
+-			// A trailing zero byte flushes the tail, but only when bits are left over: a text
+-			// that ends on a word boundary must not pay for an extra word.
+-			if (i == len && bits == 0)
+-				break;
+-			uint8_t byte = i < len ? text[i] : 0u;	// one trailing NUL flushes the tail
+-			acc = (acc << 8) | byte;
+-			bits += 8;
+-			while (bits >= 20) {
+-				if (wn >= 8) {
+-					drop = true;	// the page needs a second batch
+-					bits = (uint8_t)(bits - 20);
+-					continue;
+-				}
+-				words[wn++] = (acc >> (bits - 20)) & 0xFFFFFu;
+-				bits -= 20;
++		for (uint16_t i = 0; i < len; i++) {
++			uint8_t c = text[i];
++			if (c > 0x7Fu || c == 0u || c == 3u || c == 4u)
++				return 0; // Do not silently mask non-IA5 bytes or embed an end marker inside the text.
++			for (uint8_t b = 0; b < 7; b++) {
++				acc = (acc << 1) | ((c >> b) & 1u);
++				if (++bits == 20) { words[count++] = acc; acc = 0; bits = 0; }
+ 			}
+ 		}
+-		if (bits) {
+-			if (wn >= 8)
+-				drop = true;
+-			else
+-				words[wn++] = (acc << (20 - bits)) & 0xFFFFFu;
+-		}
+-		if (drop)
+-			return 0;
++		if (bits) words[count++] = acc << (20u - bits);
+ 	} else {
+-		uint16_t i = 0;
+-		while (i + 5 <= len && wn < 8) {
+-			uint32_t w = 0;
+-			for (uint8_t d = 0; d < 5; d++)
+-				w = (w << 4) | (text[i + d] & 0xFu);
+-			words[wn++] = w;
+-			i += 5;
++		for (uint16_t i = 0; i < len;) {
++			uint32_t d = 0;
++			for (uint8_t j = 0; j < 5; j++) {
++				uint8_t v = 12;
++				if (i < len && !numeric_value(text[i], &v)) return 0;
++				if (i < len) i++;
++				d = (d << 4) | reverse_nibble(v);
++			}
++			words[count++] = d;
+ 		}
+-		if (i < len)
+-			return 0;			// digits left over: the page does not fit one batch
+ 	}
+-	if (wn == 0)
+-		words[wn++] = 0;			// a bare page: the address alone
+-	uint16_t frame = ric & 7u;
+-	// One batch carries up to eight message words: this frame's second codeword, then the
+-	// following frames' second codewords, wrapping round the batch. A longer page repeats
+-	// the address in later batches (the caller loops), so a receiver that tuned in late
+-	// still sees who it is for.
+-	if (n + POCSAG_CODEWORDS + 1u > max)
++	out[0] = POCSAG_SYNC_WORD;
++	for (uint8_t i = 0; i < POCSAG_CODEWORDS; i++) out[i + 1u] = POCSAG_IDLE_WORD;
++	out[address_slot + 1u] = pocsag_addr_word(ric, func);
++	for (uint8_t i = 0; i < count; i++)
++		out[address_slot + 2u + i] = pocsag_msg_word(words[i]);
++	return POCSAG_CODEWORDS + 1u;
++}
++
++static uint32_t decode_wrapper(const uint32_t *codes, uint16_t n, uint32_t want_ric, bool any,
++			       uint8_t *out, uint16_t *len, uint8_t *func)
++{
++	if (!codes || n < POCSAG_CODEWORDS + 1u || !out || !len || *len == 0 ||
++	    pocsag_codeword_check(codes[0], NULL, NULL) != POCSAG_SYNC_WORD)
+ 		return 0;
+-	out[n++] = POCSAG_SYNC_WORD;
+-	for (uint8_t f = 0; f < 8; f++) {
+-		uint8_t t = (uint8_t)((f - frame + 8u) % 8u);	// this frame's place in the message
+-		out[n++] = f == frame ? pocsag_addr_word(ric, func) : POCSAG_IDLE_WORD;
+-		out[n++] = t < wn ? pocsag_msg_word(words[t]) : POCSAG_IDLE_WORD;
++	pocsag_decoder_t d;
++	pocsag_page_t page;
++	pocsag_decoder_reset(&d);
++	for (uint8_t slot = 0; slot < POCSAG_CODEWORDS; slot++) {
++		if (pocsag_decoder_word(&d, codes[slot + 1u], slot, &page) &&
++		    (any || page.ric == want_ric)) {
++			uint16_t copy = page.len < *len ? page.len : *len;
++			memcpy(out, page.text, copy);
++			*len = copy;
++			if (func) *func = page.func;
++			return page.ric;
++		}
+ 	}
+-	return n;
++	return 0;
+ }
+ 
+-// Decode one received batch's codewords into the page the address asked for. out is the page buffer,
+-// *len its size; returns the RIC or 0 when the batch held no address for this RIC.
  uint32_t pocsag_decode_batch(const uint32_t *codes, uint16_t n, uint32_t want_ric,
  			     uint8_t *out, uint16_t *len)
  {
-@@ -201,61 +268,34 @@
+-	if (!codes || n < POCSAG_CODEWORDS || !out || !len || *len == 0)
++	if (want_ric > POCSAG_RIC_MAX)
  		return 0;
- 	if (pocsag_codeword_check(codes[0], NULL, NULL) != POCSAG_SYNC_WORD)
- 		return 0;				// not a batch from its sync
-+	uint8_t f = page_frame(codes, want_ric);
-+	if (f == 8)
-+		return 0;				// not this RIC's frame
-+	uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], NULL, NULL);
-+	*len = page_text(codes, f, pocsag_word_func(a), out, *len);
-+	return want_ric;
-+}
-+
-+uint32_t pocsag_decode_any(const uint32_t *codes, uint16_t n, uint8_t *out, uint16_t *len,
-+			   uint8_t *func)
-+{
-+	if (!codes || n < POCSAG_CODEWORDS || !out || !len || *len == 0)
-+		return 0;
-+	if (pocsag_codeword_check(codes[0], NULL, NULL) != POCSAG_SYNC_WORD)
-+		return 0;				// not a batch from its sync
- 	for (uint8_t f = 0; f < 8; f++) {
+-	if (pocsag_codeword_check(codes[0], NULL, NULL) != POCSAG_SYNC_WORD)
+-		return 0;				// not a batch from its sync
+-	for (uint8_t f = 0; f < 8; f++) {
 -		uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], NULL, NULL);
-+		bool ok = false;
-+		uint32_t a = pocsag_codeword_check(codes[1 + 2u * f], &ok, NULL);
-+		if (!ok)
-+			continue;			// a word the BCH could not repair opens no page
- 		if (a == POCSAG_IDLE_WORD || a == POCSAG_SYNC_WORD)
- 			continue;			// an empty frame
+-		if (a == POCSAG_IDLE_WORD || a == POCSAG_SYNC_WORD)
+-			continue;			// an empty frame
 -		if ((pocsag_word_ric(a) | f) != want_ric)
 -			continue;			// not this RIC's frame
 -		uint8_t func = pocsag_word_func(a);
@@ -231,31 +541,121 @@
 -		}
 -		*len = used;
 -		return want_ric;
-+		if ((a & 0x80000000u) != 0)
-+			continue;			// a message word where an address belongs: no page opens here
-+		if (func != NULL)
-+			*func = pocsag_word_func(a);
-+		*len = page_text(codes, f, pocsag_word_func(a), out, *len);
-+		return pocsag_word_ric(a) | f;
- 	}
- 	return 0;
+-	}
+-	return 0;
++	return decode_wrapper(codes, n, want_ric, false, out, len, NULL);
++}
++
++uint32_t pocsag_decode_any(const uint32_t *codes, uint16_t n, uint8_t *out, uint16_t *len,
++			   uint8_t *func)
++{
++	return decode_wrapper(codes, n, 0, true, out, len, func);
  }
 --- a/core/pocsag/pocsag.h
 +++ b/core/pocsag/pocsag.h
-@@ -44,4 +44,10 @@
+@@ -1,47 +1,70 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// POCSAG 1200 baud (ITU-R M.584-2): one codeword, one batch, and the text a page carries. See
+-// docs/spec/pocsag.md for the layout, the BCH repair and what is not implemented (the air layer).
++// POCSAG 1200 baud (ITU-R M.584-2): codeword, batch and streaming page decoding.
+ #ifndef RFOUNDRY_POCSAG_H
+ #define RFOUNDRY_POCSAG_H
+ 
+ #include <stdbool.h>
+ #include <stdint.h>
+ 
+-#define POCSAG_SYNC_WORD	0x7CD215D8u	// the batch's frame sync, 32 bits
+-#define POCSAG_IDLE_WORD	0x7A89C197u	// a codeword with nothing in it
+-#define POCSAG_CODEWORDS	16u		// a batch: sync + 8 frames of two (17 codewords on air)
+-#define POCSAG_SYNC_WORDS	1u		// the sync a batch starts with
+-#define POCSAG_FRAMES_MAX	8u		// frames in one batch
+-#define POCSAG_MAX_TEXT_CHARS	20u	// what one batch carries: 8 words of 20 bits, 8 bits a character
+-#define POCSAG_FUNC_ALNUM	3u		// function bits 11: alpha numeric, a message follows
+-#define POCSAG_FUNC_NUM1	0u		// 00: numeric, 4 bits a digit
+-#define POCSAG_NUM_SPACE	0xCu		// a numeric word's filler digit
++#define POCSAG_SYNC_WORD	0x7CD215D8u
++#define POCSAG_IDLE_WORD	0x7A89C197u
++#define POCSAG_CODEWORDS	16u
++#define POCSAG_SYNC_WORDS	1u
++#define POCSAG_FRAMES_MAX	8u
++#define POCSAG_MAX_TEXT_CHARS	64u
++#define POCSAG_FUNC_ALNUM	3u
++#define POCSAG_FUNC_NUM1	0u
++#define POCSAG_NUM_SPACE	0xCu
++#define POCSAG_RIC_MAX	0x1FFFFFu
++
++typedef struct {
++	uint32_t ric;
++	uint8_t func;
++	uint16_t len;
++	uint8_t text[POCSAG_MAX_TEXT_CHARS];
++} pocsag_page_t;
++
++// Stateful page decoder. Call only for the 16 codewords following an SC, with slot 0..15; an SC
++// itself must not be fed, so text can continue across batch boundaries.
++typedef struct {
++	pocsag_page_t page;
++	uint32_t char_bits;
++	uint8_t char_bit_count;
++	uint8_t bad_run;
++	bool active;
++	bool tainted;
++	bool text_end;
++} pocsag_decoder_t;
+ 
+-// One address codeword: ric the 21 bit radio identity code, func the two function bits.
+ uint32_t pocsag_addr_word(uint32_t ric, uint8_t func);
+-
+-// One message codeword: data the 20 bits to carry (numeric: 5 digits, alphanumeric: text bits).
+ uint32_t pocsag_msg_word(uint32_t data20);
+-
+-// Feed one codeword's 32 bits. A repair sets *fixed to the count of bits fixed (0 when clean).
+-// Returns the codeword or 0 on reject. ok may be NULL.
++// Repair up to two flipped bits, including overall parity; *fixed is 0, 1 or 2. Reject sets *ok=false.
++// All output pointers are optional. Errors beyond two bits are not guaranteed detectable.
+ uint32_t pocsag_codeword_check(uint32_t word, bool *ok, uint8_t *fixed);
+-
+-// A batch's accessors on a checked codeword.
+-uint32_t pocsag_word_ric(uint32_t word);		// the 21 bit RIC (address words only)
+-uint8_t pocsag_word_func(uint32_t word);		// the two function bits (address words only)
+-uint32_t pocsag_word_data(uint32_t word);		// the 20 data bits (message words only)
+-
+-// Build one batch carrying ric's page: text packed MSB first (alnum) or as BCD digits (numeric).
+-// Returns the codeword count (sync + 16) or 0 when the page needs more than one batch or the text is
+-// longer than POCSAG_MAX_TEXT_CHARS, so a caller never ships a page that was quietly cut short.
++uint32_t pocsag_word_ric(uint32_t word);
++uint8_t pocsag_word_func(uint32_t word);
++uint32_t pocsag_word_data(uint32_t word);
++void pocsag_decoder_reset(pocsag_decoder_t *d);
++// Returns true when an address, idle, or the second consecutive uncorrectable word closes a page.
++// An address also opens the new page in the same call. One bad word conservatively taints the suffix:
++// retain only previously completed characters, discard subsequent text until the page closes, and
++// never splice bits across the lost word. func 1/2 are undefined by M.584-2 and yield empty text.
++// Text is length-delimited, capped at 64, with no trailing Null. Numeric spaces (including padding)
++// are retained because they cannot be distinguished from significant trailing spaces on air.
++bool pocsag_decoder_word(pocsag_decoder_t *d, uint32_t word, uint8_t slot, pocsag_page_t *out);
++// Local loopback builder: one SC + 16 continuous codewords; address in its frame's first position,
++// then all message words, then idle. Reject out-of-range RIC, unsupported function, invalid text,
++// or insufficient remaining slots; never wrap. IA5 chars are 7-bit LSB-first, numeric chars are ASCII
++// 0..9 ? U space - ( ), four bits LSB-first. Return 17 or 0; max is a count of uint32_t words.
+ uint32_t pocsag_build_batch(uint32_t ric, uint8_t func, const uint8_t *text, uint16_t len,
+ 			    uint32_t *out, uint16_t max);
+-
+-// Decode one received batch's codewords into the page the address asked for. out is the page buffer,
+-// *len its size; returns the RIC or 0 when the batch held no address for this RIC.
++// Compatibility one-batch wrappers require n>=17 and return the first complete matching page only;
++// they do not manufacture an end at SC or end-of-buffer. Use the streaming API for cross-batch pages.
++// *len is input capacity and output text length. RIC 0 is valid but ambiguous with the legacy 0 result.
  uint32_t pocsag_decode_batch(const uint32_t *codes, uint16_t n, uint32_t want_ric,
  			     uint8_t *out, uint16_t *len);
- 
-+// The same for a receiver that knows no RIC in advance (the air layer, pocsag_rx.h): the batch's first
-+// address and its page. func is the two function bits, may be NULL. Returns the RIC or 0 when no frame
-+// of the batch opens a page.
 +uint32_t pocsag_decode_any(const uint32_t *codes, uint16_t n, uint8_t *out, uint16_t *len,
 +			   uint8_t *func);
-+
+ 
  #endif
 --- /dev/null
 +++ b/core/pocsag/pocsag_rx.c
-@@ -0,0 +1,201 @@
+@@ -0,0 +1,245 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
 +// The receive half of the air layer: 1200 baud NRZ off the board's FM receive audio (hal_afsk.h), the same path the
@@ -283,16 +683,22 @@
 +	int32_t offset;				// the tap's own offset: the samples' slow average
 +	int32_t level;				// ... and their average magnitude, which sets the hysteresis
 +	bool sliced;				// the level the last sample sliced to
++	bool clocked;				// the first transition has placed the bit boundary
 +	uint32_t phase;				// 16.16 of a bit, counting a sample at a time
-+	uint32_t shift;				// the last 32 bits, the newest at bit 0
++	uint32_t shift;				// raw last 32 bits, used to find either polarity of sync
++	uint32_t code_shift;			// codeword bits after correcting for input polarity
++	bool inverted;				// sync and codewords arrive complemented
 +	bool framing;				// a sync was taken: the batch's codewords follow
 +	uint32_t codes[BATCH_WORDS];		// the sync at [0], then the batch's
 +	uint8_t have;				// codewords in codes
 +	uint8_t bits;				// bits of the codeword in hand
++	pocsag_decoder_t decoder;		// an addressed page can continue through the next batch sync
 +	pocsag_rx_stats_t st;
 +} rx_t;
 +
 +static rx_t rx;
++static pocsag_page_t page_out;
++static int16_t sample_buf[BLOCK];
 +
 +static void start_batch(void)
 +{
@@ -301,14 +707,11 @@
 +	rx.codes[0] = POCSAG_SYNC_WORD;
 +	rx.have = POCSAG_SYNC_WORDS;
 +	rx.bits = 0;
++	rx.code_shift = 0;
 +}
 +
 +static void finish_batch(uint32_t now_ms)
 +{
-+	uint8_t buf[POCSAG_MAX_TEXT_CHARS];
-+	uint16_t len = (uint16_t)sizeof(buf);
-+	uint8_t func = 0;
-+
 +	// Count the codewords' health first: a batch that is mostly rejected was no sync at all
 +	for (uint8_t i = POCSAG_SYNC_WORDS; i < BATCH_WORDS; i++) {
 +		bool ok = false;
@@ -322,15 +725,17 @@
 +		else
 +			rx.st.words_ok++;
 +	}
-+	uint32_t ric = pocsag_decode_any(rx.codes, BATCH_WORDS, buf, &len, &func);
-+	if (ric != 0u) {
++	for (uint8_t i = POCSAG_SYNC_WORDS; i < BATCH_WORDS; i++) {
++		if (!pocsag_decoder_word(&rx.decoder, rx.codes[i], (uint8_t)(i - POCSAG_SYNC_WORDS), &page_out))
++			continue;
 +		rx.st.batches++;
-+		rx.st.last_ric = ric;
-+		rx.st.last_func = func;
++		rx.st.last_ric = page_out.ric;
++		rx.st.last_func = page_out.func;
 +		rx.st.last_ms = now_ms;
++		uint16_t len = page_out.len;
 +		if (len > POCSAG_MAX_TEXT_CHARS)
 +			len = POCSAG_MAX_TEXT_CHARS;
-+		memcpy(rx.st.last_text, buf, len);
++		memcpy(rx.st.last_text, page_out.text, len);
 +		rx.st.last_text[len] = 0;
 +		rx.st.last_len = (uint8_t)len;
 +	}
@@ -344,12 +749,18 @@
 +{
 +	rx.shift = (rx.shift << 1) | (bit ? 1u : 0u);
 +	if (!rx.framing) {
-+		if ((int)__builtin_popcount(rx.shift ^ POCSAG_SYNC_WORD) <= (int)POCSAG_RX_SYNC_ERRS)
-+			start_batch();		// the batch's own BCH confirms it a word at a time
++		unsigned normal = (unsigned)__builtin_popcount(rx.shift ^ POCSAG_SYNC_WORD);
++		unsigned reverse = (unsigned)__builtin_popcount(rx.shift ^ ~POCSAG_SYNC_WORD);
++		if (normal <= POCSAG_RX_SYNC_ERRS || reverse <= POCSAG_RX_SYNC_ERRS) {
++			rx.inverted = reverse < normal;
++			start_batch();	// the batch's own BCH confirms it a word at a time
++		}
 +		return;
 +	}
++	rx.code_shift = (rx.code_shift << 1) | ((bit ^ rx.inverted) ? 1u : 0u);
 +	if (++rx.bits == 32u) {
-+		rx.codes[rx.have++] = rx.shift;
++		rx.codes[rx.have++] = rx.code_shift;
++		rx.code_shift = 0;
 +		rx.bits = 0;
 +		if (rx.have == BATCH_WORDS)
 +			finish_batch(now_ms);
@@ -371,16 +782,32 @@
 +	else if (v < -hyst)
 +		sliced = false;
 +
-+	if (sliced != rx.sliced) {
-+		// An edge is a bit's boundary: the clock starts half a bit past it, so it samples mid-bit
-+		rx.sliced = sliced;
-+		rx.phase = HALF_Q16;
++	bool edge = sliced != rx.sliced;
++	rx.sliced = sliced;
++	if (!rx.clocked) {
++		if (edge) {
++			rx.clocked = true;
++			rx.phase = 0;
++		}
 +		return;
 +	}
++	uint32_t before = rx.phase;
 +	rx.phase += STEP_Q16;
-+	if (rx.phase >= BIT_Q16) {
++	if (rx.phase >= BIT_Q16)
 +		rx.phase -= BIT_Q16;
++	if (before < HALF_Q16 && rx.phase >= HALF_Q16)
 +		take_bit(sliced, now_ms);
++	if (edge) {
++		// Timing follows edges gradually, rather than restarting the clock at every noisy or filtered
++		// crossing. Limit the correction so a late edge cannot insert or remove a symbol sample.
++		int32_t error = (int32_t)rx.phase;
++		if (error > (int32_t)HALF_Q16)
++			error -= BIT_Q16;
++		int32_t adjust = error / 2;
++		int32_t limit = (int32_t)STEP_Q16 / 2;
++		if (adjust > limit) adjust = limit;
++		if (adjust < -limit) adjust = -limit;
++		rx.phase = (uint32_t)((int32_t)rx.phase - adjust + BIT_Q16) % BIT_Q16;
 +	}
 +}
 +
@@ -390,6 +817,24 @@
 +
 +	memset(&rx, 0, sizeof(rx));
 +	rx.st.on = on;
++	pocsag_decoder_reset(&rx.decoder);
++}
++
++// A lost sample breaks timing and the current codeword, but not the counters or last page shown to the user.
++static void reset_stream(void)
++{
++	rx.offset = 0;
++	rx.level = 0;
++	rx.sliced = false;
++	rx.clocked = false;
++	rx.phase = 0;
++	rx.shift = 0;
++	rx.code_shift = 0;
++	rx.inverted = false;
++	rx.framing = false;
++	rx.have = 0;
++	rx.bits = 0;
++	pocsag_decoder_reset(&rx.decoder);
 +}
 +
 +bool pocsag_rx_available(void)
@@ -431,22 +876,21 @@
 +	if (!rx.st.on)
 +		return;
 +	const hal_afsk_t *h = board.afsk;
-+	int16_t buf[BLOCK];
 +	uint8_t rounds = 0;
 +	uint16_t n;
 +
 +	// The board drops audio it had no room for. Those samples never reached the slicer, so a word being
 +	// collected across the gap is not one word any more: start over rather than join across it.
 +	if (h->rx_discontinuity != NULL && h->rx_discontinuity())
-+		pocsag_rx_reset();
-+	while ((n = h->rx_read(buf, BLOCK)) != 0u) {
++		reset_stream();
++	while ((n = h->rx_read(sample_buf, BLOCK)) != 0u) {
 +		for (uint16_t i = 0; i < n; i++)
-+			take_sample(buf[i], now_ms);
++			take_sample(sample_buf[i], now_ms);
 +		if (++rounds >= 8u)
 +			break;			// a task that fell behind leaves the rest for the next tick
 +	}
 +	if (h->rx_discontinuity != NULL && h->rx_discontinuity())
-+		pocsag_rx_reset();
++		reset_stream();
 +}
 +
 +void pocsag_rx_stats(pocsag_rx_stats_t *out)
@@ -721,7 +1165,96 @@
  #if CONFIG_STARTUP_PIN
 --- a/docs/spec/pocsag.md
 +++ b/docs/spec/pocsag.md
-@@ -97,20 +97,63 @@
+@@ -7,10 +7,9 @@
+ address (the pager's 21-bit RIC) followed by a short text or a string of digits. This page describes
+ the codec in `core/pocsag/`: one codeword, one batch, and the text a page carries.
+ 
+-The air layer is **not** written. Nothing here has been checked against a real pager or a real
+-transmitter: the codeword and batch layers are checked against themselves (a round trip), against the
+-two codewords the standard publishes (the batch sync and the idle word), and against the BCH division
+-written out again in the test. The debug screen
++The receiver and codec are implemented, but have **not** been checked against a real pager or a real
++transmitter. Host tests use independent wire vectors and synthesized 1200-baud PCM; they do not prove
++RF performance. The debug screen
+ ([ui.md](ui.md#26-paging-test), Settings > Advanced > Paging test) lets a user see the round trip on
+ the radio.
+ 
+@@ -31,18 +30,19 @@
+ check field no pager would accept and let a flipped flag pass as a parity error. `test_bch_convention`
+ in `tests/host/pocsagTest.c` pins the division from bit 30.
+ 
+-`pocsag_codeword_check` repairs one bit error and rejects two:
++`pocsag_codeword_check` corrects up to two bit errors in the 32-bit extended codeword. The BCH(31,21)
++code has designed distance five; the overall even-parity bit extends the distance to six. The decoder
++uses syndrome plus parity and rejects a word when it cannot identify one unique correction within that
++radius.
+ 
+ | Syndrome | Parity | Result |
+ |---|---|---|
+ | 0 | even | the codeword, untouched |
+-| a single bit's | any | that bit flipped, if the repaired word's parity is now even; else reject |
+-| 0 | odd | the parity bit flipped (the BCH covers every bit above it) |
+-| any other | any | reject |
+-
+-The single-bit map is built once, at the first call, from the syndrome each of bits 31..1 has on its
+-own. The parity gate is what rejects two errors: a BCH repair that leaves parity odd cannot be the
+-one-bit error it claims.
++| at most two bit flips | any | uniquely corrected, if the repaired BCH and parity both validate |
++| more than two / ambiguous | any | rejected |
++
++Tests exhaustively cover every one-bit and two-bit position on representative address, message, and
++idle words.
+ 
+ ## 2. Address and message words
+ 
+@@ -61,29 +61,29 @@
+ address belongs in is its RIC's low 3 bits, so a pager wakes for its own frame and sleeps otherwise.
+ `0x7A89C197` is the idle word, a codeword with nothing in it.
+ 
+-`pocsag_build_batch` writes the address in its frame's first codeword and the message words from that
+-frame's second codeword onwards, one message word per frame's second codeword and wrapping round the
+-batch. That keeps a page inside one batch whatever frame its RIC lands in, at the cost of capacity:
+-eight message words, where M.584-2 lets a longer page run on through every following codeword.
+-
+-One batch carries eight message words (160 bits): 20 characters of alphanumeric text, or 40 digits.
+-A page that needs more is **refused** (the call returns 0) rather than cut short, and the caller is
+-expected to send it in further batches, each with the address again. That caller does not exist yet.
++`pocsag_build_batch` writes the address in its frame's first codeword. Message words follow in the
++actual air order, starting at the immediately following codeword; they can occupy either position in
++later frames. The builder makes a one-batch fixture and refuses a page that would wrap over the batch
++boundary. The streaming decoder preserves page state over the next batch's sync word.
++
++One batch has up to 160 message bits after an address when all remaining codewords are available.
++They carry up to 22 complete 7-bit IA5 characters or 40 four-bit numeric symbols; the address frame
++position and the required idle terminator reduce a one-batch builder's capacity. A real stream can
++continue a page in later batches without repeating the address.
+ 
+ ## 4. Alphanumeric and numeric
+ 
+ | Function bits | Meaning | A word carries |
+ |---|---|---|
+-| 3 | alphanumeric | 20 bits of one bit stream: the characters, most significant bit first, across the words |
+-| 0 | numeric | five digits, four bits each |
++| 3 | alphanumeric | 7-bit IA5 characters, bit 1 (LSB) first; one continuous stream across message words |
++| 0 | numeric | five 4-bit Table 3 symbols per word, each symbol's bit 1 first |
++
++An alphanumeric character can cross a codeword boundary. NUL, ETX, or EOT terminates displayed text;
++an idle/address codeword or two consecutive uncorrectable words ends the page. Page state survives the
++sync word between batches.
+ 
+-An alphanumeric page's last character can end mid-word; one zero byte flushes the tail, and it is only
+-added when bits are left over, so a text that ends on a word boundary costs no extra word. The
+-decoder stops at the idle word that fills the rest of the batch.
+-
+-Numeric digits are 0..9; `0xC` is the filler a transmitter pads a word with and the decoder skips it. A
+-numeric page whose length is not a multiple of five leaves a group too short to be a word, which the
+-builder refuses.
++Numeric symbols map `0..9`, `0xA` (the standard's other symbol, shown as `?`), `0xB` U, `0xC` space,
++`0xD` hyphen, and `0xE/0xF` parentheses. The builder pads the final group with the space symbol.
+ 
+ ## 5. The interface
+ 
+@@ -97,20 +97,66 @@
  | `pocsag_word_data(word)` | the 20 data bits |
  | `pocsag_build_batch(ric, func, text, len, out, max)` | one batch; returns its codeword count, or 0 |
  | `pocsag_decode_batch(codes, n, want_ric, out, &len)` | the page for `want_ric`; returns the RIC or 0 |
@@ -732,10 +1265,7 @@
  
 -## 6. The switch
 +## 6. The receiver
- 
--`CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec and
--the debug screen; it does not key the transmitter or open the discriminator tap, because the air layer
--that would do either is not written.
++
 +`core/pocsag/pocsag_rx.c` turns a board's FM receive audio into pages. It reads `board.afsk` (`hal_afsk_t`,
 +`hal/hal_afsk.h`) at `POCSAG_RX_RATE_HZ`, 8000 samples a second — the same path the APRS receiver reads,
 +because a paging channel is an analog channel: on the HR_C7000 platform the baseband tap cannot be taken
@@ -743,34 +1273,46 @@
 +FM. The path has one owner, so the receiver says no rather than steal it from the APRS receiver, and gives
 +it back when it stops.
  
+-`CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec and
+-the debug screen; it does not key the transmitter or open the discriminator tap, because the air layer
+-that would do either is not written.
+-
 -## 7. What is not done
+-
+-- The air layer: slicing a received discriminator at zero into 1200 baud NRZ, and rendering a batch as
+-  FSK for the transmitter.
+-- A page longer than one batch: the builder refuses it, and nothing repeats the address in the batches
+-  that would follow.
+-- Any check against a real pager. Until one exists, treat the codec as host tested, not wire tested.
 +| Function | Does |
 +|---|---|
 +| `pocsag_rx_available()` | whether this board's FM receive audio exists at that rate, so a screen can say so first |
 +| `pocsag_rx_start()` / `pocsag_rx_stop()` | take the path / give it back (false when not in FM, or APRS has it) |
 +| `pocsag_rx_service(now_ms)` | read the samples and slice them; the radio loop calls it |
 +| `pocsag_rx_stats(&s)` | batches, syncs, codewords good/repaired/bad, and the last page heard |
- 
--- The air layer: slicing a received discriminator at zero into 1200 baud NRZ, and rendering a batch as
--  FSK for the transmitter.
-+The slicer is the plain one. The signal's sign is the bit, the threshold sits at zero, and a run shorter
-+than `MIN_RUN_SAMPLES` (4) is ignored so a tone is not read as a stream of bits. One bit clock accumulates
-+1/8000 s per sample and takes a bit each time it reaches 1/1200 s. A batch starts at the 32-bit sync code
-+`0x7CD215D8`: the code is tried as it comes and complemented, because a discriminator's output can arrive
-+either way up, and the frame that follows is read inverted with it. Sixteen codewords later the batch ends
-+and the window goes back to looking for sync.
 +
-+Codewords go through `pocsag_codeword_check` and then `pocsag_decode_any`, so the RIC is taken from
-+whichever address the batch carries. Nothing fills a RIC in: a page addressed to someone else is
-+collected too. An address word is the one codeword whose top bit is 0 (a message word's is 1), and its
-+bits 30..13 are the RIC's top 18, the two below them the RIC's low 2: the 21-bit RIC in one word.
++The slicer tracks the PCM baseline and signal magnitude, applies hysteresis, and uses a 16.16 bit clock
++at 8000 samples/s. It samples near bit centres and applies bounded phase corrections on transitions
++instead of resetting phase at every edge. This tolerates clock error and filtered edge delay without
++inserting or dropping a bit. Sync search runs continuously (it does not require the preamble), accepts
++either discriminator polarity, and frames the following 16 codewords with that polarity. A sync is
++accepted with at most `POCSAG_RX_SYNC_ERRS` bit differences; codewords then undergo BCH/parity checks.
++After a batch the search resumes for the next sync.
 +
-+The tap's rate sets what can be followed. At 8000 samples a second 1200 baud has 6.7 samples a symbol and
-+512 baud has 167, so both are comfortable; 2400 baud would have 3.3 — a receive half for it is not written. `MAX_BITS_PER_SAMPLE` (2) is what
-+the clock may take in one sample, which covers 24 symbols a second and leaves slower rates unaffected.
++Each completed batch's 16 codewords are checked and fed in air order to a stateful page decoder. An
++address opens a page; each following message word contributes all 20 bits. Idle/address or two
++consecutive uncorrectable words closes it. Decoder state survives the batch sync, so text can continue
++across batches. An uncorrectable word taints the rest of that page rather than shifting later bits into
++a false character boundary. No RIC is filtered: the screen reports any valid address.
 +
-+Audio the board dropped (`rx_discontinuity`) is not one stream any more: whatever codeword was being
-+collected is abandoned and the search starts over, rather than joined across the gap.
++The implementation is fixed to 1200 baud at 8000 samples/s (about 6.67 samples/bit). It does not yet
++select a symbol rate, so 512 baud is not supported even though its longer symbol would be easier to
++sample. 2400 baud would have about 3.33 samples/bit and needs a separate higher-rate or multi-bit/sample
++timing path.
++
++Audio the board dropped (`rx_discontinuity`) is not one stream any more: the bit clock, partial codeword,
++and current page are reset, while counters and the last completed page remain visible. Sync search starts
++over rather than joining data across the gap.
 +
 +`Settings > Advanced > Paging test` is the screen: OK on the Run card builds and decodes a page through
 +the codec, and a long OK on the same card listens instead. While it listens it shows the last RIC and
@@ -788,9 +1330,7 @@
 +- Transmit: rendering a batch as FSK for a board's modulator. The tap this radio lends is receive only.
 +- 2400 baud: at the tap's rate a symbol is a third of a sample, so it needs the 2 bit/sample path and a
 +  tap at a higher rate (or a band-rate sampler) before it can be followed.
- - A page longer than one batch: the builder refuses it, and nothing repeats the address in the batches
-   that would follow.
--- Any check against a real pager. Until one exists, treat the codec as host tested, not wire tested.
++- The decoder accepts pages across batches, but this has not been checked on an on-air multi-batch page.
 +- Any check against a real pager or a real paging transmitter. Until one exists, treat the codec and the
 +  receiver as host tested, not wire tested.
 --- a/docs/spec/ui.md
@@ -956,12 +1496,10 @@
             sim/ui_sim.c sim/ui_png.c
 --- /dev/null
 +++ b/tests/host/pocsagRxTest.c
-@@ -0,0 +1,289 @@
+@@ -0,0 +1,240 @@
 +// SPDX-License-Identifier: MIT
 +// Copyright (c) 2026 The RadioFoundry Authors
-+// The paging receiver (core/pocsag/pocsag_rx.c): 1200 baud NRZ off a discriminator tap — the slicer's offset
-+// and hysteresis, a bit clock that follows the edges, the batch's sync word, and the page behind it. The tap
-+// is the test's own: a bit is 8000/1200 samples, as on the radio, made here with an offset and noise on it.
++// Independent over-air fixtures: MSB-first codewords, LSB-first IA5 characters and numeric symbols.
 +#include <stdio.h>
 +#include <stdbool.h>
 +#include <stdint.h>
@@ -969,283 +1507,651 @@
 +#include "board.h"
 +#include "../../core/pocsag/pocsag_rx.h"
 +
-+static int fails = 0;
-+
-+static void check(int cond, const char *what)
++static int fails;
++static void check(bool cond, const char *why)
 +{
-+	if (!cond) {
-+		printf("FAIL: %s\n", what);
-+		fails++;
-+	}
++	if (!cond) { printf("FAIL: %s\n", why); fails++; }
 +}
 +
-+#define TAP_SAMPLES	20000		// 2.5 s of tap: a batch and its preamble is about 1 s
-+#define SAMPLE_LEVEL	1800		// a bit's amplitude on the tap
-+#define SAMPLE_NOISE	90		// ... and something over it
-+
++#define TAP_SAMPLES 60000u
 +static int16_t tap[TAP_SAMPLES];
-+static uint32_t tap_len, tap_at;
-+static bool tap_on;
-+static bool tap_busy;			// someone else (the APRS receiver) holds the FM audio path
-+static bool tap_lost;			// the board dropped audio since the last read
-+static int32_t tap_dc = 700;		// the tap's own offset, which the slicer has to follow
-+static uint32_t rng = 12345u;
++static uint32_t tap_len, tap_at, sample_phase, rng;
++static bool tap_on, tap_busy, tap_lost, inverted;
++static uint32_t baud;
++static int32_t dc, filtered;
++static bool lowpass;
++static uint16_t read_limit = 32;
 +
-+static uint32_t next_rand(void)
++static bool fake_start(void)
 +{
-+	rng = rng * 1103515245u + 12345u;
-+	return rng >> 16;
-+}
-+
-+static bool fake_rx_start(void)
-+{
-+	if (tap_busy)
-+		return false;		// the APRS receiver has the path: the paging screen must not hear anything
-+	tap_at = 0;
++	if (tap_busy) return false;
 +	tap_on = true;
 +	return true;
 +}
-+
-+static bool fake_rx_disc(void)
++static void fake_stop(void) { tap_on = false; }
++static bool fake_disc(void)
 +{
 +	bool lost = tap_lost;
-+
 +	tap_lost = false;
 +	return lost;
 +}
-+
-+static uint16_t fake_rx_read(int16_t *buf, uint16_t max)
++static uint16_t fake_read(int16_t *buf, uint16_t max)
 +{
 +	uint16_t n = 0;
-+
-+	while (n < max && tap_at < tap_len)
-+		buf[n++] = tap[tap_at++];
++	if (max > read_limit) max = read_limit;
++	while (tap_on && n < max && tap_at < tap_len) buf[n++] = tap[tap_at++];
 +	return n;
 +}
-+
-+static void fake_rx_stop(void)
-+{
-+	tap_on = false;
-+}
-+
 +static const hal_afsk_t fake_afsk = {
-+	.rx_rate_hz = 8000u,
-+	.rx_start = fake_rx_start,
-+	.rx_read = fake_rx_read,
-+	.rx_stop = fake_rx_stop,
-+	.rx_discontinuity = fake_rx_disc,
++	.rx_rate_hz = 8000, .rx_start = fake_start, .rx_read = fake_read,
++	.rx_stop = fake_stop, .rx_discontinuity = fake_disc,
 +};
++const board_t board = { .name = "fake", .afsk = &fake_afsk };
 +
-+const board_t board = {
-+	.name = "fake",
-+	.afsk = &fake_afsk,
-+};
-+
-+// A bit's worth of samples, carried across the bits so the stream's clock is the test's own: 8000/1200 of them
-+static void put_bits(const uint8_t *bits, size_t nbits)
++static void begin(uint32_t rate, bool reverse, int32_t offset, unsigned phase, bool filter)
 +{
-+	static uint32_t pos;			// 1/8000 of a bit
-+
-+	for (size_t i = 0; i < nbits; i++) {
-+		do {
-+			int32_t v = (bits[i] ? SAMPLE_LEVEL : -SAMPLE_LEVEL) + tap_dc;
-+			v += (int32_t)(next_rand() % (2u * SAMPLE_NOISE + 1u)) - SAMPLE_NOISE;
-+			if (tap_len >= TAP_SAMPLES) {
-+				check(0, "the tap holds what the test makes");
-+				return;
-+			}
-+			tap[tap_len++] = (int16_t)v;
-+			pos += 1200u;
-+		} while (pos < 8000u);
-+		pos -= 8000u;
-+	}
++	pocsag_rx_stop();
++	tap_len = tap_at = 0;
++	sample_phase = phase;
++	rng = 12345;
++	baud = rate;
++	inverted = reverse;
++	dc = offset;
++	filtered = 0;
++	lowpass = filter;
++	tap_lost = false;
++	read_limit = 32;
++	check(pocsag_rx_start(), "start FM audio");
 +}
-+
-+static void put_words(const uint32_t *w, uint16_t n)
++static void bit(bool value)
 +{
-+	uint8_t bits[32];
-+
-+	for (uint16_t i = 0; i < n; i++) {
-+		for (uint8_t b = 0; b < 32; b++)
-+			bits[b] = (uint8_t)((w[i] >> (31u - b)) & 1u);
-+		put_bits(bits, sizeof(bits));
-+	}
++	do {
++		int32_t target = (value ^ inverted) ? 1800 : -1800;
++		filtered = lowpass ? filtered + (target - filtered) / 2 : target;
++		rng = rng * 1664525u + 1013904223u;
++		int32_t noise = (int32_t)((rng >> 16) % 181u) - 90;
++		if (tap_len >= TAP_SAMPLES) { check(false, "fixture capacity"); return; }
++		tap[tap_len++] = (int16_t)(filtered + dc + noise);
++		sample_phase += baud;
++	} while (sample_phase < 8000u);
++	sample_phase -= 8000u;
 +}
-+
-+// The preamble a pager sends before a batch: a square wave that gives the receiver its bit clock
-+static void put_preamble(void)
++static void word(uint32_t w)
 +{
-+	uint8_t bits[576];
-+
-+	for (size_t i = 0; i < sizeof(bits); i++)
-+		bits[i] = (uint8_t)((i & 1u) != 0u);
-+	put_bits(bits, sizeof(bits));
++	for (int b = 31; b >= 0; b--) bit(((w >> b) & 1u) != 0);
 +}
-+
-+// What the radio task would do, a tick at a time. Stops when a tick takes nothing: the path is not ours (a failed
-+// start), so the samples stay put instead of spinning the test
++static void preamble(void)
++{
++	for (unsigned b = 0; b < 576; b++) bit((b & 1u) != 0);
++}
 +static void feed(void)
 +{
++	// A filtered signal has group delay; provide trailing audio instead of cutting its last symbol short.
++	for (unsigned i = 0; i < 32; i++) tap[tap_len++] = (int16_t)(filtered + dc);
 +	while (tap_at < tap_len) {
-+		uint32_t was = tap_at;
-+		pocsag_rx_service(1000u);
-+		if (tap_at == was)
-+			break;
++		uint32_t before = tap_at;
++		pocsag_rx_service(1000);
++		if (before == tap_at) break;
 +	}
 +}
-+
-+static void test_one_page(void)
++// Deliberately independent of pocsag_addr_word/msg_word/build_batch.
++static uint32_t wire_code(uint32_t information)
 +{
-+	const char *text = "hello radio";
-+	uint32_t codes[POCSAG_CODEWORDS + 1u];
-+	pocsag_rx_stats_t st;
-+	uint32_t n = pocsag_build_batch(1234567u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
-+					(uint16_t)strlen(text), codes,
-+					sizeof(codes) / sizeof(codes[0]));
-+
-+	tap_len = tap_at = 0;
-+	pocsag_rx_reset();
-+	check(pocsag_rx_start(), "the tap is taken");
-+	put_preamble();
-+	put_words(codes, (uint16_t)n);
-+	feed();
-+	pocsag_rx_stats(&st);
-+	check(st.on, "the tap stays taken");
-+	check(st.syncs == 1u, "one sync word is taken");
-+	check(st.batches == 1u, "one batch holds a page");
-+	check(st.words_bad == 0u, "no codeword is rejected");
-+	check(st.last_ric == 1234567u, "the page's RIC");
-+	check(st.last_func == POCSAG_FUNC_ALNUM, "the page's function bits");
-+	check(st.last_len == strlen(text), "the page's length");
-+	check(memcmp(st.last_text, text, strlen(text)) == 0, "the page's text");
++	uint32_t v = information << 10, r = v;
++	for (int b = 30; b >= 10; b--)
++		if ((r >> b) & 1u) r ^= 0x769u << (b - 10);
++	uint32_t w = (v | r) << 1;
++	unsigned ones = 0;
++	for (unsigned b = 0; b < 32; b++) ones += (w >> b) & 1u;
++	return w | (ones & 1u);
 +}
-+
-+// The tap's offset is not the carrier's: a receiver on a real radio sees one that drifts
-+static void test_offset(void)
++static void idle_batch(uint32_t *w)
 +{
-+	const char *text = "offset 2";
-+	uint32_t codes[POCSAG_CODEWORDS + 1u];
-+	pocsag_rx_stats_t st;
-+	uint32_t n = pocsag_build_batch(4242u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
-+					(uint16_t)strlen(text), codes,
-+					sizeof(codes) / sizeof(codes[0]));
-+
-+	tap_len = tap_at = 0;
-+	tap_dc = 2600;				// most of the tap's swing sits above zero
-+	pocsag_rx_reset();
-+	put_preamble();
-+	put_words(codes, (uint16_t)n);
-+	feed();
-+	tap_dc = 700;
-+	pocsag_rx_stats(&st);
-+	check(st.batches == 1u, "a page decodes with the tap's offset high");
-+	check(st.last_ric == 4242u, "the page's RIC with the offset high");
-+	check(memcmp(st.last_text, text, strlen(text)) == 0, "the page's text with the offset high");
++	w[0] = 0x7CD215D8u;
++	for (unsigned i = 1; i < 17; i++) w[i] = 0x7A89C197u;
 +}
-+
-+// Two batches back to back, as a pager sends when it has two pages
-+static void test_two_batches(void)
++static unsigned alpha_words(const char *text, uint32_t *out)
 +{
-+	const char *first = "first";
-+	const char *second = "0123456789";
-+	uint32_t codes[POCSAG_CODEWORDS + 1u];
-+	pocsag_rx_stats_t st;
-+
-+	tap_len = tap_at = 0;
-+	pocsag_rx_reset();
-+	uint32_t n = pocsag_build_batch(1000001u, POCSAG_FUNC_ALNUM, (const uint8_t *)first,
-+					(uint16_t)strlen(first), codes,
-+					sizeof(codes) / sizeof(codes[0]));
-+	put_preamble();
-+	put_words(codes, (uint16_t)n);
-+	n = pocsag_build_batch(1000002u, POCSAG_FUNC_NUM1, (const uint8_t *)second,
-+			       (uint16_t)strlen(second), codes, sizeof(codes) / sizeof(codes[0]));
-+	put_preamble();
-+	put_words(codes, (uint16_t)n);
-+	feed();
-+	pocsag_rx_stats(&st);
-+	check(st.batches == 2u, "two batches hold two pages");
-+	check(st.last_ric == 1000002u, "the last page is the second one's");
-+	check(memcmp(st.last_text, second, strlen(second)) == 0, "the second page's digits");
-+}
-+
-+// Noise is not a page: the batch's BCH is what says a sync was real
-+static void test_noise(void)
-+{
-+	pocsag_rx_stats_t st;
-+
-+	tap_len = tap_at = 0;
-+	pocsag_rx_reset();
-+	for (uint32_t i = 0; i < 8000u; i++) {	// a second of it, at the tap's rate
-+		int32_t v = (int32_t)(next_rand() % 4001u) - 2000;
-+		tap[tap_len++] = (int16_t)v;
++	unsigned bits = 0, used = 0;
++	uint32_t data = 0;
++	for (unsigned i = 0; i < strlen(text); i++) {
++		for (unsigned b = 0; b < 7; b++) {
++			data = (data << 1) | (((uint8_t)text[i] >> b) & 1u);
++			if (++bits == 20) {
++				out[used++] = wire_code(0x100000u | data);
++				bits = 0; data = 0;
++			}
++		}
 +	}
-+	feed();
-+	pocsag_rx_stats(&st);
-+	check(st.batches == 0u, "noise opens no page");
-+	check(st.last_ric == 0u, "and leaves no page behind");
++	if (bits) out[used++] = wire_code(0x100000u | (data << (20 - bits)));
++	return used;
 +}
-+
-+static void test_stop_and_reset(void)
++static void emit(const uint32_t *w, unsigned n)
 +{
-+	pocsag_rx_stats_t st;
-+
-+	pocsag_rx_reset();
-+	pocsag_rx_stats(&st);
-+	check(st.on, "a reset keeps the tap");
-+	check(st.syncs == 0u && st.batches == 0u, "a reset clears the counters");
-+	pocsag_rx_stop();
-+	pocsag_rx_stats(&st);
-+	check(!st.on, "a stop gives the tap back");
-+	check(!tap_on, "the board is told the tap is gone");
-+
-+	tap_busy = true;
-+	check(!pocsag_rx_start(), "a path the APRS receiver holds is not taken");
-+	tap_busy = false;
++	for (unsigned i = 0; i < n; i++) word(w[i]);
 +}
-+
-+// Audio the board dropped in between is not one stream any more: what was being collected goes
-+static void test_discontinuity(void)
++static void short_page(uint32_t ric, const char *text)
 +{
-+	uint32_t codes[POCSAG_CODEWORDS + 1u];
-+	pocsag_rx_stats_t st;
-+	uint32_t n = pocsag_build_batch(777u, POCSAG_FUNC_NUM1, (const uint8_t *)"12345", 5, codes,
-+					sizeof(codes) / sizeof(codes[0]));
-+
-+	tap_len = tap_at = 0;
-+	pocsag_rx_reset();
-+	check(pocsag_rx_start(), "the path is taken again");
-+	put_preamble();
-+	put_words(codes, (uint16_t)n);
++	uint32_t batch[17], words[16];
++	unsigned n = alpha_words(text, words);
++	idle_batch(batch);
++	unsigned slot = 1 + (ric & 7u) * 2;
++	check(slot + n < 16, "short fixture fits with idle terminator");
++	batch[slot] = wire_code(((ric >> 3) << 2) | 3u);
++	memcpy(&batch[slot + 1], words, n * sizeof(words[0]));
++	emit(batch, 17);
++}
++static void check_page(uint32_t ric, const char *text)
++{
++	pocsag_rx_stats_t s;
++	pocsag_rx_stats(&s);
++	if (s.batches == 0 || s.last_len != strlen(text) || s.words_bad != 0)
++		printf("fixture baud=%u reverse=%d filter=%d sync=%u ok=%u bad=%u text='%s' len=%u\n", baud, inverted, lowpass, s.syncs, s.words_ok, s.words_bad, s.last_text, s.last_len);
++	check(s.batches != 0, "a complete page is published");
++	check(s.last_ric == ric, "RIC includes frame low bits");
++	check(s.last_len == strlen(text), "IA5 length");
++	check(memcmp(s.last_text, text, strlen(text)) == 0, "independent IA5 wire text");
++	check(s.words_bad == 0, "clean waveform rejects no codewords");
++}
++static void test_phases(void)
++{
++	for (unsigned p = 0; p < 8000; p += 800) {
++		for (unsigned reverse = 0; reverse < 2; reverse++) {
++			begin(1200, reverse != 0, 700, p, false);
++			preamble(); short_page(4242, "hello radio"); feed();
++			check_page(4242, "hello radio");
++		}
++	}
++}
++static void test_without_preamble(void)
++{
++	begin(1200, false, 700, 3700, false);
++	short_page(4242, "acquire from sync");
 +	feed();
-+	pocsag_rx_stats(&st);
-+	check(st.batches == 1u, "the page before a gap is decoded");
-+
++	check_page(4242, "acquire from sync");
++}
++static void test_clock_and_filter(void)
++{
++	const uint32_t rates[] = {1188, 1199, 1200, 1201, 1212};
++	for (unsigned i = 0; i < sizeof rates / sizeof rates[0]; i++) {
++		begin(rates[i], (i & 1u) != 0, 2600, 2500, true);
++		preamble(); short_page(4242, "clock ABC123"); feed();
++		check_page(4242, "clock ABC123");
++	}
++}
++static void test_cross_batch(void)
++{
++	const char *text = "A 40 character message crosses the sync!!";
++	uint32_t batch[17], words[32];
++	unsigned n = alpha_words(text, words);
++	begin(1200, true, 700, 100, false);
++	preamble(); idle_batch(batch);
++	// Address in the SECOND slot of frame seven, then text in the next batch without a repeated address.
++	batch[16] = wire_code(((1234567u >> 3) << 2) | 3u);
++	emit(batch, 17);
++	idle_batch(batch);
++	check(n < 16, "cross-batch fixture fits");
++	memcpy(&batch[1], words, n * sizeof(words[0]));
++	emit(batch, 17); feed();
++	check_page(1234567, text);
++}
++static void test_multiple_pages(void)
++{
++	begin(1200, false, 700, 0, false);
++	preamble(); short_page(4242, "first"); short_page(4243, "second"); feed();
++	pocsag_rx_stats_t s; pocsag_rx_stats(&s);
++	check(s.batches == 2, "two pages without a second preamble");
++	check_page(4243, "second");
++}
++static void test_gap(void)
++{
++	begin(1200, false, 700, 0, false);
++	preamble(); short_page(4242, "before"); feed();
 +	tap_lost = true;
-+	for (uint16_t i = 0; i < 64u; i++)	// audio after the gap: the service runs and sees the loss
-+		tap[tap_len++] = 0;
-+	feed();
-+	pocsag_rx_stats(&st);
-+	check(st.syncs == 0u && st.batches == 0u, "a gap clears what was being collected");
-+	check(st.on, "a gap keeps the path");
-+	pocsag_rx_stop();
++	pocsag_rx_service(1001);
++	pocsag_rx_stats_t s; pocsag_rx_stats(&s);
++	check(s.batches == 1 && s.last_ric == 4242, "gap preserves counters and last completed page");
++	check(s.on && tap_on, "gap keeps audio ownership");
++	preamble(); short_page(4243, "after"); feed();
++	check_page(4243, "after");
++	check(s.last_ric == 4242, "stats returns a copy");
 +}
-+
++static void test_busy_and_noise(void)
++{
++	pocsag_rx_stop(); tap_busy = true;
++	check(!pocsag_rx_start(), "do not steal APRS audio");
++	tap_busy = false;
++	begin(1200, false, 0, 0, false);
++	for (unsigned i = 0; i < 8000; i++) {
++		rng = rng * 1664525u + 1013904223u;
++		tap[tap_len++] = (int16_t)((int32_t)((rng >> 16) % 4001u) - 2000);
++	}
++	feed(); pocsag_rx_stats_t s; pocsag_rx_stats(&s);
++	check(s.batches == 0, "noise publishes no pages");
++	pocsag_rx_stop(); check(!tap_on, "stop gives audio back");
++}
 +int main(void)
 +{
-+	test_one_page();
-+	test_offset();
-+	test_two_batches();
-+	test_noise();
-+	test_stop_and_reset();
-+	test_discontinuity();
-+	if (fails) {
-+		printf("# FAILED (%d)\n", fails);
-+		return 1;
-+	}
-+	printf("# PASSED (0 failures)\n");
-+	return 0;
++	test_phases(); test_without_preamble(); test_clock_and_filter(); test_cross_batch(); test_multiple_pages();
++	test_gap(); test_busy_and_noise();
++	if (fails) { printf("# FAILED (%d)\n", fails); return 1; }
++	puts("# PASSED (0 failures)"); return 0;
 +}
+--- a/tests/host/pocsagTest.c
++++ b/tests/host/pocsagTest.c
+@@ -1,229 +1,216 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// POCSAG 1200 baud paging (ITU-R M.584-2): the codeword layer — the known sync and idle words, the
+-// BCH(31,21) encoder and its single-error repair (the flag and parity bits are invisible to the BCH
+-// and must be repaired blind), the batch layer's build and decode round trip, and the air words'
+-// accessors.
++// POCSAG codec tests against ITU-R M.584-2 layout and independent reference vectors.
+ #include <stdio.h>
+ #include <stdbool.h>
+ #include <stdint.h>
+ #include <string.h>
+ #include "../../core/pocsag/pocsag.h"
+ 
+-static int fails = 0;
+-
++static int fails;
+ static void check(int cond, const char *what)
+ {
+-	if (!cond) {
+-		printf("FAIL: %s\n", what);
+-		fails++;
+-	}
++	if (!cond) { printf("FAIL: %s\n", what); fails++; }
+ }
+ 
+-static void test_known_words(void)
++static uint32_t ref_rem(uint32_t w)
+ {
+-	bool ok = false;
+-	uint8_t fixed = 9;
+-	check(pocsag_codeword_check(0x7CD215D8u, &ok, &fixed) == 0x7CD215D8u && ok, "sync word");
+-	check(pocsag_codeword_check(0x7A89C197u, &ok, &fixed) == 0x7A89C197u && ok, "idle word");
+-	check(fixed == 0, "known words report no repair");
+-}
+-
+-static void test_encode_round_trip(void)
+-{
+-	uint32_t words[5];
+-	words[0] = pocsag_addr_word(1234567u, 3u);
+-	words[1] = pocsag_msg_word(0xBCDEFu);
+-	words[2] = pocsag_msg_word(0u);
+-	words[3] = pocsag_addr_word(0x1FFFFFu, 0u);
+-	words[4] = pocsag_addr_word(1u, 2u);
+-	for (int i = 0; i < 5; i++) {
+-		bool ok = false;
+-		uint8_t fixed = 9;
+-		uint32_t w = pocsag_codeword_check(words[i], &ok, &fixed);
+-		check(w == words[i] && ok && fixed == 0, "a clean codeword passes untouched");
+-	}
+-	check(pocsag_word_func(words[0]) == 3 && pocsag_word_func(words[3]) == 0, "function bits");
+-	check(pocsag_word_ric(words[0]) == (1234567u & ~7u), "address word carries the RIC's 18 MSBs");
+-	check(pocsag_word_data(words[1]) == 0xBCDEFu, "message word carries its 20 bits");
+-}
+-
+-// Every single bit flip on five words must repair to the word it came from.
+-static void test_single_flips(void)
+-{
+-	uint32_t words[5];
+-	words[0] = pocsag_addr_word(1234567u, 3u);
+-	words[1] = pocsag_msg_word(0xBCDEFu);
+-	words[2] = 0x7A89C197u;
+-	words[3] = pocsag_msg_word(0u);
+-	words[4] = pocsag_addr_word(0x1FFFFFu, 0u);
+-	for (int wi = 0; wi < 5; wi++) {
+-		for (int b = 0; b < 32; b++) {
+-			bool ok = false;
+-			uint8_t fixed = 0;
+-			uint32_t w = pocsag_codeword_check(words[wi] ^ (1u << b), &ok, &fixed);
+-			if (w != words[wi]) {
+-				printf("FAIL: word %d bit %d: got %08x want %08x\n", wi, b, w, words[wi]);
+-				fails++;
+-			}
+-			check(fixed == 1, "a repaired word reports the repair");
+-		}
+-	}
++	uint32_t x = w >> 1;
++	for (int i = 30; i >= 10; i--)
++		if (x & (1u << i)) x ^= 0x769u << (i - 10);
++	return x & 0x3FFu;
+ }
+ 
+-// Two flipped bits must be rejected (the parity gate catches them): sample 2000 pairs.
+-static void test_double_flips(void)
++static void test_reference_words(void)
+ {
+-	uint32_t words[5];
+-	words[0] = pocsag_addr_word(1234567u, 3u);
+-	words[1] = pocsag_msg_word(0xBCDEFu);
+-	words[2] = 0x7A89C197u;
+-	words[3] = pocsag_msg_word(0u);
+-	words[4] = pocsag_addr_word(0x1FFFFFu, 0u);
+-	unsigned st = 12345u;
+-	unsigned accepted = 0;
+-	for (int t = 0; t < 2000; t++) {
+-		int ws = t % 5;
+-		unsigned b1 = st ^= st * 1103515245u + 12345u;
+-		b1 &= 31u;
+-		unsigned b2 = (st >> 17) & 31u;
+-		if (b2 == b1)
+-			b2 = (b1 + 1) & 31u;
+-		bool ok = false;
+-		uint8_t fixed = 9;
+-		pocsag_codeword_check(words[ws] ^ (1u << b1) ^ (1u << b2), &ok, &fixed);
+-		accepted += ok;
+-		st = b1 * 7919u + b2 * 104729u;
++	bool ok;
++	check(POCSAG_SYNC_WORD == 0x7CD215D8u && POCSAG_IDLE_WORD == 0x7A89C197u,
++	      "published sync and idle vectors");
++	// Independent polynomial-division reference values, including nonzero address and message data.
++	uint32_t addr = pocsag_addr_word(0x12345u, 2u);
++	uint32_t msg = pocsag_msg_word(0xABCDEu);
++	check(addr == 0x048D1120u, "reference RIC 0x12345 function 2 codeword");
++	check(msg == 0xD5E6F1B3u, "reference message 0xABCDE codeword");
++	check(ref_rem(addr) == 0 && ref_rem(msg) == 0, "BCH remainder is zero");
++	check(pocsag_codeword_check(addr, &ok, NULL) == addr && ok, "valid address passes");
++}
++
++static void test_correction(void)
++{
++	uint32_t words[] = { pocsag_addr_word(123456u, 3), pocsag_msg_word(0xBCDEFu), POCSAG_IDLE_WORD };
++	for (unsigned w = 0; w < sizeof(words) / sizeof(words[0]); w++) {
++		for (unsigned a = 0; a < 32; a++) {
++			bool ok = false; uint8_t fixed = 0;
++			check(pocsag_codeword_check(words[w] ^ (1u << a), &ok, &fixed) == words[w] && ok && fixed == 1,
++			      "single-bit correction across 32 bits");
++			for (unsigned b = a + 1; b < 32; b++) {
++				ok = false; fixed = 0;
++				check(pocsag_codeword_check(words[w] ^ (1u << a) ^ (1u << b), &ok, &fixed) == words[w] &&
++				      ok && fixed == 2, "double-bit correction across every bit pair");
++			}
++		}
+ 	}
+-	check(accepted < 600, "most double flips are rejected");
+ }
+ 
+-// A built batch must decode back the text it was built from, through both function bits.
+-static void test_batch_round_trip(void)
++static void test_build_and_bounds(void)
+ {
+-	uint32_t codes[17];
+-	uint8_t out[64];
+-	uint16_t len = sizeof(out);
+-	const char *alnum = "hello radio";
+-	const char *numeric = "0123456789";
+-	uint32_t n = pocsag_build_batch(1234567u, POCSAG_FUNC_ALNUM, (const uint8_t *)alnum,
+-					(uint16_t)strlen(alnum), codes, sizeof(codes) / sizeof(codes[0]));
+-	check(n == POCSAG_CODEWORDS + 1u, "a batch is sync + 16 codewords");
+-	check(pocsag_decode_batch(codes, (uint16_t)n, 1234567u, out, &len) == 1234567u, "the alnum batch decodes");
+-	// The page is padded to the last word with zero bytes: the length stops at the padding, or
+-	// a five character page would read back as a full word's worth.
+-	check(len == strlen(alnum), "the alnum page's length stops at its padding");
+-	check(memcmp(out, alnum, strlen(alnum)) == 0, "the alnum page comes back");
++	uint32_t codes[17]; uint8_t out[64]; uint16_t len;
++	const uint8_t alpha[] = "hello radio";
++	uint32_t n = pocsag_build_batch(1234560u, POCSAG_FUNC_ALNUM, alpha, sizeof(alpha) - 1u, codes, 17);
++	check(n == 17, "one-batch alphanumeric build");
+ 	len = sizeof(out);
+-	n = pocsag_build_batch(1234567u, POCSAG_FUNC_NUM1, (const uint8_t *)numeric,
+-			       (uint16_t)strlen(numeric), codes, sizeof(codes) / sizeof(codes[0]));
+-	check(n == POCSAG_CODEWORDS + 1u, "a numeric batch is sync + 16");
+-	check(pocsag_decode_batch(codes, (uint16_t)n, 1234567u, out, &len) == 1234567u, "the numeric batch decodes");
+-	check(len == strlen(numeric), "the numeric page's length is its digits");
+-	check(memcmp(out, numeric, strlen(numeric)) == 0, "the numeric page comes back");
+-	// A batch built for another RIC decodes for nobody.
+-	uint32_t other[17];
+-	n = pocsag_build_batch(7654321u, POCSAG_FUNC_ALNUM, (const uint8_t *)alnum,
+-			       (uint16_t)strlen(alnum), other, sizeof(other) / sizeof(other[0]));
+-	check(n == POCSAG_CODEWORDS + 1u, "the other batch builds");
++	check(pocsag_decode_batch(codes, 17, 1234560u, out, &len) == 1234560u && len == sizeof(alpha)-1u &&
++	      memcmp(out, alpha, len) == 0, "alpha builder and batch wrapper round trip");
++	const uint8_t numeric[] = "12U? -()";
++	n = pocsag_build_batch(1234560u, POCSAG_FUNC_NUM1, numeric, sizeof(numeric) - 1u, codes, 17);
++	check(n == 17, "numeric symbols build");
+ 	len = sizeof(out);
+-	check(pocsag_decode_batch(other, (uint16_t)n, 1234567u, out, &len) == 0, "it is not this RIC's page");
+-	// A batch that is not one (no sync) decodes for nobody.
+-	uint32_t noise[17];
+-	for (int i = 0; i < 16; i++)
+-		noise[i] = 0x12345678u + i;
+-	len = sizeof(out);
+-	check(pocsag_decode_batch(noise, 16, 1234567u, out, &len) == 0, "garbage is not a batch");
+-}
+-
+-// The BCH division, written out again from the standard: the message is the flag plus the 20 data
+-// bits, so the 31-bit codeword (bit 31 excluded from the 32-bit word) divides from bit 30. A codeword
+-// this codec builds must leave no remainder here, whatever a pager decides about it.
+-static uint32_t ref_rem(uint32_t w)
+-{
+-	uint32_t x = w >> 1;
+-	for (int i = 30; i >= 10; i--) {
+-		if (x & (1u << i))
+-			x ^= 0x769u << (i - 10);
+-	}
+-	return x & 0x3FFu;
++	check(pocsag_decode_batch(codes, 17, 1234560u, out, &len) == 1234560u && len == 10 &&
++	      memcmp(out, "12U? -()  ", 10) == 0, "numeric symbol map and space filler");
++	check(pocsag_build_batch(7654321u, POCSAG_FUNC_ALNUM, alpha, sizeof(alpha)-1u, codes, 17) == 0,
++	      "reject RIC outside 21-bit range");
++	check(pocsag_decode_batch(codes, 16, 1234560u, out, &len) == 0, "reject incomplete batch (n < 17)");
++	check(pocsag_build_batch(1234567u, POCSAG_FUNC_ALNUM, alpha, sizeof(alpha)-1u, codes, 17) == 0,
++	      "do not wrap a page around the end of a batch");
++}
++
++static void test_stream(void)
++{
++	pocsag_decoder_t d; pocsag_page_t out; pocsag_decoder_reset(&d);
++	uint32_t address = pocsag_addr_word(4240u, POCSAG_FUNC_ALNUM);
++	check(!pocsag_decoder_word(&d, address, 0, &out), "address starts page");
++	// Independent IA5 wire vector for ABCDEF. A=1000001, B=0100001, C=1100001, D=0010001,
++	// E=1010001, F=0110001 on air. Final payload is padded with Null bits, not eight-bit chars.
++	const uint32_t payload[3] = {0x82870u, 0x91A2Cu, 0x40000u};
++	const uint8_t letters[] = "ABCDEF";
++	for (unsigned i = 0; i < 3; i++)
++		pocsag_decoder_word(&d, pocsag_msg_word(payload[i]), (uint8_t)(i + 1u), &out);
++	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 4, &out) && out.ric == 4240u &&
++	      out.len == 6 && memcmp(out.text, letters, 6) == 0, "stream across words and SC boundaries");
++	pocsag_decoder_reset(&d);
++	pocsag_decoder_word(&d, address, 0, &out);
++	pocsag_decoder_word(&d, pocsag_msg_word(payload[0]), 1, &out);
++	check(pocsag_decoder_word(&d, pocsag_addr_word(890u, 0), 4, &out) && out.ric == 4240u &&
++	      out.len == 2 && out.text[0] == 'A' && out.text[1] == 'B',
++	      "new address closes previous page and opens next");
++	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 5, &out) && out.ric == 890u, "idle closes new page");
++	// Split a character across the batch edge: payload's last six bits and next payload's first bit.
++	pocsag_decoder_reset(&d);
++	pocsag_decoder_word(&d, pocsag_addr_word(4247u, 3), 14, &out);
++	pocsag_decoder_word(&d, pocsag_msg_word(payload[0]), 15, &out);
++	pocsag_decoder_word(&d, pocsag_msg_word(payload[1]), 0, &out);
++	pocsag_decoder_word(&d, pocsag_msg_word(payload[2]), 1, &out);
++	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 2, &out) && out.ric == 4247u &&
++	      out.len == 6 && memcmp(out.text, letters, 6) == 0, "IA5 character continues across SC boundary");
+ }
+ 
+-static void test_bch_convention(void)
++static void test_numeric_wire_vector(void)
+ {
++	// Table 3 lists b4..b1, but b1 is first on air: 1->1000, 2->0100, 3->1100,
++	// 4->0010, 5->1010. Their concatenation is payload 0x84C2A (not 0x12345).
+ 	uint32_t codes[17];
+-	const char *text = "POCSAG";
+-	uint32_t n = pocsag_build_batch(1234567u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
+-					(uint16_t)strlen(text), codes, sizeof(codes) / sizeof(codes[0]));
+-	check(n == POCSAG_CODEWORDS + 1u, "the batch builds for the convention check");
+-	for (uint32_t i = 1; i < n; i++) {
+-		if (codes[i] == POCSAG_IDLE_WORD)
+-			continue;
+-		if (ref_rem(codes[i]) != 0) {
+-			printf("FAIL: codeword %08x leaves remainder %03x\n", codes[i], ref_rem(codes[i]));
+-			fails++;
+-		}
+-	}
+-	check(1, "every codeword divides clean from bit 30");
+-}
++	check(pocsag_build_batch(8u, 0u, (const uint8_t *)"12345", 5, codes, 17) == 17 &&
++	      codes[2] == 0xC261572Cu, "numeric builder matches independent wire codeword");
++	pocsag_decoder_t d; pocsag_page_t page;
++	pocsag_decoder_reset(&d);
++	pocsag_decoder_word(&d, pocsag_addr_word(8u, 0u), 0, &page);
++	pocsag_decoder_word(&d, 0xC261572Cu, 1, &page);
++	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 2, &page) && page.len == 5 &&
++	      memcmp(page.text, "12345", 5) == 0, "numeric decoder matches independent wire vector");
++}
++
++static void test_address_slots_and_cross_batch(void)
++{
++	for (uint8_t slot = 0; slot < 16; slot++) {
++		pocsag_decoder_t d; pocsag_page_t page;
++		pocsag_decoder_reset(&d);
++		uint32_t ric = 800u | (slot / 2u);
++		pocsag_decoder_word(&d, pocsag_addr_word(ric, 0), slot, &page);
++		pocsag_decoder_word(&d, 0xC261572Cu, (uint8_t)((slot+1u)%16u), &page);
++		check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, (uint8_t)((slot+2u)%16u), &page) &&
++		      page.ric == ric && page.len == 5, "address accepted at either slot of every frame");
++	}
++	// A page starts at the last slot, continues through all sixteen words of the next batch,
++	// and ends only in the following batch. More than 64 chars is safely capped, not wrapped.
++	pocsag_decoder_t d; pocsag_page_t page;
++	pocsag_decoder_reset(&d);
++	pocsag_decoder_word(&d, pocsag_addr_word(807u, 0), 15, &page);
++	for (uint8_t slot = 0; slot < 16; slot++)
++		check(!pocsag_decoder_word(&d, 0xC261572Cu, slot, &page), "SC boundaries do not close message");
++	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 0, &page) && page.ric == 807u && page.len == 64 &&
++	      memcmp(page.text, "1234512345", 10) == 0, "cross-batch long page caps at 64 chars");
+ 
+-// Every single flip, on words that include the two cases an early version repaired wrongly: a word
+-// whose parity bit is 0, and a message word (flag 1, which the division used to leave unprotected).
+-static void test_every_bit_repairs(void)
+-{
+-	uint32_t words[4];
+-	words[0] = pocsag_addr_word(1u, 2u);
+-	words[1] = pocsag_addr_word(0x1FFFFFu, 0u);
+-	words[2] = pocsag_msg_word(0xBCDEFu);
+-	words[3] = pocsag_msg_word(0u);
+-	for (int wi = 0; wi < 4; wi++) {
+-		for (int b = 0; b < 32; b++) {
+-			bool ok = false;
+-			uint8_t fixed = 0;
+-			uint32_t w = pocsag_codeword_check(words[wi] ^ (1u << b), &ok, &fixed);
+-			if (w != words[wi] || !ok || fixed != 1) {
+-				printf("FAIL: word %08x bit %d: got %08x ok=%d fixed=%d\n",
+-				       words[wi], b, w, ok, fixed);
+-				fails++;
+-			}
+-		}
+-	}
+-	check(1, "every single flip repairs to the word it came from");
+-}
+-
+-static void test_text_limit(void)
+-{
+ 	uint32_t codes[17];
+-	char text[POCSAG_MAX_TEXT_CHARS + 2];
+-	memset(text, 'A', sizeof text - 1u);
+-	text[sizeof text - 1u] = 0;
+-	check(pocsag_build_batch(1u, POCSAG_FUNC_ALNUM, (const uint8_t *)text, POCSAG_MAX_TEXT_CHARS,
+-				 codes, 17) == 17u, "the longest text fits one batch");
+-	check(pocsag_build_batch(1u, POCSAG_FUNC_ALNUM, (const uint8_t *)text,
+-				 POCSAG_MAX_TEXT_CHARS + 1u, codes, 17) == 0u,
+-	      "one character more is refused, not cut short");
+-	memset(text, '7', sizeof text - 1u);
+-	check(pocsag_build_batch(1u, POCSAG_FUNC_NUM1, (const uint8_t *)text, POCSAG_MAX_TEXT_CHARS,
+-				 codes, 17) == 17u, "twenty digits fit one batch");
+-	check(pocsag_build_batch(1u, POCSAG_FUNC_NUM1, (const uint8_t *)text,
+-				 POCSAG_MAX_TEXT_CHARS + 1u, codes, 17) == 0u,
+-	      "a digit left over is refused");
++	for (unsigned i = 1; i < 17; i++) codes[i] = POCSAG_IDLE_WORD;
++	codes[0] = POCSAG_SYNC_WORD;
++	codes[2] = pocsag_addr_word(800u, 0); // second position of frame zero
++	codes[3] = 0xC261572Cu;
++	uint8_t out[8]; uint16_t len = sizeof(out);
++	check(pocsag_decode_batch(codes, 17, 800u, out, &len) == 800u && len == 5 &&
++	      memcmp(out, "12345", 5) == 0, "batch wrapper searches second address position");
++	uint8_t func = 9; len = sizeof(out);
++	check(pocsag_decode_any(codes, 17, out, &len, &func) == 800u && func == 0,
++	      "decode_any reports first completed page and function");
++	uint8_t short_out[4] = {0xA5, 0, 0, 0x5A}; len = 2;
++	check(pocsag_decode_batch(codes, 17, 800u, short_out + 1, &len) == 800u && len == 2 &&
++	      short_out[0] == 0xA5 && short_out[3] == 0x5A && short_out[1] == '1' && short_out[2] == '2',
++	      "batch wrapper respects output capacity and adjacent canaries");
++}
++
++static void test_capacity_and_layout(void)
++{
++	uint8_t text[65]; uint32_t codes[18]; memset(text, 'A', sizeof(text));
++	check(pocsag_build_batch(8u, 3u, text, 40, codes, 17) == 17, "frame zero fits 40 IA5 characters");
++	check(codes[1] == pocsag_addr_word(8u, 3u) && codes[16] == POCSAG_IDLE_WORD,
++	      "builder reserves final idle after continuous words");
++	for (unsigned i = 2; i < 16; i++) check((codes[i] >> 31) == 1u, "payload uses every consecutive slot");
++	check(pocsag_build_batch(8u, 3u, text, 41, codes, 17) == 0, "refuse over-capacity alphanumeric batch");
++	check(pocsag_build_batch(8u, 3u, text, 64, codes, 17) == 0, "large IA5 input cannot overflow scratch");
++	check(pocsag_build_batch(8u, 3u, text, 65, codes, 17) == 0, "refuse text exceeding buffer cap");
++	check(pocsag_build_batch(8u, 3u, text, 1, codes, 16) == 0, "output needs all 17 words");
++	check(pocsag_build_batch(8u, 3u, NULL, 1, codes, 17) == 0, "reject missing text");
++	check(pocsag_build_batch(8u, 1u, text, 1, codes, 17) == 0, "refuse undefined function encoding");
++	check(pocsag_build_batch(8u, 0u, text, 1, codes, 17) == 0, "refuse invalid numeric character");
++	check(pocsag_build_batch(15u, 3u, NULL, 0, codes, 17) == 17 && codes[16] == POCSAG_IDLE_WORD,
++	      "empty late-frame address has a terminal idle");
++	uint8_t tiny[1]; uint16_t len = 1;
++	check(pocsag_decode_batch(codes, 16, 15u, tiny, &len) == 0, "short batch cannot access word 16");
++	check(pocsag_decode_batch(codes, 17, 0x200000u, tiny, &len) == 0, "decode RIC must fit 21 bits");
++	uint32_t incomplete[16]; incomplete[0] = POCSAG_SYNC_WORD;
++	for (unsigned i = 1; i < 16; i++) incomplete[i] = POCSAG_IDLE_WORD;
++	check(pocsag_decode_batch(incomplete, 16, 15u, tiny, &len) == 0 &&
++	      pocsag_decode_any(incomplete, 16, tiny, &len, NULL) == 0, "exact short allocation is not read past end");
++}
++
++static void test_bad_words(void)
++{
++	pocsag_decoder_t d; pocsag_page_t out;
++	pocsag_decoder_reset(&d);
++	pocsag_decoder_word(&d, pocsag_addr_word(100u, POCSAG_FUNC_ALNUM), 0, &out);
++	// Three-bit mutation is outside the guaranteed correction radius; subsequent payload must not be joined.
++	pocsag_decoder_word(&d, pocsag_msg_word(0x12345u) ^ 7u, 1, &out);
++	pocsag_decoder_word(&d, pocsag_msg_word(0xABCDEu), 2, &out);
++	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 3, &out) && out.len == 0,
++	      "bad word taints suffix while preserving codeword alignment");
++	pocsag_decoder_reset(&d);
++	pocsag_decoder_word(&d, pocsag_addr_word(100u, 0), 0, &out);
++	pocsag_decoder_word(&d, 0x12345678u, 1, &out);
++	check(pocsag_decoder_word(&d, 0x87654321u, 2, &out) && out.ric == 96u,
++	      "two consecutive uncorrectable words terminate page");
++	pocsag_decoder_reset(&d);
++	pocsag_decoder_word(&d, pocsag_addr_word(96u, 3), 0, &out);
++	pocsag_decoder_word(&d, pocsag_msg_word(0x82870u), 1, &out); // AB and six bits of C
++	check(!pocsag_decoder_word(&d, pocsag_msg_word(0x91A2Cu) ^ 7u, 2, &out),
++	      "first uncorrectable word does not immediately close page");
++	pocsag_decoder_word(&d, pocsag_msg_word(0x40000u), 3, &out);
++	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 4, &out) && out.len == 2 &&
++	      out.text[0] == 'A' && out.text[1] == 'B', "single bad word keeps trusted prefix, drops contaminated suffix");
+ }
+ 
+ int main(void)
+ {
+-	test_known_words();
+-	test_encode_round_trip();
+-	test_single_flips();
+-	test_double_flips();
+-	test_batch_round_trip();
+-	test_bch_convention();
+-	test_every_bit_repairs();
+-	test_text_limit();
+-	if (fails) {
+-		printf("# FAILED (%d)\n", fails);
+-		return 1;
+-	}
+-	printf("# PASSED (0 failures)\n");
+-	return 0;
++	test_reference_words(); test_correction(); test_build_and_bounds(); test_stream(); test_bad_words();
++	test_numeric_wire_vector(); test_address_slots_and_cross_batch(); test_capacity_and_layout();
++	if (fails) { printf("# FAILED (%d)\n", fails); return 1; }
++	printf("# PASSED (0 failures)\n"); return 0;
+ }
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -490,6 +490,13 @@

@@ -1,0 +1,80 @@
+841a760df (rfup/main, rfup/HEAD) Flasher: whole-NAND backups, sized by chip ID (#1968)
+cdd096bf8 P25: a blocked system blocks only itself (#1960)
+7cdaf075c DM-32UV: FD6818 AFC off in FM receive (#1958)
+31d6bc768 SCT DMR: rejoin a call after a slot change (#1930)
+3059a85df Build: move every firmware build to GCC 15 (#1878)
+fb744e4be SCT: end a stream fault when the stream closes (#1909)
+56d289b5f Docs: status text as state phrases (#1913)
+eab2c0213 HR_C7000 air: chip's tx_pre_on while transmitting (#1911)
+2f1d9a321 HR_C6000 air: no soft modem while TX is queued (#1907)
+96232b728 YSF: DN and VW voice, DG-IDs, Rooms, positions (#1358)
+ea41712e1 Soft modem: CTCSS and DCS removal for YSF (#1059)
+59fa5a156 Build: fold switches from #935 (#1882)
+0a3e13537 FD6818: receive ranges to the measured lock edges (#1879)
+dd4233230 Build: add the macOS flags to build-csky-toolchain.sh (#1581)
+b67aaf6d9 Docker: publish the C-SKY image for amd64 and arm64 hosts under one tag (#1395)
+e70d97b84 SCT: restart a stalled PCM stream sooner (#1875)
+1994193ad FD6818: receive range, gain and squelch per band (#1852)
+8f7eabccc Tests: skip the sdrmon floor tests without numpy (#1803)
+e23496fd8 Codeplug: a hang time too long for its field is the longest time (#1800)
+96c6ba2be Codeplug Editor: Preserve airband AM channels on CHIRP CSV import and export (#1772)
+25de2cbb5 DMR AES and privacy RX: keep each frame's channel errors (#1750)
+858fac92b Roaming: a discovery visit's survey level with a long beacon (#1798)
+b765ee032 DMR: a one-shot call keeps the TG heard (#1831)
+c392c9f7e MD-9600: VHF low levels on a low row (#1830)
+e74e2a7e8 (HEAD -> main) POCSAG: listen on the board's FM receive audio, not the baseband tap
+cbde67fc0 POCSAG: the paging test paints its own frame and fits a small panel
+00162ce9e POCSAG: the codeword and batch layers, and a paging test screen
+8bc3deebe (origin/gh-pages) Pages rebuild trigger
+6cf56e748 Firmware 2026.12.14-8aca6f31: the manifest the release was missing
+7ddfe34c5 Firmware 2026.12.14-8aca6f31: the registered APRDF3 tocall (#671)
+8aca6f31a (origin/main, origin/HEAD) APRS: the tocall is the registered APRDF3 (#671)
+02c7f7413 Firmware 2026.12.13-712c415b from DM32-nxdn-p25 v2026.12.13-712c415b
+712c415bd APRS: the message and the new station announce themselves
+2eab66fd0 HRC DMR: late entry after a change or past A (#1785)
+2241d78d4 DM-36: bring-up (#607)
+6e00dda93 (mine/main, mine/HEAD) P1 by eye: the camera reads the panel cooler than the observer does
+c3e801a1a P1 against the panel: divide the bias out, keep the tests on the shape
+50cb6bc76 Settings > Display: the P1 theme, the amber tube under a green phosphor
+f1f677586 Site test: pin the date of the TLE profile checks (#1812)
+414bc68f5 Firmware 2026.12.13-ba7e4c5b from DM32-nxdn-p25 v2026.12.13-ba7e4c5b
+ba7e4c5b5 Upstream batch: DMR glue, open-firmware header, scan reply window, P25 route
+e679f18e1 Revert the site icon change: the avatar icon stays
+63e0c2ae3 Site: the tab and home-screen icon is the radio, not the avatar
+ad269b171 Site: the CPS editor imports the boot image names it writes with
+3dc037a91 Dual watch: the arrows are the zone keys where the board has an A/B key (#1526)
+e50e0e877 (rfup/ui-previews) UI gallery: pull request #1801 at 421104a
+421104a13 (rfup/fix/late-entry-slots) HR_C5000: name a first C, D or F; voice CRC count
+555b1b2cd HR_C5000: keep the tap LC across a lost fragment
+14ca5023c HR_C5000: embedded LC from the receive tap
+740dcf363 (rfup/fix/1759-late-entry-retune) DMR: monitor off ends an other-CC call
+cb2b3a3e3 HRC/HIL: review fixes for the monitor toggle
+cd74bc651 DMR: keep a call across a monitor toggle
+f1ffa966f HRC: forget only on rx_forget; no carry on retune
+734dbe583 (rfup/ysf-all-1402) Test branch: feature matrix regenerated
+4c5d8912a Merge commit '81ecdf42f' into ysf-all-1402
+c13799d94 DM-32UV: DMR receive levels on the classic RF section (#1755, #1763)
+2a7bf5976 HRC/HIL: review fixes for rx_forget
+81ecdf42f (rfup/vw+ysf-gps) Merge #999's head (ysf, affd34263: main dd35ee19e merged) into vw+ysf-gps
+affd34263 (rfup/ysf) Merge main (dd35ee19e) into ysf
+1567f7c3b DMR data: reject invalid block coding rates (#1567)
+8d81cdc32 HIL: a resumed call counts as the rejoin
+52ad10193 Merge #1358's head (vw+ysf-gps, 105d50e92) into the test branch
+105d50e92 Full-rate voice: the stream starts at once on a slow provider; VW's encoder ends at PTT release
+753cf8d5c DMR: tell the modem when a receive change ends a call
+3980608d4 (rfup/bt-core) Bluetooth: spec, user docs, feature matrix
+d4b7fb843 Bluetooth: shared service, AT module stack, BT01
+2d3e4bfb1 HIL: offset TS2 speech in outbound calls
+494c87e57 Merge #999's head (ysf, 8b690105e) into vw+ysf-gps
+dd35ee19e NAND ID range: a claim for foreign data (#1786)
+23ab8aaf2 UI: one scratch zone and channel record (#1789)
+284a280c7 Merge ysf head 8b690105e (review fixes) into the test branch
+8b690105e Soft modem options: written on every platform, out of the D578UV maximal build by size
+1d1e7a663 Merge #1402 (feature/usrp-adpcm, f1aea6551) for a test build with #1059 and #999
+40a600377 AT-D578UV: YSF off by default; GD-88 B: YSF not written
+9ea5059e7 Merge #1059's head (softmodem, a79ee58ed) into ysf
+d8007e8c3 Signaling tones: FM start tone on the speaker on HR_C7000 radios (#974)
+b8fbab803 Scan: leaving a stop ends its DMR reply window (#1609)
+dafda2248 Battery saver: a channel with an RX tone opens again (#1432)
+67bad9f58 MD-UV390 Plus 10 W: P25 and NXDN received through the FM copy (#1747)
+202b11c6b SCT DMR: keep received frames in step after a PI header (#1745)
