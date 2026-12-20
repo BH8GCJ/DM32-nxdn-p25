@@ -663,6 +663,8 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'gps-mgrs.patch')
 	gnu_patch(tree, 'hrc7000-air-tx-pre-on.patch')		# HR_C7000: an air transmission uses the chip's tx_pre_on
 	gnu_patch(tree, 'fd6818-afc.patch')  # AFC off in the FM table: air band, issue #701
+	gnu_patch(tree, 'dmr-sfr-hangtime-terminator.patch')  # a terminator ends the hang time
+	gnu_patch(tree, 'ui-ptt-recent-highlight.patch')  # the recent-call row stays lit under PTT
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
