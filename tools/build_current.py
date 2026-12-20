@@ -633,7 +633,7 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'aprs-tocall.patch')
 	# POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers, the
 	# codeword test, and Settings > Advanced > Paging test, which builds one batch and decodes it back so
-	# the codec can be tried on the radio. No air layer: nothing transmits or receives.
+	# the codec can be tried on the radio. The receive half follows the board's FM audio; nothing transmits.
 	gnu_patch(tree, 'pocsag-debug-ui.patch')
 	# The receiver behind that screen (core/pocsag/pocsag_rx.c): the board's FM receive audio (hal_afsk.h, the
 	# path APRS RX reads) sliced at zero into 1200 baud NRZ, the batch found by its sync code, and the screen's
@@ -643,6 +643,18 @@ def prepare(tree, dstar=False):
 	# rebased on every catalog change (a sync moves every entry, so the diff is the whole file). They go in whole,
 	# and the sync below adds whatever is new. Spanish, French and Italian are not built here (LANG_ES is off below),
 	# but the check reads every catalog, so their entries for the fork's keys live here too.
+	# DM-32UV: DTMF digits go out without the local sidetone (upstream bbb873d34).
+	gnu_patch(tree, 'dtmf-sidetone-off-air.patch')
+	# Stock codeplugs store DCS as BCD; decode it instead of reading decimal (upstream 0cf343db9).
+	gnu_patch(tree, 'stock-dcs-bcd.patch')
+	# Zone scan lists on the DM-32 (upstream 44d977882).
+	gnu_patch(tree, 'dm32-zone-scan-lists.patch')
+	# APRS AFSK: equalise mark and space deviation on the DM-32 (upstream dcacb2a59, re-added 3edd0a45c).
+	gnu_patch(tree, 'afsk-twist.patch')
+	# YSF: start voice after the frame that carries it (upstream 6e0d6a1ba).
+	gnu_patch(tree, 'ysf-voice-start.patch')
+	# DM-32 air band: unmute the receive audio (upstream dm32-airband-unmute).
+	gnu_patch(tree, 'dm32-airband-unmute.patch')
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
