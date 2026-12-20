@@ -661,6 +661,7 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'fast-keys-home.patch')
 	# GPS: show the grid square as MGRS as well as Maidenhead (upstream 6e65ccf4b).
 	gnu_patch(tree, 'gps-mgrs.patch')
+	gnu_patch(tree, 'hrc7000-air-tx-pre-on.patch')		# HR_C7000: an air transmission uses the chip's tx_pre_on
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so

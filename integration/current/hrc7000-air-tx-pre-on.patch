@@ -1,0 +1,191 @@
+diff --git a/drivers/modem/hrc7000/hrc7000.c b/drivers/modem/hrc7000/hrc7000.c
+index 886bbc5a9..9da472f49 100644
+--- a/drivers/modem/hrc7000/hrc7000.c
++++ b/drivers/modem/hrc7000/hrc7000.c
+@@ -91,7 +91,7 @@ int hrc7000_volume_db(unsigned step, unsigned def_step, unsigned steps, int top_
+ static void rf_control_wr(hrc7000_t *d)
+ {
+ 	uint32_t lead = d->rf_tx_lead != 0 ? d->rf_tx_lead : HRC7000_RF_TX_LEAD_DEF;
+-	uint32_t pre_on = d->tx_pre_on != 0 ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
++	uint32_t pre_on = d->tx_pre_on != 0 && !d->air_tx ? d->tx_pre_on : HRC7000_TX_PRE_ON_DEF;
+ 	hrc7000_wr(d, C7_RF_CONTROL, RF_CONTROL_VALUE | ((pre_on & 0x1Fu) << RF_CONTROL_TX_PRE_ON) |
+ 					 ((lead & 0x3Fu) << RF_CONTROL_TX_LEAD));
+ }
+@@ -102,6 +102,14 @@ void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead)
+ 	rf_control_wr(d);
+ }
+ 
++void hrc7000_air_tx_pre_on(hrc7000_t *d, bool on, bool write)
++{
++	d->air_tx = on;
++	if (write) {
++		rf_control_wr(d);
++	}
++}
++
+ void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
+ {
+ 	hrc7000_wr(d, C7_FM_BANDWIDTH, 0x5F);
+diff --git a/drivers/modem/hrc7000/hrc7000.h b/drivers/modem/hrc7000/hrc7000.h
+index e585777b2..270ba79fb 100644
+--- a/drivers/modem/hrc7000/hrc7000.h
++++ b/drivers/modem/hrc7000/hrc7000.h
+@@ -161,6 +161,7 @@ typedef struct {
+ 	// How far the modem advances its TX data, RF_CONTROL b20:16 in 100 us steps: the board's RF TX path delay. A larger
+ 	// value puts the inbound burst earlier against the outbound. Set before power_on_init; 0 = HRC7000_TX_PRE_ON_DEF
+ 	uint8_t tx_pre_on;		// here, in the padding before the pointers: no RAM of its own
++	bool air_tx;			// an air interface transmission: the chip's tx_pre_on instead (hrc7000_air_tx_pre_on)
+ 	// Interrupts off around the AUDIO_CONTROL shadow's read-modify-write (hrc7000_set_crit); NULL = none
+ 	uint32_t (*crit_enter)(void);
+ 	void (*crit_exit)(uint32_t state);
+@@ -219,6 +220,9 @@ void hrc7000_power_on_init(hrc7000_t *d, uint8_t tx_center, uint8_t mic_gain_db)
+ // The RF TX interrupt's lead (rf_tx_lead), written to RF_CONTROL at once. Call it after power_on_init, which writes the
+ // stored lead again. A plain field write after power_on_init never reached the chip on one board
+ void hrc7000_set_rf_tx_lead(hrc7000_t *d, uint8_t lead);
++// An air interface transmission on or off (hrc7000_air.c): RF_CONTROL keeps the chip's tx_pre_on while on, through
++// any later write, and the board's when off (modem-hrc7000.md 10.2). Written to the chip only with write
++void hrc7000_air_tx_pre_on(hrc7000_t *d, bool on, bool write);
+ // GCR_ADCL bits 5:0 (0..42 dB, clamped). The stock firmware writes one value for FM at each FM transmit start and
+ // another for DMR at each DMR entry and DMR transmit start (modem-hrc7000.md 4 step 32, 5.1 step 2)
+ #define HRC7000_MIC_GAIN_MAX_DB	42u
+diff --git a/drivers/modem/hrc7000/hrc7000_air.c b/drivers/modem/hrc7000/hrc7000_air.c
+index 136dd854f..c6550e529 100644
+--- a/drivers/modem/hrc7000/hrc7000_air.c
++++ b/drivers/modem/hrc7000/hrc7000_air.c
+@@ -275,6 +275,7 @@ static AIR_ISR void tx_stop(hrc7000_air_t *a, uint32_t t, bool chip)
+ 			w(a, C7_WORK_MODE, C7_WORK_MODE_FM);
+ 		}
+ 	}
++	hrc7000_air_tx_pre_on(a->dev, false, chip && a->mod_saved);	// the board's again, for its DMR bursts
+ 	a->mod_saved = false;
+ 	a->tx = HRC7000_AIR_RX;
+ 	a->st.tx_done++;
+@@ -506,6 +507,7 @@ void hrc7000_air_close(hrc7000_air_t *a, bool chip)
+ 				w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+ 				if (mod) {
+ 					w(a, C7_RF_MOD_BIAS, a->mod_bias);
++					hrc7000_air_tx_pre_on(a->dev, false, true);
+ 				}
+ 			}
+ 		}
+@@ -537,7 +539,11 @@ void hrc7000_air_suspend(hrc7000_air_t *a)
+ 	lock(a);
+ 	if (a->open || a->tap) {
+ 		if (a->tx != HRC7000_AIR_RX) {
++			bool mod = a->mod_saved;
+ 			tx_stop(a, now(a), false);
++			if (mod) {
++				hrc7000_air_tx_pre_on(a->dev, false, true);	// the slot engine's transmissions need the board's
++			}
+ 		}
+ 		a->copy = false;	// the saved registers stay: they are put back at the end
+ 		a->suspended = true;
+@@ -627,6 +633,9 @@ bool hrc7000_air_tx_begin(hrc7000_air_t *a)
+ 		a->mod_bias = r(a, C7_RF_MOD_BIAS);
+ 		a->mod_saved = true;
+ 		w(a, C7_RF_MOD_BIAS, hrc7000_air_mod_bias(a->p, a->mod_bias));
++		// The chip's own TX data advance: with a board's larger one (for its DMR bursts) the RF TX interrupt came for
++		// the session's first transmission only, and every later one ended unkeyed (modem-hrc7000.md 10.2)
++		hrc7000_air_tx_pre_on(a->dev, true, true);
+ 		w(a, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+ 		w(a, C7_LAYER2_SLOTON, 0);
+ 		w(a, C7_WORK_MODE, C7_WORK_MODE_FM);	// through FM: resets the state machine
+diff --git a/tests/host/hrc7000AirTest.c b/tests/host/hrc7000AirTest.c
+index 8b53de1e4..7f80e2726 100644
+--- a/tests/host/hrc7000AirTest.c
++++ b/tests/host/hrc7000AirTest.c
+@@ -21,6 +21,8 @@ static int failures, checks;
+ #define PHY_RDY		(1u << 12)
+ #define HALF		HRC7000_FM_RX_SAMPLES
+ #define DMR_MOD_BIAS	0x01E94A4Au	// a board's DMR value: modulation bytes 0x4A
++#define DMR_RF_CONTROL	0x000B0B1Au	// a board's tx_pre_on 1.1 ms and RF TX lead 1.1 ms
++#define AIR_RF_CONTROL	0x00040B1Au	// the same with the chip's tx_pre_on 0.4 ms
+ #define IDLE		0x77u
+ 
+ static uint32_t regs[0x600 / 4];
+@@ -246,6 +248,9 @@ static void setup(void)
+ 	REG(C7_FM_DEV_COEF) = 0x33500u;
+ 	REG(C7_WORK_MODE) = C7_WORK_MODE_DMR;
+ 	REG(C7_RF_MOD_BIAS) = DMR_MOD_BIAS;
++	dev.tx_pre_on = 11;
++	dev.rf_tx_lead = 11;
++	REG(C7_RF_CONTROL) = DMR_RF_CONTROL;
+ 	hrc7000_audio_bits(&dev, C7_AUDIO_FM_PLAY | 1u, 0);
+ 	hrc7000_air_init(A, &dev, &ops, B, SM);
+ 
+@@ -441,7 +446,11 @@ static void test_tx(void)
+ 
+ 	CHECK(hrc7000_air_tx_begin(A));
+ 	CHECK(REG(C7_WORK_MODE) == C7_WORK_MODE_PHY && REG(C7_LAYER2_CONTROL) == 0x82u && REG(C7_AUDIO_BUFFER_CLR) == 3);
+-	CHECK(REG(C7_RF_MOD_BIAS) == 0x01E94949u);
++	CHECK(REG(C7_RF_MOD_BIAS) == 0x01E94949u && REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
++	// A board that sets its lead in tx() (a retune during the transmission): the chip's tx_pre_on stays
++	hrc7000_set_rf_tx_lead(&dev, 16);
++	CHECK(REG(C7_RF_CONTROL) == 0x0004101Au);
++	hrc7000_set_rf_tx_lead(&dev, 11);
+ 	CHECK(half_is(0, NULL) && half_is(1, NULL));
+ 	CHECK(!hrc7000_air_tx_begin(A) && hrc7000_air_tx_active(A));
+ 	uint32_t t_begin = now;
+@@ -487,7 +496,7 @@ static void test_tx(void)
+ 	CHECK(A->st.tx_slots == slots0 + 5 && A->st.tx_underruns == 0);
+ 	slot();
+ 	CHECK(!rf_state && rf_off == 1 && !hrc7000_air_tx_active(A));
+-	CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
++	CHECK(REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
+ 
+ 	hrc7000_air_poll(A);
+ 	CHECK(count_ev(AIR_EV_TX_STARTED) == 1 && count_ev(AIR_EV_TX_SPACE) == 1 && count_ev(AIR_EV_TX_DONE) == 1);	// in a row: one
+@@ -501,7 +510,7 @@ static void test_tx(void)
+ 	hrc7000_air_poll(A);
+ 	CHECK(ngot == HALF && nresets == resets + 1 && lock_depth == 0);
+ 	hrc7000_air_close(A, true);
+-	CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
++	CHECK(dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
+ }
+ 
+ static void test_underrun_and_end(void)
+@@ -567,7 +576,7 @@ static void test_abort_watchdog_suspend(void)
+ 	hrc7000_air_isr_rftx(A);
+ 	slot();
+ 	hrc7000_air_tx_abort(A);
+-	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && copy_set_up());
++	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL && copy_set_up());
+ 	CHECK(hrc7000_air_tx_space(A) == HRC7000_AIR_TXQ);
+ 	hrc7000_air_poll(A);
+ 	CHECK(count_ev(AIR_EV_TX_DONE) == 1);
+@@ -590,14 +599,15 @@ static void test_abort_watchdog_suspend(void)
+ 	CHECK(rf_state);
+ 	now += 2000;
+ 	hrc7000_air_poll(A);
+-	CHECK(!rf_state && A->st.stalls == 2 && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
++	CHECK(!rf_state && A->st.stalls == 2 && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
+ 
+ 	// The board leaves DMR under the session: the transmission ends, nothing taken until it is back
+ 	CHECK(hrc7000_air_tx_queue(A, &c0) && hrc7000_air_tx_begin(A));
+ 	hrc7000_air_isr_rftx(A);
+ 	slot();
++	CHECK(REG(C7_RF_CONTROL) == AIR_RF_CONTROL);
+ 	hrc7000_air_suspend(A);
+-	CHECK(!rf_state && !hrc7000_air_tx_active(A));
++	CHECK(!rf_state && !hrc7000_air_tx_active(A) && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
+ 	CHECK(!hrc7000_air_tx_queue(A, &c0) || !hrc7000_air_tx_begin(A));
+ 	hrc7000_air_tx_abort(A);
+ 	REG(C7_WORK_MODE) = 0x55;	// the board's FM set-up
+@@ -740,7 +750,7 @@ static void test_open_close_dmr(void)
+ 	hrc7000_air_isr_rftx(A);
+ 	slot();
+ 	hrc7000_air_close(A, true);
+-	CHECK(!rf_state && dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
++	CHECK(!rf_state && dmr_set_up() && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
+ 	hrc7000_air_poll(A);
+ 	CHECK(count_ev(AIR_EV_TX_DONE) == 0);	// the session is over: nothing goes out
+ 	slot();
+@@ -857,7 +867,7 @@ static void test_fuzz(void)
+ 		hrc7000_air_poll(A);
+ 		CHECK(continuous(0) && bad_times == 0);
+ 		CHECK(count_ev(AIR_EV_TX_DONE) == begun && count_ev(AIR_EV_TX_STARTED) <= begun);
+-		CHECK(!rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS);
++		CHECK(!rf_state && REG(C7_RF_MOD_BIAS) == DMR_MOD_BIAS && REG(C7_RF_CONTROL) == DMR_RF_CONTROL);
+ 		hrc7000_air_close(A, true);
+ 		CHECK(dmr_set_up());
+ 		if (failures != 0) {
