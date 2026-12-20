@@ -655,6 +655,12 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'ysf-voice-start.patch')
 	# DM-32 air band: unmute the receive audio (upstream dm32-airband-unmute).
 	gnu_patch(tree, 'dm32-airband-unmute.patch')
+	# APRS: the beacon carries the symbol the channel asks for (upstream 597872960).
+	gnu_patch(tree, 'aprs-symbol-comment.patch')
+	# Home from a menu returns to the home screen, not one level up (upstream d34f75758).
+	gnu_patch(tree, 'fast-keys-home.patch')
+	# GPS: show the grid square as MGRS as well as Maidenhead (upstream 6e65ccf4b).
+	gnu_patch(tree, 'gps-mgrs.patch')
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
