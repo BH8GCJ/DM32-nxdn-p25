@@ -657,6 +657,8 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'dm32-airband-unmute.patch')
 	# APRS: the beacon carries the symbol the channel asks for (upstream 597872960).
 	gnu_patch(tree, 'aprs-symbol-comment.patch')
+	# APRS: the heard station's card, and the last hops it arrived through.
+	gnu_patch(tree, 'aprs-station-card.patch')
 	# Home from a menu returns to the home screen, not one level up (upstream d34f75758).
 	gnu_patch(tree, 'fast-keys-home.patch')
 	# GPS: show the grid square as MGRS as well as Maidenhead (upstream 6e65ccf4b).

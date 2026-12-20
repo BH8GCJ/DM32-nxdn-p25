@@ -3144,6 +3144,10 @@ msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
 msgid "OK choose  Back cancel"
 msgstr "OK 选  返回取消"
 
+msgctxt "HINT_OK_MESSAGE_BACK"
+msgid "OK Message  Back"
+msgstr "OK 消息  返回"
+
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ADDED_TO"
 msgid "Added to "

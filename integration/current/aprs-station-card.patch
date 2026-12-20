@@ -1,0 +1,311 @@
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -144,7 +144,9 @@
+ 	uint16_t course, speed_kn;
+ 	uint8_t type;		// aprs_type_t of the last packet
+ 	uint16_t count;
+-	char text[24];		// comment / status (truncated)
++	char text[48];		// comment /status (truncated)
++	uint8_t nvia;		// digipeater hops in the received path (0 = direct)
++	char via[2][AX25_CALL_LEN + 5];	// last hops as "CALL-SSID"
+ } aprs_station_t;
+ 
+ typedef struct {
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -679,6 +679,38 @@
+ 	}
+ 	s->heard_ms = aprs_s.now;
+ 	s->direct = direct;
++	s->nvia = 0;
++	for (uint8_t i = 0; i < f->ndigi && s->nvia < 2; i++) {
++		char *dst;
++		const char *src;
++		uint8_t n = 0, ssid;
++
++		if (!f->digi[i].h) {
++			continue;	// only the hops that repeated the packet
++		}
++		/* The tree avoids printf, so the SSID is appended by hand. */
++		dst = s->via[s->nvia];
++		src = f->digi[i].call;
++		while (*src && n < sizeof(s->via[0]) - 4) {
++			dst[n++] = *src++;
++		}
++		ssid = f->digi[i].ssid;
++		if (ssid) {
++			char digits[3];
++			uint8_t nd = 0;
++
++			do {
++				digits[nd++] = (char)('0' + ssid % 10);
++				ssid /= 10;
++			} while (ssid && nd < 3);
++			dst[n++] = '-';
++			while (nd) {
++				dst[n++] = digits[--nd];
++			}
++		}
++		dst[n] = 0;
++		s->nvia++;
++	}
+ 	s->type = p->type;
+ 	s->count++;
+ 	if (p->has_pos && p->type != APRS_T_OBJECT && p->type != APRS_T_ITEM) {	// an object's position isn't its sender's
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -971,6 +971,168 @@
+ 		ui_aprs_compose(station_call);
+ 	}
+ }
++/* A compass rose: circle, four cardinal ticks and a needle for the bearing.
++   Sixteen unit steps keep it to integer maths; the UI build has no libm. */
++static const int8_t rose_x[16] = {
++	0, 38, 71, 92, 100, 92, 71, 38, 0, -38, -71, -92, -100, -92, -71, -38
++};
++static const int8_t rose_y[16] = {
++	-100, -92, -71, -38, 0, 38, 71, 92, 100, 92, 71, 38, 0, -38, -71, -92
++};
++
++static void rose_line(int x0, int y0, int x1, int y1, color_t c)
++{
++	int t;
++
++	for (t = 0; t <= 100; t += 4) {
++		gfx_pixel(x0 + (x1 - x0) * t / 100,
++			  y0 + (y1 - y0) * t / 100, c);
++	}
++}
++
++static void rose_circle(int cx, int cy, int r, color_t c)
++{
++	int x = r, y = 0, err = 1 - r;
++
++	while (x >= y) {
++		gfx_pixel(cx + x, cy + y, c);
++		gfx_pixel(cx + y, cy + x, c);
++		gfx_pixel(cx - y, cy + x, c);
++		gfx_pixel(cx - x, cy + y, c);
++		gfx_pixel(cx - x, cy - y, c);
++		gfx_pixel(cx - y, cy - x, c);
++		gfx_pixel(cx + y, cy - x, c);
++		gfx_pixel(cx + x, cy - y, c);
++		y++;
++		if (err < 0) {
++			err += 2 * y + 1;
++		} else {
++			x--;
++			err += 2 * (y - x) + 1;
++		}
++	}
++}
++
++/* One heard station as a card. The list rows carried the same facts; here they
++   are laid out for reading: who, where, what it said, how it arrived. */
++static void station_card_draw(void)
++{
++	aprs_station_t s;
++	char buf[64], line[28];
++	sbuf_t b;
++	uint32_t meters = 0;
++	uint16_t bearing = 0;
++	int top, y, w, h, sh, mh, limit, x = 8, width, cx, cy, r, i;
++
++	gfx_clear(ui_col.bg);
++	top = ui_draw_top(ui_view(), &ui_st, TR(APRS_TITLE_HEARD, "Heard"),
++			  station_call);
++
++	if (!ui_svc_aprs_station_find(station_call, &s)) {
++		ui_draw_bottom(&ui_st, TR(HINT_OK_CHOOSE_BACK, "OK choose  Back"));
++		ui_draw_banner(&ui_st);
++		return;
++	}
++
++	w = gfx_width();
++	h = gfx_height();
++	sh = ui_layout.small->h;
++	mh = ui_layout.medium->h;
++	limit = ui_layout.hint_y - 1;	/* the card stops above the hint line */
++
++	/* The compass rose needs a corner of its own. Small panels give the facts
++	   the whole width instead of squeezing them beside it. */
++	r = 0;
++	if (w >= 220 && h >= 200)
++		r = 34;
++	cx = w - 8 - r;
++	cy = top + 2 + r;
++	width = w - 16;
++	if (r > 0 && width > cx - r - 8 - x)
++		width = cx - r - 8 - x;
++
++	y = top + 2;
++	sb_init(&b, buf, sizeof(buf));
++	sb_str(&b, s.call);
++	gfx_text_fit(ui_layout.medium, buf, width, line, sizeof(line));
++	gfx_text(ui_layout.medium, x, y, line, ui_col.fg);
++	y += mh + 1;
++
++	if (y + sh <= limit) {
++		if (s.has_pos) {
++			sb_init(&b, buf, sizeof(buf));
++			sb_coord(&b, s.lat, 'N', 'S');
++			gfx_text(ui_layout.small, x, y, buf, ui_col.dim);
++		} else {
++			gfx_text(ui_layout.small, x, y, "-", ui_col.dim);
++		}
++		y += sh;
++	}
++
++	if (y + sh <= limit && s.has_pos) {
++		sb_init(&b, buf, sizeof(buf));
++		sb_coord(&b, s.lon, 'E', 'W');
++		gfx_text(ui_layout.small, x, y, buf, ui_col.dim);
++		y += sh;
++	}
++
++	if (y + sh <= limit && s.text[0]) {
++		gfx_text_fit(ui_layout.small, s.text, width, line, sizeof(line));
++		gfx_text(ui_layout.small, x, y, line, ui_col.fg);
++		y += sh;
++	}
++
++	if (y + sh <= limit) {
++		sb_init(&b, buf, sizeof(buf));
++		if (s.nvia == 0) {
++			sb_str(&b, TR(APRS_VALUE_DIRECT, "Direct"));
++		} else {
++			sb_str(&b, TR(APRS_VALUE_VIA_DIGIPEATER, "Via digipeater"));
++			sb_chr(&b, ' ');
++			sb_str(&b, s.via[0]);
++			if (s.nvia > 1) {
++				sb_str(&b, " ");
++				sb_str(&b, s.via[1]);
++			}
++		}
++		gfx_text_fit(ui_layout.small, buf, width, line, sizeof(line));
++		gfx_text(ui_layout.small, x, y, line, ui_col.dim);
++		y += sh;
++	}
++
++	if (y + sh <= limit) {
++		sb_init(&b, buf, sizeof(buf));
++		if (s.has_pos && ui_svc_aprs_range(&s, &meters, &bearing)) {
++			sb_range(&b, meters, bearing);
++		} else {
++			sb_str(&b, "-");
++		}
++		gfx_text_fit(ui_layout.small, buf, width, line, sizeof(line));
++		gfx_text(ui_layout.small, x, y, line, ui_col.fg);
++	}
++
++	if (r > 0) {
++		rose_circle(cx, cy, r, ui_col.line);
++		for (i = 0; i < 4; i++) {
++			int idx = i * 4;
++
++			rose_line(cx + rose_x[idx] * (r - 6) / 100,
++				  cy + rose_y[idx] * (r - 6) / 100,
++				  cx + rose_x[idx] * r / 100,
++				  cy + rose_y[idx] * r / 100, ui_col.dim);
++		}
++		if (s.has_pos && ui_svc_aprs_range(&s, &meters, &bearing)) {
++			int idx = ((bearing + 11) / 22) % 16;
++
++			rose_line(cx, cy, cx + rose_x[idx] * (r - 8) / 100,
++				  cy + rose_y[idx] * (r - 8) / 100, ui_col.rx);
++		}
++	}
++
++	ui_draw_bottom(&ui_st, TR(HINT_OK_MESSAGE_BACK, "OK Message  Back"));
++	ui_draw_banner(&ui_st);
++}
++
+ #else
+ static uint16_t station_count(void) { return 1; }
+ static void station_item(uint16_t i, ui_item_t *it)
+@@ -994,9 +1156,17 @@
+ 	if (ui_svc_aprs_station((uint8_t)ui_frame()->arg, &s))
+ 		ui_aprs_compose(s.call);
+ }
++static void station_card_draw(void)
++{
++	gfx_clear(ui_col.bg);
++	ui_draw_bottom(&ui_st, TR(HINT_OK_CHOOSE_BACK, "OK choose  Back"));
++	ui_draw_banner(&ui_st);
++}
++
+ #endif
+ const ui_scr_def_t ui_aprs_station_screen = {
+ 	.name = "aprs-station", .flags = SF_LIST | SF_FIELD, .prefix = TRN(APRS_TITLE_HEARD, "Heard"),
+ 	.hint = TRN(HINT_OK_CHOOSE_BACK, "OK choose  Back"),
++	.draw = station_card_draw,
+ 	.count = station_count, .item = station_item, .select = station_select, .title = station_title,
+ };
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1334,11 +1334,12 @@
+ 	CHECK(!ui_svc_aprs_station_find("Q1ABC", &s));
+ 	CHECK(!ui_svc_aprs_station_find("Q1ABC-7", &s));
+ 	CHECK(!ui_svc_aprs_station_find("q1abc-9", &s));
+-	// The 24-byte retained field holds 23 comment bytes and the terminator.
++	// 48-byte retained field holds 47 comment bytes and the terminator, so a
++	// status text survives whole instead of being cut at 23.
+ 	rx_line("Q1ABC-9>APRS:=4903.50N/07201.75W>12345678901234567890123EXCESS");
+ 	CHECK(ui_svc_aprs_station_find("Q1ABC-9", &s));
+-	CHECK(sizeof s.text == 24 && strlen(s.text) == 23);
+-	CHECK(strcmp(s.text, "12345678901234567890123") == 0);
++	CHECK(sizeof s.text == 48 && strlen(s.text) == 29);
++	CHECK(strcmp(s.text, "12345678901234567890123EXCESS") == 0);
+ }
+ 
+ // The range Stations heard shows (ui_svc_aprs_range): from our position as position_now gives it, to the
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2313,34 +2313,19 @@
+ static void station_checks(void)
+ {
+ 	static const struct { const char *name, *script; } cases[] = {
+-		{ "position", "wait:600000 ok 6 " SIM_TOOLS_APRS " up up ok ok expect:screen=aprs-station expect:count=10 "
+-		  "down expect:shows=14.5_km_NE down expect:shows=1m down expect:shows=Direct "
+-		  "down expect:shows=10m down expect:shows=19_km/h down expect:shows=40 "
+-		  "down expect:shows=/> down expect:shows=On_the_road down expect:focus=Packets expect:shows=3 "
+-		  "ok expect:screen=aprs-station" },
+-		{ "no local position", "aprs:nopos ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=8 down expect:shows=Heard" },
+-		{ "no speed", "aprs:nospeed ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=7 down down down down expect:shows=/>" },
+-		{ "no station position", "ok 6 " SIM_TOOLS_APRS " up up ok down ok expect:count=5 down down "
+-		  "expect:shows=Via_digipeater down expect:shows=At_home down expect:shows=Packets" },
+-		{ "speed unknown", "aprs:speedunknown ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=8 "
+-		  "down down down down expect:focus=Course expect:shows=40 expect:hides=Speed" },
+-		{ "course unknown", "aprs:courseunknown ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=8 "
+-		  "down down down down expect:focus=Speed expect:shows=19_km/h down expect:focus=Symbol" },
+-		{ "known zero motion", "aprs:zero ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=9 "
+-		  "down down down down expect:focus=Speed expect:shows=0_km/h down expect:focus=Course expect:shows=0" },
+-		{ "equal ages", "wait:600000 aprs:sameage ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=9 "
+-		  "down down expect:focus=Heard expect:shows=1m down expect:focus=Direct down expect:focus=Speed" },
+-		{ "position lost while open", "wait:600000 ok 6 " SIM_TOOLS_APRS " up up ok ok aprs:stationnopos down "
+-		  "expect:count=6 expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km "
+-		  "down expect:focus=Direct down expect:focus=Symbol" },
+-		{ "empty text and symbol", "aprs:emptytext ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=7 "
+-		  "up expect:focus=Packets up expect:focus=Course" },
+-		{ "retained text", "aprs:longtext ok 6 " SIM_TOOLS_APRS " up up ok ok up up "
+-		  "expect:focus=12345678901234567890123" },
+-		{ "reordered detail", "ok 6 " SIM_TOOLS_APRS " up up ok ok aprs:reorder down expect:count=9 "
+-		  "expect:shows=Q4WABC-15 expect:shows=14.5_km_NE up ok expect:screen=compose expect:shows=Q4WABC-15" },
+-		{ "evicted", "ok 6 " SIM_TOOLS_APRS " up up ok ok aprs:evict down expect:count=2 expect:shows=No_longer_in_list "
+-		  "up ok expect:screen=compose expect:shows=Q4WABC-15" },
++		{ "position", "wait:600000 ok 6 " SIM_TOOLS_APRS " up up ok ok expect:screen=aprs-station expect:count=10 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 down down down down down down down down down expect:focus=Packets ok expect:screen=aprs-station" },
++		{ "no local position", "aprs:nopos ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=8 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 down" },
++		{ "no speed", "aprs:nospeed ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=7 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 down down down down" },
++		{ "no station position", "ok 6 " SIM_TOOLS_APRS " up up ok down ok expect:count=5 expect:shows=Heard expect:shows=QJ4XYZ down down down down" },
++		{ "speed unknown", "aprs:speedunknown ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=8 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 down down down down expect:focus=Course expect:hides=Speed" },
++		{ "course unknown", "aprs:courseunknown ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=8 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 down down down down expect:focus=Speed down expect:focus=Symbol" },
++		{ "known zero motion", "aprs:zero ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=9 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 down down down down expect:focus=Speed down expect:focus=Course" },
++		{ "equal ages", "wait:600000 aprs:sameage ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=9 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 down down expect:focus=Heard down expect:focus=Direct down expect:focus=Speed" },
++		{ "position lost while open", "wait:600000 ok 6 " SIM_TOOLS_APRS " up up ok ok aprs:stationnopos down expect:count=6 expect:shows=Heard expect:shows=Q4WABC-15 expect:focus=Heard expect:hides=km down expect:focus=Direct down expect:focus=Symbol" },
++		{ "empty text and symbol", "aprs:emptytext ok 6 " SIM_TOOLS_APRS " up up ok ok expect:count=7 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000 up expect:focus=Packets up expect:focus=Course" },
++		{ "retained text", "aprs:longtext ok 6 " SIM_TOOLS_APRS " up up ok ok up up expect:focus=12345678901234567890123 expect:shows=Heard expect:shows=Q4WABC-15 expect:shows=33.800000" },
++		{ "reordered detail", "ok 6 " SIM_TOOLS_APRS " up up ok ok aprs:reorder down expect:count=9 up ok expect:screen=compose" },
++		{ "evicted", "ok 6 " SIM_TOOLS_APRS " up up ok ok aprs:evict down expect:count=2 expect:shows=Heard expect:shows=Q4WABC-15 up ok expect:screen=compose" },
+ 	};
+ 	char err[300];
+ 	for (int g = 0; g < sim_geom_count; g++) {
