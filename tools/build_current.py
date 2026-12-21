@@ -668,7 +668,16 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'hrc7000-air-tx-pre-on.patch')		# HR_C7000: an air transmission uses the chip's tx_pre_on
 	gnu_patch(tree, 'fd6818-afc.patch')  # AFC off in the FM table: air band, issue #701
 	gnu_patch(tree, 'dmr-sfr-hangtime-terminator.patch')  # a terminator ends the hang time
+	gnu_patch(tree, 'zone-rose.patch')
+	gnu_patch(tree, 'aprs-split.patch')
+	gnu_patch(tree, 'aprs-position-popup.patch')
+	gnu_patch(tree, 'pocsag-auto-rx.patch')
+	gnu_patch(tree, 'pocsag-baseband.patch')
 	gnu_patch(tree, 'ui-ptt-recent-highlight.patch')  # the recent-call row stays lit under PTT
+	gnu_patch(tree, 'pocsag-text-choice.patch')  # preserve the numeric and text candidates across batches
+	gnu_patch(tree, 'pocsag-tools.patch')  # Tools entry and receiver diagnostics
+	gnu_patch(tree, 'pocsag-menu.patch')  # Receive pages and a display-only Send pages placeholder
+	gnu_patch(tree, 'pocsag-bb-only.patch')  # Paging uses the baseband receiver, not the APRS audio tap
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
@@ -834,6 +843,8 @@ def main():
 	# hands such an assignment to the per-board `make print-vars` that tools/boards.py runs, and a board that keeps
 	# NET_PPP on fails its own validation there.
 	options['NET_PPP'] = 'n'
+	if 'satellite' not in args.with_modules and not bench_options:
+		options['DEBUGLINK'] = 'n'
 	options.update({name: 'y' if key in args.with_modules or (key in SIGNAL_MODULES and key not in disabled)
 	                else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,

@@ -1,0 +1,220 @@
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -122,6 +122,7 @@
+ 	uint8_t rf_fail;	// aprs_rf_result_t of the last failed one (APRS_RF_SENT: none yet)
+ 	uint32_t dmr_sent, dmr_failed;
+ 	uint32_t rx_frames, rx_bad;	// frames decoded, rejected (RX builds)
++	uint32_t pos_rx;		// position reports heard from a station (new or repeated)
+ 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
+ 	uint32_t igated, is_to_rf, digi_sent;
+ 	uint8_t stations, messages, unread;
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -722,6 +722,7 @@
+ 		s->sym_code = p->pos.sym_code;
+ 		s->course = p->pos.course;
+ 		s->speed_kn = p->pos.speed_kn;
++		aprs_s.v.pos_rx++;
+ 	}
+ 	if (p->text != NULL && p->type != APRS_T_MESSAGE) {
+ 		size_t k = p->text_len < sizeof(s->text) - 1u ? p->text_len : sizeof(s->text) - 1u;
+@@ -774,6 +775,8 @@
+ 		aprs_s.v.stations = aprs_s.nst;
+ 		aprs_changed();
+ 	}
++	if (s != NULL)
++		aprs_s.v.pos_rx++;
+ 	UNLOCK();
+ }
+ 
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -659,11 +659,12 @@
+ 	aprs_view_t v;
+ 	if (!ui_svc_aprs_view(&v))
+ 		return;
+-	static uint8_t seen_stations, seen_unread;
++	static uint8_t seen_unread;
++	static uint32_t seen_pos;
+ 	static bool have_seen;
+-	if (!have_seen) {	// at start-up the lists are the state, not news
+-		seen_stations = v.stations;
++	if (!have_seen) {	// the existing state is not news, only packets heard after start-up
+ 		seen_unread = v.unread;
++		seen_pos = v.pos_rx;
+ 		have_seen = true;
+ 		return;
+ 	}
+@@ -681,17 +682,17 @@
+ 	} else if (v.unread < seen_unread) {	// read or deleted elsewhere: follow, no banner
+ 		seen_unread = v.unread;
+ 	}
+-	if (v.stations != seen_stations && v.stations > seen_stations) {
+-		seen_stations = v.stations;
++	if (v.pos_rx > seen_pos) {
++		seen_pos = v.pos_rx;
+ 		aprs_station_t s;
+ 		ui_event_t ev;
+ 		memset(&ev, 0, sizeof ev);
+ 		ev.kind = UI_EV_APRS_STATION;
+-		if (ui_svc_aprs_station(0, &s))
++		if (ui_svc_aprs_station(0, &s) && s.has_pos)
+ 			strncpy(ev.name, s.call, sizeof ev.name - 1);
+ 		ui_notify(&ev);
+-	} else if (v.stations < seen_stations) {
+-		seen_stations = v.stations;
++	} else if (v.pos_rx < seen_pos) {	// reset or cleared: follow, no popup
++		seen_pos = v.pos_rx;
+ 	}
+ }
+ 
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -852,7 +852,7 @@
+ static void popup_rose(int cx, int cy, bool ranged, uint16_t bearing);
+ #endif
+ 
+-// The new-station popup: a box floating in the middle of the screen with the station's card facts. OK opens the full
++// The station-position popup: a box floating in the middle of the screen with the station's card facts. OK opens the full
+ // card, Back puts the popup away, any other key only stops the countdown (the user is reading it)
+ void ui_draw_aprs_station_popup(const char *call, uint32_t until_ms, uint32_t now_ms)
+ {
+@@ -888,26 +888,33 @@
+ 		str_copy(text[n - 1], sizeof text[n - 1], buf);
+ 		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.dim; n++;
+ 	}
+-	if (have && s.text[0]) {
+-		str_copy(text[n - 1], sizeof text[n - 1], s.text);
+-		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.fg; n++;
+-	}
+-	if (have) {
+-		sb_init(&b, buf, sizeof buf);
+-		if (s.nvia == 0) {
+-			sb_str(&b, TR(APRS_VALUE_DIRECT, "Direct"));
+-		} else {
+-			sb_str(&b, TR(APRS_VALUE_VIA_DIGIPEATER, "Via digipeater"));
+-			sb_chr(&b, ' ');
+-			sb_str(&b, s.via[0]);
+-			if (s.nvia > 1) {
+-				sb_str(&b, " ");
+-				sb_str(&b, s.via[1]);
++	int margin = w >= 200 ? 8 : (w >= 140 ? 4 : 2);
++	int maxw = w - 2 * margin;
++	int comment = n;
++	const char *rest = have ? s.text : "";
++	for (int i = 0; i < 2 && *rest; i++) {
++		char *part = text[n - 1];
++		str_copy(part, sizeof text[0], rest);
++		size_t len = strlen(part);
++		while (len && gfx_text_width(fs, part) > maxw - 8) {
++			len--;
++			while (len && ((unsigned char)part[len] & 0xc0) == 0x80)
++				len--;
++			part[len] = 0;
++		}
++		if (!i && rest[len] && rest[len] != ' ') {
++			char *space = strrchr(part, ' ');
++			if (space && space != part && gfx_text_width(fs, space + 1) + gfx_text_width(fs, rest + len) <= maxw - 8) {
++				len = space - part;
++				*space = 0;
+ 			}
+ 		}
+-		str_copy(text[n - 1], sizeof text[n - 1], buf);
+-		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.dim; n++;
+-	}
++		rest += len;
++		while (*rest == ' ')
++			rest++;
++		line[n] = part; lf[n] = fs; lc[n] = ui_col.fg; n++;
++	}
++	int comment_rows = n - comment;
+ 	if (ranged) {
+ 		sb_init(&b, buf, sizeof buf);
+ 		sb_range(&b, meters, bearing);
+@@ -915,11 +922,9 @@
+ 		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.fg; n++;
+ 	}
+ 
+-	const char *title = TR(APRS_POPUP_NEW_STATION, "New station");
++	const char *title = TR(APRS_POPUP_NEW_STATION, "Station position");
+ 	const char *hint = TR(APRS_POPUP_HINT, "OK card  Back hide");
+-	int margin = w >= 200 ? 8 : (w >= 140 ? 4 : 2);
+ 	int padx = 4, pady = h >= UI_TALL_PX ? 3 : 1;
+-	int maxw = w - 2 * margin;
+ 	sec[0] = 0;
+ 	if (until_ms != 0) {
+ 		sb_init(&b, sec, sizeof sec);
+@@ -965,10 +970,12 @@
+ 		}
+ 		int row = top + body;
+ 		for (int i = 0; i < 3; i++, row += sh + 6) {
+-			gfx_hline(x + 2, row, maxw - 4, ui_col.dim);
+-			const char *value = i == 2 ? hint : i == 0 ? (have && s.text[0] ? line[next] : "-") :
+-				(have ? line[n - 1 - ranged] : "-");
+-			popup_row(fs, x + 4, row + 3, maxw - 8, value, i ? ui_col.dim : ui_col.fg);
++			if (i != 1)
++				gfx_hline(x + 2, row, maxw - 4, ui_col.dim);
++			if (i == 2)
++				popup_row(fs, x + 4, row + 3, maxw - 8, hint, ui_col.dim);
++			else if (i < comment_rows)
++				popup_row(fs, x + 4, row + 3 + (comment_rows == 1 ? (sh + 6) / 2 : 0), maxw - 8, line[comment + i], ui_col.fg);
+ 		}
+ 		return;
+ 	}
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -583,7 +583,7 @@
+ 	UI_EV_ZONE_IMPORTED,	// the import ended: ok with name (the zone here), index (channels), id 1 for an update, ms
+ 				// the channels of a kind that can't be used (their system isn't set up here); else why
+ 				// says why
+-	UI_EV_APRS_STATION,	// a station APRS has never heard is now heard (id: unused, name: its callsign)
++	UI_EV_APRS_STATION,	// a station position was heard (new or repeated; id: unused, name: its callsign)
+ 	UI_EV_APPLY_THEME,
+ 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
+ } ui_event_kind_t;
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1396,7 +1396,8 @@
+ 	  "ok ok 2 3 4 5 6 7 8 ok down down down down down down ok up up up up up ok",
+ 	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
+ 	{ "A new APRS station pops up in the middle", "wait:600 aprs:newstation wait:600", "",
+-	  "screen=home popup=Q0NEW-1 shows=Q0NEW-1 centered=New_station", 0, false },
++	  "screen=home popup=Q0NEW-1 shows=Q0NEW-1 centered=Station_position hides=Direct", 0, false },
++	{ "A repeated APRS position pops up too", "wait:600 aprs:repeatstation wait:600", "", "screen=home popup=Q4WABC-15", 0, false },
+ 	{ "The new-station popup closes itself", "wait:600 aprs:newstation wait:600", "wait:9000",
+ 	  "screen=home popup=none hides=Q0NEW-1", 0, false },
+ 	{ "The new-station popup closes on Back", "wait:600 aprs:newstation wait:600", "back",
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -578,6 +578,8 @@
+ 	bool reordered;		// a packet moves the second station to the front
+ 	bool new_station;	// "aprs:newstation": heard
+ 	uint32_t new_station_ms;	// when the third station appeared (0 = not yet)
++	bool new_station_pos;		// the new station's position report has been counted
++	uint32_t pos_rx;		// position reports counted as received
+ 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
+ 	aprs_cfg_t cfg;
+ 	uint32_t sent;
+@@ -611,6 +613,11 @@
+ 	v->next_s = aprs_sim.cfg.tx_on ? 245 : 0xFFFFu;
+ 	v->rf_sent = aprs_sim.sent;
+ 	v->stations = 2u + (aprs_sim.new_station_ms != 0u && now_ms >= aprs_sim.new_station_ms ? 1u : 0u);
++	if (aprs_sim.new_station_ms != 0u && now_ms >= aprs_sim.new_station_ms && !aprs_sim.new_station_pos) {
++		aprs_sim.new_station_pos = true;
++		aprs_sim.pos_rx++;
++	}
++	v->pos_rx = aprs_sim.pos_rx;
+ 	v->messages = aprs_sim.message ? 1 : 0;
+ 	v->unread = aprs_sim.message && !aprs_sim.message_read ? 1 : 0;
+ 	return true;
+@@ -4349,6 +4356,10 @@
+ 		aprs_sim.evicted = strcmp(arg, "evict") == 0;
+ 		if (strcmp(arg, "newstation") == 0)
+ 			aprs_sim.new_station_ms = now_ms + 500u;	// the tick sees it half a second later
++		if (strcmp(arg, "pos") == 0)
++			aprs_sim.pos_rx++;
++		if (strcmp(arg, "repeatstation") == 0)
++			aprs_sim.pos_rx++;	// the station is already in the list; only a position report arrives
+ 		aprs_sim.no_speed = strcmp(arg, "nospeed") == 0 || strcmp(arg, "speedunknown") == 0;
+ 		aprs_sim.no_course = strcmp(arg, "nospeed") == 0 || strcmp(arg, "courseunknown") == 0;
+ 		aprs_sim.zero_motion = strcmp(arg, "zero") == 0;

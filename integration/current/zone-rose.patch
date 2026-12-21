@@ -1,0 +1,470 @@
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1187,158 +1187,32 @@
+ 	ui_toast(msg);
+ }
+ 
+-// Through the zones, wrapping. With vfo (P1 / P2 on Home: the arrows, pressed or held) more stops past the last zone:
+-// the VFO where the radio has one, as the Zones list's first row opens it (a frequency typed there in the broadcast
+-// band plays on the broadcast receiver); then the GPS pages while the GPS is on, and the APRS stations heard while
+-// automatic beacons are on or a station has been heard. Those two open over Home and the radio stays where it was.
+-// From the last stop the next step is the first zone, the one before the first zone the last stop; with no zones the
+-// step goes to the first stop. Keys set to Next zone / Prev zone, and side or microphone keys, keep to the zones.
+-// The radio takes a zone or VFO request on its own task: while the view still shows the stop the step left (for at
+-// most a second: a request refused) the next step goes on from the stop asked for, so quick presses neither repeat
+-// nor skip one
+-enum { STOP_VFO, STOP_GPS, STOP_APRS, STOP_COUNT };
+-#define ZONE_STOP_ARG	0x5A70u		// the frame arg of a screen a step opened (P1 / P2 go on from it)
+-
+-static int32_t zone_step_pend = -1;	// the stop asked for, -1 none
+-static uint16_t zone_step_from;		// the stop the view showed then
++// Keep rapid presses relative to the last request until the radio task updates the view.
++static int32_t zone_step_pend = -1;
++static uint16_t zone_step_from;
+ static uint32_t zone_step_pend_ms;
+ 
+-// The stops past the last zone, in order
+-static uint8_t zone_stops(bool vfo, uint8_t list[STOP_COUNT])
+-{
+-	uint8_t n = 0;
+-	if (!vfo)
+-		return 0;
+-	if (CONFIG_VFO_FM || CONFIG_VFO_DMR)
+-		list[n++] = STOP_VFO;
+-#if CONFIG_GPS_SKY
+-	if ((ui_svc_features() & UI_FEAT_GPS) && ui_svc_setting_get(UI_SET_GPS) != 0)
+-		list[n++] = STOP_GPS;
+-#endif
+-#if CONFIG_APRS_RX
+-	aprs_cfg_t c;
+-	ui_svc_aprs_cfg(&c);
+-	if (c.tx_on || ui_svc_aprs_station_count() > 0)
+-		list[n++] = STOP_APRS;
+-#endif
+-	return n;
+-}
+-
+-// The screen stop open over Home now, STOP_COUNT none
+-static uint8_t zone_stop_open(void)
+-{
+-	if (sp != 1 || stack[1].arg != ZONE_STOP_ARG)
+-		return STOP_COUNT;
+-#if CONFIG_GPS_SKY
+-	if (stack[1].scr == SCR_GPS)
+-		return STOP_GPS;
+-#endif
+-#if CONFIG_APRS_RX
+-	if (stack[1].scr == SCR_APRS_HEARD)
+-		return STOP_APRS;
+-#endif
+-	return STOP_COUNT;
+-}
+-
+-static void zone_step_to(int dir, bool vfo)
+-{
+-	uint8_t open = zone_stop_open();
++static void zone_step(int dir)
++{
+ #if CONFIG_DUAL_WATCH
+-	if (open == STOP_COUNT && ui_dual_zone_step(dir))	// dual watch: the selected channel's zone, the watch goes on
+-		return;
+-#endif
+-	uint8_t list[STOP_COUNT];
++	if (ui_dual_zone_step(dir))
++		return;
++#endif
+ 	uint16_t n = codeplug_zone_count();
+-	uint16_t stops = zone_stops(vfo, list);
+-	uint16_t total = (uint16_t)(n + stops);
+-	bool vfo_stop = stops != 0 && list[0] == STOP_VFO;
+-	uint16_t pos = total;	// none yet
+-	if (open != STOP_COUNT) {
+-		for (uint16_t i = 0; i < stops; i++)
+-			if (list[i] == open)
+-				pos = (uint16_t)(n + i);
+-		if (pos == total) {	// turned off while open: from Home
+-			ui_pop();
+-			open = STOP_COUNT;
+-		}
+-	}
+-	if (open == STOP_COUNT) {
+-		pos = view->vfo && vfo_stop ? n : view->zone_index;
+-		if (zone_step_pend >= 0 && zone_step_pend < total && pos == zone_step_from &&
+-		    now - zone_step_pend_ms < 1000u)
+-			pos = (uint16_t)zone_step_pend;
+-		zone_step_from = view->vfo && vfo_stop ? n : view->zone_index;
+-		if (!(view->vfo && vfo_stop) && view->zone_index >= n)	// no zones: from before the first stop
+-			pos = dir > 0 ? (uint16_t)(total - 1u) : 0u;
+-	}
+-	bool here = open != STOP_COUNT || (view->vfo && vfo_stop) || n > 0;
+-	if (total == 0 || (total == 1 && here)) {
++	if (n < 2) {
+ 		ui_toast(TR(ZONE_TOAST_ONLY_ONE, "Only one zone"));
+ 		return;
+ 	}
+-	pos = (uint16_t)((pos + total + dir) % total);
++	uint16_t pos = view->zone_index;
++	if (zone_step_pend >= 0 && zone_step_pend < n && pos == zone_step_from && now - zone_step_pend_ms < 1000u)
++		pos = (uint16_t)zone_step_pend;
++	if (pos >= n)
++		pos = dir > 0 ? n - 1 : 0;
++	zone_step_from = view->zone_index;
++	zone_step_pend = (pos + n + dir) % n;
++	zone_step_pend_ms = now;
+ 	entry_cancel();
+-	uint8_t stop = pos < n ? STOP_COUNT : list[pos - n];
+-	if (stop != STOP_GPS && stop != STOP_APRS) {
+-		if (open != STOP_COUNT)
+-			ui_pop();	// back over Home: the radio is still where the steps left it
+-		zone_step_pend = pos;
+-		zone_step_pend_ms = now;
+-		if (pos < n) {
+-			zone_go(pos, false);
+-		} else {
+-			radio_req_vfo(true);
+-			ui_toast(TR(ZONE_TOAST_VFO_TYPE_FREQUENCY, "VFO: type a frequency"));
+-		}
+-		return;
+-	}
+-	if (open != STOP_COUNT)
+-		ui_pop();
+-#if CONFIG_GPS_SKY
+-	if (stop == STOP_GPS)
+-		ui_push(SCR_GPS, ZONE_STOP_ARG);
+-#endif
+-#if CONFIG_APRS_RX
+-	if (stop == STOP_APRS)
+-		ui_push(SCR_APRS_HEARD, ZONE_STOP_ARG);
+-#endif
+-}
+-
+-// The hold of an arrow that holds to the zone (P1 / P2 on the DM-32UV): ACT_USER_1 / ACT_USER_4 as the long action of
+-// the key whose press is the arrow. Other radios send these from side or microphone keys, which keep to the zones
+-static bool arrow_hold(const input_event_t *ev)
+-{
+-	if (ev->gesture != GESTURE_LONG)
+-		return false;
+-	for (uint8_t i = 0; i < board.keymap_len; i++) {
+-		const keymap_entry_t *k = &board.keymap[i];
+-		if (k->long_action == ev->action && (k->short_action == ACT_NAV_LEFT || k->short_action == ACT_NAV_RIGHT))
+-			return true;
+-	}
+-	return false;
+-}
+-
+-// P1 / P2 on a screen a step opened (the GPS pages, the APRS stations heard) go on through the stops, before the
+-// screen's own use of the arrows; their repeats do nothing there
+-static bool zone_stop_key(const input_event_t *ev)
+-{
+-	if (zone_stop_open() == STOP_COUNT)
+-		return false;
+-	if (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT) {
+-		if (ev->gesture == GESTURE_PRESS)
+-			zone_step_to(ev->action == ACT_NAV_RIGHT ? 1 : -1, true);
+-		return ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT || ev->gesture == GESTURE_LONG;
+-	}
+-	if ((ev->action == ACT_USER_1 || ev->action == ACT_USER_4) && arrow_hold(ev)) {
+-		zone_step_to(ev->action == ACT_USER_4 ? 1 : -1, true);
+-		return true;
+-	}
+-	return false;
+-}
+-
+-static void zone_step(int dir)
+-{
+-	zone_step_to(dir, false);
++	zone_go((uint16_t)zone_step_pend, false);
+ }
+ 
+ // Copy to VFO (quick tile 4 on a channel, the Copy to VFO key): what is in effect on the channel becomes the VFO's
+@@ -1596,11 +1470,11 @@
+ 		return true;
+ 	case ACT_USER_1:
+ 	case ACT_USER_4:
+-		zone_step_to(ev->action == ACT_USER_4 ? 1 : -1, arrow_hold(ev));	// "Zone picker" side keys; P1 / P2 held
++		zone_step(ev->action == ACT_USER_4 ? 1 : -1);
+ 		return true;
+ 	case ACT_NAV_LEFT:
+ 	case ACT_NAV_RIGHT:
+-		zone_step_to(ev->action == ACT_NAV_RIGHT ? 1 : -1, true);	// P1 / P2 (the arrows): the zones, then the VFO
++		zone_step(ev->action == ACT_NAV_RIGHT ? 1 : -1);
+ 		return true;
+ 	case ACT_USER_3:
+ 		radio_req_power(1);	// power cycle (information-architecture.md 7.1)
+@@ -3415,8 +3289,6 @@
+ 		ui_push(SCR_QUICK, 0);
+ 		return;
+ 	}
+-	if (zone_stop_key(ev))
+-		return;
+ 	if (d->key != NULL && d->key(ev))
+ 		return;
+ 	if (d->flags & SF_LIST) {
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -10366,13 +10366,10 @@
+ 		if (board.keymap[i].bit != bit)
+ 			continue;
+ 		uint8_t a = (k & 1u) ? board.keymap[i].long_action : board.keymap[i].short_action;
+-		uint8_t press = board.keymap[i].short_action;
+-		bool vfo = (CONFIG_VFO_FM || CONFIG_VFO_DMR) && a != ACT_ZONE_DOWN && a != ACT_ZONE_UP &&
+-			   (press == ACT_NAV_LEFT || press == ACT_NAV_RIGHT);
+ 		if (a == ACT_NAV_LEFT || a == ACT_USER_1 || a == ACT_ZONE_DOWN)	// ui_home_key
+-			return vfo ? TR(KEYFN_VALUE_PREV_ZONE_VFO, "Prev zone/VFO") : TR(KEYFN_VALUE_PREV_ZONE, "Prev zone");
++			return TR(KEYFN_VALUE_PREV_ZONE, "Prev zone");
+ 		if (a == ACT_NAV_RIGHT || a == ACT_USER_4 || a == ACT_ZONE_UP)
+-			return vfo ? TR(KEYFN_VALUE_NEXT_ZONE_VFO, "Next zone/VFO") : TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
++			return TR(KEYFN_VALUE_NEXT_ZONE, "Next zone");
+ 	}
+ 	return NULL;
+ }
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -840,6 +840,10 @@
+ #endif
+ }
+ 
++#if CONFIG_APRS_RX
++static void station_rose(int cx, int cy, int r, bool ranged, uint16_t bearing);
++#endif
++
+ // The new-station popup: a box floating in the middle of the screen with the station's card facts. OK opens the full
+ // card, Back puts the popup away, any other key only stops the countdown (the user is reading it)
+ void ui_draw_aprs_station_popup(const char *call, uint32_t until_ms, uint32_t now_ms)
+@@ -860,7 +864,7 @@
+ 	const char *line[7];
+ 	const font_t *lf[7];
+ 	color_t lc[7];
+-	char text[6][64];
++	char text[5][64];
+ 	int n = 0;
+ 	line[n] = have ? s.call : call;
+ 	lf[n] = h >= UI_TALL_PX ? fm : fs;
+@@ -869,16 +873,16 @@
+ 	if (have && s.has_pos) {
+ 		sb_init(&b, buf, sizeof buf);
+ 		sb_coord(&b, s.lat, 'N', 'S');
+-		str_copy(text[n], sizeof text[n], buf);
+-		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.dim; n++;
++		str_copy(text[n - 1], sizeof text[n - 1], buf);
++		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.dim; n++;
+ 		sb_init(&b, buf, sizeof buf);
+ 		sb_coord(&b, s.lon, 'E', 'W');
+-		str_copy(text[n], sizeof text[n], buf);
+-		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.dim; n++;
++		str_copy(text[n - 1], sizeof text[n - 1], buf);
++		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.dim; n++;
+ 	}
+ 	if (have && s.text[0]) {
+-		str_copy(text[n], sizeof text[n], s.text);
+-		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.fg; n++;
++		str_copy(text[n - 1], sizeof text[n - 1], s.text);
++		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.fg; n++;
+ 	}
+ 	if (have) {
+ 		sb_init(&b, buf, sizeof buf);
+@@ -893,14 +897,14 @@
+ 				sb_str(&b, s.via[1]);
+ 			}
+ 		}
+-		str_copy(text[n], sizeof text[n], buf);
+-		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.dim; n++;
++		str_copy(text[n - 1], sizeof text[n - 1], buf);
++		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.dim; n++;
+ 	}
+ 	if (ranged) {
+ 		sb_init(&b, buf, sizeof buf);
+ 		sb_range(&b, meters, bearing);
+-		str_copy(text[n], sizeof text[n], buf);
+-		line[n] = text[n]; lf[n] = fs; lc[n] = ui_col.fg; n++;
++		str_copy(text[n - 1], sizeof text[n - 1], buf);
++		line[n] = text[n - 1]; lf[n] = fs; lc[n] = ui_col.fg; n++;
+ 	}
+ 
+ 	const char *title = TR(APRS_POPUP_NEW_STATION, "New station");
+@@ -928,7 +932,14 @@
+ 			break;
+ 		n--;
+ 	}
++	// Keep all text rows, even when the compass does not fit.
++	enum { RADIUS = 34, ROSE_H = 2 * RADIUS + 7 };
++	bool compass = w >= 220 && h >= 300 && gfx_bpp() > 1 && box_h + ROSE_H <= hint_y - margin;
++	if (compass)
++		box_h += ROSE_H;
+ 	int natural = gfx_text_width(fs, title);
++	if (compass && natural < ROSE_H)
++		natural = ROSE_H;
+ 	if (hint_w > natural)
+ 		natural = hint_w;
+ 	for (int i = 0; i < n; i++) {
+@@ -968,6 +979,10 @@
+ 			 gfx_bpp() == 1 ? fg : lc[i]);
+ 		ty += lf[i]->h;
+ 	}
++	if (compass) {
++		station_rose(w / 2, ty + RADIUS + 3, RADIUS, ranged, bearing);
++		ty += ROSE_H;
++	}
+ 	// The keys and the countdown on the box's last line, centered together, a character cell apart
+ 	{
+ 		int hw = gfx_text_width(fs, hint);
+@@ -1184,6 +1199,25 @@
+ 	}
+ }
+ 
++static void station_rose(int cx, int cy, int r, bool ranged, uint16_t bearing)
++{
++	rose_circle(cx, cy, r, ui_col.line);
++	for (int i = 0; i < 4; i++) {
++		int idx = i * 4;
++
++		rose_line(cx + rose_x[idx] * (r - 6) / 100,
++			  cy + rose_y[idx] * (r - 6) / 100,
++			  cx + rose_x[idx] * r / 100,
++			  cy + rose_y[idx] * r / 100, ui_col.dim);
++	}
++	if (ranged) {
++		int idx = ((bearing * 2u + 22u) / 45u) % 16u;
++
++		rose_line(cx, cy, cx + rose_x[idx] * (r - 8) / 100,
++			  cy + rose_y[idx] * (r - 8) / 100, ui_col.rx);
++	}
++}
++
+ /* One heard station as a card. The list rows carried the same facts; here they
+    are laid out for reading: who, where, what it said, how it arrived. */
+ static void station_card_draw(void)
+@@ -1193,7 +1227,7 @@
+ 	sbuf_t b;
+ 	uint32_t meters = 0;
+ 	uint16_t bearing = 0;
+-	int top, y, w, h, sh, mh, limit, x = 8, width, cx, cy, r, i;
++	int top, y, w, h, sh, mh, limit, x = 8, width, cx, cy, r;
+ 
+ 	gfx_clear(ui_col.bg);
+ 	top = ui_draw_top(ui_view(), &ui_st, TR(APRS_TITLE_HEARD, "Heard"),
+@@ -1205,6 +1239,7 @@
+ 		return;
+ 	}
+ 
++	bool ranged = s.has_pos && ui_svc_aprs_range(&s, &meters, &bearing);
+ 	w = gfx_width();
+ 	h = gfx_height();
+ 	sh = ui_layout.small->h;
+@@ -1273,7 +1308,7 @@
+ 
+ 	if (y + sh <= limit) {
+ 		sb_init(&b, buf, sizeof(buf));
+-		if (s.has_pos && ui_svc_aprs_range(&s, &meters, &bearing)) {
++		if (ranged) {
+ 			sb_range(&b, meters, bearing);
+ 		} else {
+ 			sb_str(&b, "-");
+@@ -1282,23 +1317,8 @@
+ 		gfx_text(ui_layout.small, x, y, line, ui_col.fg);
+ 	}
+ 
+-	if (r > 0) {
+-		rose_circle(cx, cy, r, ui_col.line);
+-		for (i = 0; i < 4; i++) {
+-			int idx = i * 4;
+-
+-			rose_line(cx + rose_x[idx] * (r - 6) / 100,
+-				  cy + rose_y[idx] * (r - 6) / 100,
+-				  cx + rose_x[idx] * r / 100,
+-				  cy + rose_y[idx] * r / 100, ui_col.dim);
+-		}
+-		if (s.has_pos && ui_svc_aprs_range(&s, &meters, &bearing)) {
+-			int idx = ((bearing + 11) / 22) % 16;
+-
+-			rose_line(cx, cy, cx + rose_x[idx] * (r - 8) / 100,
+-				  cy + rose_y[idx] * (r - 8) / 100, ui_col.rx);
+-		}
+-	}
++	if (r > 0)
++		station_rose(cx, cy, r, ranged, bearing);
+ 
+ 	ui_draw_bottom(&ui_st, TR(HINT_OK_MESSAGE_BACK, "OK Message  Back"));
+ 	ui_draw_banner(&ui_st);
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3348,35 +3348,17 @@
+ #endif
+ 
+ #if CONFIG_VFO_FM || CONFIG_VFO_DMR
+-// P1 / P2 on Home step through the zones and the stops past the last: the VFO, then the GPS pages while the GPS is
+-// on and the APRS stations heard while beacons are on or a station was heard; from the last stop the next step is the
+-// first zone, the one before the first zone the last stop. The Zones list's VFO row still opens the VFO. A frequency
+-// half typed in the VFO goes when the step leaves it. Side keys sending the zone actions (K: FN1 / FN2) keep to the
+-// zones. aprs:evict empties the heard list (no beacons by default): the VFO is then the only stop
++// Zone wrap must not open another screen, even with GPS and heard stations.
+ static void zone_vfo_stop_checks(void)
+ {
+ 	static const struct {
+ 		sim_map_t map;
+ 		const char *script;
+ 	} cases[] = {
+-		{ SIM_MAP_M, "aprs:evict right expect:zone=1 right expect:zone=2 right expect:vfo=1 expect:shows=VFO right "
+-			     "expect:vfo=0 expect:zone=0" },
+-		{ SIM_MAP_M, "aprs:evict left expect:vfo=1 left expect:vfo=0 expect:zone=2" },
+-		{ SIM_MAP_M, "aprs:evict left expect:vfo=1 right expect:vfo=0 expect:zone=0 ok 4 up ok expect:vfo=1" },
+-		{ SIM_MAP_M, "aprs:evict left expect:vfo=1 1 4 right expect:vfo=0 expect:zone=0 ok expect:screen=hub" },
++		{ SIM_MAP_M, "gps:on right right right expect:zone=0 expect:screen=home expect:vfo=0" },
++		{ SIM_MAP_M, "gps:on left expect:zone=2 expect:screen=home expect:vfo=0 right expect:zone=0" },
++		{ SIM_MAP_M, "aprs:evict left right ok 4 up ok expect:vfo=1" },
+ 		{ SIM_MAP_K, "user1 expect:vfo=0 expect:zone=2 user4 expect:vfo=0 expect:zone=0" },
+-		// Stations heard: after the VFO, over Home with the radio left in the VFO; on to the first zone
+-		{ SIM_MAP_M, "right right right expect:vfo=1 right expect:screen=aprs-heard expect:vfo=1 right "
+-			     "expect:screen=home expect:vfo=0 expect:zone=0" },
+-		// ... and back: before the first zone the last stop, the radio left on the zone
+-		{ SIM_MAP_M, "left expect:screen=aprs-heard expect:vfo=0 expect:zone=0 left expect:screen=home expect:vfo=1 "
+-			     "left expect:zone=2" },
+-		// The GPS pages while the GPS is on, before the stations; Up / Down still page there, Back returns Home
+-		{ SIM_MAP_M, "gps:on right right right right expect:screen=gps down expect:shows=Sky right "
+-			     "expect:screen=aprs-heard left expect:screen=gps back expect:screen=home expect:vfo=1" },
+-		// A station opened from the stop keeps the arrows as they are there; Back and the arrows go on
+-		{ SIM_MAP_M, "left ok expect:screen=aprs-station right expect:screen=aprs-station back "
+-			     "expect:screen=aprs-heard right expect:screen=home expect:zone=0" },
+ 		// The GPS pages opened from the menu: the arrows page as before
+ 		{ SIM_MAP_M, "gps:on ok 6 2 expect:screen=gps right expect:screen=gps expect:shows=Sky" },
+ 	};
+@@ -3388,7 +3370,7 @@
+ 			fails++;
+ 		}
+ 	}
+-	printf("# P1/P2 step past the last zone to the VFO and back\n");
++	printf("# P1/P2 wrap within zones only\n");
+ }
+ #endif
+ 
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -643,7 +643,7 @@
+ 	strcpy(out->call, calls[i]);
+ 	out->heard_ms = now_ms > 60000u * (i + 1u) ? now_ms - 60000u * (i + 1u) : 0;
+ 	out->direct = i == 0;
+-	out->has_pos = i == 0 && !aprs_sim.no_station_pos;
++	out->has_pos = (i == 0 || i == 2) && !aprs_sim.no_station_pos;
+ 	out->lat = 338000000;	// 14.5 km NE of our fixed position (ui_svc_aprs_view)
+ 	out->lon = -840000000;
+ 	out->speed_kn = aprs_sim.no_speed || i != 0 ? 0xFFFFu : aprs_sim.zero_motion ? 0 : 10;
+--- a/docs/user/07-channels-zones-vfo.md
++++ b/docs/user/07-channels-zones-vfo.md
+@@ -216,15 +216,8 @@
+ On a radio with a **VFO/MR** key, press it instead: it goes between the channel and the VFO. **Settings > Keys** can
+ give any side key the same job, "VFO/Channel", on a press or a hold.
+ 
+-On Home, the arrows beside the menu keys (printed **P1** and **P2** on the DM-32UV), pressed or held, step through the
+-zones and, past the last one, through more stops: the **VFO**, then the **GPS** pages while the GPS is on (Settings >
+-Location > GPS), then the APRS **Stations heard** while automatic beacons are on or a station has been heard. **P2**
+-from the last stop goes to the first zone, **P1** from the first zone to the last stop. The GPS and APRS pages open
+-over Home and leave the radio where it was; on them P1 and P2 go on through the stops, **Up / Down** page the GPS and
+-move through the stations, and **Back** returns to Home. Leaving the VFO drops a frequency half typed there. Type a
+-frequency in the VFO as usual; one in the broadcast band (88 to 108 MHz) plays on the broadcast receiver. **Settings >
+-Keys** shows P1 and P2 left at Default as **Prev zone/VFO** and **Next zone/VFO**. Keys set to **Next zone** or
+-**Prev zone**, and the side or microphone keys other radios step the zone with, keep to the zones.
++On Home, **P1** and **P2** wrap between the last and first zones. To switch between a channel and the VFO,
++open **Settings > Keys** and assign **VFO/Channel** to a long press of either key. The Zones menu also opens the VFO.
+ 
+ <img src="../ux/screens/160x120i5/home_vfo.png" width="200" alt="Home in the VFO">
+ 

@@ -1,0 +1,357 @@
+--- a/core/pocsag/pocsag_rx.c
++++ b/core/pocsag/pocsag_rx.c
+@@ -1,8 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// The receive half of the air layer: 1200 baud NRZ off the board's FM receive audio (hal_afsk.h), the same path the
+-// APRS receiver reads, because a paging channel is an analog channel. A bit is
+-// mid-bit, and the batch's sync word frames sixteen codewords through pocsag.h (docs/spec/pocsag.md).
++// Three NRZ clocks share one FM audio tap and one batch decoder.
+ #include "config.h"
+ 
+ #if CONFIG_POCSAG
+@@ -13,21 +11,29 @@
+ #include "hal_afsk.h"
+ #include "pocsag/pocsag_rx.h"
+ 
+-#define BIT_Q16		65536u			// one bit, in 16.16 of a sample
+-#define STEP_Q16	((uint32_t)(((uint64_t)1200u << 16) / POCSAG_RX_RATE_HZ))	// a sample, in 16.16 of a bit
+-#define HALF_Q16	(BIT_Q16 / 2u)
++static const int rates[] = {1200, 512, 2400};
++typedef struct {
++	int phase, sum, step;
++	uint32_t first_edge, last_edge, edges;
++	uint32_t shift;
++	uint16_t alternating;
++	uint8_t valid;
++	bool started, emitted;
++} timing_t;
++#define N_CLOCKS 3
+ #define BLOCK		32u			// what the tap is asked for at a time: 4 ms, and a bit is 6.67 samples
+ #define TREND_SHIFT	7u			// the offset and level averages: 128 samples, 16 ms
+ #define LEVEL_DIV	4			// hysteresis: a sample passes a quarter of the recent level
+ #define BATCH_WORDS	(POCSAG_SYNC_WORDS + POCSAG_CODEWORDS)
+ 
+ typedef struct {
++	int32_t high, low;
+ 	int32_t offset;				// the tap's own offset: the samples' slow average
+ 	int32_t level;				// ... and their average magnitude, which sets the hysteresis
+ 	bool sliced;				// the level the last sample sliced to
+-	bool clocked;				// the first transition has placed the bit boundary
+-	uint32_t phase;				// 16.16 of a bit, counting a sample at a time
+-	uint32_t shift;				// raw last 32 bits, used to find either polarity of sync
++	timing_t clocks[N_CLOCKS];
++	int selected;
++	uint32_t ticks;
+ 	uint32_t code_shift;			// codeword bits after correcting for input polarity
+ 	bool inverted;				// sync and codewords arrive complemented
+ 	bool framing;				// a sync was taken: the batch's codewords follow
+@@ -87,18 +93,33 @@
+ }
+ 
+ // One bit from the slicer: the sync word first, then the batch that follows it
+-static void take_bit(bool bit, uint32_t now_ms)
+-{
+-	rx.shift = (rx.shift << 1) | (bit ? 1u : 0u);
++static void take_bit(int i, bool bit, uint32_t now_ms)
++{
++	timing_t *t = &rx.clocks[i];
++	t->alternating = bit != (bool)(t->shift & 1u) ? t->alternating + (t->alternating < 65535) : 1;
++	t->shift = (t->shift << 1) | bit;
++	if (t->valid < 32 && ++t->valid < 32)
++		return;
+ 	if (!rx.framing) {
+-		unsigned normal = (unsigned)__builtin_popcount(rx.shift ^ POCSAG_SYNC_WORD);
+-		unsigned reverse = (unsigned)__builtin_popcount(rx.shift ^ ~POCSAG_SYNC_WORD);
+-		if (normal <= POCSAG_RX_SYNC_ERRS || reverse <= POCSAG_RX_SYNC_ERRS) {
+-			rx.inverted = reverse < normal;
+-			start_batch();	// the batch's own BCH confirms it a word at a time
+-		}
+-		return;
+-	}
++		if (t->alternating >= 32 && t->alternating > rx.st.preamble) {
++			rx.st.preamble = t->alternating;
++			rx.st.baud = rates[i];
++		}
++		unsigned d = __builtin_popcount(t->shift ^ POCSAG_SYNC_WORD);
++		unsigned errors = d > 16 ? 32 - d : d;
++		if (errors > POCSAG_RX_SYNC_ERRS)
++			return;
++		if (rx.selected != i)
++			pocsag_decoder_reset(&rx.decoder);
++		rx.selected = i;
++		rx.st.baud = rates[i];
++		rx.st.errors = errors;
++		rx.st.inverted = rx.inverted = d > 16;
++		start_batch();
++		return;
++	}
++	if (i != rx.selected)
++		return;
+ 	rx.code_shift = (rx.code_shift << 1) | ((bit ^ rx.inverted) ? 1u : 0u);
+ 	if (++rx.bits == 32u) {
+ 		rx.codes[rx.have++] = rx.code_shift;
+@@ -112,7 +133,10 @@
+ // One tap sample: slice it, and let an edge set the bit clock
+ static void take_sample(int16_t s, uint32_t now_ms)
+ {
+-	rx.offset += ((int32_t)s - rx.offset) >> TREND_SHIFT;
++	// Estimate the center from both rails, independent of the mark/space ratio.
++	rx.high = s > rx.high ? s : rx.high - (rx.high - s) / 256;
++	rx.low = s < rx.low ? s : rx.low + (s - rx.low) / 256;
++	rx.offset = (rx.high + rx.low) / 2;
+ 	int32_t v = (int32_t)s - rx.offset;
+ 	int32_t mag = v < 0 ? -v : v;
+ 
+@@ -126,30 +150,57 @@
+ 
+ 	bool edge = sliced != rx.sliced;
+ 	rx.sliced = sliced;
+-	if (!rx.clocked) {
++	rx.ticks++;
++	for (int i = 0; i < N_CLOCKS; i++) {
++		timing_t *t = &rx.clocks[i];
++		int nominal = rates[i];
+ 		if (edge) {
+-			rx.clocked = true;
+-			rx.phase = 0;
+-		}
+-		return;
+-	}
+-	uint32_t before = rx.phase;
+-	rx.phase += STEP_Q16;
+-	if (rx.phase >= BIT_Q16)
+-		rx.phase -= BIT_Q16;
+-	if (before < HALF_Q16 && rx.phase >= HALF_Q16)
+-		take_bit(sliced, now_ms);
+-	if (edge) {
+-		// Timing follows edges gradually, rather than restarting the clock at every noisy or filtered
+-		// crossing. Limit the correction so a late edge cannot insert or remove a symbol sample.
+-		int32_t error = (int32_t)rx.phase;
+-		if (error > (int32_t)HALF_Q16)
+-			error -= BIT_Q16;
+-		int32_t adjust = error / 2;
+-		int32_t limit = (int32_t)STEP_Q16 / 2;
+-		if (adjust > limit) adjust = limit;
+-		if (adjust < -limit) adjust = -limit;
+-		rx.phase = (uint32_t)((int32_t)rx.phase - adjust + BIT_Q16) % BIT_Q16;
++			uint32_t period = (rx.ticks - t->last_edge) * nominal;
++			t->last_edge = rx.ticks;
++			if (period < 4800 || period > 11200) {
++				t->first_edge = rx.ticks;
++				t->edges = 0;
++			} else if (++t->edges == 96) {
++				uint32_t span = rx.ticks - t->first_edge;
++				if (span) {
++					int measured = (96u * 8000u + span / 2) / span;
++					if (measured > nominal * 97 / 100 && measured < nominal * 103 / 100)
++						t->step = measured;
++				}
++				t->first_edge = rx.ticks;
++				t->edges = 0;
++			}
++		}
++		int step = t->step ? t->step : nominal;
++		// One bit spans 8000 phase units. Center the first edge between samples.
++		if (!t->started) {
++			if (!edge && !v) continue;
++			t->started = true;
++			t->phase = step / 2;
++		} else {
++			t->phase += step;
++			if (t->phase >= 8000) {
++				t->phase -= 8000;
++				t->sum = 0;
++				t->emitted = false;
++			}
++		}
++		if (edge) {
++			int e = t->phase - step / 2;
++			if (e > 4000) e -= 8000;
++			int limit = step / 3;
++			int adj = e / (t->alternating >= 16 ? 2 : 4);
++			if (adj > limit) adj = limit;
++			if (adj < -limit) adj = -limit;
++			t->phase -= adj;
++		}
++		if (!t->emitted && t->phase >= 1300) {
++			t->sum += v;
++			if (t->phase >= 5200) {
++				t->emitted = true;
++				take_bit(i, t->sum ? t->sum > 0 : sliced, now_ms);
++			}
++		}
+ 	}
+ }
+ 
+@@ -159,18 +210,20 @@
+ 
+ 	memset(&rx, 0, sizeof(rx));
+ 	rx.st.on = on;
++	rx.st.errors = 32;
+ 	pocsag_decoder_reset(&rx.decoder);
+ }
+ 
+ // A lost sample breaks timing and the current codeword, but not the counters or last page shown to the user.
+ static void reset_stream(void)
+ {
+-	rx.offset = 0;
++	rx.high = rx.low = rx.offset = 0;
+ 	rx.level = 0;
+ 	rx.sliced = false;
+-	rx.clocked = false;
+-	rx.phase = 0;
+-	rx.shift = 0;
++	memset(rx.clocks, 0, sizeof rx.clocks);
++	rx.st.gaps++;
++	rx.st.baud = rx.st.preamble = 0;
++	rx.st.errors = 32;
+ 	rx.code_shift = 0;
+ 	rx.inverted = false;
+ 	rx.framing = false;
+@@ -226,6 +279,7 @@
+ 	if (h->rx_discontinuity != NULL && h->rx_discontinuity())
+ 		reset_stream();
+ 	while ((n = h->rx_read(sample_buf, BLOCK)) != 0u) {
++		rx.st.samples += n;
+ 		for (uint16_t i = 0; i < n; i++)
+ 			take_sample(sample_buf[i], now_ms);
+ 		if (++rounds >= 8u)
+@@ -240,6 +294,8 @@
+ 	if (out == NULL)
+ 		return;
+ 	*out = rx.st;
++	out->level = rx.level;
++	out->locked = rx.framing;
+ }
+ 
+ #endif
+--- a/core/pocsag/pocsag_rx.h
++++ b/core/pocsag/pocsag_rx.h
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// The receive half of the air layer: 1200 baud NRZ off the board's FM receive audio (hal_afsk.h), the
++// The receive half of the air layer: 512/1200/2400 baud NRZ off the board's FM receive audio (hal_afsk.h), the
+ // batch sync word, then a batch's codewords through pocsag.h. Nothing transmits yet, so a receiver built on
+ // it checks what a real pager transmitted (docs/spec/pocsag.md).
+ #ifndef RFOUNDRY_POCSAG_RX_H
+@@ -17,6 +17,10 @@
+ // What the receiver has heard since the tap was taken (a page, and the words behind it)
+ typedef struct {
+ 	bool on;			// the tap is ours
++	uint16_t baud, preamble, level;
++	uint32_t gaps, samples;
++	uint8_t errors;
++	bool inverted, locked;
+ 	uint32_t syncs;			// sync words taken
+ 	uint32_t batches;		// batches that held a page
+ 	uint32_t words_ok;		// codewords whose BCH needed no repair
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -11099,6 +11099,31 @@
+ 		sb_str(&b, "/");
+ 		sb_u32(&b, poc_stats.words_bad, 1);
+ 		poc_row(f, y, TRN(POCSAG_LISTEN_WORDS, "Words"), v, false);
++		for (int i = 0; i < 4 && (y += f->h + 3) + f->h <= ui_layout.hint_y; i++) {
++			sb_init(&b, v, sizeof v);
++			if (i == 0) {
++				sb_str(&b, "Bd / PRE  ");
++				sb_u32(&b, poc_stats.baud, 1);
++				sb_chr(&b, '/');
++				sb_u32(&b, poc_stats.preamble, 1);
++			} else if (i == 1) {
++				sb_str(&b, poc_stats.locked ? "LOCK " : "SC ");
++				if (poc_stats.errors == 32) sb_chr(&b, '-');
++				else {
++					sb_u32(&b, poc_stats.errors, 1);
++					sb_str(&b, poc_stats.inverted ? "/32 INV" : "/32 +");
++				}
++			} else if (i == 2) {
++				sb_str(&b, "PCM / GAP  ");
++				sb_u32(&b, poc_stats.level, 1);
++				sb_chr(&b, '/');
++				sb_u32(&b, poc_stats.gaps, 1);
++			} else {
++				sb_str(&b, "N  ");
++				sb_u32(&b, poc_stats.samples, 1);
++			}
++			gfx_text(f, 4, y, v, ui_col.fg);
++		}
+ 		ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
+ 		return;
+ 	}
+--- a/tests/host/pocsagRxTest.c
++++ b/tests/host/pocsagRxTest.c
+@@ -158,9 +158,14 @@
+ {
+ 	for (unsigned p = 0; p < 8000; p += 800) {
+ 		for (unsigned reverse = 0; reverse < 2; reverse++) {
+-			begin(1200, reverse != 0, 700, p, false);
+-			preamble(); short_page(4242, "hello radio"); feed();
+-			check_page(4242, "hello radio");
++			const unsigned speeds[] = {512, 1200, 2400};
++			for (unsigned j = 0; j < 3; j++) {
++				begin(speeds[j], reverse != 0, 700, p, false);
++				preamble(); short_page(4242, "hello radio"); feed();
++				check_page(4242, "hello radio");
++				pocsag_rx_stats_t st; pocsag_rx_stats(&st);
++				check(st.baud == speeds[j] && st.errors == 0 && st.preamble >= 500, "training and sync");
++			}
+ 		}
+ 	}
+ }
+@@ -173,7 +178,7 @@
+ }
+ static void test_clock_and_filter(void)
+ {
+-	const uint32_t rates[] = {1188, 1199, 1200, 1201, 1212};
++	const uint32_t rates[] = {507, 512, 517, 1188, 1199, 1200, 1201, 1212, 2376, 2400, 2424};
+ 	for (unsigned i = 0; i < sizeof rates / sizeof rates[0]; i++) {
+ 		begin(rates[i], (i & 1u) != 0, 2600, 2500, true);
+ 		preamble(); short_page(4242, "clock ABC123"); feed();
+@@ -212,6 +217,7 @@
+ 	pocsag_rx_service(1001);
+ 	pocsag_rx_stats_t s; pocsag_rx_stats(&s);
+ 	check(s.batches == 1 && s.last_ric == 4242, "gap preserves counters and last completed page");
++	check(s.gaps == 1, "gap counted");
+ 	check(s.on && tap_on, "gap keeps audio ownership");
+ 	preamble(); short_page(4243, "after"); feed();
+ 	check_page(4243, "after");
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -1,7 +1,7 @@
+ <!-- SPDX-License-Identifier: MIT -->
+ <!-- Copyright (c) 2026 The RadioFoundry Authors -->
+ 
+-# POCSAG 1200 baud paging
++# POCSAG paging
+ 
+ POCSAG (ITU-R M.584-2) is the paging protocol the FM broadcast and business bands still carry: an
+ address (the pager's 21-bit RIC) followed by a short text or a string of digits. This page describes
+@@ -118,8 +118,8 @@
+ | `pocsag_rx_service(now_ms)` | read the samples and slice them; the radio loop calls it |
+ | `pocsag_rx_stats(&s)` | batches, syncs, codewords good/repaired/bad, and the last page heard |
+ 
+-The slicer tracks the PCM baseline and signal magnitude, applies hysteresis, and uses a 16.16 bit clock
+-at 8000 samples/s. It samples near bit centres and applies bounded phase corrections on transitions
++The slicer tracks the PCM baseline and signal magnitude, applies hysteresis, and uses three independent phase accumulators
++at 8000 samples/s. It integrates central samples and applies bounded phase corrections on transitions
+ instead of resetting phase at every edge. This tolerates clock error and filtered edge delay without
+ inserting or dropping a bit. Sync search runs continuously (it does not require the preamble), accepts
+ either discriminator polarity, and frames the following 16 codewords with that polarity. A sync is
+@@ -132,10 +132,10 @@
+ across batches. An uncorrectable word taints the rest of that page rather than shifting later bits into
+ a false character boundary. No RIC is filtered: the screen reports any valid address.
+ 
+-The implementation is fixed to 1200 baud at 8000 samples/s (about 6.67 samples/bit). It does not yet
+-select a symbol rate, so 512 baud is not supported even though its longer symbol would be easier to
+-sample. 2400 baud would have about 3.33 samples/bit and needs a separate higher-rate or multi-bit/sample
+-timing path.
++The 512, 1200 and 2400 baud clocks search in parallel. Alternating bits speed up phase tracking.
++Bd/PRE shows the candidate speed and longest alternating run since the last gap. SC shows the last
++accepted sync distance and polarity, not a minimum over noise. LOCK means a batch is in progress.
++PCM/GAP shows average magnitude and discontinuity events. N counts samples read.
+ 
+ Audio the board dropped (`rx_discontinuity`) is not one stream any more: the bit clock, partial codeword,
+ and current page are reset, while counters and the last completed page remain visible. Sync search starts

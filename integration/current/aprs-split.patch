@@ -1,0 +1,134 @@
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -842,6 +842,14 @@
+ 
+ #if CONFIG_APRS_RX
+ static void station_rose(int cx, int cy, int r, bool ranged, uint16_t bearing);
++static void popup_row(const font_t *font, int x, int y, int width, const char *text, color_t color)
++{
++	char fit[64];
++	gfx_text_fit(font, text, width, fit, sizeof fit);
++	gfx_text(font, x + (width - gfx_text_width(font, fit)) / 2, y, fit, color);
++}
++
++static void popup_rose(int cx, int cy, bool ranged, uint16_t bearing);
+ #endif
+ 
+ // The new-station popup: a box floating in the middle of the screen with the station's card facts. OK opens the full
+@@ -919,6 +927,51 @@
+ 		sb_u32(&b, (left + 999u) / 1000u, 1);
+ 		sb_chr(&b, 's');
+ 	}
++	// The lens can hide ten columns on either side of a portrait display.
++	int sh = fs->h, body = 62 + 2 * sh, header = sh + 6;
++	int height = header + body + 3 * (sh + 6);
++	if (w >= 220 && h >= 300 && gfx_bpp() > 1 && height <= 2 * L->hint_y - h) {
++		int x = margin, y = (h - height) / 2, split = w - x - 74;
++		int top = y + header, left = split - x - 6, cx = split + 37;
++		gfx_fill_dialog(x, y, maxw, height, ui_col.bg);
++		gfx_rect(x, y, maxw, height, ui_col.warn);
++		gfx_fill(x, y, maxw, header, ui_col.warn);
++		popup_row(fs, x, y + 3, maxw, title, ui_col.bg);
++		gfx_text(fs, w - x - 4 - gfx_text_width(fs, sec), y + 3, sec, ui_col.bg);
++		gfx_vline(split, top, body, ui_col.dim);
++		popup_row(fm, x + 3, top + 8, left, line[0], ui_col.fg);
++		int next = 1;
++		if (have && s.has_pos) {
++			for (; next <= 2; next++)
++				popup_row(fs, x + 3, top + 15 + fm->h + (next - 1) * sh, left, line[next], ui_col.fg);
++		}
++		popup_rose(cx, top + 30, ranged, bearing);
++		if (ranged) {
++			char *end = strrchr(text[n - 2], ' ');
++			if (end)
++				*end = 0;
++			popup_row(fs, split + 1, top + 60, 72, line[n - 1], ui_col.fg);
++			sb_init(&b, buf, sizeof buf);
++			sb_u32(&b, bearing, 1);
++			sb_chr(&b, ' ');
++			static const tr_id_t points[] = {
++				TRN(APRS_BEARING_N, "N"), TRN(APRS_BEARING_NE, "NE"),
++				TRN(APRS_BEARING_E, "E"), TRN(APRS_BEARING_SE, "SE"),
++				TRN(APRS_BEARING_S, "S"), TRN(APRS_BEARING_SW, "SW"),
++				TRN(APRS_BEARING_W, "W"), TRN(APRS_BEARING_NW, "NW"),
++			};
++			sb_str(&b, tr(points[((bearing % 360u) * 2u + 45u) / 90u % 8u]));
++			popup_row(fs, split + 1, top + 60 + sh, 72, buf, ui_col.fg);
++		}
++		int row = top + body;
++		for (int i = 0; i < 3; i++, row += sh + 6) {
++			gfx_hline(x + 2, row, maxw - 4, ui_col.dim);
++			const char *value = i == 2 ? hint : i == 0 ? (have && s.text[0] ? line[next] : "-") :
++				(have ? line[n - 1 - ranged] : "-");
++			popup_row(fs, x + 4, row + 3, maxw - 8, value, i ? ui_col.dim : ui_col.fg);
++		}
++		return;
++	}
+ 	// The hint and the countdown share the box's last line, a character cell apart
+ 	int hint_w = gfx_text_width(fs, hint) + (sec[0] ? gfx_text_width(fs, sec) + fs->w : 0);
+ 	// The box holds the title, the lines and the hint row. Lines are dropped from the end until the box fits the
+@@ -932,14 +985,7 @@
+ 			break;
+ 		n--;
+ 	}
+-	// Keep all text rows, even when the compass does not fit.
+-	enum { RADIUS = 34, ROSE_H = 2 * RADIUS + 7 };
+-	bool compass = w >= 220 && h >= 300 && gfx_bpp() > 1 && box_h + ROSE_H <= hint_y - margin;
+-	if (compass)
+-		box_h += ROSE_H;
+ 	int natural = gfx_text_width(fs, title);
+-	if (compass && natural < ROSE_H)
+-		natural = ROSE_H;
+ 	if (hint_w > natural)
+ 		natural = hint_w;
+ 	for (int i = 0; i < n; i++) {
+@@ -979,10 +1025,6 @@
+ 			 gfx_bpp() == 1 ? fg : lc[i]);
+ 		ty += lf[i]->h;
+ 	}
+-	if (compass) {
+-		station_rose(w / 2, ty + RADIUS + 3, RADIUS, ranged, bearing);
+-		ty += ROSE_H;
+-	}
+ 	// The keys and the countdown on the box's last line, centered together, a character cell apart
+ 	{
+ 		int hw = gfx_text_width(fs, hint);
+@@ -1218,6 +1260,27 @@
+ 	}
+ }
+ 
++static void popup_rose(int cx, int cy, bool ranged, uint16_t bearing)
++{
++	station_rose(cx, cy, 23, false, 0);
++	const font_t *f = ui_layout.small;
++	popup_row(f, cx - 6, cy - 30, 12, "N", ui_col.fg);
++	if (!ranged)
++		return;
++	int i = ((bearing * 2u + 22u) / 45u) % 16u;
++	int dx = rose_x[i], dy = rose_y[i];
++	// Fill a notched arrow in local coordinates, with north at the top.
++	for (int y = -17; y <= 17; y++) {
++		for (int x = -17; x <= 17; x++) {
++			int along = x * dx + y * dy, across = x * dy - y * dx;
++			if (across < 0)
++				across = -across;
++			if (along + 2 * across <= 1500 && 2 * along + across >= -1200 && across <= 900)
++				gfx_pixel(cx + x, cy + y, ui_col.warn);
++		}
++	}
++}
++
+ /* One heard station as a card. The list rows carried the same facts; here they
+    are laid out for reading: who, where, what it said, how it arrived. */
+ static void station_card_draw(void)
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1396,7 +1396,7 @@
+ 	  "ok ok 2 3 4 5 6 7 8 ok down down down down down down ok up up up up up ok",
+ 	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
+ 	{ "A new APRS station pops up in the middle", "wait:600 aprs:newstation wait:600", "",
+-	  "screen=home popup=Q0NEW-1 shows=Q0NEW-1 centered=New_station centered=Q0NEW-1", 0, false },
++	  "screen=home popup=Q0NEW-1 shows=Q0NEW-1 centered=New_station", 0, false },
+ 	{ "The new-station popup closes itself", "wait:600 aprs:newstation wait:600", "wait:9000",
+ 	  "screen=home popup=none hides=Q0NEW-1", 0, false },
+ 	{ "The new-station popup closes on Back", "wait:600 aprs:newstation wait:600", "back",

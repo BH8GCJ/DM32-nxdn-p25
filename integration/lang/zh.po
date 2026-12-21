@@ -1201,14 +1201,54 @@ msgid "Heard"
 msgstr "收到"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_N"
+msgid "N"
+msgstr "北"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_NE"
+msgid "NE"
+msgstr "东北"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_E"
+msgid "E"
+msgstr "东"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_SE"
+msgid "SE"
+msgstr "东南"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_S"
+msgid "S"
+msgstr "南"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_SW"
+msgid "SW"
+msgstr "西南"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_W"
+msgid "W"
+msgstr "西"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_NW"
+msgid "NW"
+msgstr "西北"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_POPUP_HINT"
 msgid "OK card  Back hide"
 msgstr "OK 卡片  返回 隐藏"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_POPUP_NEW_STATION"
-msgid "New station"
-msgstr "新电台"
+msgid "Station position"
+msgstr "台站定位"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
@@ -5395,11 +5435,6 @@ msgid "Crash log"
 msgstr "崩溃日志"
 
 #: core/ui/ui_menus.c
-msgctxt "TITLE_PAGING_TEST"
-msgid "Paging test"
-msgstr "寻呼测试"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_ROW_P25_TX_OFFSET"
 msgid "P25 TX offset"
 msgstr "P25 发射频偏"
@@ -5680,49 +5715,19 @@ msgid "Set them with qdmr"
 msgstr "请用 qdmr 设置"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TITLE"
-msgid "Paging test"
-msgstr "寻呼测试"
+msgctxt "POCSAG_MENU"
+msgid "Paging"
+msgstr "寻呼"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_RIC"
-msgid "RIC"
-msgstr "识别码"
+msgctxt "POCSAG_RX"
+msgid "Receive pages"
+msgstr "寻呼接收"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_PAGE"
-msgid "Page"
-msgstr "呼文"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TYPE"
-msgid "Type"
-msgstr "类型"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TYPE_NUMERIC"
-msgid "Numeric"
-msgstr "数字"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TYPE_ALNUM"
-msgid "Alphanumeric"
-msgstr "字母数字"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RUN"
-msgid "Run"
-msgstr "运行"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RUN_HINT"
-msgid "encode, decode"
-msgstr "生成并解码"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RUN_LISTEN"
-msgid "OK decode, hold listen"
-msgstr "OK 解码，长按收听"
+msgctxt "POCSAG_TX"
+msgid "Send pages"
+msgstr "寻呼发射"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
@@ -5735,9 +5740,64 @@ msgid "Body"
 msgstr "正文"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_HINT"
-msgid "Back delete  </> change  OK run"
-msgstr "返回删除  </> 改字符  OK 运行"
+msgctxt "POCSAG_LISTEN_PAGES"
+msgid "Pages"
+msgstr "页数"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_WORDS"
+msgid "Words"
+msgstr "码字"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SYNC"
+msgid "Syncs"
+msgstr "同步数"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_RATE"
+msgid "Rate"
+msgstr "速率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_PREAMBLE"
+msgid "Preamble"
+msgstr "前导"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SYNC_STATE"
+msgid "Sync"
+msgstr "同步"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_LEVEL"
+msgid "Level"
+msgstr "电平"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_GAP"
+msgid "Gap"
+msgstr "间隙"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_PEAK"
+msgid "Peak"
+msgstr "峰值"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_CLIP"
+msgid "Clip"
+msgstr "削顶"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SAMPLES"
+msgid "Samples"
+msgstr "采样"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_TAP"
+msgid "No baseband"
+msgstr "无基带"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_LISTEN_HINT"
@@ -5745,29 +5805,19 @@ msgid "OK stop"
 msgstr "OK 停止"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_PAGES"
-msgid "Pages"
-msgstr "页数"
+msgctxt "POCSAG_LISTEN_LOCKED"
+msgid "Locked"
+msgstr "锁定"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SYNC"
-msgid "syncs"
-msgstr "同步"
+msgctxt "POCSAG_LISTEN_INVERTED"
+msgid "inverted"
+msgstr "反相"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_TAP"
-msgid "No audio"
-msgstr "无音频"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_TAP_WHY"
-msgid "not in FM, or APRS has it"
-msgstr "不在 FM，或被 APRS 占用"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_WORDS"
-msgid "Words"
-msgstr "码字"
+msgctxt "POCSAG_PENDING"
+msgid "Not available yet"
+msgstr "暂未开放"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"

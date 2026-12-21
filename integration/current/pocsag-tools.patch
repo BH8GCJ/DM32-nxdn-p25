@@ -1,0 +1,489 @@
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -8425,7 +8425,7 @@
+ // Internal tool IDs stay independent of the shortcuts assigned to visible rows.
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_BATTERY, T_ZONE_OFFER,
+        T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW,
+-       T_SATELLITE, T_NXDN_CHMAP, T_COUNT };
++       T_SATELLITE, T_NXDN_CHMAP, T_POCSAG, T_COUNT };
+ 
+ // Defined with the generic settings groups below; appended to Tools so every existing tool keeps its number
+ #if CONFIG_SCAN && CONFIG_UI_SETTINGS
+@@ -8463,6 +8463,8 @@
+ 		return false;
+ #endif
+ 	}
++	if (i == T_POCSAG)
++		return CONFIG_POCSAG;
+ 	if (i == T_TONE_SCAN)
+ 		return CONFIG_TONE_SCAN && board.radio != NULL && board.radio->rx_tone_test != NULL;
+ #if CONFIG_ZONE_SHARE
+@@ -8533,6 +8535,9 @@
+ #endif
+ #if UI_CHMAP
+ 		[T_NXDN_CHMAP] = TRN(CHMAP_TITLE, "Trunk table"),
++#endif
++#if CONFIG_POCSAG
++		[T_POCSAG] = TRN(POCSAG_TITLE, "Paging test"),
+ #endif
+ 	};
+ 	uint16_t i = tools_row(row);
+@@ -8691,6 +8696,9 @@
+ 	case T_ZONE_OFFER: ui_push(SCR_OFFER, 0); break;
+ #if CONFIG_SATELLITE_TLE
+ 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
++#endif
++#if CONFIG_POCSAG
++	case T_POCSAG: ui_push(SCR_POCSAG_TEST, 0); break;
+ #endif
+ 	default: break;
+ 	}
+@@ -9528,7 +9536,7 @@
+ 
+ typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
+ enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS, SA_DATA_SERVICES,       SA_BL_TEST, SA_PIN_CHANGE, SA_PIN_REMOVE, SA_PIN_CPS_SETUP, SA_PIN_CPS_ACCESS, SA_READ_PIN_SET, SA_READ_PIN_REMOVE, SA_SAVE_GPS_POS, SA_DSTAR_MESSAGE,
+-       SA_CHANNEL_KEY, SA_ALIAS_DB, SA_PAGING_TEST };
++       SA_CHANNEL_KEY, SA_ALIAS_DB };
+ 
+ typedef struct {
+ 	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
+@@ -10156,11 +10164,6 @@
+ #endif
+ #if CONFIG_RX_EXT
+ 	TOGGLE(TRN(SET_LABEL_RX_PAST_BANDS, "RX past bands"), "extended out of band receive range", UI_SET_RX_EXT),
+-#endif
+-#if CONFIG_POCSAG
+-	// A debug row, not a product feature: the paging codec's own round trip (ui.md 2.6). Above Freq trim and
+-	// Hardware, which the flows reach as the last rows
+-	ACTION(TRN(TITLE_PAGING_TEST, "Paging test"), "ric page codec debug", SA_PAGING_TEST),
+ #endif
+ #if CONFIG_P25
+ 	NUMBER(TRN(SET_ROW_P25_TX_OFFSET, "P25 TX offset"), "P25 transmit frequency calibration", UI_SET_P25_TX_OFFSET,
+@@ -10755,9 +10758,6 @@
+ 		case SA_ALIAS_DB: ui_push(SCR_ALIAS_DB, 0); break;
+ #endif
+ 		case SA_MY_RADIO: ui_push(SCR_DMR_ID, 0); break;
+-#if CONFIG_POCSAG
+-		case SA_PAGING_TEST: ui_push(SCR_POCSAG_TEST, 0); break;
+-#endif
+ #if CONFIG_DSTAR && CONFIG_CHANNEL_EDIT
+ 		case SA_DSTAR_MESSAGE:
+ 			ui_svc_dstar_message(dstar_message, false);
+@@ -11028,7 +11028,7 @@
+ #endif
+ 
+ #if CONFIG_POCSAG
+-// ======================= Settings > Advanced > Paging test (ui.md 2.6) =======================
++// ======================= Tools > Paging test (ui.md 2.6) =======================
+ // A debug screen, not a product row: type a RIC and a page, encode the batch, decode it back and show the ID and
+ // the body that came out. Digits type into the field in use; Left/Right step its last character (hex digits, and
+ // the digit keys' letters in the page). The type picks the two function bits the address carries.
+@@ -11045,13 +11045,36 @@
+ static pocsag_rx_stats_t poc_stats;	// what it heard, read when the screen draws
+ static uint32_t poc_last_s;		// the second the listen state last asked for a redraw
+ 
+-static void poc_row(const font_t *f, int y, tr_id_t name, const char *value, bool focus)
++// A common value column keeps the cards, the result and the receiver's readings aligned, whichever
++// labels the active translation uses
++static int poc_value_x(const font_t *f)
++{
++	static const tr_id_t names[] = {
++		TRN(POCSAG_RIC, "RIC"), TRN(POCSAG_PAGE, "Page"), TRN(POCSAG_TYPE, "Type"), TRN(POCSAG_RUN, "Run"),
++		TRN(POCSAG_ID, "ID"), TRN(POCSAG_BODY, "Body"), TRN(POCSAG_LISTEN_PAGES, "Pages"),
++		TRN(POCSAG_LISTEN_WORDS, "Words"), TRN(POCSAG_LISTEN_SYNC, "Syncs"),
++		TRN(POCSAG_LISTEN_RATE, "Rate"), TRN(POCSAG_LISTEN_PREAMBLE, "Preamble"),
++		TRN(POCSAG_LISTEN_SYNC_STATE, "Sync"), TRN(POCSAG_LISTEN_LEVEL, "Level"),
++		TRN(POCSAG_LISTEN_GAP, "Gap"), TRN(POCSAG_LISTEN_PEAK, "Peak"),
++		TRN(POCSAG_LISTEN_CLIP, "Clip"), TRN(POCSAG_LISTEN_SAMPLES, "Samples"),
++		TRN(POCSAG_LISTEN_TAP, "No audio"),
++	};
++	int width = 0;
++	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
++		int w = gfx_text_width(f, tr(names[i]));
++		if (w > width)
++			width = w;
++	}
++	return 6 + width + 6;
++}
++
++static void poc_row_at(const font_t *f, int y, int x, tr_id_t name, const char *value, bool focus)
+ {
+ 	if (y + f->h > ui_layout.hint_y - 2)
+ 		return;			// the hint bar's strip is not ours to paint
+ 	const char *label = tr(name);
+ 	gfx_text(f, 6, y, label, focus ? ui_col.warn : ui_col.dim);
+-	gfx_text(f, 6 + gfx_text_width(f, label) + 6, y, value, focus ? ui_col.warn : ui_col.fg);
++	gfx_text(f, x, y, value, focus ? ui_col.warn : ui_col.fg);
+ }
+ 
+ static void poc_draw(void)
+@@ -11063,71 +11086,92 @@
+ 	gfx_clear(ui_col.bg);
+ 	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_TITLE, "Paging test"), NULL) + 2;
+ 	const font_t *f = L->small;
++	int vx = poc_value_x(f);
+ 	if (poc_listen) {
+ 		char v[24];
+ 		sbuf_t b;
+ 		if (paging_failed || poc_tap_failed) {
+ 			// The tap is the radio's: it can be taken from a DMR channel receiving, with no FM audio
+-			poc_row(f, y, TRN(POCSAG_LISTEN_TAP, "No audio"),
++			poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_TAP, "No audio"),
+ 				tr(TRN(POCSAG_LISTEN_TAP_WHY, "not in FM, or APRS has it")), false);
+ 			ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
+ 			return;
+ 		}
+ 		pocsag_rx_stats(&poc_stats);
+ 		sb_init(&b, v, sizeof v);
+-		if (poc_stats.last_ric != 0u)
++		if (poc_stats.batches != 0u)
+ 			sb_u32(&b, poc_stats.last_ric, 1);
+ 		else
+ 			sb_str(&b, "-");
+-		poc_row(f, y, TRN(POCSAG_ID, "ID"), v, false);
++		poc_row_at(f, y, vx, TRN(POCSAG_ID, "ID"), v, false);
+ 		y += f->h + 3;
+-		poc_row(f, y, TRN(POCSAG_BODY, "Body"), poc_stats.last_ric != 0u ? poc_stats.last_text : "-", false);
++		poc_row_at(f, y, vx, TRN(POCSAG_BODY, "Body"), poc_stats.batches != 0u ? poc_stats.last_text : "-", false);
+ 		y += f->h + 3;
+-		// The counters a receiver is judged by: batches heard, syncs taken, and the codewords' health
+-		sb_init(&b, v, sizeof v);
+-		sb_u32(&b, poc_stats.batches, 1);
+-		sb_str(&b, "  ");
+-		sb_u32(&b, poc_stats.syncs, 1);
+-		sb_str(&b, " ");
+-		sb_str(&b, tr(TRN(POCSAG_LISTEN_SYNC, "syncs")));
+-		poc_row(f, y, TRN(POCSAG_LISTEN_PAGES, "Pages"), v, false);
+-		y += f->h + 3;
++		// The page block first: on a 128x64 panel this is all that fits above the hint bar
++		if (poc_stats.batches != 0u) {
++			sb_init(&b, v, sizeof v);
++			sb_u32(&b, poc_stats.batches, 1);
++			poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_PAGES, "Pages"), v, false);
++			y += f->h + 3;
++		}
+ 		sb_init(&b, v, sizeof v);
+ 		sb_u32(&b, poc_stats.words_ok, 1);
+ 		sb_str(&b, "/");
+ 		sb_u32(&b, poc_stats.words_fixed, 1);
+ 		sb_str(&b, "/");
+ 		sb_u32(&b, poc_stats.words_bad, 1);
+-		poc_row(f, y, TRN(POCSAG_LISTEN_WORDS, "Words"), v, false);
+-		for (int i = 0; i < 5 && (y += f->h + 3) + f->h <= ui_layout.hint_y; i++) {
++		poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_WORDS, "Words"), v, false);
++		y += f->h + 3;
++		sb_init(&b, v, sizeof v);
++		sb_u32(&b, poc_stats.syncs, 1);
++		poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_SYNC, "Syncs"), v, false);
++		y += f->h + 3;
++		if (y + 2 + f->h <= ui_layout.hint_y - 2) {
++			gfx_hline(6, y, gfx_width() - 12, ui_col.line);
++			y += 4;
++		}
++		// The receiver's readings, one named value each
++		static const tr_id_t diag[] = {
++			TRN(POCSAG_LISTEN_RATE, "Rate"), TRN(POCSAG_LISTEN_PREAMBLE, "Preamble"),
++			TRN(POCSAG_LISTEN_SYNC_STATE, "Sync"), TRN(POCSAG_LISTEN_LEVEL, "Level"),
++			TRN(POCSAG_LISTEN_GAP, "Gap"), TRN(POCSAG_LISTEN_PEAK, "Peak"),
++			TRN(POCSAG_LISTEN_CLIP, "Clip"), TRN(POCSAG_LISTEN_SAMPLES, "Samples"),
++		};
++		for (size_t i = 0; i < sizeof diag / sizeof diag[0]; i++) {
++			if (y + f->h > ui_layout.hint_y - 2)
++				break;
+ 			sb_init(&b, v, sizeof v);
+-			if (i == 0) {
+-				sb_str(&b, paging_bb ? "BB Bd/PRE " : "AF Bd/PRE ");
++			switch (i) {
++			case 0:
++				sb_str(&b, paging_bb ? "BB " : "AF ");
+ 				sb_u32(&b, poc_stats.baud, 1);
+-				sb_chr(&b, '/');
++				break;
++			case 1:
+ 				sb_u32(&b, poc_stats.preamble, 1);
+-			} else if (i == 1) {
+-				sb_str(&b, poc_stats.locked ? "LOCK " : "SC ");
+-				if (poc_stats.errors == 32) sb_chr(&b, '-');
+-				else {
++				break;
++			case 2:
++				if (poc_stats.locked) {
++					sb_str(&b, tr(TRN(POCSAG_LISTEN_LOCKED, "Locked")));
++				} else if (poc_stats.errors == 32) {
++					sb_chr(&b, '-');
++				} else {
+ 					sb_u32(&b, poc_stats.errors, 1);
+-					sb_str(&b, poc_stats.inverted ? "/32 INV" : "/32 +");
++					sb_chr(&b, '/');
++					sb_u32(&b, 32, 1);
++					if (poc_stats.inverted) {
++						sb_chr(&b, ' ');
++						sb_str(&b, tr(TRN(POCSAG_LISTEN_INVERTED, "inverted")));
++					}
+ 				}
+-			} else if (i == 2) {
+-				sb_str(&b, "PCM / GAP  ");
+-				sb_u32(&b, poc_stats.level, 1);
+-				sb_chr(&b, '/');
+-				sb_u32(&b, poc_stats.gaps, 1);
+-			} else if (i == 3) {
+-				sb_str(&b, "Pk/Clip ");
+-				sb_u32(&b, poc_stats.peak, 1);
+-				sb_chr(&b, '/');
+-				sb_u32(&b, poc_stats.clips, 1);
+-			} else {
+-				sb_str(&b, "N  ");
+-				sb_u32(&b, poc_stats.samples, 1);
++				break;
++			case 3: sb_u32(&b, poc_stats.level, 1); break;
++			case 4: sb_u32(&b, poc_stats.gaps, 1); break;
++			case 5: sb_u32(&b, poc_stats.peak, 1); break;
++			case 6: sb_u32(&b, poc_stats.clips, 1); break;
++			default: sb_u32(&b, poc_stats.samples, 1); break;
+ 			}
+-			gfx_text(f, 4, y, v, ui_col.fg);
++			poc_row_at(f, y, vx, diag[i], v, false);
++			y += f->h + 3;
+ 		}
+ 		ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
+ 		return;
+@@ -11135,19 +11179,19 @@
+ 	if (poc_result) {
+ 		// The answer takes the whole screen: the four cards and the answer do not fit above the
+ 		// hint bar together on a 128x64 panel
+-		poc_row(f, y, TRN(POCSAG_ID, "ID"), poc_out_ric, false);
+-		poc_row(f, y + f->h + 3, TRN(POCSAG_BODY, "Body"), (const char *)poc_out_text, false);
++		poc_row_at(f, y, vx, TRN(POCSAG_ID, "ID"), poc_out_ric, false);
++		poc_row_at(f, y + f->h + 3, vx, TRN(POCSAG_BODY, "Body"), (const char *)poc_out_text, false);
+ 		ui_draw_bottom(&ui_st, TR(POCSAG_RESULT_HINT, "OK edit  Back"));
+ 		return;
+ 	}
+-	poc_row(f, y, TRN(POCSAG_RIC, "RIC"), poc_ric[0] != 0 ? poc_ric : "-", focus == 0);
++	poc_row_at(f, y, vx, TRN(POCSAG_RIC, "RIC"), poc_ric[0] != 0 ? poc_ric : "-", focus == 0);
+ 	y += f->h + 3;
+-	poc_row(f, y, TRN(POCSAG_PAGE, "Page"), poc_text[0] != 0 ? poc_text : "-", focus == 1);
++	poc_row_at(f, y, vx, TRN(POCSAG_PAGE, "Page"), poc_text[0] != 0 ? poc_text : "-", focus == 1);
+ 	y += f->h + 3;
+-	poc_row(f, y, TRN(POCSAG_TYPE, "Type"), tr(poc_func == POCSAG_FUNC_NUM1 ? TRN(POCSAG_TYPE_NUMERIC, "Numeric") :
++	poc_row_at(f, y, vx, TRN(POCSAG_TYPE, "Type"), tr(poc_func == POCSAG_FUNC_NUM1 ? TRN(POCSAG_TYPE_NUMERIC, "Numeric") :
+ 			TRN(POCSAG_TYPE_ALNUM, "Alphanumeric")), focus == 2);
+ 	y += f->h + 3;
+-	poc_row(f, y, TRN(POCSAG_RUN, "Run"), pocsag_rx_available() ?
++	poc_row_at(f, y, vx, TRN(POCSAG_RUN, "Run"), (pocsag_bb_available() || pocsag_rx_available()) ?
+ 		tr(TRN(POCSAG_RUN_LISTEN, "OK decode, hold listen")) : TR(POCSAG_RUN_HINT, "encode, decode"), focus == 3);
+ 	ui_draw_bottom(&ui_st, TR(POCSAG_HINT, "Back delete  </> change  OK run"));
+ }
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -56,7 +56,7 @@
+ #endif
+ 	SCR_SPLASH_PREVIEW,
+ 	SCR_DMR_DIAL,
+-	SCR_POCSAG_TEST,			// Settings > Paging: the codec's round trip, shown as ID and page (CONFIG_POCSAG)
++	SCR_POCSAG_TEST,			// Tools > Paging test: the codec's round trip, shown as ID and page (CONFIG_POCSAG)
+ #if CONFIG_STARTUP_PIN
+ 	SCR_PIN,
+ #endif
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4645,7 +4645,7 @@
+ 		return true;
+ 	}
+ #if CONFIG_POCSAG
+-	if (strcmp(t, "paging") == 0) {		// open Settings > Advanced > Paging test (a debug screen)
++	if (strcmp(t, "paging") == 0) {		// open Tools > Paging test (a debug screen)
+ 		ui_push(SCR_POCSAG_TEST, 0);
+ 		advance(200);
+ 		return true;
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -32,7 +32,15 @@
+ #define ADV_BELOW_DIAG_N	0
+ #endif
+ 
+-#if CONFIG_RSSI_GRAPH
++#if CONFIG_POCSAG
++#define TOOLS_BEFORE_PAGING "ok 6 up up ok"
++#else
++#define TOOLS_BEFORE_PAGING "ok 6 up ok"
++#endif
++
++#if CONFIG_RSSI_GRAPH && CONFIG_POCSAG
++#define TOOLS_LAST_EXISTING "ok 6 up up up"
++#elif CONFIG_RSSI_GRAPH || CONFIG_POCSAG
+ #define TOOLS_LAST_EXISTING "ok 6 up up"
+ #else
+ #define TOOLS_LAST_EXISTING "ok 6 up"
+@@ -295,11 +303,11 @@
+ 	{ "Tools omits Hotspot, USB network and Single-freq repeater", "", "ok 6",
+ 	  "screen=tools hides=Hotspot hides=USB_network hides=Single-freq_repeater", 2, false },
+ #if CONFIG_RSSI_GRAPH
+-	{ "RSSI graph from Tools", "", "ok 6 up ok rssi:-113 expect:screen=rssi-graph expect:shows=-113 up ok rssi:-72",
+-	  "screen=rssi-graph shows=-72 shows=10_s shows=Auto", 6, false },
+-	{ "RSSI graph shows a gap for unavailable measurements", "ok 6 up ok rssi:-113", "rssi:0",
++	{ "RSSI graph from Tools", "", TOOLS_BEFORE_PAGING " rssi:-113 expect:screen=rssi-graph expect:shows=-113 up ok rssi:-72",
++	  "screen=rssi-graph shows=-72 shows=10_s shows=Auto", 6 + CONFIG_POCSAG, false },
++	{ "RSSI graph shows a gap for unavailable measurements", TOOLS_BEFORE_PAGING " rssi:-113", "rssi:0",
+ 	  "screen=rssi-graph shows=--_dBm", 0, false },
+-	{ "RSSI graph exits with Back", "ok 6 up ok", "back", "screen=tools", 1, false },
++	{ "RSSI graph exits with Back", TOOLS_BEFORE_PAGING, "back", "screen=tools", 1, false },
+ #endif
+ 	{ "Tools shortcut 3 opens Roaming", "ok 6", "3", "screen=roaming", 1, false },
+ 	{ "Tools shortcut opens APRS", "ok 6", SIM_TOOLS_APRS, "screen=aprs", 1, false },
+@@ -374,7 +382,8 @@
+ 	{ "The S meter shows no reading as S0", "sigstyle:s rssi:0", "dlmode:ysf ysfrx:K1ABC", "shows=S0", 0, false },
+ #endif
+ #if CONFIG_TONE_SCAN
+-	{ "11 tone search opens on FM", "down tone-search", TOOLS_LAST_EXISTING " ok", "screen=tonescan shows=Search_CTCSS", 4 + CONFIG_RSSI_GRAPH, false },
++	{ "11 tone search opens on FM", "down tone-search", TOOLS_LAST_EXISTING " ok", "screen=tonescan shows=Search_CTCSS",
++	  4 + CONFIG_RSSI_GRAPH + CONFIG_POCSAG, false },
+ 	{ "11 tone search shows the detected DCS code", "down tone-search " TOOLS_LAST_EXISTING " ok", "down ok",
+ 	  "screen=tonescan shows=D023I", 2, false },
+ #endif
+@@ -481,8 +490,9 @@
+ 	{ "S freq trim: OK leaves", "trim ok 7 up ok up ok", "ok", "screen=group shows=Freq_trim", 1, false },
+ 	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
+ #if CONFIG_POCSAG
+-	// Settings > Advanced > Paging test: the codec's own round trip (ui.md 2.6). The sim opens the screen directly;
+-	// the presses are the row walk the screen would take after Advanced
++	// Tools > Paging test: the codec's own round trip (ui.md 2.6). The sim opens the screen directly;
++	// the presses are the row walk the screen would take after Tools
++	{ "S paging test opens from Tools", "", "ok 6 up ok", "screen=paging-test shows=Paging_test", 4, false },
+ 	// Short on purpose: the simulator records a drawn text per frame up to a cap, and a long page typed a key at a
+ 	// time spends them (RIC 0x16 is 22, the page 7 is its own row)
+ 	// The ID row shows the RIC the batch carried and the function bits it was addressed with (f3 alphanumeric)
+@@ -1228,12 +1238,12 @@
+ 	{ "S VFO DMR: Up past AES-128 reaches Enhanced", "vfokey quick 4 back", "quick 5 up up up up ok", "vfoaes=777", 7,
+ 	  false },
+ 	// Tools, Trunk table on an NXDN VFO: a voice channel number and its RX frequency, typed without the point
+-	{ "S NXDN trunk table: add a voice channel", "nxdn vfokey quick 4 4 4 back", "ok 6 up ok ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok",
+-	  "screen=trunk-table shows=748 shows=464.678125 toast=Saved", 19, false },
+-	{ "S NXDN trunk table: # deletes a row", "nxdn vfokey quick 4 4 4 back", "ok 6 up ok ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok ctx",
+-	  "screen=trunk-table hides=748 toast=Deleted", 20, false },
+-	{ "S NXDN trunk table: a short frequency is refused", "nxdn vfokey quick 4 4 4 back", "ok 6 up ok ok 9 ok 1 2 ok",
+-	  "screen=trunk-table hides=Ch_9 toast=Type_MHz_and_decimals,_no_point", 10, false },
++	{ "S NXDN trunk table: add a voice channel", "nxdn vfokey quick 4 4 4 back", TOOLS_BEFORE_PAGING " ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok",
++	  "screen=trunk-table shows=748 shows=464.678125 toast=Saved", 19 + CONFIG_POCSAG, false },
++	{ "S NXDN trunk table: # deletes a row", "nxdn vfokey quick 4 4 4 back", TOOLS_BEFORE_PAGING " ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok ctx",
++	  "screen=trunk-table hides=748 toast=Deleted", 20 + CONFIG_POCSAG, false },
++	{ "S NXDN trunk table: a short frequency is refused", "nxdn vfokey quick 4 4 4 back", TOOLS_BEFORE_PAGING " ok 9 ok 1 2 ok",
++	  "screen=trunk-table hides=Ch_9 toast=Type_MHz_and_decimals,_no_point", 10 + CONFIG_POCSAG, false },
+ 	{ "S NXDN trunk table: hidden off NXDN", "", "ok 6", "screen=tools hides=Trunk_table", 2, false },
+ 	{ "S VFO NXDN: digits type an AES ID", "nxdn vfokey quick 4 4 4 back", "quick 3 0 ok", "vfoaes=0", 4, false },
+ #if CONFIG_NXDN_SCRAMBLER
+@@ -2830,16 +2840,16 @@
+ }
+ 
+ // A screen paints its own frame. The simulator's frame keeps whatever the screen before it drew, so a
+-// screen that forgets gfx_clear leaves that screen showing through: Settings > Advanced > Paging test
+-// opened from the settings list drew its cards over the list's remaining rows.
++// screen that forgets gfx_clear leaves that screen showing through: Tools > Paging test opened from the
++// Tools list drew its cards over the list's remaining rows.
+ static void paging_frame_checks(void)
+ {
+ #if CONFIG_POCSAG
+ 	char err[256];
+ 	sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_K);
+ 	err[0] = 0;
+-	if (!sim_run("ok 7", err, sizeof err)) {
+-		printf("FAIL paging test frame: the settings list does not open: %s\n", err);
++	if (!sim_run("ok 6", err, sizeof err)) {
++		printf("FAIL paging test frame: the Tools list does not open: %s\n", err);
+ 		fails++;
+ 		return;
+ 	}
+@@ -2856,7 +2866,7 @@
+ 			if (gfx_get_pixel(x, y) != ui_col.bg)
+ 				stale++;
+ 	if (stale != 0) {
+-		printf("FAIL paging test frame: %d pixels of the settings list show through\n", stale);
++		printf("FAIL paging test frame: %d pixels of the Tools list show through\n", stale);
+ 		fails++;
+ 	}
+ 	printf("# paging test frame checked\n");
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -451,7 +451,7 @@
+ 
+ ### 2.6 Paging test
+ 
+-With `CONFIG_POCSAG`, Settings > Advanced > Paging test (`paging-test`) does the two things the paging code
++With `CONFIG_POCSAG`, Tools > Paging test (`paging-test`) does the two things the paging code
+ ([pocsag.md](pocsag.md)) can be tried on: it builds one POCSAG batch and decodes it back, and on a board that lends its
+ discriminator tap it listens to the air and shows what the receiver heard. It is a debug screen, not a product feature:
+ it transmits nothing.
+@@ -487,17 +487,26 @@
+ |---|---|
+ | ID | the RIC of the last page heard |
+ | Body | that page's text |
+-| Pages | batches heard, and syncs taken in them |
++| Pages | batches heard |
+ | Words | codewords that came in clean, that the check repaired, and that it rejected |
++| Syncs | sync words taken |
++| Rate | the candidate speed the bit clock is following (BB baseband or AF audio) |
++| Preamble | the longest alternating run since the last gap |
++| Sync | the last accepted sync distance out of 32, "Locked" while a batch is in progress, "inverted" for the other polarity |
++| Level | average magnitude of the samples |
++| Gap | discontinuity events |
++| Peak | peak magnitude |
++| Clip | clipped samples |
++| Samples | samples read |
+ 
+ Any key stops the listening and gives the tap back to the radio; the cards come back as they were. Where the tap cannot
+ be taken — a board with none, a DMR channel receiving, the FM audio path in use — the screen says so instead of showing
+ counters a receiver that isn't running would leave at zero.
+ 
+-Four flows cover it: `S paging test: the codec's round trip` (a RIC typed in hex, the function bits read back),
+-`S paging test: a numeric page` (the Type toggle and function bits 0), `S paging test: hold Run listens` (the tap
+-refused on a board that has none) and `S paging test: a key stops listening` (the cards come back with the RIC still
+-typed).
++Five flows cover it: `S paging test opens from Tools`, `S paging test: the codec's round trip` (a RIC typed in hex,
++the function bits read back), `S paging test: a numeric page` (the Type toggle and function bits 0),
++`S paging test: hold Run listens` (the tap refused on a board that has none) and `S paging test: a key stops
++listening` (the cards come back with the RIC still typed).
+ 
+ ## 3. Key meanings
+ 
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -10,7 +10,7 @@
+ The receiver and codec are implemented, but have **not** been checked against a real pager or a real
+ transmitter. Host tests use independent wire vectors and synthesized 1200-baud PCM; they do not prove
+ RF performance. The debug screen
+-([ui.md](ui.md#26-paging-test), Settings > Advanced > Paging test) lets a user see the round trip on
++([ui.md](ui.md#26-paging-test), Tools > Paging test) lets a user see the round trip on
+ the radio.
+ 
+ ## 1. One codeword
+@@ -73,10 +73,18 @@
+ 
+ ## 4. Alphanumeric and numeric
+ 
+-| Function bits | Meaning | A word carries |
+-|---|---|---|
+-| 3 | alphanumeric | 7-bit IA5 characters, bit 1 (LSB) first; one continuous stream across message words |
+-| 0 | numeric | five 4-bit Table 3 symbols per word, each symbol's bit 1 first |
++The address function bits are a pager sub-address (function 0..3). Senders differ on whether
++those bits also select the message format: alphanumeric pages in the field use function 0 or 1
++as well as function 3. The decoder therefore keeps both a numeric and an alphanumeric
++interpretation of every message word and picks one when the page closes. Printable
++alphanumeric text with at least two letters wins; otherwise the numeric interpretation is
++used. A page received on function 3 keeps a printable alphanumeric interpretation, preserving
++the builder's function-3 convention. The page still reports the received function bits.
++
++| Interpretation | A word carries |
++|---|---|
++| alphanumeric | 7-bit IA5 characters, bit 1 (LSB) first; one continuous stream across message words |
++| numeric | five 4-bit Table 3 symbols per word, each symbol's bit 1 first |
+ 
+ An alphanumeric character can cross a codeword boundary. NUL, ETX, or EOT terminates displayed text;
+ an idle/address codeword or two consecutive uncorrectable words ends the page. Page state survives the
+@@ -148,7 +156,7 @@
+ and current page are reset, while counters and the last completed page remain visible. Sync search starts
+ over rather than joining data across the gap.
+ 
+-`Settings > Advanced > Paging test` is the screen: OK on the Run card builds and decodes a page through
++`Tools > Paging test` is the screen: OK on the Run card builds and decodes a page through
+ the codec, and a long OK on the same card listens instead. While it listens it shows the last RIC and
+ text, the batches and syncs heard, and how many codewords came in clean, repaired, or rejected; any key
+ stops it and gives the path back. A board with no FM receive audio, or one that cannot lend it (not in FM,

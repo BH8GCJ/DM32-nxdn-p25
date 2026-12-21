@@ -1,0 +1,366 @@
+--- a/core/pocsag/pocsag_rx.c
++++ b/core/pocsag/pocsag_rx.c
+@@ -45,6 +45,26 @@
+ } rx_t;
+ 
+ static rx_t rx;
++volatile bool paging_wanted, paging_bb, paging_failed;
++static bool bb_on, timed;
++static uint32_t next_us;
++
++bool pocsag_bb_available(void)
++{
++	const hal_baseband_t *h = board.baseband;
++	return h && h->rx_start && h->rx_stop && h->rx_read && h->rx_time_us &&
++	       h->rx_rate_hz == POCSAG_RX_RATE_HZ && h->rx_channels == 1;
++}
++
++bool pocsag_bb_start(void)
++{
++	if (rx.st.on || !pocsag_bb_available() || !board.baseband->rx_start())
++		return false;
++	pocsag_rx_reset();
++	timed = false;
++	bb_on = rx.st.on = true;
++	return true;
++}
+ static pocsag_page_t page_out;
+ static int16_t sample_buf[BLOCK];
+ 
+@@ -247,7 +267,7 @@
+ 	if (!pocsag_rx_available())
+ 		return false;			// no FM receive audio, or a rate the slicer does not count on
+ 	if (rx.st.on)
+-		return true;
++		return !bb_on;
+ 	pocsag_rx_reset();
+ 	if (!h->rx_start())
+ 		return false;			// not in FM, or the audio path is taken (the APRS receiver has it)
+@@ -262,7 +282,10 @@
+ 	if (!rx.st.on)
+ 		return;
+ 	rx.st.on = false;
+-	if (h != NULL && h->rx_stop != NULL)
++	if (bb_on) {
++		board.baseband->rx_stop();
++		bb_on = false;
++	} else if (h != NULL && h->rx_stop != NULL)
+ 		h->rx_stop();
+ }
+ 
+@@ -276,16 +299,31 @@
+ 
+ 	// The board drops audio it had no room for. Those samples never reached the slicer, so a word being
+ 	// collected across the gap is not one word any more: start over rather than join across it.
+-	if (h->rx_discontinuity != NULL && h->rx_discontinuity())
++	if (!bb_on && h->rx_discontinuity != NULL && h->rx_discontinuity())
+ 		reset_stream();
+-	while ((n = h->rx_read(sample_buf, BLOCK)) != 0u) {
++	for (;;) {
++		uint32_t stamp = bb_on ? board.baseband->rx_time_us() : 0;
++		n = bb_on ? board.baseband->rx_read(sample_buf, BLOCK) : h->rx_read(sample_buf, BLOCK);
++		if (!n) break;
++		if (bb_on) {
++			int32_t late = (int32_t)(stamp - next_us);
++			if (timed && (late > 1000 || late < -1000))
++				reset_stream();
++			next_us = stamp + n * 125u;
++			timed = true;
++		}
+ 		rx.st.samples += n;
+-		for (uint16_t i = 0; i < n; i++)
++		for (uint16_t i = 0; i < n; i++) {
++			int32_t v = sample_buf[i];
++			if (v < 0) v = -v;
++			if (v > rx.st.peak) rx.st.peak = v;
++			if (v >= 32767) rx.st.clips++;
+ 			take_sample(sample_buf[i], now_ms);
++		}
+ 		if (++rounds >= 8u)
+ 			break;			// a task that fell behind leaves the rest for the next tick
+ 	}
+-	if (h->rx_discontinuity != NULL && h->rx_discontinuity())
++	if (!bb_on && h->rx_discontinuity != NULL && h->rx_discontinuity())
+ 		reset_stream();
+ }
+ 
+--- a/core/pocsag/pocsag_rx.h
++++ b/core/pocsag/pocsag_rx.h
+@@ -18,7 +18,8 @@
+ typedef struct {
+ 	bool on;			// the tap is ours
+ 	uint16_t baud, preamble, level;
+-	uint32_t gaps, samples;
++	uint32_t gaps, samples, clips;
++	uint16_t peak;
+ 	uint8_t errors;
+ 	bool inverted, locked;
+ 	uint32_t syncs;			// sync words taken
+@@ -36,6 +37,10 @@
+ // Take the board's FM receive audio. False when the board has none, its rate is not POCSAG_RX_RATE_HZ, or
+ // the path is not ours to take (the radio is not in FM, or the APRS receiver is on it)
+ bool pocsag_rx_start(void);
++bool pocsag_bb_available(void);
++bool pocsag_bb_start(void);
++// UI publishes intent; only the radio task switches hardware.
++extern volatile bool paging_wanted, paging_bb, paging_failed;
+ void pocsag_rx_stop(void);
+ 
+ // Whether this board has FM receive audio the receiver could take, so a screen can say so before asking
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -11288,8 +11288,83 @@
+ }
+ #endif
+ 
++#if CONFIG_POCSAG
++static void battery_poll(radio_sm_t *sm, uint32_t now_ms);
++static bool paging_held, paging_digital;
++static void paging_release(radio_sm_t *sm, uint32_t now_ms)
++{
++	pocsag_rx_stop();
++	paging_held = false;
++	tune(sm, now_ms);
++}
++
++static bool paging_poll(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (paging_held && (!paging_wanted || paging_digital != paging_bb))
++		paging_release(sm, now_ms);
++	if (!paging_wanted || paging_failed) return false;
++	if (!paging_held) {
++		bool busy = sm->standby || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.scan ||
++			dual_running(sm) || sm->view.bcast || sm->view.am || sm->view.ch.mode != RADIO_MODE_FM ||
++			(sm->view.state != RS_IDLE && sm->view.state != RS_RX) || !sm->view.ch.rx_hz ||
++			!board_in_band(sm->view.ch.rx_hz, false);
++#if CONFIG_APRS_AFSK
++		busy |= sm->aprs_phase != APRS_RF_OFF;
++#endif
++#if CONFIG_CW
++		busy |= cw_tool_in_use(sm);
++#endif
++#if CONFIG_MONITOR_SCAN
++		busy |= sm->monitor_session.owns_rx;
++#endif
++		paging_digital = paging_bb;
++		if (busy || (paging_digital && !pocsag_bb_available())) {
++			paging_failed = true;
++			return false;
++		}
++#if RADIO_MDC_RX
++		mdc_rx_stop(sm);
++#endif
++#if CONFIG_APRS_RX
++		aprs_rx_stop();
++#endif
++		end_reception(sm, now_ms);
++		sm->view.state = RS_IDLE;
++		outputs(sm);
++#if CONFIG_BATTERY_SAVE
++		if (sm->save_asleep && board.radio->rx_sleep) board.radio->rx_sleep(false);
++		sm->save_on = sm->save_asleep = sm->view.rx_sleeping = false;
++#endif
++		if (paging_digital) {
++			static const subtone_t none = { TONE_NONE, 0 };
++			sm->board_mode = RADIO_MODE_DMR;
++			board.radio->set_mode(RADIO_MODE_DMR);
++			board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
++		}
++		if (!(paging_digital ? pocsag_bb_start() : pocsag_rx_start())) {
++			paging_failed = true;
++			tune(sm, now_ms);
++			return false;
++		}
++		paging_held = true;
++		changed(sm);
++	}
++	pocsag_rx_service(now_ms);
++	battery_poll(sm, now_ms);
++	return true;
++}
++#endif
++
+ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ {
++#if CONFIG_POCSAG
++	if (paging_held) {
++		if (req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY && paging_wanted)
++			return;
++		paging_wanted = false;
++		paging_release(sm, now_ms);
++	}
++#endif
+ #if CONFIG_MONITOR_SCAN
+ 	if (req->type == RREQ_MONITOR_SCAN) {
+ 		monitor_command(sm, req->arg, now_ms);
+@@ -12569,6 +12644,9 @@
+ 
+ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ {
++#if CONFIG_POCSAG
++	if (paging_poll(sm, now_ms)) return;
++#endif
+ #if CONFIG_MONITOR_SCAN
+ 	if (sm->monitor_session.owns_rx) {
+ 		sm->led_now = now_ms;
+@@ -12625,9 +12703,6 @@
+ 	if (!cw_tool_in_use(sm) && !sm->cw_audio_guard)
+ #endif
+ 		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+-#endif
+-#if CONFIG_POCSAG
+-		pocsag_rx_service(now_ms);	// a page off the tap, while the paging screen holds it
+ #endif
+ #if CONFIG_FM && CONFIG_BEEP
+ 	fm_permit_poll(sm, now_ms);
+@@ -12960,6 +13035,9 @@
+ 
+ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ {
++#if CONFIG_POCSAG
++	if (paging_held) return;
++#endif
+ #if CONFIG_MONITOR_SCAN
+ 	if (sm->monitor_session.owns_rx) {
+ 		monitor_tick(sm, now_ms);
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -11066,7 +11066,7 @@
+ 	if (poc_listen) {
+ 		char v[24];
+ 		sbuf_t b;
+-		if (poc_tap_failed) {
++		if (paging_failed || poc_tap_failed) {
+ 			// The tap is the radio's: it can be taken from a DMR channel receiving, with no FM audio
+ 			poc_row(f, y, TRN(POCSAG_LISTEN_TAP, "No audio"),
+ 				tr(TRN(POCSAG_LISTEN_TAP_WHY, "not in FM, or APRS has it")), false);
+@@ -11099,10 +11099,10 @@
+ 		sb_str(&b, "/");
+ 		sb_u32(&b, poc_stats.words_bad, 1);
+ 		poc_row(f, y, TRN(POCSAG_LISTEN_WORDS, "Words"), v, false);
+-		for (int i = 0; i < 4 && (y += f->h + 3) + f->h <= ui_layout.hint_y; i++) {
++		for (int i = 0; i < 5 && (y += f->h + 3) + f->h <= ui_layout.hint_y; i++) {
+ 			sb_init(&b, v, sizeof v);
+ 			if (i == 0) {
+-				sb_str(&b, "Bd / PRE  ");
++				sb_str(&b, paging_bb ? "BB Bd/PRE " : "AF Bd/PRE ");
+ 				sb_u32(&b, poc_stats.baud, 1);
+ 				sb_chr(&b, '/');
+ 				sb_u32(&b, poc_stats.preamble, 1);
+@@ -11118,6 +11118,11 @@
+ 				sb_u32(&b, poc_stats.level, 1);
+ 				sb_chr(&b, '/');
+ 				sb_u32(&b, poc_stats.gaps, 1);
++			} else if (i == 3) {
++				sb_str(&b, "Pk/Clip ");
++				sb_u32(&b, poc_stats.peak, 1);
++				sb_chr(&b, '/');
++				sb_u32(&b, poc_stats.clips, 1);
+ 			} else {
+ 				sb_str(&b, "N  ");
+ 				sb_u32(&b, poc_stats.samples, 1);
+@@ -11166,7 +11171,10 @@
+ static void poc_listen_begin(void)
+ {
+ 	poc_result = false;
+-	poc_tap_failed = !pocsag_rx_start();
++	paging_failed = false;
++	paging_bb = pocsag_bb_available();
++	poc_tap_failed = !paging_bb && !pocsag_rx_available();
++	paging_wanted = !poc_tap_failed;
+ 	poc_listen = true;
+ 	poc_last_s = 0;
+ 	ui_dirty();
+@@ -11176,7 +11184,7 @@
+ {
+ 	poc_listen = false;
+ 	poc_tap_failed = false;
+-	pocsag_rx_stop();
++	paging_wanted = false;
+ 	ui_dirty();
+ }
+ 
+@@ -11238,7 +11246,13 @@
+ 			return true;		// the release after the press that ended it
+ 		if (ev->gesture == GESTURE_LONG && ev->action == ACT_BACK)
+ 			return false;		// long Back keeps its one meaning on every screen
+-		poc_listen_end();		// any other key stops the listening
++		if (ev->gesture == GESTURE_PRESS && (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT)) {
++			paging_bb = !paging_bb;
++			paging_failed = false;
++			ui_dirty();
++			return true;
++		}
++		poc_listen_end();
+ 		return true;
+ 	}
+ 	if (poc_result) {
+--- a/tests/host/pocsagRxTest.c
++++ b/tests/host/pocsagRxTest.c
+@@ -47,7 +47,12 @@
+ 	.rx_rate_hz = 8000, .rx_start = fake_start, .rx_read = fake_read,
+ 	.rx_stop = fake_stop, .rx_discontinuity = fake_disc,
+ };
+-const board_t board = { .name = "fake", .afsk = &fake_afsk };
++static uint32_t fake_time(void) { return tap_at * 125u; }
++static const hal_baseband_t fake_bb = {
++	.rx_rate_hz = 8000, .rx_channels = 1, .rx_start = fake_start, .rx_read = fake_read,
++	.rx_stop = fake_stop, .rx_time_us = fake_time,
++};
++const board_t board = { .name = "fake", .afsk = &fake_afsk, .baseband = &fake_bb };
+ 
+ static void begin(uint32_t rate, bool reverse, int32_t offset, unsigned phase, bool filter)
+ {
+@@ -241,6 +246,15 @@
+ {
+ 	test_phases(); test_without_preamble(); test_clock_and_filter(); test_cross_batch(); test_multiple_pages();
+ 	test_gap(); test_busy_and_noise();
++	begin(1200, false, 0, 0, false);
++	check(!pocsag_bb_start(), "AF excludes BB");
++	pocsag_rx_stop();
++	check(pocsag_bb_start() && !pocsag_rx_start(), "BB excludes AF");
++	preamble(); short_page(4242, "baseband"); feed();
++	check_page(4242, "baseband");
++	pocsag_rx_stop();
++	check(!tap_on && pocsag_rx_start(), "AF after BB");
++	pocsag_rx_stop();
+ 	if (fails) { printf("# FAILED (%d)\n", fails); return 1; }
+ 	puts("# PASSED (0 failures)"); return 0;
+ }
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -104,19 +104,26 @@
+ 
+ ## 6. The receiver
+ 
+-`core/pocsag/pocsag_rx.c` turns a board's FM receive audio into pages. It reads `board.afsk` (`hal_afsk_t`,
+-`hal/hal_afsk.h`) at `POCSAG_RX_RATE_HZ`, 8000 samples a second — the same path the APRS receiver reads,
+-because a paging channel is an analog channel: on the HR_C7000 platform the baseband tap cannot be taken
+-outside DMR (`hrc_dmr_air_take`), while the modem's demodulated FM audio is there whenever the radio is in
+-FM. The path has one owner, so the receiver says no rather than steal it from the APRS receiver, and gives
+-it back when it stops.
++`core/pocsag/pocsag_rx.c` turns a board's receive samples into pages. It can read either the FM receive
++audio (`board.afsk`, `hal_afsk_t`, `hal/hal_afsk.h`) or the discriminator baseband (`board.baseband`,
++`hal_baseband_t`, `hal/hal_baseband.h`), both at `POCSAG_RX_RATE_HZ`, 8000 samples a second. The FM audio
++path is the same path the APRS receiver reads; the baseband path uses the HR_C7000 discriminator copy
++that requires the RF chip in its DMR set-up with the band-pass off. The radio state machine owns the
++mode switch and gives the channel back when listening stops. The path has one owner, so the receiver
++says no rather than steal it from APRS or another receiver.
+ 
+ | Function | Does |
+ |---|---|
+ | `pocsag_rx_available()` | whether this board's FM receive audio exists at that rate, so a screen can say so first |
++| `pocsag_bb_available()` | whether this board's 8 kHz, single-channel baseband tap exists |
++| `pocsag_bb_start()` | take the baseband tap (after the radio has entered DMR receive mode) |
+ | `pocsag_rx_start()` / `pocsag_rx_stop()` | take the path / give it back (false when not in FM, or APRS has it) |
+-| `pocsag_rx_service(now_ms)` | read the samples and slice them; the radio loop calls it |
+-| `pocsag_rx_stats(&s)` | batches, syncs, codewords good/repaired/bad, and the last page heard |
++| `pocsag_rx_service(now_ms)` | read the active source and slice it; the radio loop calls it |
++| `pocsag_rx_stats(&s)` | batches, syncs, codewords good/repaired/bad, baud/preamble, lock/error and peak/clip counters, and the last page heard |
++
++`paging_wanted`, `paging_bb` and `paging_failed` connect the paging screen to the radio state machine:
++the screen asks for listening (or toggles between `AF` and `BB`), the radio loop acquires the receiver,
++switches to the DMR RF set-up for `BB`, and restores the channel when the request goes away.
+ 
+ The slicer tracks the PCM baseline and signal magnitude, applies hysteresis, and uses three independent phase accumulators
+ at 8000 samples/s. It integrates central samples and applies bounded phase corrections on transitions

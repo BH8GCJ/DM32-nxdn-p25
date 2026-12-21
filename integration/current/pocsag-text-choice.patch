@@ -1,0 +1,261 @@
+--- a/core/pocsag/pocsag.c
++++ b/core/pocsag/pocsag.c
+@@ -98,30 +98,35 @@
+ 		memset(d, 0, sizeof(*d));
+ }
+ 
+-static void append_char(pocsag_decoder_t *d, uint8_t c)
+-{
+-	if (d->page.len < POCSAG_MAX_TEXT_CHARS)
+-		d->page.text[d->page.len++] = c;
+-}
+-
+-static void feed_alnum(pocsag_decoder_t *d, uint32_t data)
+-{
+-	if (d->text_end)
++static void reset_text(pocsag_text_t *t)
++{
++	memset(t, 0, sizeof(*t));
++}
++
++static void append_char(pocsag_text_t *t, uint8_t c)
++{
++	if (t->len < POCSAG_MAX_TEXT_CHARS)
++		t->text[t->len++] = c;
++}
++
++static void feed_alnum(pocsag_text_t *t, uint32_t data)
++{
++	if (t->text_end)
+ 		return;
+ 	// Message bits arrive in the order data bit 19 down to bit 0. IA5 transmits each character
+ 	// least-significant bit first; append each bit at its character bit index.
+ 	for (int bit = 19; bit >= 0; bit--) {
+ 		if ((data >> bit) & 1u)
+-			d->char_bits |= 1u << d->char_bit_count;
+-		if (++d->char_bit_count == 7) {
+-			uint8_t c = (uint8_t)d->char_bits;
++			t->char_bits |= 1u << t->char_bit_count;
++		if (++t->char_bit_count == 7) {
++			uint8_t c = (uint8_t)t->char_bits;
+ 			if (c == 0u || c == 3u || c == 4u) {
+-				d->text_end = true; // Null, ETX and EOT are specified end/padding characters.
++				t->text_end = true; // Null, ETX and EOT are specified end/padding characters.
+ 				return;
+ 			}
+-			append_char(d, c);
+-			d->char_bits = 0;
+-			d->char_bit_count = 0;
++			append_char(t, c);
++			t->char_bits = 0;
++			t->char_bit_count = 0;
+ 		}
+ 	}
+ }
+@@ -131,7 +136,7 @@
+ 	return (uint8_t)(((v & 1u) << 3) | ((v & 2u) << 1) | ((v & 4u) >> 1) | ((v & 8u) >> 3));
+ }
+ 
+-static void feed_numeric(pocsag_decoder_t *d, uint32_t data)
++static void feed_numeric(pocsag_text_t *t, uint32_t data)
+ {
+ 	static const uint8_t symbols[16] = {
+ 		'0','1','2','3','4','5','6','7','8','9','?','U',' ','-','(',')'
+@@ -139,16 +144,74 @@
+ 	for (int nibble = 4; nibble >= 0; nibble--) {
+ 		uint8_t wire = (uint8_t)((data >> (nibble * 4)) & 0xFu);
+ 		// The MSB of this wire field arrived first, but it is b1 of the numeric character.
+-		append_char(d, symbols[reverse_nibble(wire)]);
+-	}
++		append_char(t, symbols[reverse_nibble(wire)]);
++	}
++}
++
++static bool text_printable(const pocsag_text_t *t)
++{
++	if (t->len == 0)
++		return false;
++	for (uint16_t i = 0; i < t->len; i++) {
++		uint8_t c = t->text[i];
++		if (c < 0x20u || c > 0x7Eu)
++			return false;
++	}
++	return true;
++}
++
++static bool looks_like_text(const pocsag_text_t *t)
++{
++	if (!text_printable(t))
++		return false;
++	uint16_t letters = 0;
++	bool has_space = false;
++	bool all_upper = true;
++	bool all_lower = true;
++	bool title_case = t->text[0] >= 'A' && t->text[0] <= 'Z';
++	for (uint16_t i = 0; i < t->len; i++) {
++		uint8_t c = t->text[i];
++		if (c == ' ') {
++			has_space = true;
++		} else if (c >= 'A' && c <= 'Z') {
++			letters++;
++			all_lower = false;
++			if (i != 0)
++				title_case = false;
++		} else if (c >= 'a' && c <= 'z') {
++			letters++;
++			all_upper = false;
++		}
++	}
++	if (letters < 2u || (unsigned)letters * 2u < t->len)
++		return false;
++	// Numeric words reinterpreted as IA5 often produce printable mixed-case gibberish. Real
++	// pager text is normally separated into words, single-case, or title case.
++	return has_space || all_upper || all_lower || title_case;
++}
++
++static const pocsag_text_t *pick_text(const pocsag_decoder_t *d)
++{
++	if (looks_like_text(&d->alphanumeric))
++		return &d->alphanumeric;
++	if (d->func == POCSAG_FUNC_ALNUM && text_printable(&d->alphanumeric))
++		return &d->alphanumeric;
++	return &d->numeric;
+ }
+ 
+ static bool close_page(pocsag_decoder_t *d, pocsag_page_t *out)
+ {
+ 	if (!d->active)
+ 		return false;
+-	if (out)
+-		*out = d->page;
++	if (out) {
++		const pocsag_text_t *pick = pick_text(d);
++		memset(out, 0, sizeof(*out));
++		out->ric = d->ric;
++		out->func = d->func;
++		out->len = pick->len;
++		if (pick->len)
++			memcpy(out->text, pick->text, pick->len);
++	}
+ 	d->active = false;
+ 	return true;
+ }
+@@ -173,24 +236,22 @@
+ 	if ((cw & 0x80000000u) == 0) {
+ 		bool ended = close_page(d, out);
+ 		d->active = true;
+-		d->page.ric = pocsag_word_ric(cw) | (slot / 2u & 7u);
+-		d->page.func = pocsag_word_func(cw);
+-		d->page.len = 0;
+-		d->char_bits = 0;
+-		d->char_bit_count = 0;
++		d->ric = pocsag_word_ric(cw) | (slot / 2u & 7u);
++		d->func = pocsag_word_func(cw);
++		reset_text(&d->numeric);
++		reset_text(&d->alphanumeric);
+ 		d->bad_run = 0;
+ 		d->tainted = false;
+-		d->text_end = false;
+ 		return ended;
+ 	}
+ 	d->bad_run = 0;
+ 	if (!d->active || d->tainted)
+ 		return false;
+ 	uint32_t data = pocsag_word_data(cw);
+-	if (d->page.func == POCSAG_FUNC_ALNUM)
+-		feed_alnum(d, data);
+-	else if (d->page.func == 0u)
+-		feed_numeric(d, data);
++	// The two function bits are an address sub-address, not a reliable message-type field:
++	// senders differ. Keep both interpretations and let the page content decide.
++	feed_numeric(&d->numeric, data);
++	feed_alnum(&d->alphanumeric, data);
+ 	return false;
+ }
+ 
+--- a/core/pocsag/pocsag.h
++++ b/core/pocsag/pocsag.h
+@@ -25,16 +25,26 @@
+ 	uint8_t text[POCSAG_MAX_TEXT_CHARS];
+ } pocsag_page_t;
+ 
+-// Stateful page decoder. Call only for the 16 codewords following an SC, with slot 0..15; an SC
+-// itself must not be fed, so text can continue across batch boundaries.
+ typedef struct {
+-	pocsag_page_t page;
++	uint16_t len;
+ 	uint32_t char_bits;
+ 	uint8_t char_bit_count;
++	bool text_end;
++	uint8_t text[POCSAG_MAX_TEXT_CHARS];
++} pocsag_text_t;
++
++// Stateful page decoder. Call only for the 16 codewords following an SC, with slot 0..15; an SC
++// itself must not be fed, so text can continue across batch boundaries. The function bits are
++// the address's sub-address; senders do not agree on whether they also select numeric or
++// alphanumeric text, so the decoder tracks both interpretations and selects by content.
++typedef struct {
++	uint32_t ric;
++	uint8_t func;
+ 	uint8_t bad_run;
+ 	bool active;
+ 	bool tainted;
+-	bool text_end;
++	pocsag_text_t numeric;
++	pocsag_text_t alphanumeric;
+ } pocsag_decoder_t;
+ 
+ uint32_t pocsag_addr_word(uint32_t ric, uint8_t func);
+@@ -49,7 +59,7 @@
+ // Returns true when an address, idle, or the second consecutive uncorrectable word closes a page.
+ // An address also opens the new page in the same call. One bad word conservatively taints the suffix:
+ // retain only previously completed characters, discard subsequent text until the page closes, and
+-// never splice bits across the lost word. func 1/2 are undefined by M.584-2 and yield empty text.
++// never splice bits across the lost word. The page's func is the received address function bits.
+ // Text is length-delimited, capped at 64, with no trailing Null. Numeric spaces (including padding)
+ // are retained because they cannot be distinguished from significant trailing spaces on air.
+ bool pocsag_decoder_word(pocsag_decoder_t *d, uint32_t word, uint8_t slot, pocsag_page_t *out);
+--- a/tests/host/pocsagTest.c
++++ b/tests/host/pocsagTest.c
+@@ -117,6 +117,31 @@
+ 	pocsag_decoder_word(&d, 0xC261572Cu, 1, &page);
+ 	check(pocsag_decoder_word(&d, POCSAG_IDLE_WORD, 2, &page) && page.len == 5 &&
+ 	      memcmp(page.text, "12345", 5) == 0, "numeric decoder matches independent wire vector");
++}
++
++static void test_function_independent_format(void)
++{
++	uint32_t codes[17];
++	uint8_t out[64];
++	uint16_t len;
++	const uint8_t alpha[] = "hello radio";
++	uint32_t ric = 1234560u;
++	check(pocsag_build_batch(ric, 3u, alpha, sizeof(alpha) - 1u, codes, 17) == 17,
++	      "build alphanumeric reference batch");
++	for (uint8_t func = 0; func <= 2; func++) {
++		codes[1] = pocsag_addr_word(ric, func); // ric & 7 == 0, so address is slot 0
++		len = sizeof(out);
++		check(pocsag_decode_batch(codes, 17, ric, out, &len) == ric &&
++		      len == sizeof(alpha) - 1u && memcmp(out, alpha, len) == 0,
++		      "alpha content is decoded with function bits 0, 1 or 2");
++	}
++	const uint8_t numeric[] = "12345";
++	check(pocsag_build_batch(ric, 0u, numeric, sizeof(numeric) - 1u, codes, 17) == 17,
++	      "build numeric reference batch");
++	codes[1] = pocsag_addr_word(ric, 3u);
++	len = sizeof(out);
++	check(pocsag_decode_batch(codes, 17, ric, out, &len) == ric && len == 5 &&
++	      memcmp(out, numeric, 5) == 0, "numeric content is decoded with function bits 3");
+ }
+ 
+ static void test_address_slots_and_cross_batch(void)
+@@ -210,7 +235,8 @@
+ int main(void)
+ {
+ 	test_reference_words(); test_correction(); test_build_and_bounds(); test_stream(); test_bad_words();
+-	test_numeric_wire_vector(); test_address_slots_and_cross_batch(); test_capacity_and_layout();
++	test_numeric_wire_vector(); test_function_independent_format();
++	test_address_slots_and_cross_batch(); test_capacity_and_layout();
+ 	if (fails) { printf("# FAILED (%d)\n", fails); return 1; }
+ 	printf("# PASSED (0 failures)\n"); return 0;
+ }

@@ -1,0 +1,806 @@
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -8537,7 +8537,7 @@
+ 		[T_NXDN_CHMAP] = TRN(CHMAP_TITLE, "Trunk table"),
+ #endif
+ #if CONFIG_POCSAG
+-		[T_POCSAG] = TRN(POCSAG_TITLE, "Paging test"),
++		[T_POCSAG] = TRN(POCSAG_MENU, "Paging"),
+ #endif
+ 	};
+ 	uint16_t i = tools_row(row);
+@@ -8698,7 +8698,7 @@
+ 	case T_SATELLITE: ui_push(SCR_SATELLITE_PASSES, 0); break;
+ #endif
+ #if CONFIG_POCSAG
+-	case T_POCSAG: ui_push(SCR_POCSAG_TEST, 0); break;
++	case T_POCSAG: ui_push(SCR_PAGING, 0); break;
+ #endif
+ 	default: break;
+ 	}
+@@ -11028,29 +11028,32 @@
+ #endif
+ 
+ #if CONFIG_POCSAG
+-// ======================= Tools > Paging test (ui.md 2.6) =======================
+-// A debug screen, not a product row: type a RIC and a page, encode the batch, decode it back and show the ID and
+-// the body that came out. Digits type into the field in use; Left/Right step its last character (hex digits, and
+-// the digit keys' letters in the page). The type picks the two function bits the address carries.
+-#define POC_RIC_MAX		7u			// typed as hex; POCSAG's own RIC_MAX is the same
+-static char poc_ric[POC_RIC_MAX + 1];
+-static char poc_text[POCSAG_MAX_TEXT_CHARS + 1];
+-static char poc_out_ric[16];
+-static uint8_t poc_out_text[POCSAG_MAX_TEXT_CHARS + 1];
+-static uint8_t poc_func;			// POCSAG_FUNC_ALNUM or POCSAG_FUNC_NUM1
+-static bool poc_done;
+-static bool poc_result;		// showing the answer instead of the cards
+-static bool poc_listen;			// the tap is ours: the screen shows what the receiver hears
+-static bool poc_tap_failed;		// the tap was asked for and refused
+-static pocsag_rx_stats_t poc_stats;	// what it heard, read when the screen draws
+-static uint32_t poc_last_s;		// the second the listen state last asked for a redraw
+-
+-// A common value column keeps the cards, the result and the receiver's readings aligned, whichever
+-// labels the active translation uses
++// ======================= Tools > Paging =======================
++static bool poc_listen, poc_tap_failed;
++static pocsag_rx_stats_t poc_stats;
++static uint32_t poc_last_s;
++
++static uint16_t poc_count(void) { return 2; }
++
++static void poc_item(uint16_t i, ui_item_t *it)
++{
++	str_copy(it->label, sizeof it->label, i == 0 ? TR(POCSAG_RX, "Receive pages") : TR(POCSAG_TX, "Send pages"));
++}
++
++static void poc_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	ui_push(i == 0 ? SCR_PAGING_RX : SCR_PAGING_TX, 0);
++}
++
++static const ui_scr_def_t paging_screen = {
++	.name = "paging", .flags = SF_LIST | SF_FIELD, .prefix = TRN(POCSAG_MENU, "Paging"),
++	.hint = TRN(HINT_BACK, "Back"), .count = poc_count, .item = poc_item, .select = poc_select,
++};
++
+ static int poc_value_x(const font_t *f)
+ {
+ 	static const tr_id_t names[] = {
+-		TRN(POCSAG_RIC, "RIC"), TRN(POCSAG_PAGE, "Page"), TRN(POCSAG_TYPE, "Type"), TRN(POCSAG_RUN, "Run"),
+ 		TRN(POCSAG_ID, "ID"), TRN(POCSAG_BODY, "Body"), TRN(POCSAG_LISTEN_PAGES, "Pages"),
+ 		TRN(POCSAG_LISTEN_WORDS, "Words"), TRN(POCSAG_LISTEN_SYNC, "Syncs"),
+ 		TRN(POCSAG_LISTEN_RATE, "Rate"), TRN(POCSAG_LISTEN_PREAMBLE, "Preamble"),
+@@ -11068,328 +11071,169 @@
+ 	return 6 + width + 6;
+ }
+ 
+-static void poc_row_at(const font_t *f, int y, int x, tr_id_t name, const char *value, bool focus)
++static void poc_row_at(const font_t *f, int y, int x, tr_id_t name, const char *value)
+ {
+ 	if (y + f->h > ui_layout.hint_y - 2)
+ 		return;			// the hint bar's strip is not ours to paint
+ 	const char *label = tr(name);
+-	gfx_text(f, 6, y, label, focus ? ui_col.warn : ui_col.dim);
+-	gfx_text(f, x, y, value, focus ? ui_col.warn : ui_col.fg);
++	gfx_text(f, 6, y, label, ui_col.dim);
++	gfx_text(f, x, y, value, ui_col.fg);
+ }
+ 
+ static void poc_draw(void)
+ {
+ 	ui_layout_t *L = &ui_layout;
+-	uint16_t focus = ui_frame()->focus;
+ 	// The frame keeps whatever the screen before this one painted: every screen starts by
+ 	// clearing it (ui_draw_list does the same), or the list it was opened from shows through.
+ 	gfx_clear(ui_col.bg);
+-	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_TITLE, "Paging test"), NULL) + 2;
++	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_RX, "Receive pages"), NULL) + 2;
+ 	const font_t *f = L->small;
+ 	int vx = poc_value_x(f);
+-	if (poc_listen) {
+-		char v[24];
+-		sbuf_t b;
+-		if (paging_failed || poc_tap_failed) {
+-			// The tap is the radio's: it can be taken from a DMR channel receiving, with no FM audio
+-			poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_TAP, "No audio"),
+-				tr(TRN(POCSAG_LISTEN_TAP_WHY, "not in FM, or APRS has it")), false);
+-			ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
+-			return;
+-		}
+-		pocsag_rx_stats(&poc_stats);
++	char v[24];
++	sbuf_t b;
++	if (paging_failed || poc_tap_failed) {
++		gfx_text(f, 6, y, TR(POCSAG_LISTEN_TAP, "No audio"), ui_col.warn);
++		ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
++		return;
++	}
++	pocsag_rx_stats(&poc_stats);
++	sb_init(&b, v, sizeof v);
++	if (poc_stats.batches != 0u)
++		sb_u32(&b, poc_stats.last_ric, 1);
++	else
++		sb_str(&b, "-");
++	poc_row_at(f, y, vx, TRN(POCSAG_ID, "ID"), v);
++	y += f->h + 3;
++	poc_row_at(f, y, vx, TRN(POCSAG_BODY, "Body"), poc_stats.batches != 0u ? poc_stats.last_text : "-");
++	y += f->h + 3;
++	// The page block first: on a 128x64 panel this is all that fits above the hint bar
++	if (poc_stats.batches != 0u) {
+ 		sb_init(&b, v, sizeof v);
+-		if (poc_stats.batches != 0u)
+-			sb_u32(&b, poc_stats.last_ric, 1);
+-		else
+-			sb_str(&b, "-");
+-		poc_row_at(f, y, vx, TRN(POCSAG_ID, "ID"), v, false);
++		sb_u32(&b, poc_stats.batches, 1);
++		poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_PAGES, "Pages"), v);
+ 		y += f->h + 3;
+-		poc_row_at(f, y, vx, TRN(POCSAG_BODY, "Body"), poc_stats.batches != 0u ? poc_stats.last_text : "-", false);
++	}
++	sb_init(&b, v, sizeof v);
++	sb_u32(&b, poc_stats.words_ok, 1);
++	sb_str(&b, "/");
++	sb_u32(&b, poc_stats.words_fixed, 1);
++	sb_str(&b, "/");
++	sb_u32(&b, poc_stats.words_bad, 1);
++	poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_WORDS, "Words"), v);
++	y += f->h + 3;
++	sb_init(&b, v, sizeof v);
++	sb_u32(&b, poc_stats.syncs, 1);
++	poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_SYNC, "Syncs"), v);
++	y += f->h + 3;
++	if (y + 2 + f->h <= ui_layout.hint_y - 2) {
++		gfx_hline(6, y, gfx_width() - 12, ui_col.line);
++		y += 4;
++	}
++	// The receiver's readings, one named value each
++	static const tr_id_t diag[] = {
++		TRN(POCSAG_LISTEN_RATE, "Rate"), TRN(POCSAG_LISTEN_PREAMBLE, "Preamble"),
++		TRN(POCSAG_LISTEN_SYNC_STATE, "Sync"), TRN(POCSAG_LISTEN_LEVEL, "Level"),
++		TRN(POCSAG_LISTEN_GAP, "Gap"), TRN(POCSAG_LISTEN_PEAK, "Peak"),
++		TRN(POCSAG_LISTEN_CLIP, "Clip"), TRN(POCSAG_LISTEN_SAMPLES, "Samples"),
++	};
++	for (size_t i = 0; i < sizeof diag / sizeof diag[0]; i++) {
++		if (y + f->h > ui_layout.hint_y - 2)
++			break;
++		sb_init(&b, v, sizeof v);
++		switch (i) {
++		case 0:
++			sb_str(&b, paging_bb ? "BB " : "AF ");
++			sb_u32(&b, poc_stats.baud, 1);
++			break;
++		case 1:
++			sb_u32(&b, poc_stats.preamble, 1);
++			break;
++		case 2:
++			if (poc_stats.locked) {
++				sb_str(&b, tr(TRN(POCSAG_LISTEN_LOCKED, "Locked")));
++			} else if (poc_stats.errors == 32) {
++				sb_chr(&b, '-');
++			} else {
++				sb_u32(&b, poc_stats.errors, 1);
++				sb_chr(&b, '/');
++				sb_u32(&b, 32, 1);
++				if (poc_stats.inverted) {
++					sb_chr(&b, ' ');
++					sb_str(&b, tr(TRN(POCSAG_LISTEN_INVERTED, "inverted")));
++				}
++			}
++			break;
++		case 3: sb_u32(&b, poc_stats.level, 1); break;
++		case 4: sb_u32(&b, poc_stats.gaps, 1); break;
++		case 5: sb_u32(&b, poc_stats.peak, 1); break;
++		case 6: sb_u32(&b, poc_stats.clips, 1); break;
++		default: sb_u32(&b, poc_stats.samples, 1); break;
++		}
++		poc_row_at(f, y, vx, diag[i], v);
+ 		y += f->h + 3;
+-		// The page block first: on a 128x64 panel this is all that fits above the hint bar
+-		if (poc_stats.batches != 0u) {
+-			sb_init(&b, v, sizeof v);
+-			sb_u32(&b, poc_stats.batches, 1);
+-			poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_PAGES, "Pages"), v, false);
+-			y += f->h + 3;
+-		}
+-		sb_init(&b, v, sizeof v);
+-		sb_u32(&b, poc_stats.words_ok, 1);
+-		sb_str(&b, "/");
+-		sb_u32(&b, poc_stats.words_fixed, 1);
+-		sb_str(&b, "/");
+-		sb_u32(&b, poc_stats.words_bad, 1);
+-		poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_WORDS, "Words"), v, false);
+-		y += f->h + 3;
+-		sb_init(&b, v, sizeof v);
+-		sb_u32(&b, poc_stats.syncs, 1);
+-		poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_SYNC, "Syncs"), v, false);
+-		y += f->h + 3;
+-		if (y + 2 + f->h <= ui_layout.hint_y - 2) {
+-			gfx_hline(6, y, gfx_width() - 12, ui_col.line);
+-			y += 4;
+-		}
+-		// The receiver's readings, one named value each
+-		static const tr_id_t diag[] = {
+-			TRN(POCSAG_LISTEN_RATE, "Rate"), TRN(POCSAG_LISTEN_PREAMBLE, "Preamble"),
+-			TRN(POCSAG_LISTEN_SYNC_STATE, "Sync"), TRN(POCSAG_LISTEN_LEVEL, "Level"),
+-			TRN(POCSAG_LISTEN_GAP, "Gap"), TRN(POCSAG_LISTEN_PEAK, "Peak"),
+-			TRN(POCSAG_LISTEN_CLIP, "Clip"), TRN(POCSAG_LISTEN_SAMPLES, "Samples"),
+-		};
+-		for (size_t i = 0; i < sizeof diag / sizeof diag[0]; i++) {
+-			if (y + f->h > ui_layout.hint_y - 2)
+-				break;
+-			sb_init(&b, v, sizeof v);
+-			switch (i) {
+-			case 0:
+-				sb_str(&b, paging_bb ? "BB " : "AF ");
+-				sb_u32(&b, poc_stats.baud, 1);
+-				break;
+-			case 1:
+-				sb_u32(&b, poc_stats.preamble, 1);
+-				break;
+-			case 2:
+-				if (poc_stats.locked) {
+-					sb_str(&b, tr(TRN(POCSAG_LISTEN_LOCKED, "Locked")));
+-				} else if (poc_stats.errors == 32) {
+-					sb_chr(&b, '-');
+-				} else {
+-					sb_u32(&b, poc_stats.errors, 1);
+-					sb_chr(&b, '/');
+-					sb_u32(&b, 32, 1);
+-					if (poc_stats.inverted) {
+-						sb_chr(&b, ' ');
+-						sb_str(&b, tr(TRN(POCSAG_LISTEN_INVERTED, "inverted")));
+-					}
+-				}
+-				break;
+-			case 3: sb_u32(&b, poc_stats.level, 1); break;
+-			case 4: sb_u32(&b, poc_stats.gaps, 1); break;
+-			case 5: sb_u32(&b, poc_stats.peak, 1); break;
+-			case 6: sb_u32(&b, poc_stats.clips, 1); break;
+-			default: sb_u32(&b, poc_stats.samples, 1); break;
+-			}
+-			poc_row_at(f, y, vx, diag[i], v, false);
+-			y += f->h + 3;
+-		}
+-		ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
+-		return;
+-	}
+-	if (poc_result) {
+-		// The answer takes the whole screen: the four cards and the answer do not fit above the
+-		// hint bar together on a 128x64 panel
+-		poc_row_at(f, y, vx, TRN(POCSAG_ID, "ID"), poc_out_ric, false);
+-		poc_row_at(f, y + f->h + 3, vx, TRN(POCSAG_BODY, "Body"), (const char *)poc_out_text, false);
+-		ui_draw_bottom(&ui_st, TR(POCSAG_RESULT_HINT, "OK edit  Back"));
+-		return;
+-	}
+-	poc_row_at(f, y, vx, TRN(POCSAG_RIC, "RIC"), poc_ric[0] != 0 ? poc_ric : "-", focus == 0);
+-	y += f->h + 3;
+-	poc_row_at(f, y, vx, TRN(POCSAG_PAGE, "Page"), poc_text[0] != 0 ? poc_text : "-", focus == 1);
+-	y += f->h + 3;
+-	poc_row_at(f, y, vx, TRN(POCSAG_TYPE, "Type"), tr(poc_func == POCSAG_FUNC_NUM1 ? TRN(POCSAG_TYPE_NUMERIC, "Numeric") :
+-			TRN(POCSAG_TYPE_ALNUM, "Alphanumeric")), focus == 2);
+-	y += f->h + 3;
+-	poc_row_at(f, y, vx, TRN(POCSAG_RUN, "Run"), (pocsag_bb_available() || pocsag_rx_available()) ?
+-		tr(TRN(POCSAG_RUN_LISTEN, "OK decode, hold listen")) : TR(POCSAG_RUN_HINT, "encode, decode"), focus == 3);
+-	ui_draw_bottom(&ui_st, TR(POCSAG_HINT, "Back delete  </> change  OK run"));
+-}
+-
+-// On push: a fresh page each time the screen is opened, never the last one's result
++	}
++	ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
++}
++
+ static void poc_enter(void)
+ {
+-	poc_ric[0] = 0;
+-	poc_text[0] = 0;
+-	poc_out_ric[0] = 0;
+-	poc_out_text[0] = 0;
+-	poc_func = POCSAG_FUNC_ALNUM;
+-	poc_done = false;
+-	poc_result = false;
+-	poc_listen = false;
+-	poc_tap_failed = false;
+-}
+-
+-// Hold OK on the Run card: hear what the air carries, through the receiver in pocsag_rx.h, instead of a page
+-// built here. The tap is the radio's, so taking it can fail (no board tap, or the radio not where it is free)
+-static void poc_listen_begin(void)
+-{
+-	poc_result = false;
+ 	paging_failed = false;
+ 	paging_bb = pocsag_bb_available();
+ 	poc_tap_failed = !paging_bb && !pocsag_rx_available();
+ 	paging_wanted = !poc_tap_failed;
+ 	poc_listen = true;
+ 	poc_last_s = 0;
+-	ui_dirty();
+-}
+-
+-static void poc_listen_end(void)
+-{
++}
++
++static void poc_leave(void)
++{
++	paging_wanted = false;
+ 	poc_listen = false;
+-	poc_tap_failed = false;
+-	paging_wanted = false;
+-	ui_dirty();
+-}
+-
+-// Back, Home or another screen replacing this one: the tap goes back to the engine whichever way it happens
+-static void poc_leave(void)
+-{
+-	if (poc_listen)
+-		poc_listen_end();
+ }
+ 
+ void ui_pocsag_tick(uint32_t now_ms)
+ {
+-	if (!poc_listen || now_ms / 1000u == poc_last_s)
+-		return;
+-	poc_last_s = now_ms / 1000u;
+-	ui_dirty();		// the counters, and a page that came in while the screen sat still
+-}
+-
+-// Returns false when the page does not fit one batch: nothing was built, and the cards stay up
+-static bool poc_run(void)
+-{
+-	uint32_t ric = 0;
+-	for (const char *p = poc_ric; *p != 0; p++)
+-		ric = (ric << 4) | (uint32_t)(*p <= '9' ? *p - '0' : *p - 'A' + 10);
+-	uint32_t codes[POCSAG_SYNC_WORDS + POCSAG_FRAMES_MAX * 2u + 1u];
+-	uint32_t n = pocsag_build_batch(ric, poc_func, (const uint8_t *)poc_text, (uint16_t)strlen(poc_text),
+-		codes, sizeof codes / sizeof codes[0]);
+-	uint16_t got_len = (uint16_t)(sizeof poc_out_text - 1u);	// the size in, the count out
+-	uint32_t got_ric = pocsag_decode_batch(codes, (uint16_t)n, ric, poc_out_text, &got_len);
+-	// The function bits the batch's address word carries (the flag bit 0 marks an address), read back through the
+-	// same accessor a receiver uses
+-	uint8_t got_func = 0;
+-	for (uint16_t k = 1; k < (uint16_t)n; k++) {
+-		if ((codes[k] & 0x80000000u) == 0 && codes[k] != POCSAG_IDLE_WORD && codes[k] != POCSAG_SYNC_WORD) {
+-			got_func = pocsag_word_func(codes[k]);
+-			break;
+-		}
+-	}
+-	sbuf_t b;
+-	sb_init(&b, poc_out_ric, sizeof poc_out_ric);
+-	sb_u32(&b, got_ric, 1);
+-	// The address's function bits, so the screen shows which type the batch carried ("f3" alphanumeric)
+-	sb_str(&b, " f");
+-	sb_u32(&b, got_func, 1);
+-	poc_out_text[got_len] = 0;
+-	poc_done = n != 0;
+-	ui_dirty();
+-	return n != 0;
++	if (poc_listen && now_ms / 1000u != poc_last_s) {
++		poc_last_s = now_ms / 1000u;
++		ui_dirty();
++	}
+ }
+ 
+ static bool poc_key(const input_event_t *ev)
+ {
+-	static const char *const keys[10] = { " 0+#*", ".-/,'&()@_!?1", "ABC2", "DEF3", "GHI4", "JKL5", "MNO6", "PQRS7",
+-		"TUV8", "WXYZ9" };
+-	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
+-	uint16_t focus = ui_frame()->focus;
+-	if (poc_listen) {
+-		if (!press)
+-			return true;		// the release after the press that ended it
+-		if (ev->gesture == GESTURE_LONG && ev->action == ACT_BACK)
+-			return false;		// long Back keeps its one meaning on every screen
+-		if (ev->gesture == GESTURE_PRESS && (ev->action == ACT_NAV_LEFT || ev->action == ACT_NAV_RIGHT)) {
+-			paging_bb = !paging_bb;
+-			paging_failed = false;
+-			ui_dirty();
+-			return true;
+-		}
+-		poc_listen_end();
++	if (ev->gesture != GESTURE_PRESS)
++		return false;
++	if (ev->action == ACT_SELECT) {
++		ui_pop();
+ 		return true;
+ 	}
+-	if (poc_result) {
+-		// The answer is read only: Back drops it and shows the cards again, so a second Back leaves
+-		if (ev->gesture == GESTURE_LONG && ev->action == ACT_BACK)
+-			return false;	// long Back keeps its one meaning on every screen
+-		if (press && (ev->action == ACT_SELECT || ev->action == ACT_BACK)) {
+-			poc_result = false;
+-			ui_dirty();
+-		}
+-		return true;
+-	}
+-	if (press && ev->action == ACT_SELECT) {
+-		if (focus == 3 && ev->gesture == GESTURE_LONG) {
+-			poc_listen_begin();	// hold on Run: listen, rather than build a page
+-			return true;
+-		}
+-		if (focus == 2)
+-			poc_func = poc_func == POCSAG_FUNC_NUM1 ? POCSAG_FUNC_ALNUM : POCSAG_FUNC_NUM1;
+-		else if (focus == 3)
+-			poc_result = poc_run();	// a page too long for one batch is refused, so the cards stay
+-		poc_done = poc_done && focus == 3;
++	if (ev->action != ACT_NAV_LEFT && ev->action != ACT_NAV_RIGHT)
++		return false;
++	if (pocsag_bb_available() && pocsag_rx_available()) {
++		paging_bb = !paging_bb;
++		paging_failed = false;
+ 		ui_dirty();
+-		return true;
+-	}
+-	if (focus >= 2)
+-		return false;		// the type and the run row take no typing
+-	bool on_ric = focus == 0;
+-	char *buf = on_ric ? poc_ric : poc_text;
+-	size_t len = strlen(buf);
+-	uint8_t max = on_ric ? POC_RIC_MAX : POCSAG_MAX_TEXT_CHARS;
+-	if (press && ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
+-		if (len >= max)
+-			return true;
+-		buf[len] = (char)('0' + (ev->action - ACT_DIGIT_0));
+-		buf[len + 1] = 0;
+-		poc_done = false;
+-		ui_dirty();
+-		return true;
+-	}
+-	// Left/Right step the last character typed: the hex digit, or the letter its digit key cycles
+-	int dir = ev->action == ACT_NAV_RIGHT ? 1 : ev->action == ACT_NAV_LEFT ? -1 :
+-		ev->action == ACT_ENC_STEP ? (ev->value > 0 ? 1 : -1) : 0;
+-	if (dir != 0 && len != 0) {
+-		char last = buf[len - 1];
+-		if (on_ric) {
+-			static const char hex[] = "0123456789ABCDEF";
+-			char up = (last >= 'a' && last <= 'f') ? (char)(last - 32) : last;
+-			const char *at = strchr(hex, up);
+-			if (at != NULL)
+-				buf[len - 1] = hex[(at - hex + dir + 16) % 16];
+-		} else {
+-			for (uint8_t k = 0; k < 10; k++) {
+-				const char *set = keys[k];
+-				const char *at = strchr(set, last);
+-				if (at == NULL)
+-					continue;
+-				buf[len - 1] = set[(at - set + dir + (int)strlen(set)) % (int)strlen(set)];
+-				break;
+-			}
+-		}
+-		poc_done = false;
+-		ui_dirty();
+-		return true;
+-	}
+-	if (dir != 0)
+-		return true;		// a field with nothing in it still swallows the step
+-	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+-		if (len != 0)
+-			buf[len - 1] = 0;
+-		else
+-			ui_pop();
+-		poc_done = false;
+-		return true;
+-	}
+-	return false;
+-}
+-
+-static uint16_t poc_count(void) { return poc_result ? 1u : 4u; }
+-
+-static void poc_item(uint16_t i, ui_item_t *it)
+-{
+-	static const tr_id_t names[] = { TRN(POCSAG_RIC, "RIC"), TRN(POCSAG_PAGE, "Page"), TRN(POCSAG_TYPE, "Type"),
+-		TRN(POCSAG_RUN, "Run") };
+-	str_copy(it->label, sizeof it->label, tr(names[i < 4 ? i : 3]));
+-	it->flags = 0;
+-}
+-
+-static const ui_scr_def_t pocsag_test_screen = {
+-	.name = "paging-test", .flags = SF_LIST, .prefix = TRN(POCSAG_TITLE, "Paging test"),
+-	.hint = TRN(POCSAG_HINT, "Back delete  </> change  OK run"),
+-	.count = poc_count, .item = poc_item, .key = poc_key, .draw = poc_draw, .enter = poc_enter,
+-	.leave = poc_leave,
++	}
++	return true;
++}
++
++static const ui_scr_def_t paging_rx_screen = {
++	.name = "paging-rx", .draw = poc_draw, .key = poc_key, .enter = poc_enter, .leave = poc_leave,
++};
++
++static void poc_tx_draw(void)
++{
++	gfx_clear(ui_col.bg);
++	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_TX, "Send pages"), NULL);
++	const font_t *f = ui_layout.small;
++	const char *msg = TR(POCSAG_PENDING, "Not available yet");
++	int x = (gfx_width() - gfx_text_width(f, msg)) / 2;
++	gfx_text(f, x > 0 ? x : 0, (y + ui_layout.hint_y - f->h) / 2, msg, ui_col.dim);
++	ui_draw_bottom(&ui_st, TR(HINT_BACK, "Back"));
++}
++
++static const ui_scr_def_t paging_tx_screen = {
++	.name = "paging-tx", .draw = poc_tx_draw,
+ };
+ #endif
+ 
+@@ -12034,7 +11878,9 @@
+ 	[SCR_DMR_DIAL] = &ui_dmr_dial_screen,
+ #endif
+ #if CONFIG_POCSAG
+-	[SCR_POCSAG_TEST] = &pocsag_test_screen,
++	[SCR_PAGING] = &paging_screen,
++	[SCR_PAGING_RX] = &paging_rx_screen,
++	[SCR_PAGING_TX] = &paging_tx_screen,
+ #endif
+ 	[SCR_ACTIONS] = &actions_screen, [SCR_CONTACTS] = &contacts_screen,
+ 	[SCR_MESSAGES] = &messages_screen, [SCR_MESSAGE] = &message_screen, [SCR_COMPOSE] = &compose_screen,
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -56,7 +56,9 @@
+ #endif
+ 	SCR_SPLASH_PREVIEW,
+ 	SCR_DMR_DIAL,
+-	SCR_POCSAG_TEST,			// Tools > Paging test: the codec's round trip, shown as ID and page (CONFIG_POCSAG)
++#if CONFIG_POCSAG
++	SCR_PAGING, SCR_PAGING_RX, SCR_PAGING_TX,
++#endif
+ #if CONFIG_STARTUP_PIN
+ 	SCR_PIN,
+ #endif
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -510,6 +510,14 @@
+ static void afsk_tx_stop(void) {}
+ // A transmit path (the APRS RF rows are live); the UI doesn't key, so it never sends
+ static const hal_afsk_t afsk = { .tx_start = afsk_tx_start, .tx_busy = afsk_tx_busy, .tx_stop = afsk_tx_stop };
++#if CONFIG_POCSAG
++static bool sim_tap_start(void) { return true; }
++static uint16_t sim_tap_read(int16_t *buf, uint16_t max) { (void)buf; (void)max; return 0; }
++static void sim_tap_stop(void) {}
++static const hal_afsk_t sim_tap = {
++	.rx_rate_hz = 8000, .rx_start = sim_tap_start, .rx_read = sim_tap_read, .rx_stop = sim_tap_stop,
++};
++#endif
+ // A vocoder with encode options (Settings > Talk & listen > Mic AGC and Mic noise reduction are live); only options()
+ // is called
+ static uint32_t v_options(void) { return VOCODER_OPT_NOISE_REDUCTION | VOCODER_OPT_TONE_FRAMES | VOCODER_OPT_AGC; }
+@@ -3134,6 +3142,7 @@
+ 
+ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ {
++	board.afsk = &afsk;
+ 	emergency_on = false;
+ 	sim_foreign = sim_held = false;
+ 	disp.width = g->w;
+@@ -4645,8 +4654,12 @@
+ 		return true;
+ 	}
+ #if CONFIG_POCSAG
+-	if (strcmp(t, "paging") == 0) {		// open Tools > Paging test (a debug screen)
+-		ui_push(SCR_POCSAG_TEST, 0);
++	if (strcmp(t, "paging-tap") == 0) {
++		board.afsk = &sim_tap;
++		return true;
++	}
++	if (strcmp(t, "paging") == 0) {		// open Tools > Paging
++		ui_push(SCR_PAGING, 0);
+ 		advance(200);
+ 		return true;
+ 	}
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -20,6 +20,9 @@
+ #include "ui/i18n.h"
+ #include "ui/fmt.h"
+ #include "config.h"
++#if CONFIG_POCSAG
++#include "pocsag/pocsag_rx.h"
++#endif
+ 
+ // Settings > Advanced: Backlight tests (CONFIG_BACKLIGHT_TEST) sits under Diagnostics and moves the rows below it
+ // (Factory reset, Crash log) down one, so the flows that reach them press Down once more. Not ideal: hardcoded row
+@@ -490,27 +493,13 @@
+ 	{ "S freq trim: OK leaves", "trim ok 7 up ok up ok", "ok", "screen=group shows=Freq_trim", 1, false },
+ 	{ "S no freq trim without the hook", "", "ok 7 up ok", "hides=Freq_trim", 4, false },
+ #if CONFIG_POCSAG
+-	// Tools > Paging test: the codec's own round trip (ui.md 2.6). The sim opens the screen directly;
+-	// the presses are the row walk the screen would take after Tools
+-	{ "S paging test opens from Tools", "", "ok 6 up ok", "screen=paging-test shows=Paging_test", 4, false },
+-	// Short on purpose: the simulator records a drawn text per frame up to a cap, and a long page typed a key at a
+-	// time spends them (RIC 0x16 is 22, the page 7 is its own row)
+-	// The ID row shows the RIC the batch carried and the function bits it was addressed with (f3 alphanumeric)
+-	{ "S paging test: the codec's round trip", "paging", "1 6 down 7 down down ok",
+-	  "screen=paging-test shows=22 shows=f3", 8, false },
+-	// Type turned to numeric first: the same run must come back addressed with function bits 0
+-	{ "S paging test: a numeric page", "paging", "down down ok down ok", "screen=paging-test shows=f0", 6,
+-	  false },
+-	// The answer is read only: Back drops it and shows the cards again, so a second Back leaves
+-	{ "S paging test: Back returns to the cards", "paging", "1 6 down 7 down down ok back",
+-	  "screen=paging-test focus=Run shows=Run", 9, false },
+-	// Holding OK on Run listens through the radio's tap instead of building a page. This simulator board has no
+-	// tap, so the screen must say so rather than pretend
+-	{ "S paging test: hold Run listens", "paging", "1 6 down 7 down down long:ok",
+-	  "screen=paging-test shows=No_audio", 8, false },
+-	// ... and any key stops it: the cards come back as they were, with the RIC still typed
+-	{ "S paging test: a key stops listening", "paging", "1 6 down 7 down down long:ok ok",
+-	  "screen=paging-test focus=Run shows=16", 9, false },
++	{ "Paging menu from Tools", "", "ok 6 up ok", "screen=paging shows=Receive_pages shows=Send_pages hides=RIC", 4, false },
++	{ "Paging receive starts directly without a tap", "paging", "ok", "screen=paging-rx shows=No_audio", 1, false },
++	{ "Paging receive stops with OK", "paging ok", "ok", "screen=paging focus=Receive_pages", 1, false },
++	{ "Paging receive exits with Back", "paging ok", "back", "screen=paging", 1, false },
++	{ "Paging send is a placeholder", "paging", "down ok", "screen=paging-tx shows=Not_available_yet", 2, false },
++	{ "Paging send returns to its row", "paging down ok", "back", "screen=paging focus=Send_pages", 1, false },
++	{ "Paging returns to Tools", "ok 6 up ok", "back", "screen=tools focus=Paging", 1, false },
+ #endif
+ #if CONFIG_BACKLIGHT_TEST
+ 	// Settings > Advanced > Backlight tests, under Diagnostics. The sim's display has the raw hooks (4096 counts, three
+@@ -2839,9 +2828,7 @@
+ 	return r == 0 && g >= 32 && g >= 3 * b;
+ }
+ 
+-// A screen paints its own frame. The simulator's frame keeps whatever the screen before it drew, so a
+-// screen that forgets gfx_clear leaves that screen showing through: Tools > Paging test opened from the
+-// Tools list drew its cards over the list's remaining rows.
++// Verify that the receiver clears the previous list.
+ static void paging_frame_checks(void)
+ {
+ #if CONFIG_POCSAG
+@@ -2849,27 +2836,33 @@
+ 	sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_K);
+ 	err[0] = 0;
+ 	if (!sim_run("ok 6", err, sizeof err)) {
+-		printf("FAIL paging test frame: the Tools list does not open: %s\n", err);
++		printf("FAIL paging receiver frame: the Tools list does not open: %s\n", err);
+ 		fails++;
+ 		return;
+ 	}
+ 	err[0] = 0;
+-	if (!sim_run("paging", err, sizeof err)) {
+-		printf("FAIL paging test frame: the screen does not open: %s\n", err);
++	if (!sim_run("up ok ok", err, sizeof err)) {
++		printf("FAIL paging receiver frame: the screen does not open: %s\n", err);
+ 		fails++;
+ 		return;
+ 	}
+-	// Well below the four cards: whatever is there came from the list underneath
++	// Below the missing audio notice: whatever is there came from the list underneath
+ 	int stale = 0;
+ 	for (int y = ui_layout.hint_y / 2; y < ui_layout.hint_y - 3; y += 2)
+ 		for (int x = 3; x < gfx_width() - 3; x += 5)
+ 			if (gfx_get_pixel(x, y) != ui_col.bg)
+ 				stale++;
+ 	if (stale != 0) {
+-		printf("FAIL paging test frame: %d pixels of the Tools list show through\n", stale);
++		printf("FAIL paging receiver frame: %d pixels of the Tools list show through\n", stale);
+ 		fails++;
+ 	}
+-	printf("# paging test frame checked\n");
++	if (!sim_run("back paging-tap ok expect:screen=paging-rx expect:shows=Words", err, sizeof err) || !paging_wanted ||
++	    !sim_run("back down ok expect:screen=paging-tx", err, sizeof err) || paging_wanted ||
++	    !sim_run("back up ok long:back expect:screen=home", err, sizeof err) || paging_wanted) {
++		printf("FAIL paging receiver lifecycle: %s\n", err);
++		fails++;
++	}
++	printf("# paging receiver frame checked\n");
+ #endif
+ }
+ 
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -449,45 +449,20 @@
+ | Lengths | A translation may be longer than its English. Text goes into fixed buffers through `str_copy` or `sb_str`, which cut it; a row too long for the screen is shortened as any row is (`gfx_text_fit`, text alternates) |
+ | Not translated | Search words of the settings (Find matches the English words and the shown name), debug link names and values, protocol text sent off the radio (APRS, the debug link). The canned text messages are the exception: sent in the language in use |
+ 
+-### 2.6 Paging test
+-
+-With `CONFIG_POCSAG`, Tools > Paging test (`paging-test`) does the two things the paging code
+-([pocsag.md](pocsag.md)) can be tried on: it builds one POCSAG batch and decodes it back, and on a board that lends its
+-discriminator tap it listens to the air and shows what the receiver heard. It is a debug screen, not a product feature:
+-it transmits nothing.
+-
+-The cards take the screen while a page is being entered:
+-
+-| Row | |
+-|---|---|
+-| RIC | the 21-bit pager identity, typed in hex |
+-| Page | the text (alphanumeric) or the digits (numeric) |
+-| Type | Alphanumeric (function bits 3) or Numeric (0), toggled with OK |
+-| Run | builds the batch and decodes it (OK); listens to the air (long OK) |
+-
+-The answer takes the screen in their place: ID, the RIC and the function bits as they were read back off the built
+-batch, and Body, the page the decoder returned. Reading the ID off the batch rather than echoing what was typed is what
+-makes the screen a test: a mistake in the address word, the function bits or the batch frame shows up there. The answer
+-is read only — BACK or OK drops it and shows the cards again, a second BACK leaves — because the cards and the answer
+-together do not rise above the hint bar on a 128x64 panel.
+-
+-Digits type into the focused row; `</>` (or the knob) steps the character under the cursor, A..F included for the RIC.
+-Up and Down move between rows, BACK deletes a character and leaves from the first. A page that would not fit one batch
+-(the codec refuses it rather than cutting it short) leaves the cards up: nothing was built, so there is no answer
+-to show.
+-
+-Like every screen that draws its own rows, this one clears the frame first and draws its hint bar. A screen that does
+-neither shows the list it was opened from through its own rows: the frame is kept between screens, and only a clear
+-removes the rows the last screen painted below the ones it draws itself.
+-
+-The listening state takes the screen in place of the cards while the tap is taken. It shows the last page and the
+-counters a receiver is judged by:
++### 2.6 Paging
++
++With `CONFIG_POCSAG`, Tools > Paging (`paging`) offers Receive pages and Send pages.
++Receive pages (`paging-rx`) requests the [receiver](pocsag.md) on entry. Left and Right switch
++between BB and AF when both inputs exist. OK or Back returns to Paging. Leaving the receiver
++also clears the request when the user goes Home. An unavailable input shows No audio.
++Send pages (`paging-tx`) only displays Not available yet. Neither opening the menu nor viewing
++this placeholder requests a receiver or starts a transmission.
+ 
+ | Row | |
+ |---|---|
+ | ID | the RIC of the last page heard |
+ | Body | that page's text |
+-| Pages | batches heard |
++| Pages | completed pages |
+ | Words | codewords that came in clean, that the check repaired, and that it rejected |
+ | Syncs | sync words taken |
+ | Rate | the candidate speed the bit clock is following (BB baseband or AF audio) |
+@@ -498,15 +473,6 @@
+ | Peak | peak magnitude |
+ | Clip | clipped samples |
+ | Samples | samples read |
+-
+-Any key stops the listening and gives the tap back to the radio; the cards come back as they were. Where the tap cannot
+-be taken — a board with none, a DMR channel receiving, the FM audio path in use — the screen says so instead of showing
+-counters a receiver that isn't running would leave at zero.
+-
+-Five flows cover it: `S paging test opens from Tools`, `S paging test: the codec's round trip` (a RIC typed in hex,
+-the function bits read back), `S paging test: a numeric page` (the Type toggle and function bits 0),
+-`S paging test: hold Run listens` (the tap refused on a board that has none) and `S paging test: a key stops
+-listening` (the cards come back with the RIC still typed).
+ 
+ ## 3. Key meanings
+ 
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -9,9 +9,7 @@
+ 
+ The receiver and codec are implemented, but have **not** been checked against a real pager or a real
+ transmitter. Host tests use independent wire vectors and synthesized 1200-baud PCM; they do not prove
+-RF performance. The debug screen
+-([ui.md](ui.md#26-paging-test), Tools > Paging test) lets a user see the round trip on
+-the radio.
++RF performance. The [Paging menu](ui.md#26-paging) opens the receiver directly.
+ 
+ ## 1. One codeword
+ 
+@@ -156,11 +154,8 @@
+ and current page are reset, while counters and the last completed page remain visible. Sync search starts
+ over rather than joining data across the gap.
+ 
+-`Tools > Paging test` is the screen: OK on the Run card builds and decodes a page through
+-the codec, and a long OK on the same card listens instead. While it listens it shows the last RIC and
+-text, the batches and syncs heard, and how many codewords came in clean, repaired, or rejected; any key
+-stops it and gives the path back. A board with no FM receive audio, or one that cannot lend it (not in FM,
+-the APRS receiver on it), says so on the screen instead of listening.
++Select **Tools > Paging > Receive pages** to listen. Press OK or Back to stop.
++**Send pages** is a placeholder. The codec round trip runs only in host tests.
+ 
+ ## 7. The switch
+ 
+--- a/docs/user/10-messages-and-signaling.md
++++ b/docs/user/10-messages-and-signaling.md
+@@ -8,6 +8,13 @@
+ builds with an AFSK transmit path. The [Radio reference](23-radios.md) says which radios have each path verified.
+ None of them needs the codec. DMR sending needs a DMR channel you may transmit on and your DMR ID; APRS sending
+ needs a valid callsign in **Settings > My radio**, an amateur APRS frequency and a board with AFSK transmit.
++
++## Paging
++
++Select **Tools > Paging > Receive pages** to start listening. The screen shows the last address,
++message and receiver readings. Where both sources are available, press Left or Right to switch
++between baseband (BB) and FM audio (AF). Press OK or Back to stop and return to Paging.
++**Send pages** is not available yet.
+ 
+ ## Receiving a message
+ 

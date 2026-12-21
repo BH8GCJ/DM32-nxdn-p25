@@ -1199,14 +1199,54 @@ msgid "Heard"
 msgstr "Sentite"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_N"
+msgid "N"
+msgstr "N"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_NE"
+msgid "NE"
+msgstr "NE"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_E"
+msgid "E"
+msgstr "E"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_SE"
+msgid "SE"
+msgstr "SE"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_S"
+msgid "S"
+msgstr "S"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_SW"
+msgid "SW"
+msgstr "SO"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_W"
+msgid "W"
+msgstr "O"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_BEARING_NW"
+msgid "NW"
+msgstr "NO"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_POPUP_HINT"
 msgid "OK card  Back hide"
 msgstr "OK scheda  Indietro nascondi"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_POPUP_NEW_STATION"
-msgid "New station"
-msgstr "Nuova stazione"
+msgid "Station position"
+msgstr "Posizione stazione"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
@@ -5393,11 +5433,6 @@ msgid "Crash log"
 msgstr "Log crash"
 
 #: core/ui/ui_menus.c
-msgctxt "TITLE_PAGING_TEST"
-msgid "Paging test"
-msgstr "Test di paginazione"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_ROW_P25_TX_OFFSET"
 msgid "P25 TX offset"
 msgstr "Offset TX P25"
@@ -5678,49 +5713,19 @@ msgid "Set them with qdmr"
 msgstr "Impostale con qdmr"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TITLE"
-msgid "Paging test"
-msgstr "Test di paginazione"
+msgctxt "POCSAG_MENU"
+msgid "Paging"
+msgstr "Cercapersone"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_RIC"
-msgid "RIC"
-msgstr "RIC"
+msgctxt "POCSAG_RX"
+msgid "Receive pages"
+msgstr "Ricezione"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_PAGE"
-msgid "Page"
-msgstr "Messaggio"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TYPE"
-msgid "Type"
-msgstr "Tipo"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TYPE_NUMERIC"
-msgid "Numeric"
-msgstr "Numerico"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TYPE_ALNUM"
-msgid "Alphanumeric"
-msgstr "Alfanumerico"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RUN"
-msgid "Run"
-msgstr "Esegui"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RUN_HINT"
-msgid "encode, decode"
-msgstr "genera e decodifica"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RUN_LISTEN"
-msgid "OK decode, hold listen"
-msgstr "OK decodifica, tieni per ascoltare"
+msgctxt "POCSAG_TX"
+msgid "Send pages"
+msgstr "Invio"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
@@ -5733,9 +5738,64 @@ msgid "Body"
 msgstr "Corpo"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_HINT"
-msgid "Back delete  </> change  OK run"
-msgstr "Indietro cancella  </> cambia  OK esegue"
+msgctxt "POCSAG_LISTEN_PAGES"
+msgid "Pages"
+msgstr "Pagine"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_WORDS"
+msgid "Words"
+msgstr "Parole"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SYNC"
+msgid "Syncs"
+msgstr "Sinc."
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_RATE"
+msgid "Rate"
+msgstr "Velocità"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_PREAMBLE"
+msgid "Preamble"
+msgstr "Preambolo"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SYNC_STATE"
+msgid "Sync"
+msgstr "Sincro"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_LEVEL"
+msgid "Level"
+msgstr "Livello"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_GAP"
+msgid "Gap"
+msgstr "Interruzioni"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_PEAK"
+msgid "Peak"
+msgstr "Picco"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_CLIP"
+msgid "Clip"
+msgstr "Clipping"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_SAMPLES"
+msgid "Samples"
+msgstr "Campioni"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_LISTEN_TAP"
+msgid "No baseband"
+msgstr "Banda base assente"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_LISTEN_HINT"
@@ -5743,29 +5803,19 @@ msgid "OK stop"
 msgstr "OK ferma"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_PAGES"
-msgid "Pages"
-msgstr "Pagine"
+msgctxt "POCSAG_LISTEN_LOCKED"
+msgid "Locked"
+msgstr "Agganciato"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SYNC"
-msgid "syncs"
-msgstr "sinc."
+msgctxt "POCSAG_LISTEN_INVERTED"
+msgid "inverted"
+msgstr "invertito"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_TAP"
-msgid "No audio"
-msgstr "Nessun audio"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_TAP_WHY"
-msgid "not in FM, or APRS has it"
-msgstr "non in FM, o lo usa APRS"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_WORDS"
-msgid "Words"
-msgstr "Parole"
+msgctxt "POCSAG_PENDING"
+msgid "Not available yet"
+msgstr "Non disponibile"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"
