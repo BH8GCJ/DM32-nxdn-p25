@@ -19,7 +19,6 @@ STATIC = ROOT / "static"
 
 PAGES = [
     "index.html", "flash/index.html", "codeplug/index.html",
-    "en/index.html", "en/flash/index.html", "en/codeplug/index.html",
 ]
 RUNTIME_ONLY = ("downloads/", "firmware/")  # cached on fetch, never precached
 
@@ -97,7 +96,7 @@ self.addEventListener("install", (e) => {{
 
 self.addEventListener("activate", (e) => {{
 	e.waitUntil(caches.keys()
-		.then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+		.then((keys) => Promise.all(keys.filter((k) => k.startsWith("dm32-site-") && k !== CACHE).map((k) => caches.delete(k))))
 		.then(() => self.clients.claim()));
 }});
 
@@ -110,32 +109,31 @@ self.addEventListener("fetch", (e) => {{
 	if (url.origin !== location.origin) return;
 	if (url.search.includes("check=")) return;	// the editor's own freshness check
 	const soft = req.mode === "navigate" || /\\.(json|bin|zip)$/.test(url.pathname) || url.pathname.endsWith("/");
-	const net = fetch(req).then((r) => {{
-		if (r.ok) caches.open(CACHE).then((c) => c.put(req, r.clone()));
-		return r;
-	}}).catch(() => null);
-	const cacheHit = async () => {{
-		let hit = await caches.match(req);
-		if (!hit && req.mode === "navigate") hit = await caches.match(new Request(url.pathname + "index.html"));
-		if (!hit && /\\.(json|zip)$/.test(url.pathname)) {{
-			// a firmware or data file whose name changed with a release: try the directory's cached entries
-			const dir = url.pathname.slice(0, url.pathname.lastIndexOf("/") + 1);
-			const keys = await caches.keys();
-			for (const k of keys) {{
-				const store = await caches.open(k);
-				for (const key of await store.keys()) {{
-					if (key.url.startsWith(dir)) {{
-						hit = await store.match(key);
-						if (hit) break;
-					}}
-				}}
-				if (hit) break;
-			}}
+	if (!url.href.startsWith(self.registration.scope)) return;
+	const load = async () => {{
+		const store = await caches.open(CACHE);
+		const cached = async () => {{
+			const hit = await store.match(req);
+			if (hit) return hit;
+			if (req.mode === "navigate" && url.pathname.endsWith("/"))
+				return store.match(url.pathname + "index.html");
+			// Static imports may omit the precache hash. Never substitute a different manifest or firmware.
+			if (url.href.startsWith(self.registration.scope + "static/"))
+				return store.match(req, {{ ignoreSearch: true }});
+		}};
+		if (!soft) {{
+			const hit = await store.match(req);
+			if (hit) return hit;
 		}}
-		return hit;
+		let response;
+		try {{ response = await fetch(req); }}
+		catch (err) {{ return (await cached()) || Response.error(); }}
+		if (response.ok && response.status !== 206) {{
+			try {{ await store.put(req, response.clone()); }} catch {{ /* Storage may be full. */ }}
+		}}
+		return response;
 	}};
-	if (soft) e.respondWith(net.then((r) => r || cacheHit()));
-	else e.respondWith(caches.match(req).then((hit) => hit || net));
+	e.respondWith(load());
 }});
 """
     (ROOT / "sw.js").write_text(body, encoding="utf-8")

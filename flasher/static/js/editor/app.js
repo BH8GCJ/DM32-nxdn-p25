@@ -558,8 +558,7 @@ function radioTab() {
 // --- Signaling tone roll and preview ---
 
 // The chain as a pitch against time: a bar a step, as wide as it lasts on a fixed axis of SIG_MS_MAX and as high as its
-// frequency (0 to SIG_HZ_MAX). A pause is a tick on the baseline. Steps after the first of 0 ms are not drawn; what is
-// past the limit is marked. Numbers only, so it is safe to set as markup
+// frequency (0 to SIG_HZ_MAX). Stop at the first 0 ms step and hide the plot for invalid or overlong sequences.
 function signalingTones(general) {
 	const cards = RECORD_KEYS.map((row) => {
 		const current = general[row.name];
@@ -604,15 +603,16 @@ function signalingTones(general) {
 			const end = tone.ms.indexOf(0);
 			const active = end < 0 ? SIG_STEPS : end;
 			const total = tone.ms.slice(0, active).reduce((sum, n) => sum + n, 0);
-			const valid = recordValid(row, tone) && total <= SIG_MS_MAX;
+			const inRange = recordValid(row, tone);
+			const valid = inRange && total <= SIG_MS_MAX;
 			apply.disabled = !valid || sameRecord(current, tone) ||
 				(current == null && tone.dmr === 0 && tone.fm === 0 && !tone.hz.some(Boolean) && !tone.ms.some(Boolean));
 			preview.disabled = !valid;
 			steps.forEach((tr, i) => tr.classList.toggle("sig-dim", i > active));
 			help.classList.toggle("ed-err", !valid);
-			help.textContent = !valid ? t("editor.problem.sig_range") :
-				total === 0 ? t("editor.sig.empty") : t("editor.sig.total", { ms: total, max: SIG_MS_MAX });
-			graphic.replaceChildren(...tone.ms.slice(0, active).map((ms, i) =>
+			help.textContent = !inRange ? t("editor.problem.sig_range", { field: title, hz: SIG_HZ_MAX, ms: SIG_MS_MAX }) :
+				total === 0 ? t("editor.sig.empty") : t(valid ? "editor.sig.total" : "editor.sig.over", { ms: total, max: SIG_MS_MAX });
+			graphic.replaceChildren(...tone.ms.slice(0, valid ? active : 0).map((ms, i) =>
 				h("span", { class: tone.hz[i] === 0 ? "sig-pause" : "", style:
 					`width:${ms / SIG_MS_MAX * 100}%;height:${Math.max(8, tone.hz[i] / SIG_HZ_MAX * 100)}%` })));
 		}

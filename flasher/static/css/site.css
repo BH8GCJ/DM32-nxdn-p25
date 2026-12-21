@@ -649,8 +649,9 @@ dialog.editor-dialog { max-width: 52rem; max-height: calc(100vh - 4rem); overflo
 .sig-card[open] > summary { border-bottom: 1px solid var(--border); }
 .sig-summary { float: inline-end; }
 .sig-body { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-4); padding: var(--space-3); align-items: start; }
-.sig-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
-.sig-track, .sig-controls > p, .sig-actions { grid-column: 1 / -1; margin: 0; }
+.sig-controls { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.sig-controls > .form-row { flex: 1 1 11rem; }
+.sig-track, .sig-controls > p, .sig-actions { flex-basis: 100%; margin: 0; }
 .sig-track { display: flex; align-items: end; height: 3rem; background: var(--bg); border-bottom: 1px solid var(--border); }
 .sig-track span { box-sizing: border-box; flex-shrink: 0; background: var(--accent); border-inline-end: 1px solid var(--bg); }
 .sig-track .sig-pause { background: transparent; }
