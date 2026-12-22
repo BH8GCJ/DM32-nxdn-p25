@@ -143,7 +143,6 @@ msgid "No position received"
 msgstr "Aucune position reçue"
 
 #: core/ui/ui_app.c
-#: core/ui/ui_app.c
 msgctxt "HOTSPOT_BANNER_STARTED_BY_HOST"
 msgid "Hotspot started by host"
 msgstr "Hotspot démarré host"
@@ -338,6 +337,11 @@ msgctxt "VFO_TOAST_BACK_TO_CHANNELS"
 msgid "Back to channels"
 msgstr "Retour aux canaux"
 
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_PICK_ZONES"
+msgid "Select zones in Zone scan list"
+msgstr ""
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
 msgid "Scan: not in this build"
@@ -352,6 +356,11 @@ msgstr "Balayage arrêté"
 msgctxt "SCAN_TOAST_SCANNING_BAND"
 msgid "Scanning RX bands"
 msgstr "Balayage des bandes RX"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_SCANNING_SELECTED"
+msgid "Scanning selected zones"
+msgstr ""
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
@@ -889,6 +898,91 @@ msgid "Brazil"
 msgstr "Brésil"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_PERSON"
+msgid "Person"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_CAR"
+msgid "Car"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_PICKUP"
+msgid "Pickup"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_VAN"
+msgid "Van"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_TRUCK"
+msgid "Truck"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_MOTORCYCLE"
+msgid "Motorcycle"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_BICYCLE"
+msgid "Bicycle"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_RV"
+msgid "RV"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_BUS"
+msgid "Bus"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_BOAT"
+msgid "Boat"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_SAILBOAT"
+msgid "Sailboat"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_AIRCRAFT"
+msgid "Small aircraft"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_HOUSE"
+msgid "House"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_HOUSE_YAGI"
+msgid "House, yagi"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_CAMPSITE"
+msgid "Campsite"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_WEATHER"
+msgid "Weather station"
+msgstr ""
+
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "TOAST_BUSY_SAVING"
+msgid "Busy saving: try again"
+msgstr "Sauvegarde en cours"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_NO_CALLSIGN"
 msgid "Set your callsign (the radio name) in qdmr."
 msgstr "Régler indicat. qdmr"
@@ -958,7 +1052,7 @@ msgctxt "HINT_OK_EDIT_BACK"
 msgid "OK edit  Back"
 msgstr "OK modif  Retour"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_0_9_PICK_BACK"
 msgid "0-9 pick  Back"
 msgstr "0-9 choix  Retour"
@@ -1029,6 +1123,16 @@ msgid "DMR destination"
 msgstr "Destination DMR"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_SYMBOL"
+msgid "Symbol"
+msgstr "Symbole"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_COMMENT"
+msgid "Comment"
+msgstr ""
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "NMEA sur USB"
@@ -1072,6 +1176,11 @@ msgstr "Balises activées"
 msgctxt "APRS_TOAST_BEACONS_OFF"
 msgid "Beacons off"
 msgstr "Balises désactivées"
+
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "WHY_TYPING_NOT_IN_BUILD"
+msgid "Typing: not in this build"
+msgstr "Saisie non supportée"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"
@@ -1194,9 +1303,14 @@ msgid "Battery"
 msgstr ""
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_TITLE_HEARD"
-msgid "Heard"
-msgstr "Entendu"
+msgctxt "APRS_POPUP_NEW_STATION"
+msgid "Station position"
+msgstr "Position de station"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_HINT"
+msgid "OK card  Back hide"
+msgstr "OK fiche  Retour masquer"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BEARING_N"
@@ -1239,14 +1353,9 @@ msgid "NW"
 msgstr "NO"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_POPUP_HINT"
-msgid "OK card  Back hide"
-msgstr "OK fiche  Retour masquer"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_POPUP_NEW_STATION"
-msgid "Station position"
-msgstr "Position de station"
+msgctxt "APRS_TITLE_HEARD"
+msgid "Heard"
+msgstr "Entendu"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
@@ -1294,11 +1403,6 @@ msgid "Course"
 msgstr "Source"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_SYMBOL"
-msgid "Symbol"
-msgstr "Symbole"
-
-#: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "Paquets"
@@ -1307,6 +1411,11 @@ msgstr "Paquets"
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK choisir  Retour"
+
+#: core/ui/ui_aprs.c
+msgctxt "HINT_OK_MESSAGE_BACK"
+msgid "OK Message  Back"
+msgstr "OK Message  Retour"
 
 #: core/ui/ui_dstar.c
 msgctxt "DSTAR_RX_FROM"
@@ -2349,11 +2458,6 @@ msgid "Reject"
 msgstr "Rejeter"
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_BUSY_SAVING"
-msgid "Busy saving: try again"
-msgstr "Sauvegarde en cours"
-
-#: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_IMPORTING"
 msgid "Importing..."
 msgstr "Importation..."
@@ -2492,6 +2596,11 @@ msgstr ""
 msgctxt "CHAN_LABEL_DMR_KEY"
 msgid "Key ID"
 msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_RIC"
+msgid "RIC"
+msgstr "Adresse"
 
 #: core/ui/ui_menus.c
 msgctxt "CHMAP_TEXT_NUMBER"
@@ -3188,10 +3297,6 @@ msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
 msgid "OK choose  Back cancel"
 msgstr "OK choix  Ret annule"
 
-msgctxt "HINT_OK_MESSAGE_BACK"
-msgid "OK Message  Back"
-msgstr "OK Message  Retour"
-
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ADDED_TO"
 msgid "Added to "
@@ -3641,11 +3746,6 @@ msgstr "Les ID débutent à 1"
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
 msgstr "ID DMR enregistré"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_TYPING_NOT_IN_BUILD"
-msgid "Typing: not in this build"
-msgstr "Saisie non supportée"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_MY_RADIO"
@@ -4206,6 +4306,11 @@ msgstr "Recherche de tonalité"
 msgctxt "RSSI_GRAPH_TITLE"
 msgid "RSSI graph"
 msgstr "Courbe RSSI"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_MENU"
+msgid "Paging"
+msgstr "Radiomessagerie"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
@@ -5033,6 +5138,21 @@ msgid "Hint row"
 msgstr "Ligne d'aide"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_POSITION_POPUP_DMR"
+msgid "DMR position popup"
+msgstr "Fenêtre de position DMR"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_POSITION_POPUP_YSF"
+msgid "YSF position popup"
+msgstr "Fenêtre de position YSF"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_POSITION_POPUP_DSTAR"
+msgid "D-STAR position popup"
+msgstr "Fenêtre de position D-STAR"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VISUAL_STYLE"
 msgid "Visual style"
 msgstr "Style visuel"
@@ -5713,11 +5833,6 @@ msgid "Set them with qdmr"
 msgstr "Régler via qdmr"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_MENU"
-msgid "Paging"
-msgstr "Radiomessagerie"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_RX"
 msgid "Receive pages"
 msgstr "Réception"
@@ -5726,6 +5841,11 @@ msgstr "Réception"
 msgctxt "POCSAG_TX"
 msgid "Send pages"
 msgstr "Envoi"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_UNAVAILABLE"
+msgid "Sending pages isn't available in this build"
+msgstr "L'envoi de pages n'est pas disponible dans cette version"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
@@ -5813,9 +5933,159 @@ msgid "inverted"
 msgstr "inversé"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_PENDING"
-msgid "Not available yet"
-msgstr "Indisponible"
+msgctxt "POCSAG_TX_CANCEL"
+msgid "Keep editing"
+msgstr "Continuer la modification"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CONFIRM"
+msgid "Send this page"
+msgstr "Envoyer cette page"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FUNCTION"
+msgid "Function"
+msgstr "Fonction"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TYPE"
+msgid "Type"
+msgstr "Type"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TONE"
+msgid "Tone"
+msgstr "Tonalité"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_NUMERIC"
+msgid "Numeric"
+msgstr "Numérique"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_ASCII"
+msgid "Text"
+msgstr "Texte"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD"
+msgid "Baud"
+msgstr "Débit"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVERT"
+msgid "Invert"
+msgstr "Inverser"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ"
+msgid "Frequency"
+msgstr "Fréquence"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CUSTOM"
+msgid "Custom"
+msgstr "Personnalisé"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CHANNEL"
+msgid "Channel"
+msgstr "Canal"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CUSTOM_FREQ"
+msgid "Custom freq"
+msgstr "Fréq. propre"
+
+#: core/ui/ui_menus.c
+msgctxt "TEXT_EMPTY"
+msgid "(empty)"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_REVIEW"
+msgid "Review and send"
+msgstr "Vérifier et envoyer"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD_SUFFIX"
+msgid "baud"
+msgstr "bauds"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVERTED_SUFFIX"
+msgid " Inverted"
+msgstr " Inversée"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_REQUIRED"
+msgid "Enter a custom frequency first"
+msgstr "Entrez d'abord une fréquence personnalisée"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_NOT_READY"
+msgid "Can't send on this channel"
+msgstr "Envoi impossible sur ce canal"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVALID"
+msgid "Check the ID and message text"
+msgstr "Vérifiez l'adresse et le texte du message"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BUSY"
+msgid "A page is already being sent"
+msgstr "Une page est déjà en cours d'envoi"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_QUEUED"
+msgid "Page queued"
+msgstr "Page en attente"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_OFF"
+msgid "Select Custom first"
+msgstr "Choisissez Personnalisé d'abord"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_BAD"
+msgid "Can't transmit on this frequency"
+msgstr "Impossible d'émettre sur cette fréquence"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PROGRESS"
+msgid "Sending page"
+msgstr "Envoi en cours"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_DONE"
+msgid "Page sent"
+msgstr "Page envoyée"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FAILED"
+msgid "Page failed"
+msgstr "Échec de l'envoi"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CANCELLED"
+msgid "Page cancelled"
+msgstr "Envoi annulé"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CONFIRM_TITLE"
+msgid "Confirm page"
+msgstr "Confirmer la page"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CONFIRM_HINT"
+msgid "OK send  Back edit"
+msgstr "OK envoyer  Retour modifier"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_HINT"
+msgid "OK edit  Back"
+msgstr "OK modifier  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"
@@ -5851,6 +6121,26 @@ msgstr "Parler à"
 msgctxt "PICKER_HINT"
 msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
 msgstr "{PTT 1x OK val mtnOK|OK val mtnOK}"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ZONE_LIST"
+msgid "Zone scan list"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_SELECTION_HINT"
+msgid "OK select  Back"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_MULTI_ZONE"
+msgid "Zone scan"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_CHANNEL_LIST"
+msgid "Channel scan list"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MENU_STOP"
@@ -7106,6 +7396,11 @@ msgstr "0 Tous param mtnOK"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* plus  Retour"
+
+#: core/ui/ui_svc_aprs.c
+msgctxt "APRS_ERR_COMMENT_NOT_SAVED"
+msgid "Comment not saved: no APRS set in the codeplug"
+msgstr ""
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"

@@ -1,0 +1,1853 @@
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -327,10 +327,12 @@
+ CONFIG_APRS_RX ?= $(CONFIG_APRS_AFSK)
+ # APRS iGate rules, RF <-> APRS-IS through the host helper tools/aprs_gate.py (needs APRS_RX and HOSTLINK)
+ CONFIG_APRS_IGATE ?= $(if $(and $(filter y,$(CONFIG_APRS_RX)),$(filter y,$(CONFIG_HOSTLINK))),y,n)
+-# POCSAG 1200 baud paging (core/pocsag, docs/spec/pocsag.md): the codeword and batch layers, the receiver
+-# that slices a board's discriminator tap into pages, and the Settings > Advanced > Paging test screen that
+-# exercises both. Nothing renders a batch for transmit yet. It follows FM, the band a page would go out on
++# POCSAG paging (core/pocsag, docs/spec/pocsag.md): codewords, batches, the discriminator-tap receiver and its test
++# screen. It follows FM. Experimental transmit is separately gated by POCSAG_TX, disabled by default, and requires
++# isolated bench verification against a real pager before normal use.
+ CONFIG_POCSAG ?= $(CONFIG_FM)
++# Experimental 1200/2400 baud POCSAG transmit through board.air. Needs POCSAG and an air-interface mode/provider.
++CONFIG_POCSAG_TX ?= n
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+@@ -427,7 +429,7 @@
+ FEATURES += RSSI_GRAPH
+ FEATURES += MONITOR_SCAN CW AUTO_DIGITAL
+ # Paging (docs/spec/pocsag.md): its own switch, defaulting to FM, so a build can leave the receiver out
+-FEATURES += POCSAG
++FEATURES += POCSAG POCSAG_TX
+ CONFIG_AUTO_DIGITAL = $(CONFIG_MONITOR_SCAN)
+ 
+ # Optional TLE storage and tracking (docs/spec/satellite.md); requires DEBUGLINK.
+--- a/core/config.h
++++ b/core/config.h
+@@ -372,6 +372,9 @@
+ #ifndef CONFIG_POCSAG
+ #define CONFIG_POCSAG			CONFIG_FM
+ #endif
++#ifndef CONFIG_POCSAG_TX
++#define CONFIG_POCSAG_TX		0
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+@@ -574,6 +577,12 @@
+ #if CONFIG_AIR_RAW && !CONFIG_AIR
+ #error "CONFIG_AIR_RAW needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-framed mode)"
+ #endif
++#if CONFIG_POCSAG_TX && !CONFIG_POCSAG
++#error "CONFIG_POCSAG_TX needs CONFIG_POCSAG"
++#endif
++#if CONFIG_POCSAG_TX && !CONFIG_AIR
++#error "CONFIG_POCSAG_TX needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-interface provider)"
++#endif
+ #if CONFIG_P25_DES && (!CONFIG_P25 || !CONFIG_AIR_AES)
+ #error "CONFIG_P25_DES needs CONFIG_P25 and CONFIG_AIR_AES"
+ #endif
+--- /dev/null
++++ b/core/pocsag/paging_air.c
+@@ -0,0 +1,136 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++#include "paging_air.h"
++#include "../config.h"
++
++#include <string.h>
++#include "../../hal/hal_radio.h"
++
++#if CONFIG_POCSAG_TX
++
++// POCSAG's wire dibits are two-level FSK; there is deliberately no receive sync/profile.
++static const air_mode_t paging_air_mode = {
++	.name = "POCSAG TX",
++	.profile = {
++		.sym_rate = 4800,
++		.levels = 2,
++		.shape = AIR_SHAPE_GAUSS,
++		.shape_param = 50,
++		.dev_outer_hz = 4500,
++		.timing = AIR_TIMING_CONTINUOUS,
++		.bw = RADIO_BW_12K5,
++		.idle = 0x55,
++	},
++};
++
++enum { PAGING_AIR_BUF_SYMS = AIR_SYNC_SYMS_MAX * 2 };
++
++typedef struct {
++	air_session_t session;
++	paging_encoder_t encoder;
++	air_tx_chunk_t pending;
++	uint8_t hard[(PAGING_AIR_BUF_SYMS + 3) / 4];
++	uint16_t pending_at;
++	bool pending_valid;
++	bool pending_last;
++	volatile uint32_t queued;
++	uint32_t total;
++} paging_air_t;
++
++static paging_air_t paging;
++
++static void tx_fill(void *ctx)
++{
++	paging_air_t *p = ctx;
++
++	for (;;) {
++		uint16_t space = air_session_tx_space(&p->session);
++		if (!space)
++			return;
++		if (!p->pending_valid) {
++			uint16_t n = paging_encode_next(&p->encoder, &p->pending);
++			if (!n) {
++				air_session_tx_finish(&p->session);
++				return;
++			}
++			p->pending_at = 0;
++			p->pending_last = (p->pending.flags & AIR_TX_LAST) != 0;
++			p->pending_valid = true;
++		}
++
++		uint16_t remaining = p->pending.nsyms - p->pending_at;
++		uint16_t n = remaining < space ? remaining : space;
++		if (!air_session_tx(&p->session, p->pending.syms, p->pending_at, n))
++			return;
++		p->pending_at += n;
++		p->queued += n;
++		if (p->pending_at < p->pending.nsyms)
++			return;
++
++		bool last = p->pending_last;
++		p->pending_valid = false;
++		p->pending_at = 0;
++		if (last) {
++			air_session_tx_finish(&p->session);
++			return;
++		}
++	}
++}
++
++static const air_session_ops_t paging_air_ops = { .tx_fill = tx_fill };
++
++bool paging_air_open(const hal_air_t *air, const paging_message_t *message)
++{
++	paging_encoder_t encoder;
++
++	if (!air || !paging_encode_begin(&encoder, message))
++		return false;
++	if (paging.session.air)
++		return false;
++	memset(&paging, 0, sizeof paging);
++	paging.encoder = encoder;
++	paging.total = paging_encode_total(&encoder);
++	if (!air_session_open(&paging.session, air, &paging_air_mode, NULL, paging.hard, NULL,
++			      PAGING_AIR_BUF_SYMS, &paging_air_ops, &paging)) {
++		memset(&paging, 0, sizeof paging);
++		return false;
++	}
++	return true;
++}
++
++bool paging_air_prime(void)
++{
++	return air_session_tx_prime(&paging.session);
++}
++
++bool paging_air_go(void)
++{
++	return air_session_tx_go(&paging.session);
++}
++
++air_tx_state_t paging_air_state(void)
++{
++	return air_session_tx_state(&paging.session);
++}
++
++void paging_air_abort(void)
++{
++	air_session_tx_abort(&paging.session);
++}
++
++void paging_air_close(void)
++{
++	air_session_close(&paging.session);
++	paging.pending_valid = false;
++	paging.pending_at = 0;
++}
++
++void paging_air_progress(uint32_t *queued, uint32_t *total)
++{
++	if (queued)
++		*queued = paging.queued;
++	if (total)
++		*total = paging.total;
++}
++
++#endif
+--- /dev/null
++++ b/core/pocsag/paging_air.h
+@@ -0,0 +1,22 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++#ifndef RFOUNDRY_PAGING_AIR_H
++#define RFOUNDRY_PAGING_AIR_H
++
++#include "paging_tx.h"
++#include "../air/air_session.h"
++
++// The message must remain alive and unchanged until transmission completion or close.
++// The provider is the board's active air interface; it must remain valid through close.
++bool paging_air_open(const hal_air_t *air, const paging_message_t *message);
++// Queue the first available encoder chunk. Call until true before keying the radio.
++bool paging_air_prime(void);
++// Call after the radio has permitted/keyed the transmitter.
++bool paging_air_go(void);
++air_tx_state_t paging_air_state(void);
++void paging_air_abort(void);
++void paging_air_close(void);
++// Symbol counts: queued or sent-to-provider / total encoded symbols.
++void paging_air_progress(uint32_t *queued, uint32_t *total);
++
++#endif
+--- /dev/null
++++ b/core/pocsag/paging_tx.c
+@@ -0,0 +1,123 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++#include "paging_tx.h"
++#include "pocsag.h"
++#include "../config.h"
++#include "../air/air_syms.h"
++
++#if CONFIG_POCSAG_TX
++
++#define PREAMBLE_BITS 576u
++#define BATCH_WORDS (POCSAG_SYNC_WORDS + POCSAG_CODEWORDS)
++
++static int numeric_value(char c)
++{
++	static const char symbols[] = "0123456789?U -()";
++	for (int i = 0; i < 16; i++)
++		if (symbols[i] == c)
++			return i;
++	return -1;
++}
++
++bool paging_encode_begin(paging_encoder_t *e, const paging_message_t *m)
++{
++	if (!e)
++		return false;
++	*e = (paging_encoder_t){0};
++	if (!m || m->ric > POCSAG_RIC_MAX || m->func > 3 || m->type > PAGING_ASCII ||
++	    (m->baud != 1200 && m->baud != 2400))
++		return false;
++	uint32_t address = pocsag_addr_word(m->ric, m->func);
++	if (address == POCSAG_IDLE_WORD || address == POCSAG_SYNC_WORD)
++		return false;
++
++	unsigned len = 0;
++	if (m->type != PAGING_TONE) {
++		while (len < sizeof(m->text) && m->text[len]) {
++			uint8_t c = (uint8_t)m->text[len];
++			if (m->type == PAGING_NUMERIC ? numeric_value(m->text[len]) < 0 :
++			    (c > 127 || c == 3 || c == 4))
++				return false;
++			len++;
++		}
++		if (!len || len == sizeof(m->text))
++			return false;
++	}
++	e->message = m;
++	e->address = address;
++	e->repeat = m->baud == 1200 ? 4 : 2;
++	e->slot = (m->ric & 7u) * 2u;
++	e->payload_words = (len * (m->type == PAGING_ASCII ? 7u : 4u) + 19u) / 20u;
++	// Reserve an idle after the page, even if it needs a batch of its own.
++	unsigned slots = e->slot + 1u + e->payload_words + 1u;
++	unsigned batches = (slots + POCSAG_CODEWORDS - 1u) / POCSAG_CODEWORDS;
++	e->bits = PREAMBLE_BITS + batches * BATCH_WORDS * 32u;
++	return true;
++}
++
++static uint32_t message_word(paging_encoder_t *e)
++{
++	uint32_t data = 0;
++	for (unsigned i = 0; i < 20; i++) {
++		// IA5 characters can straddle both codeword and batch boundaries.
++		if (!e->bits_left) {
++			char c = e->message->text[e->pos];
++			if (c)
++				e->pos++;
++			if (e->message->type == PAGING_ASCII) {
++				e->character = (uint8_t)c;
++				e->bits_left = 7;
++			} else {
++				e->character = c ? (uint8_t)numeric_value(c) : POCSAG_NUM_SPACE;
++				e->bits_left = 4;
++			}
++		}
++		data = (data << 1) | (e->character & 1u);
++		e->character >>= 1;
++		e->bits_left--;
++	}
++	return pocsag_msg_word(data);
++}
++
++static uint32_t next_word(paging_encoder_t *e)
++{
++	if (e->sent < PREAMBLE_BITS)
++		return 0xAAAAAAAAu;
++	unsigned index = (e->sent - PREAMBLE_BITS) / 32u;
++	if (index % BATCH_WORDS == 0)
++		return POCSAG_SYNC_WORD;
++	// Number slots continuously across batches, skipping each sync.
++	unsigned slot = index - index / BATCH_WORDS - 1u;
++	if (slot == e->slot)
++		return e->address;
++	if (slot > e->slot && slot <= e->slot + e->payload_words)
++		return message_word(e);
++	return POCSAG_IDLE_WORD;
++}
++
++uint16_t paging_encode_next(paging_encoder_t *e, air_tx_chunk_t *chunk)
++{
++	if (!chunk || !e || e->sent >= e->bits)
++		return 0;
++	*chunk = (air_tx_chunk_t){0};
++	// Both repetition factors divide the chunk size, so no bit is split.
++	while (chunk->nsyms < AIR_CHUNK_SYMS_MAX && e->sent < e->bits) {
++		if ((e->sent & 31u) == 0)
++			e->word = next_word(e);
++		bool negative = (e->word >> 31) ^ e->message->inverted;
++		for (unsigned i = 0; i < e->repeat; i++)
++			air_sym_put(chunk->syms, chunk->nsyms++, negative ? 3 : 1);
++		e->word <<= 1;
++		e->sent++;
++	}
++	if (e->sent == e->bits)
++		chunk->flags = AIR_TX_LAST;
++	return chunk->nsyms;
++}
++
++uint32_t paging_encode_total(const paging_encoder_t *e)
++{
++	return e ? e->bits * e->repeat : 0;
++}
++
++#endif
+--- /dev/null
++++ b/core/pocsag/paging_tx.h
+@@ -0,0 +1,34 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++#ifndef RFOUNDRY_PAGING_TX_H
++#define RFOUNDRY_PAGING_TX_H
++
++#include "../../hal/hal_air.h"
++
++enum { PAGING_TONE, PAGING_NUMERIC, PAGING_ASCII };
++
++typedef struct {
++	uint32_t ric;
++	uint16_t baud;
++	uint8_t func, type;
++	bool inverted;
++	char text[81];
++} paging_message_t;
++
++typedef struct {
++	const paging_message_t *message;
++	uint32_t address, word;
++	uint16_t bits, sent;
++	uint8_t repeat, slot, payload_words;
++	uint8_t pos, character, bits_left;
++} paging_encoder_t;
++
++// Keep m alive and unchanged through the last chunk. Tone ignores text; other
++// types require 1..80 characters. Function (0..3) is independent of type.
++bool paging_encode_begin(paging_encoder_t *e, const paging_message_t *m);
++// 4800 symbols/s, AIR_CHUNK_SYMS_MAX per chunk except possibly AIR_TX_LAST.
++// Returns the chunk's symbol count, or zero after the last chunk.
++uint16_t paging_encode_next(paging_encoder_t *e, air_tx_chunk_t *chunk);
++uint32_t paging_encode_total(const paging_encoder_t *e);
++
++#endif
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -14,6 +14,9 @@
+ #include <stdbool.h>
+ #include "codeplug/codeplug.h"
+ #include "config.h"
++#if CONFIG_POCSAG_TX
++#include "pocsag/paging_tx.h"
++#endif
+ #if CONFIG_SATELLITE_TLE
+ #include "satellite/path.h"
+ #include "satellite/store.h"
+@@ -492,6 +495,17 @@
+ } radio_monitor_view_t;
+ #endif
+ 
++#if CONFIG_POCSAG_TX
++typedef enum {
++	RADIO_PAGING_IDLE,
++	RADIO_PAGING_QUEUED,
++	RADIO_PAGING_ACTIVE,
++	RADIO_PAGING_DONE,
++	RADIO_PAGING_FAILED,
++	RADIO_PAGING_CANCELLED,
++} radio_paging_status_t;
++#endif
++
+ typedef struct {
+ 	radio_state_t state;
+ 	uint8_t tx_deny;	// tx_deny_t, while RS_TX_DENIED
+@@ -528,6 +542,10 @@
+ 				// APRS beacon. It doesn't light the screen (radio_view_wakes)
+ 	bool aprs_tx;		// APRS has keyed the FM transmitter; the channel in ch is not the one on air
+ 	uint32_t last_tx_ms;	// hal_millis() when the last transmission began, 0 = none yet
++#if CONFIG_POCSAG_TX
++	uint8_t paging_status;	// radio_paging_status_t
++	uint8_t paging_progress;	// 0..100 percent of symbols queued to AIR
++#endif
+ 	uint16_t tot_s;		// TX time-out, 0 = none
+ 	uint32_t last_rx_ms;	// hal_millis() at the end of the last reception, 0 = none yet
+ 	uint32_t vfo_step_hz;	// the VFO's step in use: as set, or with vfo_step_auto the width's (12.5 or 25 kHz); in
+@@ -658,6 +676,13 @@
+ void radio_core_start(void);
+ // A consistent copy of the current state
+ void radio_get_view(radio_view_t *v);
++#if CONFIG_POCSAG_TX
++// The explicit confirmation submits one page. The core rechecks the frequency and normal TX permissions.
++bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz);
++void radio_paging_cancel(void);
++radio_paging_status_t radio_paging_status(void);
++uint8_t radio_paging_progress(void);
++#endif
+ #if CONFIG_DMR
+ bool radio_dmr_caller_text(uint32_t src, char *out, size_t len);
+ #endif
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -40,6 +40,9 @@
+ #include "radio/tx_limit.h"	// the test TX limit (radio-features.md 3.1)
+ #if CONFIG_POCSAG
+ #include "pocsag/pocsag_rx.h"	// the paging receiver's tap (docs/spec/pocsag.md)
++#if CONFIG_POCSAG_TX
++#include "pocsag/paging_air.h"
++#endif
+ #endif
+ #if CONFIG_MONITOR_SCAN
+ #include "hal_time.h"
+@@ -1913,14 +1916,20 @@
+ }
+ #endif
+ 
++static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz);
++
+ static uint8_t tx_check(const radio_sm_t *sm)
++{
++	return tx_check_at(sm, radio_tx_frequency(&sm->view));
++}
++
++static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz)
+ {
+ #if CONFIG_MONITOR_SCAN
+ 	if (mc_session_tx_blocked(&sm->monitor_session))
+ 		return TXDENY_INHIBIT;
+ #endif
+ 	const channel_t *ch = &sm->view.ch;
+-	uint32_t tx_hz = radio_tx_frequency(&sm->view);
+ 	if (sm->view.vfo_am)
+ 		return TXDENY_AM;
+ 	if (board_nfm_rx_only(ch->rx_hz) || board_nfm_rx_only(tx_hz))
+@@ -11352,8 +11361,122 @@
+ }
+ #endif
+ 
++#if CONFIG_POCSAG_TX
++static paging_message_t paging_tx_message;
++
++static void paging_tx_done(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (sm->paging_tx_keyed)
++		board.radio->tx_off();
++	sm->paging_tx_keyed = false;
++	paging_air_close();
++	sm->view.state = RS_IDLE;
++	sm->view.tx_elapsed_ms = 0;
++	sm->view.tx_auto = false;
++	sm->view.paging_progress = sm->paging_tx_cancelled ? sm->view.paging_progress : 100;
++	sm->view.paging_status = sm->paging_tx_cancelled ? RADIO_PAGING_CANCELLED : RADIO_PAGING_DONE;
++	sm->paging_tx_cancelled = false;
++	tune(sm, now_ms);
++	changed(sm);
++	if (sm->paging_poweroff_pending || sm->paging_standby_pending) {
++		radio_req_t req = { .type = sm->paging_poweroff_pending ? RREQ_POWER_OFF : RREQ_STANDBY,
++				   .arg = sm->paging_standby_pending ? 1 : 0 };
++		sm->paging_poweroff_pending = sm->paging_standby_pending = false;
++		radio_sm_request(sm, &req, now_ms);
++	}
++}
++
++static bool paging_tx_poll(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (sm->view.paging_status != RADIO_PAGING_ACTIVE)
++		return false;
++	if (!sm->paging_tx_cancelled && now_ms - sm->paging_tx_started_ms >= 2500u) {
++		sm->paging_tx_cancelled = true;
++		paging_air_abort();
++	}
++	if (paging_air_state() == AIR_TX_DONE) {
++		paging_tx_done(sm, now_ms);
++		return true;
++	}
++	uint32_t queued = 0, total = 0;
++	paging_air_progress(&queued, &total);
++	sm->view.paging_progress = total ? (uint8_t)((queued * 100u) / total) : 0;
++	sm->view.tx_elapsed_ms = now_ms - sm->paging_tx_started_ms;
++	return true;
++}
++
++bool radio_sm_paging_start(radio_sm_t *sm, const paging_message_t *message, uint32_t tx_hz, uint32_t now_ms)
++{
++	if (sm->view.paging_status == RADIO_PAGING_ACTIVE || sm->view.paging_status == RADIO_PAGING_QUEUED)
++		return false;
++	sm->view.paging_status = RADIO_PAGING_FAILED;
++	sm->view.paging_progress = 0;
++	if (message == NULL || sm->view.ch.mode != RADIO_MODE_FM || tx_hz == 0 ||
++	    board_manual_fm_tx_only(tx_hz) || sm->view.state == RS_TX || sm->standby || sm->hotspot ||
++	    sm->ptt || sm->view.scan || sm->view.am || sm->view.bcast || air_running() ||
++	    tx_check_at(sm, tx_hz) != TXDENY_NONE) {
++		changed(sm);
++		return false;
++	}
++	paging_tx_message = *message;
++	static const subtone_t none = { TONE_NONE, 0 };
++	end_reception(sm, now_ms);
++	sm->board_mode = RADIO_MODE_DMR;
++	board.radio->set_mode(RADIO_MODE_DMR);
++	board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
++	if (!paging_air_open(board.air, &paging_tx_message) || !paging_air_prime()) {
++		paging_air_close();
++		tune(sm, now_ms);
++		changed(sm);
++		return false;
++	}
++	sm->view.state = RS_TX;
++	sm->view.tx_auto = false;
++	sm->view.tx_deny = TXDENY_NONE;
++	sm->view.tx_elapsed_ms = 0;
++	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
++	sm->paging_tx_started_ms = now_ms;
++	sm->paging_tx_cancelled = false;
++	outputs(sm);
++	if (!key_tx(sm, tx_hz, RADIO_BW_12K5, sm->view.power, &none)) {
++		paging_air_close();
++		sm->view.state = RS_IDLE;
++		sm->view.paging_status = RADIO_PAGING_FAILED;
++		tune(sm, now_ms);
++		changed(sm);
++		return false;
++	}
++	sm->paging_tx_keyed = true;
++	sm->view.paging_status = RADIO_PAGING_ACTIVE;
++	if (!paging_air_go()) {
++		sm->paging_tx_cancelled = true;
++		paging_air_abort();
++		return false;
++	}
++	changed(sm);
++	return true;
++}
++
++void radio_sm_paging_cancel(radio_sm_t *sm)
++{
++	if (sm->view.paging_status == RADIO_PAGING_ACTIVE && !sm->paging_tx_cancelled) {
++		sm->paging_tx_cancelled = true;
++		paging_air_abort();
++	}
++}
++#endif
++
+ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ {
++#if CONFIG_POCSAG_TX
++	if (sm->view.paging_status == RADIO_PAGING_ACTIVE) {
++		if (req->type == RREQ_POWER_OFF) sm->paging_poweroff_pending = true;
++		else if (req->type == RREQ_STANDBY) sm->paging_standby_pending = req->arg != 0;
++		radio_sm_paging_cancel(sm);
++		return;
++	}
++	if (req->type == RREQ_PAGING_CANCEL) { radio_sm_paging_cancel(sm); return; }
++#endif
+ #if CONFIG_POCSAG
+ 	if (paging_held) {
+ 		if (req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY && paging_wanted)
+@@ -13032,6 +13155,9 @@
+ 
+ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ {
++#if CONFIG_POCSAG_TX
++	if (paging_tx_poll(sm, now_ms)) return;
++#endif
+ #if CONFIG_POCSAG
+ 	if (paging_held) return;
+ #endif
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -235,6 +235,10 @@
+ #if CONFIG_CW
+ 	RREQ_CW_TOOL,		// action, WPM and pitch packed in arg
+ #endif
++#if CONFIG_POCSAG_TX
++	RREQ_PAGING_TX,		// explicit confirmation; text in radio_task mailbox, TX frequency in arg2
++	RREQ_PAGING_CANCEL,
++#endif
+ 	RREQ_STANDBY,		// soft off: arg 1 receiver asleep, speaker quiet, no transmission; 0 awake again
+ 	RREQ_DMR_REPLAY,	// arg: radio_dmr_replay_cmd_t
+ #if CONFIG_MONITOR_SCAN
+@@ -453,6 +457,10 @@
+ 	bool led_breathe;		// the idle heartbeat is owed (RADIO_LED_BLINK_BREATHE): the board pulses the LEDs
+ 	bool led_breathe_out;		// what the board was last told
+ 	bool hotspot;			// hotspot mode: the host link owns the modem
++#if CONFIG_POCSAG_TX
++	bool paging_tx_keyed, paging_tx_cancelled, paging_poweroff_pending, paging_standby_pending;
++	uint32_t paging_tx_started_ms;
++#endif
+ #if CONFIG_AIR
+ 	// An air-framed mode (P25, NXDN; radio_air.h)
+ 	bool air_tx;			// a transmission runs in the engine (from prepare until it is done and cleared)
+@@ -742,6 +750,10 @@
+ #endif
+ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
+ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
++#if CONFIG_POCSAG_TX
++bool radio_sm_paging_start(radio_sm_t *sm, const paging_message_t *message, uint32_t tx_hz, uint32_t now_ms);
++void radio_sm_paging_cancel(radio_sm_t *sm);
++#endif
+ #if CONFIG_CW
+ void radio_sm_cw_text(radio_sm_t *sm, const char *text, uint8_t len, uint32_t control);
+ void radio_sm_cw_send_text(radio_sm_t *sm, const char *text, uint8_t len, uint32_t control, uint32_t now_ms);
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -77,6 +77,10 @@
+ static char shared_dmr_text[DMR_IDDB_TEXT_MAX + 1];
+ #endif
+ static radio_view_t shared_view;	// the published copy, under view_lock
++#if CONFIG_POCSAG_TX
++static paging_message_t pending_paging_message;
++static bool paging_message_pending;
++#endif
+ #if CONFIG_CW
+ static char cw_pending_text[MORSE_TEXT_MAX];	// one text submission at a time, under view_lock
+ static uint8_t cw_pending_len;
+@@ -371,6 +375,21 @@
+ 					else
+ 						radio_ysf_set_settings(&y);
+ 					radio_sm_request(&sm, &req, hal_millis());
++#endif
++#if CONFIG_POCSAG_TX
++				} else if (req.type == RREQ_PAGING_TX) {
++					paging_message_t message;
++					xSemaphoreTake(view_lock, portMAX_DELAY);
++					bool valid = paging_message_pending;
++					if (valid) {
++						message = pending_paging_message;
++						paging_message_pending = false;
++					}
++					xSemaphoreGive(view_lock);
++					if (valid)
++						radio_sm_paging_start(&sm, &message, (uint32_t)req.arg2, hal_millis());
++				} else if (req.type == RREQ_PAGING_CANCEL) {
++					radio_sm_paging_cancel(&sm);
+ #endif
+ #if CONFIG_MONITOR_SCAN
+ 				} else if (req.type == RREQ_MONITOR_SCAN_START) {
+@@ -535,6 +554,62 @@
+ 	xSemaphoreGive(view_lock);
+ }
+ 
++#if CONFIG_POCSAG_TX
++bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz)
++{
++	if (message == NULL || tx_hz == 0 || requests == NULL || view_lock == NULL)
++		return false;
++	xSemaphoreTake(view_lock, portMAX_DELAY);
++	if (paging_message_pending || shared_view.paging_status == RADIO_PAGING_QUEUED ||
++	    shared_view.paging_status == RADIO_PAGING_ACTIVE) {
++		xSemaphoreGive(view_lock);
++		return false;
++	}
++	pending_paging_message = *message;
++	paging_message_pending = true;
++	shared_view.paging_status = RADIO_PAGING_QUEUED;
++	shared_view.paging_progress = 0;
++	xSemaphoreGive(view_lock);
++	radio_req_t req = { .type = RREQ_PAGING_TX, .arg2 = (int32_t)tx_hz };
++	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
++		xSemaphoreTake(view_lock, portMAX_DELAY);
++		paging_message_pending = false;
++		shared_view.paging_status = RADIO_PAGING_FAILED;
++		xSemaphoreGive(view_lock);
++		return false;
++	}
++	return true;
++}
++
++void radio_paging_cancel(void)
++{
++	if (requests != NULL) {
++		radio_req_t req = { .type = RREQ_PAGING_CANCEL };
++		(void)xQueueSend(requests, &req, 0);
++	}
++}
++
++radio_paging_status_t radio_paging_status(void)
++{
++	if (view_lock == NULL)
++		return RADIO_PAGING_IDLE;
++	xSemaphoreTake(view_lock, portMAX_DELAY);
++	radio_paging_status_t status = (radio_paging_status_t)shared_view.paging_status;
++	xSemaphoreGive(view_lock);
++	return status;
++}
++
++uint8_t radio_paging_progress(void)
++{
++	if (view_lock == NULL)
++		return 0;
++	xSemaphoreTake(view_lock, portMAX_DELAY);
++	uint8_t progress = shared_view.paging_progress;
++	xSemaphoreGive(view_lock);
++	return progress;
++}
++#endif
++
+ #if CONFIG_YSF
+ void radio_get_ysf_wx(radio_ysf_wx_view_t *out)
+ {
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6,6 +6,9 @@
+ // picker, information pages and the one confirmation (factory reset, P7).
+ #include <stddef.h>
+ #include <string.h>
++#ifndef CONFIG_POCSAG_TX
++#define CONFIG_POCSAG_TX 0
++#endif
+ #include "board.h"
+ #include "ui_nav.h"
+ #include "ui_svc.h"
+@@ -16,6 +19,10 @@
+ #if CONFIG_POCSAG
+ #include "pocsag/pocsag.h"
+ #include "pocsag/pocsag_rx.h"
++#endif
++#if CONFIG_POCSAG_TX
++#include "pocsag/paging_tx.h"
++#include "radio/radio.h"
+ #endif
+ #include "codeplug/codeplug.h"
+ #include "codeplug/codeplug_modes.h"
+@@ -2476,7 +2483,7 @@
+ #if UI_CHMAP
+ 	TEXT_VOICE_CH, TEXT_RX_FREQ,
+ #endif
+-	TEXT_DMR_ID,
++	TEXT_DMR_ID, TEXT_POCSAG_RIC,
+ 	TEXT_PREFIXES };
+ static uint8_t text_prefix;
+ 
+@@ -2633,6 +2640,7 @@
+ 		[TEXT_KEY_ID] = TRN(CHAN_LABEL_DMR_KEY, "Key ID"),
+ #endif
+ 		[TEXT_DMR_ID] = TRN(MSG_LABEL_DMR_ID, "DMR ID"),
++		[TEXT_POCSAG_RIC] = TRN(POCSAG_TX_RIC, "RIC"),
+ #if UI_CHMAP
+ 		[TEXT_VOICE_CH] = TRN(CHMAP_TEXT_NUMBER, "Voice ch no."),
+ 		[TEXT_RX_FREQ] = TRN(CHMAP_TEXT_FREQ, "RX freq, no point"),
+@@ -11043,6 +11051,10 @@
+ static void poc_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
++	if (i == 1u && !CONFIG_POCSAG_TX) {
++		ui_toast(TR(POCSAG_TX_UNAVAILABLE, "Sending pages isn't available in this build"));
++		return;
++	}
+ 	ui_push(i == 0 ? SCR_PAGING_RX : SCR_PAGING_TX, 0);
+ }
+ 
+@@ -11189,12 +11201,19 @@
+ 	poc_listen = false;
+ }
+ 
++#if CONFIG_POCSAG_TX
++static void poc_tx_tick(void);
++#endif
++
+ void ui_pocsag_tick(uint32_t now_ms)
+ {
+ 	if (poc_listen && now_ms / 1000u != poc_last_s) {
+ 		poc_last_s = now_ms / 1000u;
+ 		ui_dirty();
+ 	}
++#if CONFIG_POCSAG_TX
++	poc_tx_tick();
++#endif
+ }
+ 
+ static bool poc_key(const input_event_t *ev)
+@@ -11209,20 +11228,386 @@
+ 	.name = "paging-rx", .draw = poc_draw, .key = poc_key, .enter = poc_enter, .leave = poc_leave,
+ };
+ 
++#if CONFIG_POCSAG_TX
++enum {
++	POC_TX_RIC, POC_TX_FUNCTION, POC_TX_TYPE, POC_TX_BAUD, POC_TX_INVERT,
++	POC_TX_FREQ, POC_TX_CUSTOM_FREQ, POC_TX_TEXT, POC_TX_REVIEW
++};
++static paging_message_t poc_tx_message = { .ric = 0, .baud = 1200, .func = 0, .type = PAGING_ASCII };
++static char poc_tx_ric[8] = "0";
++static uint8_t poc_tx_seen_status = RADIO_PAGING_IDLE;
++static unsigned poc_tx_seen_progress;
++static bool poc_tx_freq_custom;
++static uint32_t poc_tx_freq_hz;
++static bool poc_tx_freq_edit;
++static char poc_tx_freq_digits[UI_ENTRY_MAX + 1];
++static uint8_t poc_tx_freq_len;
++
++static uint16_t poc_tx_count(void)
++{
++	return ui_frame()->arg == 1u ? 1u : ui_frame()->arg == 2u ? 2u : ui_frame()->arg == 3u ? 4u : 9u;
++}
++
++static void poc_tx_item(uint16_t i, ui_item_t *it)
++{
++	if (ui_frame()->arg == 1u) {
++		text_item(i, it);
++		return;
++	}
++	if (ui_frame()->arg == 2u) {
++		str_copy(it->label, sizeof it->label, i == 0u ? TR(POCSAG_TX_CANCEL, "Keep editing") :
++			TR(POCSAG_TX_CONFIRM, "Send this page"));
++		if (i == 1u)
++			it->flags |= UI_ITEM_WARN;
++		return;
++	}
++	it->num = (char)('1' + i);
++	if (ui_frame()->arg == 3u) {
++		it->label[0] = 'F';
++		it->label[1] = (char)('0' + i);
++		it->label[2] = '\0';
++		if (i == poc_tx_message.func)
++			str_copy(it->value, sizeof it->value, "*");
++		return;
++	}
++	sbuf_t b;
++	sb_init(&b, it->label, sizeof it->label);
++	sbuf_t v;
++	sb_init(&v, it->value, sizeof it->value);
++	switch (i) {
++	case POC_TX_RIC:
++		sb_str(&b, TR(POCSAG_TX_RIC, "RIC"));
++		str_copy(it->value, sizeof it->value, poc_tx_ric);
++		break;
++	case POC_TX_FUNCTION:
++		sb_str(&b, TR(POCSAG_TX_FUNCTION, "Function"));
++		sb_chr(&v, 'F');
++		sb_u32(&v, poc_tx_message.func, 1);
++		break;
++	case POC_TX_TYPE:
++		sb_str(&b, TR(POCSAG_TX_TYPE, "Type"));
++		str_copy(it->value, sizeof it->value, tr(poc_tx_message.type == PAGING_TONE ? TRN(POCSAG_TX_TONE, "Tone") :
++			poc_tx_message.type == PAGING_NUMERIC ? TRN(POCSAG_TX_NUMERIC, "Numeric") : TRN(POCSAG_TX_ASCII, "Text")));
++		break;
++	case POC_TX_BAUD:
++		sb_str(&b, TR(POCSAG_TX_BAUD, "Baud"));
++		sb_u32(&v, poc_tx_message.baud, 1);
++		break;
++	case POC_TX_INVERT:
++		sb_str(&b, TR(POCSAG_TX_INVERT, "Invert"));
++		str_copy(it->value, sizeof it->value, tr(poc_tx_message.inverted ? TRN(VALUE_ON, "On") : TRN(VALUE_OFF, "Off")));
++		break;
++	case POC_TX_FREQ:
++		sb_str(&b, TR(POCSAG_TX_FREQ, "Frequency"));
++		str_copy(it->value, sizeof it->value, tr(poc_tx_freq_custom ? TRN(POCSAG_TX_FREQ_CUSTOM, "Custom") :
++			TRN(POCSAG_TX_FREQ_CHANNEL, "Channel")));
++		break;
++	case POC_TX_CUSTOM_FREQ:
++		sb_str(&b, TR(POCSAG_TX_CUSTOM_FREQ, "Custom freq"));
++		if (!poc_tx_freq_custom)
++			it->flags |= UI_ITEM_DIM;
++		if (poc_tx_freq_edit) {
++			uint8_t mhz = poc_tx_freq_len == UI_ENTRY_MAX ? UI_ENTRY_GHZ_MHZ : UI_ENTRY_MHZ;
++			for (uint8_t k = 0; k < poc_tx_freq_len; k++) {
++				if (k == mhz)
++					sb_chr(&v, '.');
++				sb_chr(&v, poc_tx_freq_digits[k]);
++			}
++			sb_chr(&v, '_');
++			it->flags |= UI_ITEM_EDIT;
++		} else if (poc_tx_freq_hz != 0u) {
++			sb_freq(&v, poc_tx_freq_hz);
++		} else {
++			str_copy(it->value, sizeof it->value, "--");
++		}
++		break;
++	case POC_TX_TEXT:
++		sb_str(&b, TR(POCSAG_BODY, "Body"));
++		str_copy(it->value, sizeof it->value, poc_tx_message.text[0] ? poc_tx_message.text : TR(TEXT_EMPTY, "(empty)"));
++		break;
++	default:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_TX_REVIEW, "Review and send"));
++		break;
++	}
++}
++
++static void poc_tx_open_text(char *target, uint8_t max, uint8_t arg)
++{
++	text_target = target;
++	text_buf = message_buffer;
++	text_max = max;
++	text_prefix = target == poc_tx_ric ? TEXT_POCSAG_RIC : TEXT_MESSAGE;
++	text_done = NULL;
++	ui_push(SCR_PAGING_TX, arg);
++}
++
++static void poc_tx_enter(void)
++{
++	if (ui_frame()->arg == 1u) {
++		text_enter();
++		text_mode = TEXT_UPPER;
++	} else if (ui_frame()->arg == 2u) {
++		ui_frame()->focus = 0;
++	}
++}
++
++static bool poc_tx_message_valid(void)
++{
++	if (poc_tx_ric[0] == 0 || poc_tx_message.type > PAGING_ASCII)
++		return false;
++	if (poc_tx_message.type == PAGING_TONE)
++		return true;
++	if (poc_tx_message.text[0] == 0 || strlen(poc_tx_message.text) > 80u)
++		return false;
++	for (const unsigned char *p = (const unsigned char *)poc_tx_message.text; *p; p++) {
++		if (poc_tx_message.type == PAGING_NUMERIC) {
++			if (strchr("0123456789?U -()", *p) == NULL)
++				return false;
++		} else if (*p < 0x20u || *p > 0x7eu) {
++			return false;
++		}
++	}
++	return true;
++}
++
++static const char *poc_tx_review_body(void)
++{
++	static char body[160];
++	sbuf_t b;
++	sb_init(&b, body, sizeof body);
++	sb_str(&b, TR(POCSAG_TX_RIC, "RIC")); sb_chr(&b, ' '); sb_str(&b, poc_tx_ric);
++	sb_str(&b, "  F"); sb_u32(&b, poc_tx_message.func, 1);
++	sb_chr(&b, '\n');
++	sb_str(&b, TR(POCSAG_TX_FREQ, "Frequency")); sb_chr(&b, ' ');
++	sb_freq(&b, poc_tx_freq_custom ? poc_tx_freq_hz : radio_tx_frequency(ui_view()));
++	sb_chr(&b, '\n');
++	sb_str(&b, tr(poc_tx_message.type == PAGING_TONE ? TRN(POCSAG_TX_TONE, "Tone") :
++		poc_tx_message.type == PAGING_NUMERIC ? TRN(POCSAG_TX_NUMERIC, "Numeric") : TRN(POCSAG_TX_ASCII, "Text")));
++	sb_chr(&b, ' '); sb_u32(&b, poc_tx_message.baud, 1); sb_str(&b, TR(POCSAG_TX_BAUD_SUFFIX, "baud"));
++	if (poc_tx_message.inverted)
++		sb_str(&b, TR(POCSAG_TX_INVERTED_SUFFIX, " Inverted"));
++	if (poc_tx_message.type != PAGING_TONE) {
++		sb_chr(&b, '\n');
++		sb_str(&b, poc_tx_message.text);
++	}
++	return body;
++}
++
++static void poc_tx_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	if (ui_frame()->arg == 2u) {
++		if (i == 0u) {
++			ui_pop();
++			return;
++		}
++		uint32_t hz;
++		if (poc_tx_freq_custom) {
++			if (poc_tx_freq_hz == 0u) {
++				ui_toast(TR(POCSAG_TX_FREQ_REQUIRED, "Enter a custom frequency first"));
++				return;
++			}
++			hz = poc_tx_freq_hz;
++		} else {
++			hz = radio_tx_frequency(ui_view());
++		}
++		if (hz == 0u || ui_view()->ch.rx_only || ui_view()->ch.mode != RADIO_MODE_FM) {
++			ui_toast(TR(POCSAG_TX_NOT_READY, "Can't send on this channel"));
++			return;
++		}
++		uint32_t ric = 0;
++		for (const char *p = poc_tx_ric; *p >= '0' && *p <= '9'; p++)
++			ric = ric * 10u + (uint32_t)(*p - '0');
++		if (ric > POCSAG_RIC_MAX || !poc_tx_message_valid()) {
++			ui_toast(TR(POCSAG_TX_INVALID, "Check the ID and message text"));
++			return;
++		}
++		poc_tx_message.ric = ric;
++		if (!radio_paging_submit(&poc_tx_message, hz)) {
++			ui_toast(TR(POCSAG_TX_BUSY, "A page is already being sent"));
++			return;
++		}
++		ui_pop();
++		ui_toast(TR(POCSAG_TX_QUEUED, "Page queued"));
++		return;
++	}
++	if (ui_frame()->arg == 3u) {
++		if (i < 4u) {
++			poc_tx_message.func = (uint8_t)i;
++		}
++		ui_pop();
++		return;
++	}
++	switch (i) {
++	case POC_TX_RIC:
++		poc_tx_open_text(poc_tx_ric, sizeof poc_tx_ric - 1u, 1u);
++		text_mode = TEXT_DIGITS;
++		break;
++	case POC_TX_FUNCTION:
++		ui_push(SCR_PAGING_TX, 3u);
++		break;
++	case POC_TX_TYPE:
++		poc_tx_message.type = (uint8_t)((poc_tx_message.type + 1u) % 3u);
++		break;
++	case POC_TX_BAUD:
++		poc_tx_message.baud = poc_tx_message.baud == 1200u ? 2400u : 1200u;
++		break;
++	case POC_TX_INVERT:
++		poc_tx_message.inverted = !poc_tx_message.inverted;
++		break;
++	case POC_TX_FREQ:
++		poc_tx_freq_custom = !poc_tx_freq_custom;
++		poc_tx_freq_edit = false;
++		break;
++	case POC_TX_CUSTOM_FREQ:
++		if (!poc_tx_freq_custom) {
++			ui_toast(TR(POCSAG_TX_FREQ_OFF, "Select Custom first"));
++			return;
++		}
++		poc_tx_freq_edit = true;
++		poc_tx_freq_len = 0;
++		poc_tx_freq_digits[0] = '\0';
++		break;
++	case POC_TX_TEXT:
++		poc_tx_open_text(poc_tx_message.text, sizeof poc_tx_message.text - 1u, 1u);
++		break;
++	default:
++		ui_push(SCR_PAGING_TX, 2u);
++		break;
++	}
++}
++
++static bool poc_tx_key(const input_event_t *ev)
++{
++	if (ui_frame()->arg == 1u)
++		return text_key_fn(ev);
++	if (ui_frame()->arg == 0u && poc_tx_freq_edit) {
++		if (ev->gesture != GESTURE_PRESS)
++			return true;		// keep knob and long presses from moving focus or opening menus
++		if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
++			char digit = (char)('0' + ev->action - ACT_DIGIT_0);
++			ui_freq_entry_digit(poc_tx_freq_digits, &poc_tx_freq_len, digit);
++			ui_dirty();
++			return true;
++		}
++		if (ev->action == ACT_BACK) {
++			if (poc_tx_freq_len > 0u)
++				poc_tx_freq_digits[--poc_tx_freq_len] = '\0';
++			else
++				poc_tx_freq_edit = false;
++			ui_dirty();
++			return true;
++		}
++		if (ev->action == ACT_SELECT) {
++			uint32_t hz = ui_freq_entry_hz(poc_tx_freq_digits, poc_tx_freq_len);
++			if (hz == 0u)
++				return true;
++			if (!board_in_band(hz, true) || board_manual_fm_tx_only(hz)) {
++				ui_toast(TR(POCSAG_TX_FREQ_BAD, "Can't transmit on this frequency"));
++				return true;
++			}
++			poc_tx_freq_hz = hz;
++			poc_tx_freq_edit = false;
++			ui_dirty();
++			return true;
++		}
++		return true;
++	}
++	if (ui_frame()->arg == 2u && ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
++		poc_tx_select(ui_frame()->focus, false);
++		return true;
++	}
++	if ((radio_paging_status() == RADIO_PAGING_ACTIVE || radio_paging_status() == RADIO_PAGING_QUEUED) &&
++	    ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
++		radio_paging_cancel();
++		ui_dirty();
++		return true;
++	}
++	return false;
++}
++
++// Bottom status line: the last result or progress beside the normal hint; the hint groups drop whole when narrow
++static const char *poc_tx_hint(void)
++{
++	static char hint[80];
++	const char *base = ui_frame()->arg == 0u && poc_tx_freq_edit
++		? TR(HINT_TYPE_OK_EDIT_SAVE_BACK, "0-9 type  OK edit/save  Back")
++		: TR(HINT_0_9_PICK_BACK, "0-9 pick  Back");
++	uint8_t status = (uint8_t)radio_paging_status();
++	if (status == RADIO_PAGING_IDLE)
++		return base;
++	sbuf_t b;
++	sb_init(&b, hint, sizeof hint);
++	if (status == RADIO_PAGING_QUEUED || status == RADIO_PAGING_ACTIVE) {
++		sb_str(&b, TR(POCSAG_TX_PROGRESS, "Sending page"));
++		sb_chr(&b, ' ');
++		sb_u32(&b, radio_paging_progress(), 1);
++		sb_chr(&b, '%');
++	} else if (status == RADIO_PAGING_DONE) {
++		sb_str(&b, TR(POCSAG_TX_DONE, "Page sent"));
++	} else if (status == RADIO_PAGING_FAILED) {
++		sb_str(&b, TR(POCSAG_TX_FAILED, "Page failed"));
++	} else {
++		sb_str(&b, TR(POCSAG_TX_CANCELLED, "Page cancelled"));
++	}
++	sb_str(&b, "  ");
++	sb_str(&b, base);
++	return hint;
++}
++
++static void poc_tx_draw(void)
++{
++	if (ui_frame()->arg == 1u) {
++		text_draw();
++		return;
++	}
++	ui_list_t l = {0};
++	uint16_t top = 0;
++	l.prefix = TR(POCSAG_TX, "Send pages");
++	l.name = ui_frame()->arg == 2u ? TR(POCSAG_TX_CONFIRM_TITLE, "Confirm page") :
++		ui_frame()->arg == 3u ? TR(POCSAG_TX_FUNCTION, "Function") : NULL;
++	l.count = poc_tx_count();
++	l.focus = ui_frame()->focus;
++	l.top = &top;
++	l.item = poc_tx_item;
++	l.hint = ui_frame()->arg == 2u ? TR(POCSAG_TX_CONFIRM_HINT, "OK send  Back edit") :
++		ui_frame()->arg == 3u ? TR(HINT_0_9_PICK_BACK, "0-9 pick  Back") : poc_tx_hint();
++	if (ui_frame()->arg == 2u)
++		l.body = poc_tx_review_body();
++	ui_draw_list(ui_view(), &ui_st, &l);
++}
++
++static void poc_tx_tick(void)
++{
++	if (ui_frame()->scr != SCR_PAGING_TX || ui_frame()->arg != 0u)
++		return;
++	uint8_t status = (uint8_t)radio_paging_status();
++	unsigned progress = status == RADIO_PAGING_QUEUED || status == RADIO_PAGING_ACTIVE ? radio_paging_progress() : 0u;
++	if (status != poc_tx_seen_status || progress != poc_tx_seen_progress) {
++		poc_tx_seen_status = status;
++		poc_tx_seen_progress = progress;
++		ui_dirty();
++	}
++}
++
++static const ui_scr_def_t paging_tx_screen = {
++	.name = "paging-tx", .flags = SF_LIST | SF_NUMBERED | SF_FIELD, .prefix = TRN(POCSAG_TX, "Send pages"),
++	.hint = TRN(POCSAG_TX_HINT, "OK edit  Back"), .count = poc_tx_count, .item = poc_tx_item,
++	.select = poc_tx_select, .key = poc_tx_key, .enter = poc_tx_enter, .draw = poc_tx_draw,
++};
++#else
+ static void poc_tx_draw(void)
+ {
+ 	gfx_clear(ui_col.bg);
+ 	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_TX, "Send pages"), NULL);
+ 	const font_t *f = ui_layout.small;
+-	const char *msg = TR(POCSAG_PENDING, "Not available yet");
++	const char *msg = TR(POCSAG_TX_UNAVAILABLE, "Sending pages isn't available in this build");
+ 	int x = (gfx_width() - gfx_text_width(f, msg)) / 2;
+ 	gfx_text(f, x > 0 ? x : 0, (y + ui_layout.hint_y - f->h) / 2, msg, ui_col.dim);
+ 	ui_draw_bottom(&ui_st, TR(HINT_BACK, "Back"));
+ }
+-
+-static const ui_scr_def_t paging_tx_screen = {
+-	.name = "paging-tx", .draw = poc_tx_draw,
+-};
++static const ui_scr_def_t paging_tx_screen = { .name = "paging-tx", .draw = poc_tx_draw };
++#endif
+ #endif
+ 
+ // ======================= Talk target picker (SK2, quick 8) =======================
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2527,6 +2527,7 @@
+ 		char bands[32];
+ 		ui_bands_text(bands, sizeof bands, true);
+ 		sb_str(&b, TR(DENY_WHY_BANDS, "Bands "));
++		sb_chr(&b, '\n');
+ 		sb_str(&b, bands);
+ 		break;
+ 	}
+@@ -3731,9 +3732,30 @@
+ 		}
+ 		break;
+ 	}
+-	case RS_TX_DENIED:
+-		// One line only: the pill already says NO TX, so the line gives the reason
+-		gfx_text_fit(sm, deny_reason(v, buf, sizeof buf), w, fit, sizeof fit);
++	case RS_TX_DENIED: {
++		const char *reason = deny_reason(v, buf, sizeof buf);
++		char *nl = reason == buf ? strchr(buf, '\n') : NULL;
++		// The pill says NO TX, so the line gives the reason. A band list is a second line when the panel has
++		// room, so the whole transmit range stays on screen instead of being shortened.
++		if (nl != NULL && L->activity_h >= 2 * sm->h) {
++			*nl = 0;
++			bool with_big = two && L->activity_h >= big->h + 2 * sm->h;
++			int total = (with_big ? big->h : 0) + 2 * sm->h;
++			int ry = y + (L->activity_h - total) / 2;
++			if (with_big) {
++				gfx_text(big, 0, ry, TR(ACTIVITY_STATE_CANT_TRANSMIT, "Can't transmit"), ui_col.warn);
++				ry += big->h;
++			}
++			color_t c = with_big ? ui_col.fg : ui_col.warn;
++			gfx_text_fit(sm, buf, w, fit, sizeof fit);
++			gfx_text(sm, 0, ry, fit, c);
++			gfx_text_fit(sm, nl + 1, w, fit, sizeof fit);
++			gfx_text(sm, 0, ry + sm->h, fit, c);
++			break;
++		}
++		if (nl != NULL)
++			*nl = ' ';
++		gfx_text_fit(sm, reason, w, fit, sizeof fit);
+ 		if (two) {
+ 			gfx_text(big, 0, y, TR(ACTIVITY_STATE_CANT_TRANSMIT, "Can't transmit"), ui_col.warn);
+ 			gfx_text(sm, 0, y2, fit, ui_col.fg);
+@@ -3741,6 +3763,7 @@
+ 			gfx_text(sm, 0, y, fit, ui_col.warn);
+ 		}
+ 		break;
++	}
+ 	default:
+ 		if (board_hwopt_pending() != NULL) {
+ 			// Something only a person can tell the radio, and transmit waits for it: said where the eye
+@@ -4609,7 +4632,15 @@
+     y = call_line(md, y, buf, ui_col.fg) + 2;
+     if (denied) {
+         y = call_line(md, y, TR(ACTIVITY_STATE_CANT_TRANSMIT, "Can't transmit"), ui_col.warn);
+-        y = call_line(sm, y, deny_reason(v, buf, sizeof buf), ui_col.warn);
++        const char *reason = deny_reason(v, buf, sizeof buf);
++        char *nl = reason == buf ? strchr(buf, '\n') : NULL;
++        if (nl != NULL) {
++            *nl = 0;
++            y = call_line(sm, y, buf, ui_col.warn);
++            y = call_line(sm, y, nl + 1, ui_col.warn);
++        } else {
++            y = call_line(sm, y, reason, ui_col.warn);
++        }
+         call_line(sm, y, deny_action(v), ui_col.dim);
+     } else if (data) {
+         call_line(md, y, TR(STATE_SENDING, "SENDING"), ui_col.tx);
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -9,7 +9,8 @@
+ 
+ The receiver and codec are implemented, but have **not** been checked against a real pager or a real
+ transmitter. Host tests use independent wire vectors and synthesized 512/1200/2400-baud PCM; they do not prove
+-RF performance. The [Paging menu](ui.md#26-paging) opens the receiver directly.
++RF performance. POCSAG transmit is experimental and disabled by default; use only a shielded or dummy-load test setup
++with permission. The [Paging menu](ui.md#26-paging) opens the receiver directly.
+ 
+ ## 1. One codeword
+ 
+@@ -151,16 +152,23 @@
+ 
+ Select **Tools > Paging > Receive pages** to listen. Press OK or Back to stop.
+ When transmit is enabled in the build, choose **Send pages** to review a page. Confirming sends
+-at 1200 or 2400 baud; 512 baud transmit is unavailable.
++at 1200 or 2400 baud; 512 baud transmit is unavailable. The form also selects the TX frequency:
++Channel uses the channel's transmit frequency, and Custom uses the frequency typed in the Custom
++freq row (the shared digits editor, checked against the radio's transmit bands and any manual-FM
++restriction before sending). The confirmation screen shows the frequency the page will use. PTT while
++editing or confirming shows the radio's transmit refusal reason and does not key the transmitter.
+ 
+ ## 7. The switch
+ 
+-`CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec, the
+-receiver and the screen; it does not key the transmitter, because nothing renders a batch for transmit.
++`CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec, receiver, and receive
++screen. `CONFIG_POCSAG_TX` defaults to `n`; enabling it requires `CONFIG_POCSAG` and an air-interface provider
++(`CONFIG_P25`, `CONFIG_NXDN`, or `CONFIG_YSF`). TX adds an encoder and editor. The state machine still checks normal
++TX inhibits before keying. No HIL test should transmit without explicit authorization for a shielded setup.
+ 
+ ## 8. What is not done
+ 
+-- Transmit: rendering a batch as FSK for a board's modulator. The tap this radio lends is receive only.
++- Real-pager decoding of the experimental digital AIR waveform, including its pulse shape, deviation, polarity and
++  clock tolerance. A successful firmware build is not evidence of compatibility.
+ - The decoder accepts pages across batches, but this has not been checked on an on-air multi-batch page.
+ - Any check against a real pager or a real paging transmitter. Until one exists, treat the codec and the
+   receiver as host tested, not wire tested.
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -45,7 +45,9 @@
+ the board asks for, or one waiting for a restart) the idle region says so first, in the warning color ("Set: Board
+ revision", or "Restart to apply"), with "Transmit waits for it" under it where there is a second line, and the hint
+ row gives the place to set it ("Settings>Advanced>Hardware") or "Turn the radio off and on". PTT then shows the same
+-reason (`TXDENY_HWOPT`). Text that doesn't fit is shortened (an alternate, the name
++reason (`TXDENY_HWOPT`). A PTT refusal for a frequency outside the bands (`TXDENY_BAND`) puts "Bands" on one line and
++the transmit band ranges under it when the Activity region has room for both; on a one-line region the list gives way
++instead. Text that doesn't fit is shortened (an alternate, the name
+ dropped, then an ellipsis), never drawn in a smaller font.
+ 
+ A page title is in Title Case: every word capitalized except a, an, the, and, or, to, of, in, on, for and by
+@@ -455,9 +457,16 @@
+ Receive pages (`paging-rx`) requests the [baseband receiver](pocsag.md) on entry. Left and Right do not
+ change the input. OK or Back returns to Paging. Going Home also clears the request. If the tap is
+ missing or the radio cannot start reception, the screen shows No baseband.
+-Send pages (`paging-tx`) opens a review screen when transmit is enabled in this build. Its editor
+-uses APRS-style numbered rows; Function opens the F0–F3 selector. Set the RIC, text type, rate and
+-inversion, edit the message and explicitly confirm. Transmit supports 1200/2400 baud, not 512.
++Send pages (`paging-tx`) opens an editable numbered list when transmit is enabled in this build. The
++user selects a RIC, function (F0 to F3), text type, rate, inversion and frequency, edits the message
++and explicitly confirms on a separate screen before the radio can transmit. The Frequency row switches
++between Channel (the channel's TX frequency) and Custom; Custom freq opens an inline digits editor
++(MHz digits, Back removes a digit and with none left closes the editor, OK checks the radio's transmit
++bands and stores the frequency). Transmission supports 1200 and 2400 baud; 512 baud transmit is not
++available. While editing or confirming, PTT does not key the transmitter and shows the radio's refusal
++reason. The footer shows the editor hint while editing and the current page status otherwise: progress
++while sending, then completed, failed or cancelled. The Review and send row stays available for another
++page.
+ 
+ | Row | |
+ |---|---|
+--- a/docs/user/10-messages-and-signaling.md
++++ b/docs/user/10-messages-and-signaling.md
+@@ -15,7 +15,11 @@
+ input. The screen shows the last address, message and receiver readings. **No baseband** means the
+ input is unavailable or the radio is busy. Press OK or Back to stop and return to Paging.
+ When transmit is enabled in the build, **Send pages** supports 1200 and 2400 baud. Review each
+-page and confirm the send. Numbered rows match APRS; select **Function** to choose F0 through F3. 512 baud transmit is unavailable.
++page and confirm the send. Numbered rows match APRS; select **Function** to choose F0 through F3. The
++**Frequency** row sends on the channel's frequency or on a custom frequency you enter in **Custom
++freq**. 512 baud transmit is unavailable. Press PTT while editing or confirming to see why the radio
++refuses to send, for example when the frequency is outside the transmit bands. PTT does not key the
++radio there.
+ 
+ ## Receiving a message
+ 
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -34,7 +34,7 @@
+ TESTS   := dmrFecTest sfrTest aliasTest aliasDbTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
+            ipGatewayTest ipGatewayTest16 ipGatewayTest31 ipGatewayTestShared ipGatewayTestAir440
+ TESTS   += pocsagTest
+-TESTS   += pocsagRxTest
++TESTS   += pocsagRxTest pagingTxTest
+ 
+ all: run
+ 
+@@ -435,12 +435,13 @@
+ # end is a second P25 engine, and a vocoder that lends its memory as the HR_C7000 platform's does
+ TESTS   += radioCoreTestP25
+ RCP25   := $(RCORE) $(CORE)/radio/radio_p25.c $(CORE)/p25/p25_engine.c $(CORE)/air/air_session.c $(CORE)/air/air_framer.c \
++           $(CORE)/pocsag/paging_tx.c $(CORE)/pocsag/paging_air.c \
+            $(P25) $(FEC) $(CORE)/p25/p25Voice.c $(MBE) $(CORE)/debuglink/debuglink_view_p25.c $(CORE)/hostlink/build_info.c \
+            $(CORE)/crypto/air_nonce.c
+ radioCoreTestP25: $(RCP25) $(wildcard $(CORE)/radio/*.h) $(wildcard $(CORE)/dmr/call/*.h) $(CORE)/dmr/dmrDataService.h \
+                   $(CORE)/ui/ui_svc.h $(wildcard $(CORE)/p25/*.h) $(wildcard $(CORE)/air/*.h)
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -DDMR_RX_TRACE=0 -DCONFIG_DMR_IP_GATEWAY=0 -DCONFIG_SFR=1 -DCONFIG_APRS=0 \
+-		-DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25) -lm
++		-DCONFIG_P25=1 -DCONFIG_AIR_RAW=1 -DCONFIG_POCSAG_TX=1 -DHAL_VOCODER_LEND_BYTES=0x4000 -o $@ $(RCP25) -lm
+ 
+ # D-STAR in channel memory, on the same fake air provider.
+ ifneq ($(wildcard $(CORE)/dstar/radio_dstar.c),)
+@@ -528,6 +529,9 @@
+ # The receiver's own tap: samples made by the test, as a board's would serve them
+ pocsagRxTest: pocsagRxTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c $(CORE)/pocsag/pocsag_rx.h
+ 	$(CC) $(CFLAGS) $(CORE_HAL) -I. -o $@ pocsagRxTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c -lm
++
++pagingTxTest: pagingTxTest.c $(CORE)/pocsag/paging_tx.c $(CORE)/pocsag/paging_tx.h $(CORE)/pocsag/pocsag.c
++	$(CC) $(CFLAGS) -DCONFIG_POCSAG_TX=1 -DCONFIG_P25=1 -o $@ pagingTxTest.c $(CORE)/pocsag/paging_tx.c $(CORE)/pocsag/pocsag.c
+ 
+ # CW must take and return the same sample capture used by APRS and MDC-1200.
+ TESTS += radioCoreTestCwAprs
+@@ -687,10 +691,11 @@
+ run: run-core
+ run-core: cwAudioTest radioCoreTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestNxdnScrambler radioCoreTestP25Nxdn radioCoreTestYsf radioCoreTestM17 radioCoreTestM17Up radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest radioListenBandsTestMonitor inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
+           rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest aesTest voiceCipherTest \
+-          pocsagTest pocsagRxTest
++           pocsagTest pocsagRxTest pagingTxTest
+ 	./cwAudioTest
+ 	./pocsagTest
+ 	./pocsagRxTest
++	./pagingTxTest
+ 	./aprsRadioTest
+ 	./aprsRadioMdcTest
+ 	./radioCoreTest
+@@ -926,6 +931,14 @@
+ uiFlowTestReplay: uiFlowTest.c $(UIDEPS)
+ 	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_DMR_REPLAY=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
+ 
++TESTS += uiFlowTestPocsagTx
++uiFlowTestPocsagTx: uiFlowTest.c $(UIDEPS)
++	$(CC) $(UIFLAGS) -DCONFIG_POCSAG=1 -DCONFIG_POCSAG_TX=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
++
++TESTS += uiFlowTestPocsagRxOnly
++uiFlowTestPocsagRxOnly: uiFlowTest.c $(UIDEPS)
++	$(CC) $(UIFLAGS) -DCONFIG_POCSAG=1 -DCONFIG_POCSAG_TX=0 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
++
+ # Classic is an opt-in color style; test it using the same font options as the DM32.
+ .PHONY: check-classic-ui
+ CLASSIC_DSTAR := $(wildcard $(CORE)/dstar/dstar_codeplug.c)
+--- /dev/null
++++ b/tests/host/pagingTxTest.c
+@@ -0,0 +1,119 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++#include "../../core/pocsag/paging_tx.h"
++#include "../../core/pocsag/pocsag.h"
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++
++// Unpack without the encoder's symbol helpers. Check every repeat and chunk
++// boundary, then inspect complete words, including beyond the RX text limit.
++static void check(const paging_message_t *m, unsigned len)
++{
++	paging_encoder_t e;
++	assert(paging_encode_begin(&e, m));
++	unsigned repeat = 4800 / m->baud;
++	unsigned width = m->type == PAGING_ASCII ? 7 : 4;
++	unsigned address = (m->ric % 8) * 2;
++	unsigned payload = (len * width + 19) / 20;
++	unsigned batches = 1 + (address + 1 + payload) / 16;
++	unsigned total = (576 + 544 * batches) * repeat;
++	assert(paging_encode_total(&e) == total);
++	uint32_t words[18 + 3 * 17] = {0};
++	air_tx_chunk_t chunk;
++	unsigned sent = 0;
++	while (sent < total) {
++		unsigned n = paging_encode_next(&e, &chunk);
++		assert(n == chunk.nsyms && n && n <= AIR_CHUNK_SYMS_MAX && sent + n <= total);
++		assert(n == AIR_CHUNK_SYMS_MAX || sent + n == total);
++		assert(chunk.at_slot == 0 && chunk.flags == (sent + n == total ? AIR_TX_LAST : 0));
++		for (unsigned i = 0; i < n; i++, sent++) {
++			unsigned dibit = (chunk.syms[i / 4] >> (6 - 2 * (i % 4))) & 3;
++			assert(dibit == 1 || dibit == 3);
++			unsigned bit = (dibit == 3) ^ m->inverted;
++			uint32_t *word = &words[sent / repeat / 32];
++			if (sent % repeat == 0)
++				*word = (*word << 1) | bit;
++			else
++				assert((*word & 1u) == bit);
++		}
++	}
++	assert(!paging_encode_next(&e, &chunk) && paging_encode_total(&e) == total);
++	for (unsigned i = 0; i < 18; i++)
++		assert(words[i] == 0xAAAAAAAAu);
++	unsigned pos = 18, bits = 0;
++	for (unsigned slot = 0; slot < batches * 16; slot++) {
++		if (slot % 16 == 0)
++			assert(words[pos++] == 0x7CD215D8u);
++		uint32_t w = words[pos++];
++		if (slot < address || slot > address + payload) {
++			assert(w == 0x7A89C197u);
++		} else if (slot == address) {
++			assert(w == pocsag_addr_word(m->ric, m->func));
++		} else {
++			bool ok;
++			assert((w >> 31) && pocsag_codeword_check(w, &ok, NULL) == w && ok);
++			for (int b = 30; b >= 11; b--, bits++) {
++				unsigned index = bits / width;
++				unsigned value = index < len ? (unsigned)m->text[index] : 0;
++				if (width == 4)
++					value = index < len ? index % 16 : 12;
++				assert(((w >> b) & 1u) == ((value >> (bits % width)) & 1u));
++			}
++		}
++	}
++	assert(bits == payload * 20 && words[pos - 1] == POCSAG_IDLE_WORD);
++}
++
++int main(void)
++{
++	paging_message_t m = {0};
++	for (unsigned frame = 0; frame < 8; frame++) {
++		m.ric = frame ? 0x1FFFF8u + frame : 0;
++		m.func = frame % 4;
++		for (unsigned type = PAGING_TONE; type <= PAGING_ASCII; type++) {
++			m.type = type;
++			for (unsigned len = type ? 1 : 0; len <= (type ? 80u : 0u); len++) {
++				if (len)
++					m.text[len - 1] = type == PAGING_NUMERIC ?
++						"0123456789?U -()"[(len - 1) % 16] : (char)(32 + len);
++				m.text[len] = 0;
++				m.inverted = (len + frame) % 2;
++				m.baud = 1200;
++				check(&m, len);
++				m.baud = 2400;
++				check(&m, len);
++			}
++		}
++	}
++	paging_encoder_t e;
++	air_tx_chunk_t chunk;
++	assert(paging_encode_begin(&e, &m));
++	memset(m.text, '1', sizeof(m.text));
++	assert(!paging_encode_begin(&e, &m));
++	assert(!paging_encode_total(&e) && !paging_encode_next(&e, &chunk));
++	m.text[0] = 0;
++	assert(!paging_encode_begin(&e, &m));
++	m.text[1] = 0;
++	m.text[0] = (char)0x80;
++	assert(!paging_encode_begin(&e, &m));
++	m.text[0] = 'A';
++	m.type = PAGING_NUMERIC;
++	assert(!paging_encode_begin(&e, &m));
++	m.type = 3;
++	assert(!paging_encode_begin(&e, &m));
++	m.type = PAGING_TONE;
++	m.baud = 512;
++	assert(!paging_encode_begin(&e, &m));
++	m.baud = 1200;
++	m.func = 4;
++	assert(!paging_encode_begin(&e, &m));
++	m.func = 0;
++	m.ric = POCSAG_RIC_MAX + 1;
++	assert(!paging_encode_begin(&e, &m));
++	m.ric = pocsag_word_ric(POCSAG_IDLE_WORD);
++	m.func = pocsag_word_func(POCSAG_IDLE_WORD);
++	assert(!paging_encode_begin(&e, &m));
++	puts("pagingTxTest: OK");
++	return 0;
++}
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1671,6 +1671,55 @@
+ 	req(RREQ_PTT, 0);
+ }
+ 
++#if CONFIG_POCSAG_TX
++// POCSAG sends on the frequency the confirmation carried, not only on the channel's own: a custom TX frequency in a
++// transmit band keys there, while a receive-only band, an invalid frequency and a DMR channel are refused before keying.
++static void test_paging_tx(void)
++{
++	setup_codeplug();
++	start();
++	paging_message_t m = { .ric = 1234567, .func = 2, .type = PAGING_NUMERIC, .baud = 1200, .text = "123" };
++	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
++	int tx0 = hw.tx_calls;
++	CHECK(radio_sm_paging_start(&sm, &m, 433000000, now));
++	CHECK(sm.view.state == RS_TX && sm.view.paging_status == RADIO_PAGING_ACTIVE && hw.tx_calls == tx0 + 1);
++	CHECK(hw.tx_hz == 433000000);
++	radio_sm_paging_cancel(&sm);
++	for (uint32_t t = 0; t < 3000; t += RADIO_POLL_MS) {
++		now += RADIO_POLL_MS;
++		radio_sm_tick(&sm, now);
++		radio_sm_poll(&sm, now);
++	}
++	CHECK(sm.view.state == RS_IDLE && sm.view.paging_status == RADIO_PAGING_CANCELLED);
++
++	// Receive-only band and a frequency no band contains are refused without keying
++	tx0 = hw.tx_calls;
++	CHECK(!radio_sm_paging_start(&sm, &m, 108000000, now));
++	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0 && sm.view.paging_status == RADIO_PAGING_FAILED);
++	CHECK(!radio_sm_paging_start(&sm, &m, 300000000, now));
++	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0);
++
++	// The channel's own TX frequency still works
++	CHECK(radio_sm_paging_start(&sm, &m, 146520000, now));
++	CHECK(hw.tx_hz == 146520000);
++	radio_sm_paging_cancel(&sm);
++	for (uint32_t t = 0; t < 3000; t += RADIO_POLL_MS) {
++		now += RADIO_POLL_MS;
++		radio_sm_tick(&sm, now);
++		radio_sm_poll(&sm, now);
++	}
++	CHECK(sm.view.state == RS_IDLE);
++
++	// A DMR channel is refused, custom frequency or not
++	req(RREQ_CH_STEP, 2);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
++	tx0 = hw.tx_calls;
++	CHECK(!radio_sm_paging_start(&sm, &m, 433000000, now));
++	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0);
++	req(RREQ_CH_STEP, -2);
++}
++#endif
++
+ // A transmission that starts while a deny still flashes ends the flash: red shows the air, not the refusal before
+ static void test_deny_flash_then_tx(void)
+ {
+@@ -14671,6 +14720,9 @@
+ 	test_channel_squelch();
+ 	test_parked_kind();
+ 	test_tx();
++#if CONFIG_POCSAG_TX
++	test_paging_tx();
++#endif
+ 	test_deny_flash_then_tx();
+ 	test_timeout();
+ 	test_power();
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -497,6 +497,12 @@
+ 	{ 108000000, 136000000, false }, { 65000000, 108000000, false },
+ 	{ 16000000, 65000000, false }, { 174000000, 400000000, false }, { 480000000, 1120000000, false },
+ };
++// "wide-bands": the extended table plus a 220-230 MHz transmit band, as radios with the 1.25 m band have
++static const band_t wide_bands[] = {
++	{ 136000000, 174000000, true }, { 220000000, 230000000, true }, { 400000000, 480000000, true },
++	{ 108000000, 136000000, false }, { 65000000, 108000000, false },
++	{ 16000000, 65000000, false }, { 174000000, 400000000, false }, { 480000000, 1120000000, false },
++};
+ static const band_t rx_only_bands[] = { { 136000000, 174000000, false }, { 400000000, 480000000, false } };
+ static bool rx_ext_on;
+ static const char *const power_names[] = { "50mW", "250mW", "500mW", "750mW", "1W", "2W", "3W", "4W", "5W" };
+@@ -2106,6 +2112,12 @@
+ 		if (view.bcast || view.ch.rx_only) {
+ 			view.state = RS_TX_DENIED;
+ 			view.tx_deny = view.bcast ? TXDENY_BCAST : TXDENY_RX_ONLY;
++			changed();
++			return;
++		}
++		if (sim_tx_band(view.ch.tx_hz) < 0) {
++			view.state = RS_TX_DENIED;
++			view.tx_deny = TXDENY_BAND;
+ 			changed();
+ 			return;
+ 		}
+@@ -3567,6 +3579,7 @@
+ 	}
+ 	else if (strcmp(key, "temporary") == 0) snprintf(got, sizeof got, "%u", view.temporary);
+ 	else if (strcmp(key, "writes") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.codeplug_writes);
++	else if (strcmp(key, "shortened") == 0) snprintf(got, sizeof got, "%u", (unsigned)sim_rec.shortened);
+ #if CONFIG_NXDN_SCRAMBLER
+ 	else if (strcmp(key, "saved_scrambler_id") == 0) {
+ 		const ui_air_conv_t *saved = sim_air(41);
+@@ -4465,6 +4478,14 @@
+ 		rx_ext_on = ui_svc_setting_get(UI_SET_RX_EXT) != 0;
+ 		return true;
+ 	}
++	if (strcmp(t, "wide-bands") == 0) {
++		board.bands = wide_bands;
++		board.band_count = sizeof wide_bands / sizeof wide_bands[0];
++		board.rx_ext_count = 3;
++		ui_svc_setting_set(UI_SET_RX_EXT, 1);
++		rx_ext_on = ui_svc_setting_get(UI_SET_RX_EXT) != 0;
++		return true;
++	}
+ 	if (strcmp(t, "rxonly") == 0) {	// no band may transmit
+ 		board.bands = rx_only_bands;
+ 		board.band_count = sizeof rx_only_bands / sizeof rx_only_bands[0];
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -20,6 +20,10 @@
+ #include "ui/i18n.h"
+ #include "ui/fmt.h"
+ #include "config.h"
++#if CONFIG_POCSAG_TX
++#include "radio/radio.h"
++#include "hal_time.h"
++#endif
+ #if CONFIG_POCSAG
+ #include "pocsag/pocsag_rx.h"
+ #endif
+@@ -50,6 +54,42 @@
+ #endif
+ 
+ static int fails, flows_run;
++
++#if CONFIG_POCSAG_TX
++static radio_paging_status_t test_paging_status;
++static uint32_t test_paging_ms;
++static uint32_t test_paging_hz;
++
++bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz)
++{
++	if (message == NULL || tx_hz == 0 || test_paging_status == RADIO_PAGING_QUEUED ||
++	    test_paging_status == RADIO_PAGING_ACTIVE)
++		return false;
++	test_paging_status = RADIO_PAGING_QUEUED;
++	test_paging_ms = hal_millis();
++	test_paging_hz = tx_hz;
++	return true;
++}
++
++void radio_paging_cancel(void)
++{
++	if (test_paging_status == RADIO_PAGING_QUEUED || test_paging_status == RADIO_PAGING_ACTIVE)
++		test_paging_status = RADIO_PAGING_CANCELLED;
++}
++
++radio_paging_status_t radio_paging_status(void)
++{
++	if ((test_paging_status == RADIO_PAGING_QUEUED || test_paging_status == RADIO_PAGING_ACTIVE) &&
++	    hal_millis() - test_paging_ms >= 2000u)
++		test_paging_status = RADIO_PAGING_DONE;
++	return test_paging_status;
++}
++
++uint8_t radio_paging_progress(void)
++{
++	return 0;
++}
++#endif
+ 
+ typedef struct {
+ 	const char *name;
+@@ -497,8 +537,32 @@
+ 	{ "Paging receive starts directly without a tap", "paging", "ok", "screen=paging-rx shows=No_baseband", 1, false },
+ 	{ "Paging receive stops with OK", "paging ok", "ok", "screen=paging focus=Receive_pages", 1, false },
+ 	{ "Paging receive exits with Back", "paging ok", "back", "screen=paging", 1, false },
+-	{ "Paging send is a placeholder", "paging", "down ok", "screen=paging-tx shows=Not_available_yet", 2, false },
++#if CONFIG_POCSAG_TX
++	{ "Paging send opens the editable form", "paging", "down ok", "screen=paging-tx", 2, false },
++	{ "Paging editor uses APRS-style numbered rows", "paging down ok", "2", "screen=paging-tx shows=Function", 1, false },
++	{ "Paging Function opens a second-level menu", "paging down ok", "down ok", "screen=paging-tx shows=F0 shows=F3", 2, false },
++	{ "Paging Function selects F2", "paging down ok", "down ok down down ok", "screen=paging-tx shows=F2", 5, false },
++	{ "Paging Function number shortcut selects F2", "paging down ok down ok", "3", "screen=paging-tx shows=F2", 1, false },
++	{ "Paging Function Back keeps the current value", "paging down ok", "down ok down back", "screen=paging-tx shows=F2", 4, false },
++	{ "Paging send opens the separate confirmation", "paging down ok", "down down down down down down down down ok", "screen=paging-tx shows=Confirm_page shows=Send_this_page", 9, false },
++	{ "Paging send shows done at the bottom without changing the send row", "dlmode:fm paging down ok", "8 2 ok 9 down ok wait:2100",
++	  "screen=paging-tx shows=Review_and_send shows=Page_sent hides=Page_failed hides=Confirm_page", 6, false },
++	{ "Paging can send again after a completed page", "dlmode:fm paging down ok 8 2 ok 9 down ok wait:2100", "9 down ok",
++	  "screen=paging-tx toast=Page_queued shows=Review_and_send", 4, false },
++#else
++	{ "Paging send is unavailable when TX is disabled", "paging", "down ok", "screen=paging toast=Sending_pages_isn't_available_in_this_build", 2, false },
++#endif
++#if CONFIG_POCSAG_TX
++	{ "Paging Frequency swaps to a custom one", "paging down ok", "6", "screen=paging-tx shows=Frequency shows=Custom", 1, false },
++	{ "Paging custom frequency accepts digits and OK stores", "paging down ok 7", "4 3 3 ok", "screen=paging-tx shows=433.000", 4, false },
++	{ "Paging custom frequency cancels without changing the stored one", "paging down ok 7 4", "back back", "screen=paging-tx shows=433.000", 2, false },
++	{ "Paging custom frequency refuses a receive-only band", "paging down ok 7 1 0 8", "ok",
++	  "screen=paging-tx toast=Can't_transmit_on_this_frequency", 1, false },
++	{ "Paging custom frequency keeps the stored one after a refusal", "paging down ok", "back back back back",
++	  "screen=paging-tx", 4, false },
++	{ "Paging Frequency swaps back to the channel", "paging down ok", "6", "screen=paging-tx shows=Frequency shows=Channel", 1, false },
+ 	{ "Paging send returns to its row", "paging down ok", "back", "screen=paging focus=Send_pages", 1, false },
++#endif
+ 	{ "Paging returns to Tools", "ok 6 up ok", "back", "screen=tools focus=Paging", 1, false },
+ #endif
+ #if CONFIG_BACKLIGHT_TEST
+@@ -1931,6 +1995,11 @@
+ 
+ 	char err[300];
+ 	char exp[300];
++#if CONFIG_POCSAG_TX
++	test_paging_status = RADIO_PAGING_IDLE;
++	test_paging_ms = 0;
++	test_paging_hz = 0;
++#endif
+ 	sim_reset(g, map);
+ 	flows_run++;
+ 	if (!sim_run(f->setup, err, sizeof err)) {
+@@ -2362,6 +2431,23 @@
+ 			printf("FAIL VFO split on DMR [%s]: %s\n", sim_geoms[g].name, err);
+ 			fails++;
+ 		}
++	}
++}
++
++// TX denied on a band: the band list goes on its own line so every transmit range shows on the smallest colour
++// radio (240x320, DM-32UV), not shortened by the one-line fit
++static void tx_deny_band_checks(void)
++{
++	char err[300];
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	bool ok = sim_run("wide-bands ok 4 up ok 0 5 0 0 0 0 ok pttdown wait:200", err, sizeof err);
++	if (ok)
++		ok = sim_run("expect:freq=50000000 expect:shows=Can't_transmit expect:shows=Bands "
++			     "expect:shows=136-174 expect:shows=220-230 expect:shows=400-480 expect:shortened=0", err,
++			     sizeof err);
++	if (!ok) {
++		printf("FAIL TX denied band list [240x320]: %s\n", err);
++		fails++;
+ 	}
+ }
+ 
+@@ -2858,7 +2944,12 @@
+ 	}
+ 	if (paging_wanted || !sim_run("back paging-tap ok expect:screen=paging-rx expect:shows=Words "
+ 				      "left expect:shows=BB right expect:shows=BB", err, sizeof err) || !paging_wanted ||
++#if CONFIG_POCSAG_TX
+ 	    !sim_run("back down ok expect:screen=paging-tx", err, sizeof err) || paging_wanted ||
++#else
++	    !sim_run("back down ok expect:screen=paging", err, sizeof err) || paging_wanted ||
++	    !sim_run("back ok expect:screen=paging", err, sizeof err) || paging_wanted ||
++#endif
+ 	    !sim_run("back up ok long:back expect:screen=home", err, sizeof err) || paging_wanted) {
+ 		printf("FAIL paging receiver lifecycle: %s\n", err);
+ 		fails++;
+@@ -2866,6 +2957,36 @@
+ 	printf("# paging receiver frame checked\n");
+ #endif
+ }
++
++#if CONFIG_POCSAG_TX
++// The page goes out on the custom frequency when Frequency is Custom, and on the channel's TX frequency otherwise.
++static void paging_tx_checks(void)
++{
++	char err[256];
++	sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_M);
++	test_paging_status = RADIO_PAGING_IDLE;
++	test_paging_ms = 0;
++	test_paging_hz = 0;
++	err[0] = 0;
++	if (!sim_run("dlmode:fm paging down ok 6 7 4 3 3 ok 8 2 ok 9 down ok", err, sizeof err) ||
++	    test_paging_hz != 433000000u) {
++		printf("FAIL paging custom frequency submission: %s (sent on %lu Hz)\n", err, (unsigned long)test_paging_hz);
++		fails++;
++	}
++	sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_M);
++	test_paging_status = RADIO_PAGING_IDLE;
++	test_paging_ms = 0;
++	test_paging_hz = 0;
++	uint32_t ch_hz = radio_tx_frequency(sim_view());
++	err[0] = 0;
++	if (!sim_run("dlmode:fm paging down ok 6 8 2 ok 9 down ok", err, sizeof err) ||
++	    ch_hz == 0 || test_paging_hz != ch_hz) {
++		printf("FAIL paging channel frequency submission: %s (sent on %lu Hz, channel %lu Hz)\n", err,
++		       (unsigned long)test_paging_hz, (unsigned long)ch_hz);
++		fails++;
++	}
++}
++#endif
+ 
+ static void p1_checks(void)
+ {
+@@ -3405,6 +3526,9 @@
+ 	plasma_checks();
+ 	p1_checks();
+ 	paging_frame_checks();
++#if CONFIG_POCSAG_TX
++	paging_tx_checks();
++#endif
+ #endif
+ 	scan_and_dv_checks();
+ #if CONFIG_VFO_FM || CONFIG_VFO_DMR
+@@ -3508,6 +3632,7 @@
+ 	heard_checks();
+ 	station_checks();
+ 	vfo_split_dmr_checks();
++	tx_deny_band_checks();
+ #if CONFIG_CHANNEL_EDIT && CONFIG_DMR_CRC_DIAG
+ 	dmr_crc_diag_checks();
+ #endif

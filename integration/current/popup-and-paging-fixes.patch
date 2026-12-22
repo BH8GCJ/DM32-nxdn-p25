@@ -1,0 +1,1434 @@
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index ce66de4..7e371e4 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -123,6 +123,9 @@ typedef struct {
+ 	uint32_t dmr_sent, dmr_failed;
+ 	uint32_t rx_frames, rx_bad;	// frames decoded, rejected (RX builds)
+ 	uint32_t pos_rx;		// position reports heard from a station (new or repeated)
++	uint32_t pos_new;		// stations that have supplied a position for the first time
++	char new_pos_call[AX25_CALL_LEN + 4];	// the station associated with pos_new, not the latest packet
++	uint8_t new_pos_source;	// aprs_pos_source_t
+ 	uint32_t host_in, host_out, host_dropped;	// KISS frames from / to the host, host frames refused
+ 	uint32_t igated, is_to_rf, digi_sent;
+ 	uint8_t stations, messages, unread;
+@@ -139,6 +142,8 @@ typedef struct {
+ 	uint32_t heard_ms;
+ 	bool direct;		// heard without a digipeater
+ 	bool has_pos;
++	uint8_t pos_source;	// aprs_pos_source_t: the protocol that supplied the latest position
++	uint32_t dmr_id;		// stable identity while a numeric station name gains a learned callsign
+ 	int32_t lat, lon;
+ 	uint32_t pos_ms;	// when the position was heard (heard_ms moves on with every packet; the position only with one)
+ 	char sym_table, sym_code;
+@@ -150,6 +155,14 @@ typedef struct {
+ 	char via[2][AX25_CALL_LEN + 5];	// last hops as "CALL-SSID"
+ } aprs_station_t;
+ 
++// Where a received station position came from (for opt-in UI alerts)
++typedef enum {
++	APRS_POS_SOURCE_AX25,
++	APRS_POS_SOURCE_DMR,
++	APRS_POS_SOURCE_YSF,
++	APRS_POS_SOURCE_DSTAR,
++} aprs_pos_source_t;
++
+ typedef struct {
+ 	char from[AX25_CALL_LEN + 4];
+ 	char text[68];
+@@ -230,6 +243,8 @@ void aprs_rx_frame(const uint8_t *frame, size_t n, uint32_t now_ms);
+ // A DMR caller's position (ETSI GPS Info) for the station list: named by its alias's callsign, else its DMR ID.
+ // Any task. Not gated or sent anywhere: the list only
+ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms);
++// A received YSF or D-STAR fix. Updates the local list only; never forwards or transmits.
++void aprs_digital_heard(aprs_pos_source_t source, const char *call, int32_t lat, int32_t lon, uint32_t now_ms);
+ #endif
+ 
+ // --- Any task ---
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 604bf6f..7b94c35 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -714,7 +714,13 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+ 	s->type = p->type;
+ 	s->count++;
+ 	if (p->has_pos && p->type != APRS_T_OBJECT && p->type != APRS_T_ITEM) {	// an object's position isn't its sender's
++		if (!s->has_pos) {
++			aprs_s.v.pos_new++;
++			memcpy(aprs_s.v.new_pos_call, s->call, sizeof s->call);
++			aprs_s.v.new_pos_source = APRS_POS_SOURCE_AX25;
++		}
+ 		s->has_pos = true;
++		s->pos_source = APRS_POS_SOURCE_AX25;
+ 		s->lat = p->pos.lat;
+ 		s->lon = p->pos.lon;
+ 		s->pos_ms = aprs_s.now;
+@@ -734,7 +740,7 @@ static void station_update(const ax25_frame_t *f, const aprs_parsed_t *p)
+ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, uint32_t now_ms)
+ {
+ 	// The alias's first word when it is a callsign, else the DMR ID (AX.25 calls are 6 characters plus the SSID)
+-	char call[AX25_CALL_LEN + 4];
++	char call[AX25_CALL_LEN + 4] = {0};
+ 	size_t n = 0;
+ 	while (alias != NULL && alias[n] != '\0' && alias[n] != ' ' && n < AX25_CALL_LEN) {
+ 		call[n] = alias[n] >= 'a' && alias[n] <= 'z' ? (char)(alias[n] - 32) : alias[n];
+@@ -756,15 +762,33 @@ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, ui
+ 	}
+ 	LOCK();
+ 	aprs_s.now = now_ms;
++	// A talker alias may arrive after GPS. Rename the existing identity instead of announcing a second station.
++	for (uint8_t i = 0; id != 0 && i < aprs_s.nst; i++) {
++		if (aprs_s.st[i].dmr_id == id && strcmp(aprs_s.st[i].call, call) != 0 && station_find(call) == NULL) {
++			if (aprs_s.v.new_pos_source == APRS_POS_SOURCE_DMR &&
++			    strcmp(aprs_s.v.new_pos_call, aprs_s.st[i].call) == 0)
++				memcpy(aprs_s.v.new_pos_call, call, sizeof call);
++			memcpy(aprs_s.st[i].call, call, sizeof call);
++			aprs_changed();
++			break;
++		}
++	}
+ 	aprs_station_t *s = station_find(call);
+ 	bool same = s != NULL && s->has_pos && s->lat == lat && s->lon == lon && now_ms - s->heard_ms < 30000u;
+ 	if (!same) {
+ 		s = station_touch(call);
++		if (!s->has_pos) {
++			aprs_s.v.pos_new++;
++			memcpy(aprs_s.v.new_pos_call, s->call, sizeof s->call);
++			aprs_s.v.new_pos_source = APRS_POS_SOURCE_DMR;
++		}
+ 		s->heard_ms = now_ms;
+ 		s->direct = true;
+ 		s->type = APRS_T_POSITION;
+ 		s->count++;
+ 		s->has_pos = true;
++		s->pos_source = APRS_POS_SOURCE_DMR;
++		s->dmr_id = id;
+ 		s->lat = lat;
+ 		s->lon = lon;
+ 		s->pos_ms = now_ms;
+@@ -775,8 +799,50 @@ void aprs_dmr_heard(uint32_t id, const char *alias, int32_t lat, int32_t lon, ui
+ 		aprs_s.v.stations = aprs_s.nst;
+ 		aprs_changed();
+ 	}
+-	if (s != NULL)
++	if (s != NULL) {
++		s->dmr_id = id;
++		s->pos_source = APRS_POS_SOURCE_DMR;
+ 		aprs_s.v.pos_rx++;
++	}
++	UNLOCK();
++}
++
++void aprs_digital_heard(aprs_pos_source_t source, const char *call, int32_t lat, int32_t lon, uint32_t now_ms)
++{
++	if ((source != APRS_POS_SOURCE_YSF && source != APRS_POS_SOURCE_DSTAR) || call == NULL ||
++	    *call == '\0' || lat < -900000000 || lat > 900000000 || lon < -1800000000 || lon > 1800000000)
++		return;
++	char name[AX25_CALL_LEN + 4] = {0};
++	size_t n = 0;
++	while (call[n] != '\0' && call[n] != ' ' && n < sizeof name - 1u) {
++		name[n] = call[n] >= 'a' && call[n] <= 'z' ? (char)(call[n] - 'a' + 'A') : call[n];
++		n++;
++	}
++	if (n == 0)
++		return;
++	LOCK();
++	aprs_s.now = now_ms;
++	aprs_station_t *s = station_touch(name);
++	if (!s->has_pos) {
++		aprs_s.v.pos_new++;
++		memcpy(aprs_s.v.new_pos_call, s->call, sizeof s->call);
++		aprs_s.v.new_pos_source = (uint8_t)source;
++	}
++	s->heard_ms = s->pos_ms = now_ms;
++	s->has_pos = s->direct = true;
++	s->pos_source = (uint8_t)source;
++	s->type = APRS_T_POSITION;
++	s->lat = lat;
++	s->lon = lon;
++	s->sym_table = '/';
++	s->sym_code = '[';
++	s->course = s->speed_kn = 0xFFFFu;
++	s->nvia = 0;
++	s->count++;
++	strcpy(s->text, source == APRS_POS_SOURCE_YSF ? "YSF" : "D-STAR");
++	aprs_s.v.stations = aprs_s.nst;
++	aprs_s.v.pos_rx++;
++	aprs_changed();
+ 	UNLOCK();
+ }
+ 
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+index a2325b8..101024b 100644
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -678,7 +678,7 @@ void radio_core_start(void);
+ void radio_get_view(radio_view_t *v);
+ #if CONFIG_POCSAG_TX
+ // The explicit confirmation submits one page. The core rechecks the frequency and normal TX permissions.
+-bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz);
++bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz, bool custom_frequency);
+ void radio_paging_cancel(void);
+ radio_paging_status_t radio_paging_status(void);
+ uint8_t radio_paging_progress(void);
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index b6a86f3..3023204 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1916,14 +1916,14 @@ static const trunk_ops_t *trunk_ops(void)
+ }
+ #endif
+ 
+-static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz);
++static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz, bool paging_custom);
+ 
+ static uint8_t tx_check(const radio_sm_t *sm)
+ {
+-	return tx_check_at(sm, radio_tx_frequency(&sm->view));
++	return tx_check_at(sm, radio_tx_frequency(&sm->view), false);
+ }
+ 
+-static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz)
++static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz, bool paging_custom)
+ {
+ #if CONFIG_MONITOR_SCAN
+ 	if (mc_session_tx_blocked(&sm->monitor_session))
+@@ -1937,9 +1937,9 @@ static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz)
+ 	// A trunked channel's frequencies are the system's: checked when it keys (p25t_tick, p25t_burst)
+ #if AIR_TRUNK
+ 	const trunk_ops_t *tk = trunk_ops();
+-	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK || tk != NULL;
++	bool trunk = !paging_custom && (ch->kind == CODEPLUG_KIND_P25_TRUNK || tk != NULL);
+ #else
+-	bool trunk = ch->kind == CODEPLUG_KIND_P25_TRUNK;
++	bool trunk = !paging_custom && ch->kind == CODEPLUG_KIND_P25_TRUNK;
+ #endif
+ 	if (sm->set.tx_inhibit || (!trunk && !tx_limit_allows(tx_hz))) {
+ 		return TXDENY_INHIBIT;		// the test TX limit denies PTT as the inhibit does
+@@ -1958,7 +1958,7 @@ static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz)
+ 	    (sm->view.vfo ? (ch->vfo_digital & VFO_DIG_DMR_AES128) != 0 : ch->dmr_privacy == CP_DMR_PRIV_AES128)) {
+ 		return TXDENY_MODE;
+ 	}
+-	if (parked(ch)) {
++	if (!paging_custom && parked(ch)) {
+ 		return TXDENY_MODE;	// before receive only: the record underneath says so, the mode is the reason
+ 	}
+ 	if (trunk) {
+@@ -1975,4 +1975,4 @@ static uint8_t tx_check_at(const radio_sm_t *sm, uint32_t tx_hz)
+ 	} else if (ch->rx_only) {
+ 		return TXDENY_RX_ONLY;
+ 	}
+-	if (ch->mode == RADIO_MODE_DMR ? !CONFIG_DMR : ch->mode == RADIO_MODE_P25 ? !CONFIG_P25 :
++	if (paging_custom ? false : ch->mode == RADIO_MODE_DMR ? !CONFIG_DMR : ch->mode == RADIO_MODE_P25 ? !CONFIG_P25 :
+@@ -2148,6 +2148,24 @@ static const char *find_name_text(radio_sm_t *sm, uint32_t id, bool group)
+ 	return n->name;
+ }
+ 
++#if CONFIG_APRS_RX
++// A valid callsign sent with the position wins; otherwise use the same contacts, ID database and learned callsign
++// as the caller display. Positions can arrive before this call has sent its talker alias.
++static const char *dmr_position_name(radio_sm_t *sm, uint32_t id, const char *alias)
++{
++	char call[AX25_CALL_LEN + 1];
++	size_t n = 0;
++	while (alias != NULL && alias[n] != '\0' && alias[n] != ' ' && n < AX25_CALL_LEN) {
++		call[n] = alias[n] >= 'a' && alias[n] <= 'z' ? (char)(alias[n] - 32) : alias[n];
++		n++;
++	}
++	call[n] = '\0';
++	if (n != 0 && (alias[n] == '\0' || alias[n] == ' ') && aprs_callsign_ok(call))
++		return alias;
++	return find_name_text(sm, id, false);
++}
++#endif
++
+ // Short codeplug-sized names remain unchanged for targets, other modes and legacy consumers.
+ static void find_name(radio_sm_t *sm, uint32_t id, bool group, char *out)
+ {
+@@ -3023,7 +3041,8 @@ static void dmr_follow(radio_sm_t *sm, uint32_t now_ms)
+ #if CONFIG_DMR_GPS && CONFIG_APRS_RX
+ 	// A caller's position (ETSI GPS Info) into the APRS station list, once per change of the call view
+ 	if (cv->serial != sm->dmr_serial && cv->phase <= DMR_CALL_PHASE_RX_BUSY && cv->caller.gps_valid) {
+-		aprs_dmr_heard(cv->caller.src, cv->caller.alias, cv->caller.gps.lat, cv->caller.gps.lon, now_ms);
++		aprs_dmr_heard(cv->caller.src, dmr_position_name(sm, cv->caller.src, cv->caller.alias),
++			       cv->caller.gps.lat, cv->caller.gps.lon, now_ms);
+ 	}
+ #endif
+ 	dmr_publish(sm, now_ms);
+@@ -3580,15 +3599,10 @@ static bool data_channel_clear(uint32_t now_ms, void *ctx)
+ static void data_position(uint32_t src, const uint8_t *nmea, int length, uint32_t now_ms, void *ctx)
+ {
+ 	nmea_fix_t f;
+-	(void)ctx;
++	radio_sm_t *sm = ctx;
+ 	if (nmea_parse_unchecked(nmea, (size_t)length, &f) && f.fix) {
+-		// No talker alias in a data call: the ID database's "callsign name ..." in its place (aprs_dmr_heard takes
+-		// the first word when it is a callsign, else the DMR ID)
+-		char text[DMR_IDDB_TEXT_MAX + 1] = "";
+-		if (!dmr_iddb_lookup(src, text, sizeof(text))) {
+-			text[0] = '\0';
+-		}
+-		aprs_dmr_heard(src, text, f.lat, f.lon, now_ms);
++		// Data calls carry no talker alias: use the caller display's stored name, including a learned callsign.
++		aprs_dmr_heard(src, dmr_position_name(sm, src, NULL), f.lat, f.lon, now_ms);
+ 	}
+ }
+ #endif
+@@ -11405,22 +11419,28 @@ static bool paging_tx_poll(radio_sm_t *sm, uint32_t now_ms)
+ 	return true;
+ }
+ 
+-bool radio_sm_paging_start(radio_sm_t *sm, const paging_message_t *message, uint32_t tx_hz, uint32_t now_ms)
++bool radio_sm_paging_start(radio_sm_t *sm, const paging_message_t *message, uint32_t tx_hz, bool custom_frequency,
++		uint32_t now_ms)
+ {
+ 	if (sm->view.paging_status == RADIO_PAGING_ACTIVE || sm->view.paging_status == RADIO_PAGING_QUEUED)
+ 		return false;
+ 	sm->view.paging_status = RADIO_PAGING_FAILED;
+ 	sm->view.paging_progress = 0;
+-	if (message == NULL || sm->view.ch.mode != RADIO_MODE_FM || tx_hz == 0 ||
++	if (message == NULL || (!custom_frequency && sm->view.ch.mode != RADIO_MODE_FM) || tx_hz == 0 ||
+ 	    board_manual_fm_tx_only(tx_hz) || sm->view.state == RS_TX || sm->standby || sm->hotspot ||
+-	    sm->ptt || sm->view.scan || sm->view.am || sm->view.bcast || air_running() ||
+-	    tx_check_at(sm, tx_hz) != TXDENY_NONE) {
++	    sm->ptt || sm->view.scan || sm->view.am || sm->view.bcast ||
++	    (!custom_frequency && air_running()) || sm->air_tx || sm->air_keyed ||
++	    tx_check_at(sm, tx_hz, custom_frequency) != TXDENY_NONE) {
+ 		changed(sm);
+ 		return false;
+ 	}
+ 	paging_tx_message = *message;
+ 	static const subtone_t none = { TONE_NONE, 0 };
+ 	end_reception(sm, now_ms);
++	// An idle digital receive engine owns the same provider. Close it before lending the modem;
++	// tune() reopens the selected channel on every completion or failure path.
++	if (air_running())
++		air_stop(sm);
+ 	sm->board_mode = RADIO_MODE_DMR;
+ 	board.radio->set_mode(RADIO_MODE_DMR);
+ 	board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index 27dca34..23d99cb 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -236,7 +236,7 @@ typedef enum {
+ 	RREQ_CW_TOOL,		// action, WPM and pitch packed in arg
+ #endif
+ #if CONFIG_POCSAG_TX
+-	RREQ_PAGING_TX,		// explicit confirmation; text in radio_task mailbox, TX frequency in arg2
++	RREQ_PAGING_TX,		// explicit confirmation; text in radio_task mailbox, TX frequency in arg2, custom flag in arg
+ 	RREQ_PAGING_CANCEL,
+ #endif
+ 	RREQ_STANDBY,		// soft off: arg 1 receiver asleep, speaker quiet, no transmission; 0 awake again
+@@ -751,7 +751,8 @@ void radio_sm_t3_brief(radio_sm_t *sm);
+ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms);
+ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms);
+ #if CONFIG_POCSAG_TX
+-bool radio_sm_paging_start(radio_sm_t *sm, const paging_message_t *message, uint32_t tx_hz, uint32_t now_ms);
++bool radio_sm_paging_start(radio_sm_t *sm, const paging_message_t *message, uint32_t tx_hz, bool custom_frequency,
++		uint32_t now_ms);
+ void radio_sm_paging_cancel(radio_sm_t *sm);
+ #endif
+ #if CONFIG_CW
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+index 511f629..40cbcea 100644
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -387,7 +387,7 @@ static void radio_task(void *arg)
+ 					}
+ 					xSemaphoreGive(view_lock);
+ 					if (valid)
+-						radio_sm_paging_start(&sm, &message, (uint32_t)req.arg2, hal_millis());
++						radio_sm_paging_start(&sm, &message, (uint32_t)req.arg2, req.arg != 0, hal_millis());
+ 				} else if (req.type == RREQ_PAGING_CANCEL) {
+ 					radio_sm_paging_cancel(&sm);
+ #endif
+@@ -555,7 +555,7 @@ void radio_get_view(radio_view_t *v)
+ }
+ 
+ #if CONFIG_POCSAG_TX
+-bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz)
++bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz, bool custom_frequency)
+ {
+ 	if (message == NULL || tx_hz == 0 || requests == NULL || view_lock == NULL)
+ 		return false;
+@@ -570,7 +570,7 @@ bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz)
+ 	shared_view.paging_status = RADIO_PAGING_QUEUED;
+ 	shared_view.paging_progress = 0;
+ 	xSemaphoreGive(view_lock);
+-	radio_req_t req = { .type = RREQ_PAGING_TX, .arg2 = (int32_t)tx_hz };
++	radio_req_t req = { .type = RREQ_PAGING_TX, .arg = custom_frequency ? 1 : 0, .arg2 = (int32_t)tx_hz };
+ 	if (xQueueSend(requests, &req, pdMS_TO_TICKS(50)) != pdTRUE) {
+ 		xSemaphoreTake(view_lock, portMAX_DELAY);
+ 		paging_message_pending = false;
+diff --git a/core/radio/radio_ysf.c b/core/radio/radio_ysf.c
+index 1096715..0c90e23 100644
+--- a/core/radio/radio_ysf.c
++++ b/core/radio/radio_ysf.c
+@@ -7,6 +7,10 @@
+ #include <string.h>
+ #include "board.h"
+ #include "radio/radio_ysf.h"
++#if CONFIG_APRS && CONFIG_APRS_AFSK && CONFIG_APRS_RX
++#include "aprs/aprs.h"
++#include "hal_time.h"
++#endif
+ #if CONFIG_POSITION
+ #include "position/position.h"
+ #include "hal_time.h"
+@@ -445,9 +449,20 @@ void radio_ysf_wx_tick(uint32_t now_ms)
+ 	}
+ }
+ 
++#if CONFIG_APRS && CONFIG_APRS_AFSK && CONFIG_APRS_RX
++static void received_position(const char *source, int32_t lat, int32_t lon, void *ctx)
++{
++	(void)ctx;
++	aprs_digital_heard(APRS_POS_SOURCE_YSF, source, lat, lon, hal_millis());
++}
++#endif
++
+ static const ysf_engine_hooks_t voice_hooks = {
+ 	.rx_fr = wx_frame,
+ 	.rx_start = v_start, .rx_voice = v_voice, .rx_end = v_end, .tx_voice = v_tx,
++#if CONFIG_APRS && CONFIG_APRS_AFSK && CONFIG_APRS_RX
++	.rx_position = received_position,
++#endif
+ #if CONFIG_P25 && CONFIG_IMBE
+ 	.rx_vw = vw_voice, .tx_vw = vw_next,
+ #endif
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index a8fb005..8efd3e0 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -491,6 +491,31 @@ static inline void settings_set_tones_off(settings_t *s, uint8_t off)
+ #define SETTINGS_CLOCK_BATT_SHIFT	4		// bits 4-5: BATT_STYLE_*, the strip's battery (Settings > Display)
+ #define SETTINGS_CLOCK_BATT_BITS	0x30u
+ #define SETTINGS_CLOCK_SIG_DBM		0x40u	// the reading beside the meter is dBm, not the S meter (Settings > Display > Signal)
++// Received-position popup choices occupy previously zero-filled spare display bits, keeping the two-page layout.
++#define SETTINGS_CLOCK_POSITION_POPUP_YSF	0x08u
++#define SETTINGS_CLOCK_POSITION_POPUP_DSTAR	0x80u
++#define SETTINGS_HOME_POSITION_POPUP_DMR	0x40u
++#define SETTINGS_POSITION_POPUP_DMR	0x01u
++#define SETTINGS_POSITION_POPUP_YSF	0x02u
++#define SETTINGS_POSITION_POPUP_DSTAR	0x04u
++static inline bool settings_position_popup(const settings_t *s, uint8_t protocol)
++{
++	return protocol == SETTINGS_POSITION_POPUP_DMR ? (s->home_flags & SETTINGS_HOME_POSITION_POPUP_DMR) != 0 :
++	       protocol == SETTINGS_POSITION_POPUP_YSF ? (s->clock_flags & SETTINGS_CLOCK_POSITION_POPUP_YSF) != 0 :
++	       protocol == SETTINGS_POSITION_POPUP_DSTAR ? (s->clock_flags & SETTINGS_CLOCK_POSITION_POPUP_DSTAR) != 0 :
++	       false;
++}
++static inline void settings_set_position_popup(settings_t *s, uint8_t protocol, bool on)
++{
++	uint8_t *flags = protocol == SETTINGS_POSITION_POPUP_DMR ? &s->home_flags : &s->clock_flags;
++	uint8_t bit = protocol == SETTINGS_POSITION_POPUP_DMR ? SETTINGS_HOME_POSITION_POPUP_DMR :
++		       protocol == SETTINGS_POSITION_POPUP_YSF ? SETTINGS_CLOCK_POSITION_POPUP_YSF :
++		       protocol == SETTINGS_POSITION_POPUP_DSTAR ? SETTINGS_CLOCK_POSITION_POPUP_DSTAR : 0;
++	if (on)
++		*flags |= bit;
++	else
++		*flags &= (uint8_t)~bit;
++}
+ // settings_t.ds_ip_cnf bits 4-5 (0: the confirmed rules, the default)
+ #define SETTINGS_DS_IPC_SHIFT		4
+ #define SETTINGS_DS_IPC_OFF		1u
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index fb3768c..259ac95 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -72,6 +72,9 @@ static uint32_t toast_until, entry_last, last_refresh, now;
+ static uint32_t alert_until;	// 0: a key stopped the countdown
+ static char alert_call[17];	// the station the popup shows
+ static bool alert_on;
++static uint8_t seen_unread;
++static uint32_t seen_pos;
++static bool have_seen;
+ #endif
+ #if CONFIG_VOLUME_BAR
+ static uint32_t volbar_until;
+@@ -659,12 +662,9 @@ static void aprs_banner_tick(void)
+ 	aprs_view_t v;
+ 	if (!ui_svc_aprs_view(&v))
+ 		return;
+-	static uint8_t seen_unread;
+-	static uint32_t seen_pos;
+-	static bool have_seen;
+ 	if (!have_seen) {	// the existing state is not news, only packets heard after start-up
+ 		seen_unread = v.unread;
+-		seen_pos = v.pos_rx;
++		seen_pos = v.pos_new;
+ 		have_seen = true;
+ 		return;
+ 	}
+@@ -682,17 +682,16 @@ static void aprs_banner_tick(void)
+ 	} else if (v.unread < seen_unread) {	// read or deleted elsewhere: follow, no banner
+ 		seen_unread = v.unread;
+ 	}
+-	if (v.pos_rx > seen_pos) {
+-		seen_pos = v.pos_rx;
+-		aprs_station_t s;
++	if (v.pos_new > seen_pos) {
++		seen_pos = v.pos_new;
+ 		ui_event_t ev;
+ 		memset(&ev, 0, sizeof ev);
+ 		ev.kind = UI_EV_APRS_STATION;
+-		if (ui_svc_aprs_station(0, &s) && s.has_pos)
+-			strncpy(ev.name, s.call, sizeof ev.name - 1);
++		ev.index = v.new_pos_source;
++		strncpy(ev.name, v.new_pos_call, sizeof ev.name - 1);
+ 		ui_notify(&ev);
+-	} else if (v.pos_rx < seen_pos) {	// reset or cleared: follow, no popup
+-		seen_pos = v.pos_rx;
++	} else if (v.pos_new < seen_pos) {	// reset or cleared: follow, no popup
++		seen_pos = v.pos_new;
+ 	}
+ }
+ 
+@@ -872,6 +871,10 @@ static void handle_event(const ui_event_t *ev)
+ 		break;
+ 	case UI_EV_APRS_STATION:
+ #if CONFIG_APRS_RX
++		if ((ev->index == APRS_POS_SOURCE_DMR && !ui_svc_setting_get(UI_SET_POS_POPUP_DMR)) ||
++		    (ev->index == APRS_POS_SOURCE_YSF && !ui_svc_setting_get(UI_SET_POS_POPUP_YSF)) ||
++		    (ev->index == APRS_POS_SOURCE_DSTAR && !ui_svc_setting_get(UI_SET_POS_POPUP_DSTAR)))
++			break;
+ 		aprs_station_alert(ev->name);
+ #endif
+ 		if (ui_st.message_tone)
+@@ -2738,6 +2741,12 @@ static bool roams_known;
+ 
+ void ui_app_init(void)
+ {
++#if CONFIG_APRS_RX
++	alert_on = have_seen = false;
++	alert_until = seen_pos = 0;
++	seen_unread = 0;
++	alert_call[0] = '\0';
++#endif
+ #if CONFIG_UI_KAWAII
+ 	ui_classic_recent_reset();
+ #endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 6fa1393..67617ec 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9911,6 +9911,15 @@ static const set_item_t s_display[] = {
+ #endif
+ 	TOGGLE(TRN(SET_LABEL_LARGE_TEXT, "Large text"), "accessibility", UI_SET_LARGE_TEXT),
+ 	TOGGLE(TRN(SET_LABEL_HINT_ROW, "Hint row"), "help", UI_SET_HINTS),
++#if CONFIG_DMR
++	TOGGLE(TRN(SET_LABEL_POSITION_POPUP_DMR, "DMR position popup"), "station GPS location", UI_SET_POS_POPUP_DMR),
++#endif
++#if CONFIG_YSF
++	TOGGLE(TRN(SET_LABEL_POSITION_POPUP_YSF, "YSF position popup"), "station GPS location", UI_SET_POS_POPUP_YSF),
++#endif
++#if CONFIG_DSTAR
++	TOGGLE(TRN(SET_LABEL_POSITION_POPUP_DSTAR, "D-STAR position popup"), "station GPS location DPRS", UI_SET_POS_POPUP_DSTAR),
++#endif
+ #if CONFIG_DMR
+ 	TOGGLE(TRN(SET_LABEL_TG_NAME_FIRST, "Talkgroup name first"), "talk line label TG number Home",
+ 		UI_SET_LABEL_FIRST),
+@@ -11411,7 +11420,7 @@ static void poc_tx_select(uint16_t i, bool hold)
+ 		} else {
+ 			hz = radio_tx_frequency(ui_view());
+ 		}
+-		if (hz == 0u || ui_view()->ch.rx_only || ui_view()->ch.mode != RADIO_MODE_FM) {
++		if (hz == 0u || ui_view()->ch.rx_only || (!poc_tx_freq_custom && ui_view()->ch.mode != RADIO_MODE_FM)) {
+ 			ui_toast(TR(POCSAG_TX_NOT_READY, "Can't send on this channel"));
+ 			return;
+ 		}
+@@ -11423,7 +11432,7 @@ static void poc_tx_select(uint16_t i, bool hold)
+ 			return;
+ 		}
+ 		poc_tx_message.ric = ric;
+-		if (!radio_paging_submit(&poc_tx_message, hz)) {
++		if (!radio_paging_submit(&poc_tx_message, hz, poc_tx_freq_custom)) {
+ 			ui_toast(TR(POCSAG_TX_BUSY, "A page is already being sent"));
+ 			return;
+ 		}
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index 9d4b3ff..2be6069 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -535,6 +535,7 @@ typedef enum {
+ 	UI_SET_DIGITAL_BASS, UI_SET_DIGITAL_TREBLE,
+ 	UI_SET_DSTAR_TX_EQ,
+ 	UI_SET_POS_YSF_CALLS,
++	UI_SET_POS_POPUP_DMR, UI_SET_POS_POPUP_YSF, UI_SET_POS_POPUP_DSTAR,
+ 	UI_SET_COUNT
+ } ui_setting_t;
+ 
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 7c4f2dc..0614e31 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -208,6 +208,14 @@ int32_t ui_svc_setting_get(uint8_t id)
+ 	case UI_SET_KNOB_WHEN_LOCKED:
+ 		settings_read(&st);
+ 		return (st.sound_flags & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
++	case UI_SET_POS_POPUP_DMR:
++	case UI_SET_POS_POPUP_YSF:
++	case UI_SET_POS_POPUP_DSTAR: {
++		settings_read(&st);
++		uint8_t bit = id == UI_SET_POS_POPUP_DMR ? SETTINGS_POSITION_POPUP_DMR :
++			      id == UI_SET_POS_POPUP_YSF ? SETTINGS_POSITION_POPUP_YSF : SETTINGS_POSITION_POPUP_DSTAR;
++		return settings_position_popup(&st, bit);
++	}
+ 	case UI_SET_BRIGHTNESS:
+ 		settings_read(&st);
+ 		return st.brightness >= 10 && st.brightness <= 100 ? st.brightness : 100;
+@@ -815,6 +823,16 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 							st->sound_flags & ~SETTINGS_KNOB_LOCK);
+ 		settings_end(hal_millis());
+ 		return true;
++	case UI_SET_POS_POPUP_DMR:
++	case UI_SET_POS_POPUP_YSF:
++	case UI_SET_POS_POPUP_DSTAR: {
++		uint8_t bit = id == UI_SET_POS_POPUP_DMR ? SETTINGS_POSITION_POPUP_DMR :
++			      id == UI_SET_POS_POPUP_YSF ? SETTINGS_POSITION_POPUP_YSF : SETTINGS_POSITION_POPUP_DSTAR;
++		st = settings_begin();
++		settings_set_position_popup(st, bit, value != 0);
++		settings_end(hal_millis());
++		return true;
++	}
+ #if CONFIG_DIGITAL_RX_TRIM
+ 	case UI_SET_DIGITAL_BASS:
+ 	case UI_SET_DIGITAL_TREBLE:
+diff --git a/core/ysf/ysf_engine.c b/core/ysf/ysf_engine.c
+index 0e42212..02aae4b 100644
+--- a/core/ysf/ysf_engine.c
++++ b/core/ysf/ysf_engine.c
+@@ -205,6 +205,35 @@ static void voice_blocks(ysf_engine_t *e, const ysf_rx_frame_t *f)
+ 	}
+ }
+ 
++static void station_position(ysf_engine_t *e, const ysf_rx_frame_t *f)
++{
++	bool half = e->station_half;
++	e->station_half = false;
++	if (!e->hooks.rx_position || !e->call.src[0] || !f->dch_len)
++		return;
++	const uint8_t *record = f->dch;
++	if (f->fich.dt == YSF_DT_VD_MODE2) {
++		if (f->fich.fn == 6 && f->dch_len == 10) {
++			memcpy(e->station, f->dch, 10);
++			e->station_us = f->t_us;
++			e->station_half = true;
++			return;
++		}
++		// A lost FN7 must not join FN6 from a previous cycle. A missed
++		// FICH does not reach us, so also check the frame sync timestamps.
++		if (f->fich.fn != 7 || f->dch_len != 10 || !half ||
++		    (uint32_t)(f->t_us - e->station_us) > 150000u)
++			return;
++		memcpy(e->station + 10, f->dch, 10);
++		record = e->station;
++	} else if (f->fich.dt != YSF_DT_VD_MODE1 || f->fich.fn != 3 || f->dch_len != 20) {
++		return;
++	}
++	int32_t lat, lon;
++	if (ysf_station_position(record, &lat, &lon))
++		e->hooks.rx_position(e->call.src, lat, lon, e->ctx);
++}
++
+ static void rx_fields(ysf_engine_t *e, bool start)
+ {
+ 	bool play = wanted(e, &e->call.fich);
+@@ -238,11 +267,13 @@ static void start_call(ysf_engine_t *e, const ysf_rx_frame_t *f, bool late)
+ 	e->call.late = late;
+ 	e->call.frames = 1;
+ 	e->played = false;
++	e->station_half = false;
+ 	merge_dch(e, f);
+ }
+ 
+ static void end_call(ysf_engine_t *e)
+ {
++	e->station_half = false;
+ 	view_begin(e);
+ 	e->view.rx_active = false;
+ 	e->view.rx_played = false;
+@@ -301,6 +332,7 @@ static void on_frame(const ysf_rx_frame_t *f, void *ctx)
+ 			merge_dch(e, f);
+ 		}
+ 		data_units(e, f);
++		station_position(e, f);
+ 		voice_blocks(e, f);
+ 		if (!start)
+ 			rx_fields(e, false);
+diff --git a/core/ysf/ysf_engine.h b/core/ysf/ysf_engine.h
+index 4863217..5d0f1dc 100644
+--- a/core/ysf/ysf_engine.h
++++ b/core/ysf/ysf_engine.h
+@@ -84,6 +84,8 @@ typedef struct {
+ 	void (*tx_data)(void *ctx, unsigned index, uint8_t out[20]);
+ 	void (*rx_vw)(const uint8_t imbe[FEC_IMBE88_BYTES], uint8_t errs, void *ctx);
+ 	bool (*tx_vw)(uint8_t imbe[FEC_IMBE88_BYTES], void *ctx);
++	// A received, checksum-valid station fix, never the local TX record.
++	void (*rx_position)(const char *source, int32_t lat, int32_t lon, void *ctx);
+ } ysf_engine_hooks_t;
+ 
+ typedef struct {
+@@ -138,6 +140,9 @@ typedef struct {
+ 	uint8_t sq_head;	// next block to take from sq
+ 	uint8_t sq_n;		// blocks held in sq
+ 	uint8_t stop_frames;	// communication frames built since tx_stop: the terminator is forced past the bound
++	uint8_t station[20];	// DN station record assembled from adjacent FN6/7
++	bool station_half;
++	uint32_t station_us;
+ 	ysf_engine_view_t view;
+ } ysf_engine_t;
+ 
+diff --git a/core/ysf/ysf_rx.c b/core/ysf/ysf_rx.c
+index 110b447..90173e1 100644
+--- a/core/ysf/ysf_rx.c
++++ b/core/ysf/ysf_rx.c
+@@ -9,6 +9,65 @@
+ #include "ysf_voice.h"
+ #include "../../hal/hal_radio.h"
+ 
++bool ysf_station_position(const uint8_t record[20], int32_t *lat, int32_t *lon)
++{
++	if (!record || !lat || !lon || record[1] != 0x22 || record[2] != 0x62 ||
++	    record[3] != 0x5f || record[18] != 0x03)
++		return false;
++	uint8_t sum = 0;
++	for (unsigned i = 0; i < 19; i++)
++		sum += record[i];
++	if (sum != record[19])
++		return false;
++	// Latitude's decimal digits carry the hemisphere and longitude range in
++	// their 0x30/0x50 base. Reject unused encodings before stripping the bases.
++	for (unsigned i = 5; i <= 10; i++) {
++		unsigned base = i == 6 ? 0x30 : 0x50;
++		if (i >= 8 && (record[i] & 0xf0) == 0x30)
++			base = 0x30;
++		if (record[i] < base || record[i] > base + 9)
++			return false;
++	}
++	unsigned degrees = (record[5] - 0x50) * 10u + record[6] - 0x30;
++	unsigned minutes100 = (record[7] - 0x50) * 1000u + (record[8] & 15u) * 100u +
++		(record[9] & 15u) * 10u + (record[10] & 15u);
++	if (degrees >= 90 || minutes100 >= 6000)
++		return false;
++	int32_t a = (int32_t)(degrees * 10000000u + minutes100 * 5000u / 3u);
++	if ((record[8] & 0xf0) == 0x30)
++		a = -a;
++	unsigned b = record[11];
++	if ((record[9] & 0xf0) == 0x30) {
++		if (b < 0x26 || b > 0x7f)
++			return false;
++		degrees = b - 0x26 + 10;
++	} else if (b >= 0x76 && b <= 0x7f) {
++		degrees = b - 0x76;
++	} else if (b >= 0x6c && b <= 0x75) {
++		degrees = b - 0x6c + 100;
++	} else if (b >= 0x26 && b <= 0x6b) {
++		degrees = b - 0x26 + 110;
++	} else {
++		return false;
++	}
++	unsigned m = record[12];
++	if (m >= 0x58 && m <= 0x61)
++		m -= 0x58;
++	else if (m >= 0x26 && m <= 0x57)
++		m = m - 0x26 + 10;
++	else
++		return false;
++	if (record[13] < 0x1c || record[13] > 0x7f)
++		return false;
++	minutes100 = m * 100u + record[13] - 0x1c;
++	int32_t c = (int32_t)(degrees * 10000000u + minutes100 * 5000u / 3u);
++	if ((record[10] & 0xf0) == 0x50)
++		c = -c;
++	*lat = a;
++	*lon = c;
++	return true;
++}
++
+ void ysf_rx_init(ysf_rx_t *r, const ysf_rx_sink_t *sink, void *ctx)
+ {
+ 	memset(r, 0, sizeof *r);
+diff --git a/core/ysf/ysf_rx.h b/core/ysf/ysf_rx.h
+index 66393a9..bfa358c 100644
+--- a/core/ysf/ysf_rx.h
++++ b/core/ysf/ysf_rx.h
+@@ -55,6 +55,10 @@ typedef struct {
+ 
+ void ysf_rx_init(ysf_rx_t *r, const ysf_rx_sink_t *sink, void *ctx);
+ 
++// A complete short station position record, including ETX and its additive
++// checksum. Status-only and malformed records leave the outputs unchanged.
++bool ysf_station_position(const uint8_t record[20], int32_t *lat, int32_t *lon);
++
+ // The air modes, Wide (2700 Hz) and Narrow (1350 Hz). The engine picks one.
+ extern const air_mode_t ysf_air_mode;
+ extern const air_mode_t ysf_air_mode_narrow;
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 3f706b9..b9acc5a 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -345,8 +345,9 @@ channel to the radio core whoever it is addressed to (only control station passt
+ compressed header for a host behind the radio, DAID 1, are left out; `dmr-data.md` 3; the stock radio sends DAID 0).
+ The core parses it with `nmea_parse_unchecked` and puts a position with a fix into the station list through
+ `aprs_dmr_heard`, as a caller's GPS Info. The packet has no callsign and a data call no talker alias, so the station
+-is named by the DMR ID database (`dmr_iddb_lookup`: its callsign, the record's first word) when the ID is in it,
+-else by the DMR ID. BrandMeister names the same report on APRS-IS by the callsign registered for the ID, with the
++is named through the radio's existing contact, ID database and learned-alias resolver when no usable on-air
++callsign is present, else by the DMR ID. A later learned callsign renames the same DMR identity rather than
++creating another station. BrandMeister names the same report on APRS-IS by the callsign registered for the ID, with the
+ SSID set in SelfCare; no SSID is made up here. What one stock radio sent on air:
+ `$GPRMC,...,3000.0000,N,8700.0000\0,W,...,A` with no `*hh` checksum, a NUL before `,W`, a NUL from the pad after the
+ sentence, and the longitude with 4 integer digits. The checksum is optional here (the packet's CRC-32 covered it,
+@@ -359,6 +360,19 @@ the FM decoder's). Host tests: `aprsTest` (`test_nmea_unchecked`: input classes,
+ heard; the packet classes, ports and payload lengths) and `radioCoreTestAprs` (`test_dmr_aprs_position`: through the
+ radio core into the station list).
+ 
++### 8.3 Local position notifications
++
++`pos_rx` counts every received position report, including repeats. `pos_new` advances only when a station first
++gains a position in the retained station list. Its call and source travel together in the view, so a later packet
++from another station cannot change the notification's identity. A position refresh, including changed coordinates,
++does not announce another new station. A station evicted from the bounded list can be new again when heard later.
++
++Settings > Display provides independent DMR, YSF and D-STAR position popup switches. All default to off, including
++when upgrading an older settings record. Turning a switch on does not replay earlier reports. The switches affect
++only popup and message-tone notifications, not reception or station-card updates. AX.25 new-station popups remain
++enabled. YSF station records and checked D-STAR GPS-A/NMEA fixes use `aprs_digital_heard`; these updates are local
++only and are not forwarded to APRS-IS or transmitted. The shared list requires the AX.25 receive backend in the build.
++
+ ## 9. Host port: KISS TNC
+ 
+ With Tools > APRS > KISS on USB, the host link claims KISS frames (0xC0) and `$` lines on the USB serial port (and on
+diff --git a/docs/spec/dstar.md b/docs/spec/dstar.md
+new file mode 100644
+index 0000000..cb2eb9e
+--- /dev/null
++++ b/docs/spec/dstar.md
+@@ -0,0 +1,23 @@
++<!-- SPDX-License-Identifier: MIT -->
++<!-- Copyright (c) 2026 The RadioFoundry Authors -->
++<!-- Copyright (c) 2026 lyra XE1POC (changes) -->
++
++# D-STAR DV received positions
++
++The D-STAR receive engine accepts GPS-A/D-PRS and NMEA position metadata only
++after the source and integrity checks described in `core/dstar/dv_data.c`.
++GPS-A reports require a valid CRC and a source matching the received `MYCALL`;
++NMEA RMC/GGA reports require a valid sentence checksum and a usable fix. An
++explicit no-fix report clears the retained position age but does not create a
++new station position.
++
++When a checked fix is received from an active call, `radio_dstar.c` updates the
++local received-station snapshot and calls `aprs_digital_heard` with
++`APRS_POS_SOURCE_DSTAR`. This updates the shared APRS station card only; it is
++not forwarded, retransmitted, or used as the radio's own position. Invalid
++sentences, mismatched callers, malformed source callsigns, and no-fix metadata
++are ignored for station-card ingestion.
++
++The host `digitalPositionRxTest` covers a checked RMC fix, no-fix handling,
++bad checksums, and invalid source rejection. D-STAR RF and on-air behavior have
++not been verified.
+diff --git a/docs/spec/pocsag.md b/docs/spec/pocsag.md
+index c1d2470..1443e12 100644
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -158,6 +158,11 @@ freq row (the shared digits editor, checked against the radio's transmit bands a
+ restriction before sending). The confirmation screen shows the frequency the page will use. PTT while
+ editing or confirming shows the radio's transmit refusal reason and does not key the transmitter.
+ 
++Channel-frequency transmission requires an FM channel. Custom-frequency transmission uses the POCSAG waveform
++independently of the selected channel's digital mode, without changing the saved channel mode. The request carries
++an explicit custom-frequency flag, even when the custom frequency equals the channel's frequency. Receive-only,
++TX inhibit, TX band and test-limit checks still apply. Completion or cancellation restores normal channel operation.
++
+ ## 7. The switch
+ 
+ `CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec, receiver, and receive
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index f070f33..673f59b 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -177,6 +177,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | D-STAR TX tone | Page 1 reuses `reserved_fm_mdc` as `dstar_tx_eq`: 0 Normal, 1 Low cut, 2 Bright. Zero in older records and unknown values use Normal. The field stays present without D-STAR; its size and every following offset are unchanged. |
+ | Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone, bit 6 `SETTINGS_CLOCK_SIG_DBM` the reading beside the meter in dBm rather than on the S meter's scale) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
+ | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
++| Received-position popups | Independent, default-off DMR, YSF and D-STAR choices under Settings > Display use previously spare bits: `home_flags` bit 6 for DMR, `clock_flags` bit 3 for YSF and bit 7 for D-STAR. Access through `settings_position_popup()` / `settings_set_position_popup()` with `SETTINGS_POSITION_POPUP_*`; setters preserve all other display bits. Zero in older records keeps every popup off. The record remains 472 bytes and two pages. |
+ | Amber plasma theme | `home_flags` bit 4 selects theme 5, the same way bit 3 selects theme 4: the original theme byte keeps Dark, so an older record still reads a valid theme. |
+ | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
+ | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
+diff --git a/docs/spec/ysf.md b/docs/spec/ysf.md
+index 09120aa..69078fc 100644
+--- a/docs/spec/ysf.md
++++ b/docs/spec/ysf.md
+@@ -204,3 +204,23 @@ the debug link and zone import. The channel format is
+ (data type, deviation, DG-IDs, destination call sign) and a 30-byte
+ radio-wide identity record (source, downlink and uplink call signs). The
+ web editor's `mode_ysf.js` is still to be written against that format.
++
++## 9. Received station positions
++
++V/D station records are accepted only from CRC-valid received DCH units; the
++transmit station record is never fed back into this path. A position record is
++20 bytes: `0x22 0x62` identifies the position form, bytes 5--13 encode signed
++latitude/longitude as Yaesu packed decimal degrees and hundredths of minutes,
++byte 18 is ETX (`0x03`), and byte 19 is the additive checksum of bytes 0--18.
++Status records (`0x61`), bad checksums, invalid digit alphabets, and coordinates
++outside ±90°/±180° or with 60 minutes are ignored.
++
++V/D-1 carries the complete record in communication FN3. DN carries its first
++10 bytes in FN6 and its second 10 bytes in the immediately following FN7; an
++orphan or non-adjacent half is discarded. A valid record is attributed to the
++received source callsign and sent to the local APRS station-card API when
++`CONFIG_APRS_RX` is enabled. This is a local list update, not an APRS
++transmission.
++
++The parser and fake-provider tests are host-tested. No YSF RF or on-air
++verification has been performed.
+diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
+index aee4e69..6cb148f 100644
+--- a/docs/user/17-settings.md
++++ b/docs/user/17-settings.md
+@@ -79,6 +79,9 @@ Some settings are on the menu before the feature behind them exists, or don't ap
+ | Signal | S meter, dBm | S meter | The reading beside the signal meter on Home and the call page: the S meter's scale (`S9+20`, topping out at `S9+60`), or the strength in dBm (`-93 dBm`) as a measurement tool shows it | Works |
+ | Status LEDs | Default, Scan amber, Off | Default | Gives an amber blink while a zone or VFO scan is searching, or turns the indicators off | Works |
+ | Hint row | On, Off | On | The bottom line with key hints | Works |
++| DMR position popup | On, Off | Off | Shows a station card popup when a newly heard DMR station first supplies a position. Repeated reports update the stored position without another popup | Builds with DMR and the APRS station list |
++| YSF position popup | On, Off | Off | The same notification for received YSF station positions | Builds with YSF and the APRS station list |
++| D-STAR position popup | On, Off | Off | The same notification for received D-STAR GPS-A or NMEA positions | Builds with D-STAR and the APRS station list |
+ | Talkgroup name first | On, Off | Off | Home's talk line reads "World TG 91" instead of "TG 91 World": on a small screen the name is what fits. A side key set to **TG name / number** switches it too. On radios with DMR | Works |
+ | Language | English, Español, Italiano | English, or the Radio language picked in the web installer | The language of the menus and messages. A factory reset goes back to that default. The list shows every language RadioFoundry has; one that isn't in your firmware is dimmed. Pick it when you install with the web flasher to get it ([Installing](02-installing.md)). Names, callsigns and the standard radio abbreviations (TG, CC, VFO) stay as they are | Works |
+ 
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index bbe2f8d..0b8171e 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1470,8 +1470,15 @@ static void test_dmr_position(void)
+ 	CHECK(pc.dmr_gps && pc.ambiguity == 2 && pc.fix_lat == 490583333 && c.via == APRS_VIA_BOTH);
+ #if CONFIG_APRS_RX
+ 	uint8_t n0 = aprs_station_count();
++	aprs_view_t before, after;
++	aprs_get_view(&before);
+ 	aprs_dmr_heard(9997040, "qd9xyz Bob", 337490000, -843880000, now);
++	aprs_get_view(&after);
++	CHECK(after.pos_new == before.pos_new + 1 && after.pos_rx == before.pos_rx + 1);
++	CHECK(after.new_pos_source == APRS_POS_SOURCE_DMR && strcmp(after.new_pos_call, "QD9XYZ") == 0);
+ 	aprs_dmr_heard(9997040, "qd9xyz Bob", 337490000, -843880000, now + 1000);	// the same: not counted again
++	aprs_get_view(&after);
++	CHECK(after.pos_new == before.pos_new + 1 && after.pos_rx == before.pos_rx + 2);
+ 	aprs_dmr_heard(9990001, "", 337000000, -843000000, now);
+ 	aprs_dmr_heard(9990002, "Not a call", 337000000, -843000000, now);
+ 	aprs_station_t st;
+@@ -1480,6 +1487,34 @@ static void test_dmr_position(void)
+ 	CHECK(aprs_station(1, &st) && strcmp(st.call, "9990001") == 0);
+ 	CHECK(aprs_station(2, &st) && strcmp(st.call, "QD9XYZ") == 0 && st.count == 1 && st.lat == 337490000 &&
+ 	      st.pos_ms == now);	// the position's time, as for RF stations
++	aprs_get_view(&before);
++	aprs_dmr_heard(9997040, "qd9xyz Bob", 337490001, -843880000, now + 31000);
++	aprs_get_view(&after);
++	CHECK(after.pos_new == before.pos_new && after.pos_rx == before.pos_rx + 1);
++	// A learned callsign replaces the numeric label for the same ID, without a second station or popup.
++	n0 = aprs_station_count();
++	aprs_dmr_heard(9990001, "QD1ABC Alice", 337000000, -843000000, now + 32000);
++	aprs_get_view(&after);
++	CHECK(aprs_station_count() == n0 && after.pos_new == before.pos_new);
++	CHECK(aprs_station_find("QD1ABC", &st) && st.dmr_id == 9990001);
++	CHECK(!aprs_station_find("9990001", &st));
++	// Digital sources retain their protocol and refresh positions without repeating the new-station event.
++	aprs_digital_heard(APRS_POS_SOURCE_YSF, "Q2YSF", 337000000, -843000000, now + 33000);
++	aprs_get_view(&after);
++	CHECK(after.pos_new == before.pos_new + 1 && after.new_pos_source == APRS_POS_SOURCE_YSF);
++	CHECK(strcmp(after.new_pos_call, "Q2YSF") == 0);
++	aprs_digital_heard(APRS_POS_SOURCE_YSF, "Q2YSF", 337000001, -843000000, now + 34000);
++	aprs_get_view(&after);
++	CHECK(after.pos_new == before.pos_new + 1);
++	aprs_digital_heard(APRS_POS_SOURCE_DSTAR, "Q3DST A", 337000000, -843000000, now + 35000);
++	aprs_get_view(&after);
++	CHECK(after.pos_new == before.pos_new + 2 && after.new_pos_source == APRS_POS_SOURCE_DSTAR);
++	CHECK(aprs_station_find("Q3DST", &st) && st.pos_source == APRS_POS_SOURCE_DSTAR);
++	before = after;
++	aprs_digital_heard(APRS_POS_SOURCE_DSTAR, "", 0, 0, now);
++	aprs_digital_heard(APRS_POS_SOURCE_DSTAR, "Q4BAD", 900000001, 0, now);
++	aprs_get_view(&after);
++	CHECK(after.pos_new == before.pos_new && after.pos_rx == before.pos_rx);
+ #endif
+ }
+ 
+diff --git a/tests/host/digitalPositionRxTest.c b/tests/host/digitalPositionRxTest.c
+new file mode 100644
+index 0000000..148a92a
+--- /dev/null
++++ b/tests/host/digitalPositionRxTest.c
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 lyra XE1POC
++// Exercise the actual radio receive callbacks without a modem, codec or RF.
++// Unused radio/audio paths are discarded by --gc-sections in this host test.
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++#include "dstar/radio_dstar.c"
++
++static unsigned heard;
++static int32_t heard_lat, heard_lon;
++static uint32_t heard_ms;
++static char heard_call[16];
++
++uint32_t hal_millis(void) { return 123456u; }
++
++void aprs_digital_heard(aprs_pos_source_t source, const char *call, int32_t lat, int32_t lon, uint32_t now_ms)
++{
++	assert(source == APRS_POS_SOURCE_DSTAR);
++	heard++;
++	strcpy(heard_call, call);
++	heard_lat = lat;
++	heard_lon = lon;
++	heard_ms = now_ms;
++}
++
++static void receive_nmea(dstar_radio_t *r, const char *body)
++{
++	char line[128];
++	unsigned checksum = 0;
++	for (const char *p = body; *p; p++) checksum ^= (unsigned char)*p;
++	int n = snprintf(line, sizeof line, "$%s*%02X\r\n", body, checksum);
++	assert(n > 0 && (size_t)n < sizeof line);
++	receive_data((const uint8_t *)line, (unsigned)n, r);
++}
++
++int main(void)
++{
++	dstar_radio_t r = {0};
++	dstar_header_t header = {0};
++	memcpy(header.my, "N0CALL  ", 8);
++	start(&header, &r);
++	assert(heard == 0); // a caller header is not a position
++	receive_nmea(&r, "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W");
++	assert(heard == 1 && !strcmp(heard_call, "N0CALL"));
++	assert(heard_lat == 481173000 && heard_lon == 115166666 && heard_ms == 123456);
++	radio_dstar_received_t record;
++	assert(radio_dstar_received(&record) && record.has_position);
++
++	receive_nmea(&r, "GPRMC,123520,V,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W");
++	assert(heard == 1); // explicit loss of fix clears metadata, not a new card
++	assert(radio_dstar_received(&record) && !record.has_position);
++	const uint8_t broken[] = "$GPRMC,123519,A,4807.038,N,01131.000,E*00\r\n";
++	receive_data(broken, sizeof broken - 1u, &r);
++	assert(heard == 1);
++
++	memcpy(header.my, "INVALID ", 8); // no digit: not an amateur source
++	start(&header, &r);
++	receive_nmea(&r, "GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W");
++	assert(heard == 1);
++	puts("digitalPositionRxTest: D-STAR checked RX fix-only ingestion passed");
++	return 0;
++}
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 8cbea9a..d1cb803 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1672,6 +1672,10 @@ static void test_tx(void)
+ }
+ 
+ #if CONFIG_POCSAG_TX
++#if CONFIG_P25
++static void setup_codeplug_p25(void);
++static void p25_defaults(void);
++#endif
+ // POCSAG sends on the frequency the confirmation carried, not only on the channel's own: a custom TX frequency in a
+ // transmit band keys there, while a receive-only band, an invalid frequency and a DMR channel are refused before keying.
+ static void test_paging_tx(void)
+@@ -1681,7 +1685,7 @@ static void test_paging_tx(void)
+ 	paging_message_t m = { .ric = 1234567, .func = 2, .type = PAGING_NUMERIC, .baud = 1200, .text = "123" };
+ 	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
+ 	int tx0 = hw.tx_calls;
+-	CHECK(radio_sm_paging_start(&sm, &m, 433000000, now));
++	CHECK(radio_sm_paging_start(&sm, &m, 433000000, true, now));
+ 	CHECK(sm.view.state == RS_TX && sm.view.paging_status == RADIO_PAGING_ACTIVE && hw.tx_calls == tx0 + 1);
+ 	CHECK(hw.tx_hz == 433000000);
+ 	radio_sm_paging_cancel(&sm);
+@@ -1694,13 +1698,13 @@ static void test_paging_tx(void)
+ 
+ 	// Receive-only band and a frequency no band contains are refused without keying
+ 	tx0 = hw.tx_calls;
+-	CHECK(!radio_sm_paging_start(&sm, &m, 108000000, now));
++	CHECK(!radio_sm_paging_start(&sm, &m, 108000000, true, now));
+ 	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0 && sm.view.paging_status == RADIO_PAGING_FAILED);
+-	CHECK(!radio_sm_paging_start(&sm, &m, 300000000, now));
++	CHECK(!radio_sm_paging_start(&sm, &m, 300000000, true, now));
+ 	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0);
+ 
+ 	// The channel's own TX frequency still works
+-	CHECK(radio_sm_paging_start(&sm, &m, 146520000, now));
++	CHECK(radio_sm_paging_start(&sm, &m, 146520000, false, now));
+ 	CHECK(hw.tx_hz == 146520000);
+ 	radio_sm_paging_cancel(&sm);
+ 	for (uint32_t t = 0; t < 3000; t += RADIO_POLL_MS) {
+@@ -1710,13 +1714,53 @@ static void test_paging_tx(void)
+ 	}
+ 	CHECK(sm.view.state == RS_IDLE);
+ 
+-	// A DMR channel is refused, custom frequency or not
++	// A custom frequency is independent of the channel's stored mode; channel frequency remains FM-only.
+ 	req(RREQ_CH_STEP, 2);
+ 	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
+ 	tx0 = hw.tx_calls;
+-	CHECK(!radio_sm_paging_start(&sm, &m, 433000000, now));
++	CHECK(radio_sm_paging_start(&sm, &m, 433000000, true, now));
++	CHECK(sm.view.state == RS_TX && hw.tx_calls == tx0 + 1 && hw.tx_hz == 433000000);
++	radio_sm_paging_cancel(&sm);
++	for (uint32_t t = 0; t < 3000; t += RADIO_POLL_MS) {
++		now += RADIO_POLL_MS;
++		radio_sm_tick(&sm, now);
++		radio_sm_poll(&sm, now);
++	}
++	CHECK(sm.view.state == RS_IDLE);
++	tx0 = hw.tx_calls;
++	CHECK(!radio_sm_paging_start(&sm, &m, radio_tx_frequency(&sm.view), false, now));
+ 	CHECK(sm.view.state != RS_TX && hw.tx_calls == tx0);
++	// Custom paging keeps the selected mode and still obeys global TX inhibit and the test TX limit.
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
++	sm.set.tx_inhibit = true;
++	tx0 = hw.tx_calls;
++	CHECK(!radio_sm_paging_start(&sm, &m, 433000000, true, now));
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && hw.tx_calls == tx0 && sm.view.paging_status == RADIO_PAGING_FAILED);
++	sm.set.tx_inhibit = false;
++	CHECK(debuglink_radio_feature_op(DL_OP_TX_LIMIT, (const uint8_t[]){ 1, 0 }, 2) == DL_ST_OK);
++	tx0 = hw.tx_calls;
++	CHECK(!radio_sm_paging_start(&sm, &m, 433000000, true, now));
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && hw.tx_calls == tx0 && sm.view.paging_status == RADIO_PAGING_FAILED);
++	CHECK(debuglink_radio_feature_op(DL_OP_TX_LIMIT, (const uint8_t[]){ 0, 0 }, 2) == DL_ST_OK);
+ 	req(RREQ_CH_STEP, -2);
++
++#if CONFIG_P25
++	// An idle AIR engine must be stopped for custom paging, then restored by the normal tune path.
++	setup_codeplug_p25();
++	start();
++	p25_defaults();
++	req(RREQ_ZONE_POS, 2);
++	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running() && fair[0].open);
++	CHECK(radio_sm_paging_start(&sm, &m, 433000000, true, now));
++	CHECK(sm.view.state == RS_TX && sm.view.ch.mode == RADIO_MODE_P25 && !radio_p25_running());
++	radio_sm_paging_cancel(&sm);
++	for (uint32_t t = 0; t < 3000; t += RADIO_POLL_MS) {
++		now += RADIO_POLL_MS;
++		radio_sm_tick(&sm, now);
++		radio_sm_poll(&sm, now);
++	}
++	CHECK(sm.view.state == RS_IDLE && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running() && fair[0].open);
++#endif
+ }
+ #endif
+ 
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 648423d..862de58 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -128,6 +128,31 @@ static void test_journal_cuts(void)
+ 
+ // --- settings ---
+ 
++static void test_position_popup_bits(void)
++{
++	const uint8_t protocols[] = { SETTINGS_POSITION_POPUP_DMR, SETTINGS_POSITION_POPUP_YSF,
++				      SETTINGS_POSITION_POPUP_DSTAR };
++	const uint8_t home_base = 0xBFu, clock_base = 0x77u;
++	for (unsigned enabled = 0; enabled < 8; enabled++) {
++		settings_t s;
++		settings_defaults(&s);
++		s.home_flags = home_base;
++		s.clock_flags = clock_base;
++		for (unsigned i = 0; i < 3; i++)
++			settings_set_position_popup(&s, protocols[i], (enabled & (1u << i)) != 0);
++		for (unsigned i = 0; i < 3; i++)
++			CHECK(settings_position_popup(&s, protocols[i]) == ((enabled & (1u << i)) != 0));
++		CHECK((s.home_flags & (uint8_t)~SETTINGS_HOME_POSITION_POPUP_DMR) == home_base);
++		CHECK((s.clock_flags & (uint8_t)~(SETTINGS_CLOCK_POSITION_POPUP_YSF |
++						SETTINGS_CLOCK_POSITION_POPUP_DSTAR)) == clock_base);
++		settings_set_position_popup(&s, 0, true);
++		CHECK(!settings_position_popup(&s, 0));
++		for (unsigned i = 0; i < 3; i++)
++			settings_set_position_popup(&s, protocols[i], false);
++		CHECK(s.home_flags == home_base && s.clock_flags == clock_base);
++	}
++}
++
+ static void test_settings_basic(void)
+ {
+ 	settings_t s;
+@@ -141,6 +166,9 @@ static void test_settings_basic(void)
+ 	CHECK(s.brightness == 100 && s.squelch == SETTINGS_UNSET8 && s.beeps == 1);
+ 	CHECK(s.classic_style == 0);
+ 	CHECK(s.dstar_tx_eq == 0);
++	CHECK(!settings_position_popup(&s, SETTINGS_POSITION_POPUP_DMR));
++	CHECK(!settings_position_popup(&s, SETTINGS_POSITION_POPUP_YSF));
++	CHECK(!settings_position_popup(&s, SETTINGS_POSITION_POPUP_DSTAR));
+ 	CHECK((s.accent & SETTINGS_AUDIO_MASK) == 0);	// noise reduction on, AGC off (a record from before them: also 0)
+ 	// Zone shares accepted by default, and by a record that stored the old Off (0) or Ask (1); only 2 turns them off
+ 	CHECK(s.zs_offers == 0 && settings_zs_accept(&s));
+@@ -156,6 +184,8 @@ static void test_settings_basic(void)
+ 	settings_set_theme(w, SETTINGS_THEME_BLACK_ORANGE);
+ 	settings_set_crash_contact(w, 1000);
+ 	w->dstar_tx_eq = 2;
++	settings_set_position_popup(w, SETTINGS_POSITION_POPUP_DMR, true);
++	settings_set_position_popup(w, SETTINGS_POSITION_POPUP_DSTAR, true);
+ 	strcpy(w->radio_name, "Q0TEST");
+ 	w->accent = SETTINGS_AUDIO_NO_NOISE_REDUCTION | SETTINGS_AUDIO_AGC | 3u;	// beside a highlight color
+ 	settings_end(1000);
+@@ -187,6 +217,9 @@ static void test_settings_basic(void)
+ 	CHECK(s.classic_style == 1);
+ 	CHECK(settings_theme(&s) == SETTINGS_THEME_BLACK_ORANGE && settings_crash_contact(&s) == 1000);
+ 	CHECK(s.dstar_tx_eq == 2);
++	CHECK(settings_position_popup(&s, SETTINGS_POSITION_POPUP_DMR));
++	CHECK(!settings_position_popup(&s, SETTINGS_POSITION_POPUP_YSF));
++	CHECK(settings_position_popup(&s, SETTINGS_POSITION_POPUP_DSTAR));
+ 
+ 	// A change undone before the save: nothing written
+ 	w = settings_begin();
+@@ -1376,6 +1409,7 @@ int main(void)
+ #endif
+ 	test_journal_basic();
+ 	test_journal_cuts();
++	test_position_popup_bits();
+ 	test_settings_basic();
+ #if CONFIG_RX_EXT && CONFIG_RX_EXT_ON
+ 	test_rx_default_upgrade();
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 62f9443..eb705c8 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -599,6 +599,8 @@ static struct {
+ 	uint32_t new_station_ms;	// when the third station appeared (0 = not yet)
+ 	bool new_station_pos;		// the new station's position report has been counted
+ 	uint32_t pos_rx;		// position reports counted as received
++	uint32_t pos_new;		// first positions only, unlike repeat position packets
++	uint8_t new_pos_source;
+ 	bool no_pos;		// "aprs:nopos": no position of our own (no GPS fix, no fixed position)
+ 	aprs_cfg_t cfg;
+ 	uint32_t sent;
+@@ -635,8 +637,13 @@ bool ui_svc_aprs_view(aprs_view_t *v)
+ 	if (aprs_sim.new_station_ms != 0u && now_ms >= aprs_sim.new_station_ms && !aprs_sim.new_station_pos) {
+ 		aprs_sim.new_station_pos = true;
+ 		aprs_sim.pos_rx++;
++		aprs_sim.pos_new++;
+ 	}
+ 	v->pos_rx = aprs_sim.pos_rx;
++	v->pos_new = aprs_sim.pos_new;
++	v->new_pos_source = aprs_sim.new_pos_source;
++	if (aprs_sim.new_station_pos)
++		strcpy(v->new_pos_call, "Q0NEW-1");
+ 	v->messages = aprs_sim.message ? 1 : 0;
+ 	v->unread = aprs_sim.message && !aprs_sim.message_read ? 1 : 0;
+ 	return true;
+@@ -667,6 +674,7 @@ bool ui_svc_aprs_station(uint8_t i, aprs_station_t *out)
+ 	memset(out, 0, sizeof *out);
+ 	i ^= aprs_sim.reordered ? 1u : 0u;
+ 	strcpy(out->call, calls[i]);
++	out->pos_source = i == 2 ? aprs_sim.new_pos_source : APRS_POS_SOURCE_AX25;
+ 	out->heard_ms = now_ms > 60000u * (i + 1u) ? now_ms - 60000u * (i + 1u) : 0;
+ 	out->direct = i == 0;
+ 	out->has_pos = (i == 0 || i == 2) && !aprs_sim.no_station_pos;
+@@ -3315,6 +3323,9 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ 	ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 0);
+ 	ui_svc_setting_set(UI_SET_POS_FIXED_LON, 0);
+ 	ui_svc_setting_set(UI_SET_POS_DMR_CALLS, 0);
++	ui_svc_setting_set(UI_SET_POS_POPUP_DMR, 0);
++	ui_svc_setting_set(UI_SET_POS_POPUP_YSF, 0);
++	ui_svc_setting_set(UI_SET_POS_POPUP_DSTAR, 0);
+ 	ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 600);	// settings a flow changes start from their defaults
+ 	ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 0);
+ 	ui_svc_setting_set(UI_SET_ARS_SERVER, 0);
+@@ -4382,8 +4393,13 @@ static bool run_token(char *t, char *err, size_t len)
+ 		aprs_sim.no_pos = strcmp(arg, "nopos") == 0;
+ 		aprs_sim.reordered = strcmp(arg, "reorder") == 0;
+ 		aprs_sim.evicted = strcmp(arg, "evict") == 0;
+-		if (strcmp(arg, "newstation") == 0)
++		if (strcmp(arg, "newstation") == 0 || strcmp(arg, "dmrstation") == 0 ||
++		    strcmp(arg, "ysfstation") == 0 || strcmp(arg, "dstarstation") == 0) {
++			aprs_sim.new_pos_source = strcmp(arg, "dmrstation") == 0 ? APRS_POS_SOURCE_DMR :
++				strcmp(arg, "ysfstation") == 0 ? APRS_POS_SOURCE_YSF :
++				strcmp(arg, "dstarstation") == 0 ? APRS_POS_SOURCE_DSTAR : APRS_POS_SOURCE_AX25;
+ 			aprs_sim.new_station_ms = now_ms + 500u;	// the tick sees it half a second later
++		}
+ 		if (strcmp(arg, "pos") == 0)
+ 			aprs_sim.pos_rx++;
+ 		if (strcmp(arg, "repeatstation") == 0)
+@@ -4403,6 +4419,12 @@ static bool run_token(char *t, char *err, size_t len)
+ 			aprs_sim.cfg.freq_hz = 144930000;
+ 		return true;
+ 	}
++	if ((strcmp(t, "popup-dmr") == 0 || strcmp(t, "popup-ysf") == 0 || strcmp(t, "popup-dstar") == 0) && arg != NULL) {
++		uint8_t id = strcmp(t, "popup-dmr") == 0 ? UI_SET_POS_POPUP_DMR :
++			strcmp(t, "popup-ysf") == 0 ? UI_SET_POS_POPUP_YSF : UI_SET_POS_POPUP_DSTAR;
++		ui_svc_setting_set(id, strcmp(arg, "on") == 0);
++		return true;
++	}
+ 	if (strcmp(t, "crash") == 0 && arg != NULL) {	// crash:on, crash:ask, crash:auto (see crash_sim)
+ 		crash_sim.have = true;
+ 		crash_sim.seen = crash_sim.sent = false;
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 82bbad4..7b86d32 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -60,8 +60,9 @@ static radio_paging_status_t test_paging_status;
+ static uint32_t test_paging_ms;
+ static uint32_t test_paging_hz;
+ 
+-bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz)
++bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz, bool custom_frequency)
+ {
++	(void)custom_frequency;
+ 	if (message == NULL || tx_hz == 0 || test_paging_status == RADIO_PAGING_QUEUED ||
+ 	    test_paging_status == RADIO_PAGING_ACTIVE)
+ 		return false;
+@@ -1460,7 +1461,22 @@ static const flow_t flows[] = {
+ 	  "sent=1 txid=2345678 txgroup=1 text=OK", 25, false },
+ 	{ "A new APRS station pops up in the middle", "wait:600 aprs:newstation wait:600", "",
+ 	  "screen=home popup=Q0NEW-1 shows=Q0NEW-1 centered=Station_position hides=Direct", 0, false },
+-	{ "A repeated APRS position pops up too", "wait:600 aprs:repeatstation wait:600", "", "screen=home popup=Q4WABC-15", 0, false },
++	{ "A repeated APRS position does not pop up", "wait:600 aprs:repeatstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "DMR position popup defaults off", "wait:600 aprs:dmrstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "YSF position popup defaults off", "wait:600 aprs:ysfstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "DSTAR position popup defaults off", "wait:600 aprs:dstarstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "DMR popup can be turned back off", "popup-dmr:on popup-dmr:off wait:600 aprs:dmrstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "YSF popup can be turned back off", "popup-ysf:on popup-ysf:off wait:600 aprs:ysfstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "DSTAR popup can be turned back off", "popup-dstar:on popup-dstar:off wait:600 aprs:dstarstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "DMR position popup independently enabled", "popup-dmr:on wait:600 aprs:dmrstation wait:600", "", "screen=home popup=Q0NEW-1", 0, false },
++	{ "YSF position popup independently enabled", "popup-ysf:on wait:600 aprs:ysfstation wait:600", "", "screen=home popup=Q0NEW-1", 0, false },
++	{ "DSTAR position popup independently enabled", "popup-dstar:on wait:600 aprs:dstarstation wait:600", "", "screen=home popup=Q0NEW-1", 0, false },
++	{ "DMR popup does not enable YSF", "popup-dmr:on wait:600 aprs:ysfstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "YSF popup does not enable DSTAR", "popup-ysf:on wait:600 aprs:dstarstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "DSTAR popup does not enable DMR", "popup-dstar:on wait:600 aprs:dmrstation wait:600", "", "screen=home popup=none", 0, false },
++	{ "DMR repeat does not reopen popup", "popup-dmr:on wait:600 aprs:dmrstation wait:600 back", "aprs:repeatstation wait:600", "screen=home popup=none", 0, false },
++	{ "YSF repeat does not reopen popup", "popup-ysf:on wait:600 aprs:ysfstation wait:600 back", "aprs:repeatstation wait:600", "screen=home popup=none", 0, false },
++	{ "DSTAR repeat does not reopen popup", "popup-dstar:on wait:600 aprs:dstarstation wait:600 back", "aprs:repeatstation wait:600", "screen=home popup=none", 0, false },
+ 	{ "The new-station popup closes itself", "wait:600 aprs:newstation wait:600", "wait:9000",
+ 	  "screen=home popup=none hides=Q0NEW-1", 0, false },
+ 	{ "The new-station popup closes on Back", "wait:600 aprs:newstation wait:600", "back",
+diff --git a/tests/host/ysfEngineTest.c b/tests/host/ysfEngineTest.c
+index 475dca4..55d3a89 100644
+--- a/tests/host/ysfEngineTest.c
++++ b/tests/host/ysfEngineTest.c
+@@ -171,6 +171,9 @@ typedef struct {
+ 	uint8_t data[16][20];
+ 	uint8_t data_len[16];
+ 	uint16_t ndata;
++	unsigned positions;
++	char position_source[YSF_CALLSIGN_LEN + 1];
++	int32_t lat, lon;
+ } radio_t;
+ static radio_t r[2];
+ 
+@@ -213,9 +216,17 @@ static void h_tx_data(void *ctx, unsigned index, uint8_t out[20])
+ 	for (unsigned k = 0; k < 20; k++)
+ 		out[k] = (uint8_t)index;
+ }
++static void h_position(const char *source, int32_t lat, int32_t lon, void *ctx)
++{
++	radio_t *x = ctx;
++	x->positions++;
++	strcpy(x->position_source, source);
++	x->lat = lat;
++	x->lon = lon;
++}
+ static const ysf_engine_hooks_t hooks = { .rx_start = h_start, .rx_update = h_update, .rx_voice = h_voice,
+ 					   .rx_end = h_end, .rx_data = h_data, .tx_voice = h_tx_voice,
+-					   .tx_data = h_tx_data };
++					   .tx_data = h_tx_data, .rx_position = h_position };
+ static const ysf_engine_hooks_t voice_only_hooks = { .rx_start = h_start, .rx_update = h_update,
+ 						      .rx_voice = h_voice, .rx_end = h_end,
+ 						      .rx_data = h_data, .tx_voice = h_tx_voice };
+@@ -559,6 +570,82 @@ static void testBadData(uint8_t dt)
+ 	ysf_engine_end(&r[1].e);
+ }
+ 
++static void testStationParser(void)
++{
++	uint8_t record[20];
++	int32_t lat, lon;
++	// Cover every longitude degree, the discontinuous byte alphabets, both
++	// hemispheres, and all minute hundredths without depending on RF input.
++	for (int d = -179; d < 180; d++) {
++		for (unsigned m = 0; m < 6000; m += 37) {
++			int32_t a = 231234567;
++			int32_t b = (int32_t)((unsigned)abs(d) * 10000000u + m * 5000u / 3u);
++			if (d < 0) { a = -a; b = -b; }
++			ysf_station_record(record, 23, true, a, b);
++			CHECK(ysf_station_position(record, &lat, &lon) && abs(lat - a) < 1700 && abs(lon - b) < 1700,
++			      "station coordinates round-trip degree %d minute %u", d, m);
++		}
++	}
++	ysf_station_record(record, 1, true, 123456789, -1234567890);
++	lat = 123; lon = 456;
++	record[19]++;
++	CHECK(!ysf_station_position(record, &lat, &lon) && lat == 123 && lon == 456, "bad station checksum ignored");
++	record[19]--;
++	record[7] = 0x56; // 60 minutes is not a usable fix, even with a good checksum.
++	record[19] = 0;
++	for (unsigned i = 0; i < 19; i++) record[19] += record[i];
++	CHECK(!ysf_station_position(record, &lat, &lon), "invalid latitude minutes ignored");
++	ysf_station_record(record, 2, false, 0, 0);
++	CHECK(!ysf_station_position(record, &lat, &lon), "status is not a position");
++}
++
++static void testStationReceive(uint8_t dt)
++{
++	ysf_engine_cfg_t cfg = base_cfg(dt, true);
++	ysf_fich fich = { .fi = YSF_FI_HEADER, .sc = 7, .dt = dt, .ft = 7 };
++	const uint8_t csd1[] = "DEST      SOURCE    ";
++	const uint8_t csd2[] = "DOWN      UP        ";
++	uint8_t frame[YSF_FRAME_BYTES], record[20];
++	begin(1, &cfg, &hooks);
++	ysf_frame_build(&fich, csd1, csd2, frame);
++	send_frame(frame);
++	ysf_station_record(record, 19, true, -338650000, 1512090000);
++	fich.fi = YSF_FI_COMMUNICATION;
++	fich.fn = dt == YSF_DT_VD_MODE2 ? 6 : 3;
++	ysf_frame_build(&fich, record, NULL, frame);
++	send_frame(frame);
++	if (dt == YSF_DT_VD_MODE2) {
++		CHECK(r[1].positions == 0, "DN first half cannot report a fix");
++		fich.fn = 7;
++		ysf_frame_build(&fich, record + 10, NULL, frame);
++		send_frame(frame);
++	}
++	CHECK(r[1].positions == 1 && !strcmp(r[1].position_source, "SOURCE") &&
++	      abs(r[1].lat + 338650000) < 1700 && abs(r[1].lon - 1512090000) < 1700,
++	      "received station fix attributed to the received source");
++	if (dt == YSF_DT_VD_MODE2) {
++		// A repeated tail without its head cannot produce a second fix.
++		send_frame(frame);
++		CHECK(r[1].positions == 1, "orphan DN second half ignored");
++		fich.fn = 6;
++		ysf_frame_build(&fich, record, NULL, frame);
++		send_frame(frame);
++		fich.fn = 0; // an intervening received frame invalidates the head
++		ysf_frame_build(&fich, csd1, NULL, frame);
++		send_frame(frame);
++		fich.fn = 7;
++		ysf_frame_build(&fich, record + 10, NULL, frame);
++		send_frame(frame);
++		CHECK(r[1].positions == 1, "nonadjacent DN halves ignored");
++	}
++	fich.sc = 42;
++	fich.fn = dt == YSF_DT_VD_MODE2 ? 6 : 3;
++	ysf_frame_build(&fich, record, NULL, frame);
++	send_frame(frame);
++	CHECK(r[1].positions == 1, "DG-ID rejected position ignored");
++	ysf_engine_end(&r[1].e);
++}
++
+ static const uint8_t vw_silence[FEC_IMBE88_BYTES] = { 0xD8 };
+ static uint16_t vw_made, vw_taken, vw_heard;
+ static uint8_t vw_rx[VMAX][FEC_IMBE88_BYTES];
+@@ -751,6 +838,9 @@ int main(int argc, char **argv)
+ 	testSquelch();
+ 	testBadData(YSF_DT_VD_MODE1);
+ 	testBadData(YSF_DT_VD_MODE2);
++	testStationParser();
++	testStationReceive(YSF_DT_VD_MODE1);
++	testStationReceive(YSF_DT_VD_MODE2);
+ 	testVW(false);
+ 	testVW(true);
+ 	testWiresX();

@@ -690,7 +690,7 @@
  
 --- a/docs/spec/ui.md
 +++ b/docs/spec/ui.md
-@@ -449,45 +449,20 @@
+@@ -449,45 +449,21 @@
  | Lengths | A translation may be longer than its English. Text goes into fixed buffers through `str_copy` or `sb_str`, which cut it; a row too long for the screen is shortened as any row is (`gfx_text_fit`, text alternates) |
  | Not translated | Search words of the settings (Find matches the English words and the shown name), debug link names and values, protocol text sent off the radio (APRS, the debug link). The canned text messages are the exception: sent in the language in use |
  
@@ -733,8 +733,9 @@
 +Receive pages (`paging-rx`) requests the [receiver](pocsag.md) on entry. Left and Right switch
 +between BB and AF when both inputs exist. OK or Back returns to Paging. Leaving the receiver
 +also clears the request when the user goes Home. An unavailable input shows No audio.
-+Send pages (`paging-tx`) only displays Not available yet. Neither opening the menu nor viewing
-+this placeholder requests a receiver or starts a transmission.
++Send pages (`paging-tx`) opens a review screen when transmit is enabled in this build. Its editor
++uses APRS-style numbered rows; Function opens the F0–F3 selector. Set the RIC, text type, rate and
++inversion, edit the message and explicitly confirm. Transmit supports 1200/2400 baud, not 512.
  
  | Row | |
  |---|---|
@@ -774,7 +775,7 @@
  
  ## 1. One codeword
  
-@@ -156,11 +154,8 @@
+@@ -156,11 +154,9 @@
  and current page are reset, while counters and the last completed page remain visible. Sync search starts
  over rather than joining data across the gap.
  
@@ -784,13 +785,14 @@
 -stops it and gives the path back. A board with no FM receive audio, or one that cannot lend it (not in FM,
 -the APRS receiver on it), says so on the screen instead of listening.
 +Select **Tools > Paging > Receive pages** to listen. Press OK or Back to stop.
-+**Send pages** is a placeholder. The codec round trip runs only in host tests.
++When transmit is enabled in the build, choose **Send pages** to review a page. Confirming sends
++at 1200 or 2400 baud; 512 baud transmit is unavailable.
  
  ## 7. The switch
  
 --- a/docs/user/10-messages-and-signaling.md
 +++ b/docs/user/10-messages-and-signaling.md
-@@ -8,6 +8,13 @@
+@@ -8,6 +8,14 @@
  builds with an AFSK transmit path. The [Radio reference](23-radios.md) says which radios have each path verified.
  None of them needs the codec. DMR sending needs a DMR channel you may transmit on and your DMR ID; APRS sending
  needs a valid callsign in **Settings > My radio**, an amateur APRS frequency and a board with AFSK transmit.
@@ -800,7 +802,8 @@
 +Select **Tools > Paging > Receive pages** to start listening. The screen shows the last address,
 +message and receiver readings. Where both sources are available, press Left or Right to switch
 +between baseband (BB) and FM audio (AF). Press OK or Back to stop and return to Paging.
-+**Send pages** is not available yet.
++When transmit is enabled in the build, **Send pages** supports 1200 and 2400 baud. Review each
++page and confirm the send. Numbered rows match APRS; select **Function** to choose F0 through F3. 512 baud transmit is unavailable.
  
  ## Receiving a message
  

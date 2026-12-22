@@ -26,12 +26,15 @@ PATCH_DIR = ROOT / 'integration/current'
 VARIANT_DIR = ROOT / 'integration/variants'
 RELEASE_VARIANTS = ('full', 'multimode', 'dmr-fm')
 SIGNAL_MODULES = {'monitor-scan': 'MONITOR_SCAN', 'cw': 'CW'}
+DEFAULT_TOOLS = {**SIGNAL_MODULES, 'pocsag-tx': 'POCSAG_TX'}
 OPTIONAL_MODULES = {
 	'aprs': 'APRS', 'dstar': 'DSTAR', 'm17': 'M17', 'mdc1200': 'MDC1200',
 	'nxdn': 'NXDN', 'p25': 'P25', 'rssi-graph': 'RSSI_GRAPH', 'ysf': 'YSF',
-	**SIGNAL_MODULES,
+	**DEFAULT_TOOLS,
 }
-EXPERIMENTAL_MODULES = {'monitor-scan': 'MONITOR_SCAN', 'cw': 'CW', 'satellite': 'SATELLITE_TLE'}
+EXPERIMENTAL_MODULES = {
+	'monitor-scan': 'MONITOR_SCAN', 'cw': 'CW', 'satellite': 'SATELLITE_TLE', 'pocsag-tx': 'POCSAG_TX',
+}
 PATCHES = (
 	'base.patch', 'channel-aes-ysf.patch', 'vfo-rx-bands.patch', 'ysf-tx-pcm.patch',
 	'ysf-vfo-identity.patch',
@@ -361,6 +364,7 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'remove-diagnostic-logging.patch')
 	# Optional, persistent Classic visual style; no factory assets or codec material.
 	git_apply(tree, 'classic-ui.patch')
+	git_apply(tree, 'about-maintainers.patch')
 	# Fuzz: the Classic UI follow-up descends into draw_home, where this fork's Chinese text and P25 activity list
 	# moved the lines it quotes, and git apply -C2 refuses what patch -F3 places.
 	gnu_patch(tree, 'classic-ui-multimode-followup.patch')
@@ -676,8 +680,13 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'ui-ptt-recent-highlight.patch')  # the recent-call row stays lit under PTT
 	gnu_patch(tree, 'pocsag-text-choice.patch')  # preserve the numeric and text candidates across batches
 	gnu_patch(tree, 'pocsag-tools.patch')  # Tools entry and receiver diagnostics
-	gnu_patch(tree, 'pocsag-menu.patch')  # Receive pages and a display-only Send pages placeholder
+	gnu_patch(tree, 'pocsag-menu.patch')  # Paging menu and receive screen; transmit is added after the receive patches
 	gnu_patch(tree, 'pocsag-bb-only.patch')  # Paging uses the baseband receiver, not the APRS audio tap
+	gnu_patch(tree, 'pocsag-tx.patch')  # separately gated 1200/2400-baud digital paging transmit
+	# Shared position popups, per-mode display switches, and paging TX's channel-policy checks.
+	gnu_patch(tree, 'popup-and-paging-fixes.patch')
+	if dstar:
+		gnu_patch(tree, 'popup-and-paging-dstar.patch')  # checked D-STAR position ingestion and its source-dependent tests
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
@@ -763,8 +772,8 @@ def main():
 	ap.add_argument('--without', action='append', choices=OPTIONAL_MODULES, default=[], metavar='MODULE',
 	                help='omit a module (repeatable): ' + ', '.join(OPTIONAL_MODULES))
 	ap.add_argument('--with', dest='with_modules', action='append', choices=EXPERIMENTAL_MODULES, default=[],
-	                metavar='EXPERIMENTAL_MODULE',
-	                help='enable a module (repeatable; Frequency Scan and Morse are already on): ' + ', '.join(EXPERIMENTAL_MODULES))
+	                metavar='MODULE',
+	                help='enable a module (repeatable; Frequency Scan, Morse and paging TX are already on): ' + ', '.join(EXPERIMENTAL_MODULES))
 	ap.add_argument('--dstar', action=argparse.BooleanOptionalAction, default=True,
 	                help='build experimental D-STAR DV for the VFO and stored channels (RF unverified)')
 	ap.add_argument('--no-m17', action='store_true', help='build with CONFIG_M17=n (M17 voice; Codec 2 real time on the MCU unverified)')
@@ -778,11 +787,16 @@ def main():
 	args = ap.parse_args()
 	if set(args.without) & set(args.with_modules):
 		ap.error('the same module cannot be both enabled and disabled')
+	air_available = args.variant != 'dmr-fm' and not {'p25', 'nxdn', 'ysf'} <= set(args.without)
+	if 'pocsag-tx' in args.with_modules and not air_available:
+		ap.error('paging TX needs a P25, NXDN or YSF air-interface provider')
 	check_monitor_cw()
 	if args.monitor_cw_tests_only:
 		return
 	tree = args.tree.resolve()
 	disabled = set(args.without)
+	if not air_available:
+		disabled.add('pocsag-tx')
 	if not args.dstar or args.variant != 'full' or 'p25' in disabled:
 		disabled.add('dstar')
 	if 'satellite' in args.with_modules:
@@ -845,7 +859,7 @@ def main():
 	options['NET_PPP'] = 'n'
 	if 'satellite' not in args.with_modules and not bench_options:
 		options['DEBUGLINK'] = 'n'
-	options.update({name: 'y' if key in args.with_modules or (key in SIGNAL_MODULES and key not in disabled)
+	options.update({name: 'y' if key in args.with_modules or (key in DEFAULT_TOOLS and key not in disabled)
 	                else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,

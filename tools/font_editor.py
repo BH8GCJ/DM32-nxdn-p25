@@ -48,9 +48,10 @@ MODULES = [
     ("p25", "P25"), ("nxdn", "NXDN"), ("ysf", "YSF"), ("m17", "M17"),
     ("dstar", "D-STAR"), ("aprs", "APRS"), ("mdc1200", "MDC-1200"),
     ("rssi-graph", "RSSI 曲线"),
+    ("monitor-scan", "Monitor Scan"), ("cw", "CW"), ("pocsag-tx", "POCSAG TX"),
 ]
 EXPERIMENTAL = [
-    ("monitor-scan", "Monitor Scan"), ("cw", "CW"), ("satellite", "卫星跟踪"),
+    ("satellite", "卫星跟踪"),
 ]
 GEN = [sys.executable, "tools/cjkfont.py",
        "--font", str(FONT), "--font-index", "2",
@@ -131,7 +132,7 @@ def prepare_tree(chars):
 def default_options():
     return {
         "modules": {key: True for key, _ in MODULES},
-        "experimental": {key: key == "monitor-scan" for key, _ in EXPERIMENTAL},
+        "experimental": {key: False for key, _ in EXPERIMENTAL},
     }
 
 
@@ -150,7 +151,7 @@ def normalize(raw):
     raw_modules = raw.get("modules") or {}
     raw_exp = raw.get("experimental") or {}
     options = {
-        "modules": {key: bool(raw_modules.get(key, True)) for key, _ in MODULES},
+        "modules": {key: bool(raw_modules.get(key, raw_exp.get(key, True))) for key, _ in MODULES},
         "experimental": {key: bool(raw_exp.get(key, False)) for key, _ in EXPERIMENTAL},
     }
     modules = options["modules"]
@@ -164,6 +165,7 @@ def normalize(raw):
         modules["dstar"] = False
     if not any(modules[key] for key in ("p25", "nxdn", "ysf")):
         modules["m17"] = False
+        modules["pocsag-tx"] = False
     return options
 
 

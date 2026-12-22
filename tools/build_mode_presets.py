@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 lyra XE1POC
-"""Package the DM-32UV digital mode combinations and explicit experimental builds."""
+"""Package DM-32UV digital mode combinations with the standard tools included."""
 
 import argparse
 import itertools
@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 
-from build_current import EXPERIMENTAL_MODULES, SIGNAL_MODULES
+from build_current import DEFAULT_TOOLS, EXPERIMENTAL_MODULES
 
 MODES = ("p25", "nxdn", "ysf", "m17", "dstar")
 PREBUILT = {frozenset(MODES), frozenset(MODES[:3]), frozenset()}
@@ -27,17 +27,19 @@ def mode_variants():
                 continue
             if "m17" in modes and modes.isdisjoint(MODES[:3]):
                 continue
-            yield "modes-" + "-".join(selected), modes | frozenset(SIGNAL_MODULES)
+            yield "modes-" + "-".join(selected), modes | frozenset(DEFAULT_TOOLS)
 
 
 def experimental_variants():
     # Keep the named single-tool variants for existing custom installations.
-    # Standard presets and digital-mode combinations already include both tools.
+    # These are explicit --only compatibility names, not separate release outputs.
     modules = tuple(module for module in EXPERIMENTAL_MODULES if module != "satellite")
-    yield "modes-p25-nxdn-ysf-satellite", frozenset((*MODES[:3], "satellite", *SIGNAL_MODULES))
+    yield "modes-p25-nxdn-ysf-satellite", frozenset((*MODES[:3], "satellite", *DEFAULT_TOOLS))
     for modes in ((), MODES[:3], MODES):
         for count in range(1, len(modules) + 1):
             for extra in itertools.combinations(modules, count):
+                if "pocsag-tx" in extra and not modes:
+                    continue  # Paging TX needs a P25/NXDN/YSF air-interface provider.
                 selected = modes + extra
                 yield "modes-" + "-".join(selected), frozenset(selected)
 
@@ -52,14 +54,16 @@ def main():
     parser.add_argument("--jobs", type=int, default=4)
     stable = dict(mode_variants())
     experimental = dict(experimental_variants())
+    satellite = "modes-p25-nxdn-ysf-satellite"
+    stable[satellite] = experimental[satellite]
     variants = {**stable, **experimental}
-    parser.add_argument("--experimental", action="store_true", help="also build experimental RX tools for the three presets")
+    parser.add_argument("--experimental", action="store_true", help="compatibility alias; tools are included by default (use --only for legacy combinations)")
     parser.add_argument("--only", action="append", choices=tuple(variants), help="build a specific combination")
     args = parser.parse_args()
     tree = args.tree.resolve()
     output = args.out.resolve()
     commit_time = subprocess.check_output(["git", "show", "-s", "--format=%ct", args.git], cwd=tree, text=True).strip()
-    for variant in args.only or (variants if args.experimental else stable):
+    for variant in args.only or stable:
         modes = variants[variant]
         config = ["# SPDX-License-Identifier: GPL-3.0-or-later", "# Copyright (c) 2026 lyra XE1POC"]
         config.extend(f"CONFIG_{name} ?= {'y' if mode in modes else 'n'}" for mode, name in SWITCHES.items())

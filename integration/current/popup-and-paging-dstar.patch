@@ -1,0 +1,55 @@
+diff --git a/core/dstar/radio_dstar.c b/core/dstar/radio_dstar.c
+index 952cd9b..620ebab 100644
+--- a/core/dstar/radio_dstar.c
++++ b/core/dstar/radio_dstar.c
+@@ -6,6 +6,9 @@
+ #include "board.h"
+ #include "hal_time.h"
+ #include "settings/settings.h"
++#if CONFIG_APRS && CONFIG_APRS_AFSK && CONFIG_APRS_RX
++#include "aprs/aprs.h"
++#endif
+ #if CONFIG_APRS && CONFIG_POSITION
+ #include "aprs/aprs_fmt.h"
+ #include "position/position.h"
+@@ -180,6 +183,10 @@ static void receive_data(const uint8_t *line, unsigned length, void *ctx)
+ 	record.lon_e7 = lon;
+ 	record.position_ms = hal_millis();
+ 	received_store(&record);
++#if CONFIG_APRS && CONFIG_APRS_AFSK && CONFIG_APRS_RX
++	if (record.has_position)
++		aprs_digital_heard(APRS_POS_SOURCE_DSTAR, record.source, lat, lon, record.position_ms);
++#endif
+ }
+ 
+ static void start(const dstar_header_t *header, void *ctx)
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index e5e4dbd..ff6cfa8 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -169,6 +169,11 @@ ysfTest: ysfTest.c $(YSF) $(FEC) $(wildcard $(CORE)/ysf/*.h) $(CORE)/dmr/ambe/am
+ ysfEngineTest: ysfEngineTest.c $(CORE)/ysf/ysf_engine.c $(YSF) $(wildcard $(CORE)/ysf/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_YSF=1 -o $@ ysfEngineTest.c $(CORE)/ysf/ysf_engine.c $(YSF) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
+ 
++# D-STAR checked GPS ingestion into the shared APRS station card (no modem/RF)
++TESTS += digitalPositionRxTest
++digitalPositionRxTest: digitalPositionRxTest.c $(CORE)/dstar/radio_dstar.c $(CORE)/dstar/dv_data.c $(CORE)/dstar/dv_frame.c $(CORE)/position/nmea.c $(CORE)/aprs/aprs_fmt.c
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -ffunction-sections -fdata-sections -Wl,--gc-sections -DCONFIG_DSTAR=1 -DCONFIG_APRS=1 -DCONFIG_APRS_AFSK=1 -DCONFIG_APRS_RX=1 -o $@ digitalPositionRxTest.c $(CORE)/dstar/dv_data.c $(CORE)/dstar/dv_frame.c $(CORE)/position/nmea.c $(CORE)/aprs/aprs_fmt.c -lm
++
+ # M17 frames, their FEC, and the engine on two made-up providers and through the soft modem (core/m17); M17 voice
+ # on the vendored Codec 2 (core/codec2: its own flags, and -ffunction-sections with --gc-sections as the firmware's,
+ # since its other modes' code is referenced but not built; core/codec2/README.md)
+@@ -2172,11 +2177,12 @@ run-digital-extras: p25EngineTestDes ambeVoiceReplayTest gfxSplashTest radioCore
+ 
+ ifneq ($(wildcard $(CORE)/dstar/radio_dstar.c),)
+ run: run-dstar
+-run-dstar: radioCoreTestDstar codeplugEditTestDstar uiFlowTestDstar dstarTxEqTest
++run-dstar: radioCoreTestDstar codeplugEditTestDstar uiFlowTestDstar dstarTxEqTest digitalPositionRxTest
+ 	./radioCoreTestDstar
+ 	./codeplugEditTestDstar
+ 	./uiFlowTestDstar
+ 	./dstarTxEqTest
++	./digitalPositionRxTest
+ .PHONY: run-dstar
+ endif
+ 

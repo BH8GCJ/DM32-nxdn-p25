@@ -16,7 +16,15 @@ this branch's changes in [`integration/current/base.patch`](integration/current/
 >
 > **About AES-256:** only for commercial / Part 90 systems authorized to encrypt. Do not use it on amateur bands: the amateur service is clear, even with a license.
 
-## Digital modes
+## Current release changes
+
+The standard and satellite packages now include Frequency Scan, Morse and POCSAG TX.
+Separate experimental packages are no longer published. The existing binary names,
+`rfoundry-release/1` manifests and `SHA256SUMS` format are unchanged.
+The satellite package still omits M17 and D-STAR to leave room for tracking.
+See the [integration and validation summary](docs/release-2026-12-22.md).
+
+## Digital mode support
 
 | Mode | Available in the official build |
 |---|---|
@@ -62,11 +70,11 @@ as an RX Only channel. From the VFO, open the quick menu and press **#** to
 open **Signals → Nearby Scan**. Select **Digital** to search DMR, NXDN, YSF
 and the other digital modes enabled in the build.
 
-The Morse tool decodes pulses from the RF envelope and lets you
-practice on the speaker with text, CQ, your callsign and 73. In **Custom
-Modes** in the flasher you can enable Monitor Scan, Morse or both with the
-Full, Multimode or DMR + FM digital modes. All three standard profiles
-start with both options off. Bench tests are still pending.
+The Morse tool decodes FM audio tones or pulses from the RF envelope and lets you
+practice on the speaker with text, CQ, your callsign and 73. Frequency Scan and
+Morse are enabled by default in the standard profiles; **Custom Modes** can omit
+either tool. POCSAG TX is also enabled when a P25, NXDN or YSF air-interface
+provider is included. Hardware validation remains pending for the new paging path.
 See [configuration, validation and RF limits](docs/monitor-scan-cw.md).
 
 ## Status (November 24, 2026)

@@ -53,6 +53,11 @@ VFO 可接收 88 MHz 以上、108 MHz 以下的**商用 FM**。要收听 **105.7
 
 ## Monitor Scan 与实验性 Morse
 
+当前发布只保留标准版和卫星版，两者都包含 Frequency Scan、Morse 和 POCSAG 发射，
+不再单独发布 experimental 包。原有二进制文件名、`rfoundry-release/1` 清单与
+`SHA256SUMS` 格式不变。卫星版仍不包含 M17 和 D-STAR。
+进度与验证范围见 [本次集成记录](docs/release-2026-12-22.md)。
+
 Monitor Scan 会扫描 VHF/UHF 网格，用 RSSI 决定
 何时尝试解码器，并让电台保持只收。
 你可以停在某个结果上收听，并把频率保存为
@@ -60,10 +65,10 @@ RX Only 信道。在 VFO 中打开快捷菜单，按 **#** 进入
 **信号 → 近距离扫描**。选择 **Digital** 可搜索 DMR、NXDN、YSF
 以及本构建中启用的其他数字模式。
 
-Morse 工具从 RF 包络中解码脉冲，可让你
-在扬声器上练习文本、CQ、呼号和 73。在刷机工具的 **Custom
-Modes** 中，可随 Full、Multimode 或 DMR + FM 模式启用 Monitor Scan、Morse 或两者。
-三个标准配置默认都关闭。台架测试仍待完成。
+Morse 工具可解码 FM 音频或 RF 包络脉冲，并可在扬声器上练习文本、CQ、呼号和 73。
+标准配置默认启用 Frequency Scan 与 Morse，可在刷机工具的 **Custom Modes** 中关闭。
+包含 P25、NXDN 或 YSF 基带路径时，也默认启用 POCSAG 发射。
+新增寻呼发射路径仍待实机验证。
 参阅 [配置、验证与 RF 限制](docs/monitor-scan-cw.md)。
 
 ## 状态（2026 年 11 月 24 日）

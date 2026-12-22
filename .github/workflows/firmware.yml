@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Every commit to main builds four DM-32UV images without the AMBE codec and publishes them as a new release:
-# v<YYYY.MM.DD>-<short commit>. The stable image is the default full build; the experimental image adds Monitor Scan
-# and CW; the satellite image trades M17 and D-STAR for the tracker; the satellite+experimental image combines the
-# tracker with Monitor Scan and CW. Each has its rfoundry-release/1 manifest and the release carries one
+# Every commit to main builds two DM-32UV images without the AMBE codec and publishes them as a new release:
+# v<YYYY.MM.DD>-<short commit>. The stable image is the default full build; the satellite image trades M17 and
+# D-STAR for the tracker. Both include Monitor Scan, CW and POCSAG TX. Each keeps its original binary filename
+# and rfoundry-release/1 manifest format, and the release carries one
 # SHA256SUMS. The hosted web flasher carries the same builds and can install them from the browser.
 # A manual run (Actions > Firmware > Run workflow) does the same, with an optional version name of your own.
 #
@@ -79,18 +79,19 @@ jobs:
         run: |
           set -eu
           T=build/current/tests/host
-          tests="pocsagTest pocsagRxTest sigToneTest ambeVoiceTest radioFeaturesTest radioFeaturesTestNoDual roamTest radioCoreTestNxdn radioListenBandsTest aprsTest aprsRadioTest aprsRadioMdcTest rda5807mTest voiceCipherTest dmrAesTest dmrPrivacyTest dmrCallTest dmrCallTestAes hrc7000DmrTest hrc7000AirTest p25Test p25TrunkTest p25EngineTest p25EngineTestAes p25VoiceTest
+          tests="pocsagTest pocsagRxTest pagingTxTest digitalPositionRxTest sigToneTest ambeVoiceTest radioFeaturesTest radioFeaturesTestNoDual roamTest radioCoreTestNxdn radioListenBandsTest aprsTest aprsRadioTest aprsRadioMdcTest rda5807mTest voiceCipherTest dmrAesTest dmrPrivacyTest dmrCallTest dmrCallTestAes hrc7000DmrTest hrc7000AirTest p25Test p25TrunkTest p25EngineTest p25EngineTestAes p25VoiceTest
             dmrFecTest dmrRxChainTest dmrDataTest dmrDataServiceTest dmrDataServiceTestNoTms
-            radioCoreTest t3CodeplugTest t3PduTest t3MsTest t3AccessTest t3ViewTest
+            radioCoreTest radioCoreTestP25 t3CodeplugTest t3PduTest t3MsTest t3AccessTest t3ViewTest
             nxdnTest nxdnCodeplugTest nxdnScrambleTest nxdnEngineTest nxdnEngineTestAes nxdnEngineTestScramble radioCoreTestNxdnScrambler ambeVoiceReplayTest radioFeaturesReplayTest
             aesTest ysfTest ysfEngineTest radioCoreTestYsf
             cpsFastTest radioCoreTestP25T radioCoreTestP25Nxdn radioCoreTestAirInterop fd6818Test m17Test m17VoiceTest radioCoreTestM17 radioCoreTestDstar dstarTxEqTest
             ambeVoiceRxTrimTest p25CodeplugTest satelliteStoreTest satelliteChannelsTest satelliteOrbitTest satelliteServiceTest
-            mmdvmTest codeplugEditTest codeplugEditTestDstar codeplugTagTest settingsTest uiFlowTest uiFlowTestReplay uiFlowTestDstar uiFlowTestNxdnScrambler"
+            mmdvmTest codeplugEditTest codeplugEditTestDstar codeplugTagTest settingsTest uiFlowTest uiFlowTestReplay uiFlowTestDstar uiFlowTestNxdnScrambler uiFlowTestPocsagTx uiFlowTestPocsagRxOnly"
           make -C "$T" -j4 $tests
           for t in $tests; do
             (cd "$T" && ./"$t")
           done
+          (cd "$T" && ./uiFlowTest --about)
 
       - name: Check Factory Classic color layout
         run: make -C build/current/tests/host check-classic-ui
@@ -180,10 +181,10 @@ jobs:
           git -C "$TREE" fetch -q --depth=1 "$GITHUB_WORKSPACE" "$GITHUB_SHA"
           mkdir -p dist
           # release.py asks make print-config for the manifest: pass the same optional features as build_current.py,
-          # otherwise the image contains M17/MDC1200 but the flasher's manifest incorrectly lists them as off.
-          # CONFIG_DMR_IP_GATEWAY=n also leaves CONFIG_NET_PPP off (platform/hrc7000/config.mk), so the manifest
-          # matches the image, which carries no IP services; APRS stays on.
-          (cd "$TREE" && MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- CONFIG_M17=y CONFIG_MDC1200=y CONFIG_DEBUGLINK=n CONFIG_LANG_ZH=y CONFIG_LANG_ES=n CONFIG_APRS_AFSK=y CONFIG_DMR_IP_GATEWAY=n CONFIG_UI_KAWAII=n" \
+          # otherwise the flasher may incorrectly list tools as off. Match NET_PPP directly, rather than forcing
+          # DMR_IP_GATEWAY on the make command line (the recursive board validation must see its defaults).
+          # The image carries no IP services; APRS stays on.
+          (cd "$TREE" && MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- RFOUNDRY_PRESET=full CONFIG_DSTAR=y CONFIG_M17=y CONFIG_MDC1200=y CONFIG_DEBUGLINK=n CONFIG_LANG_ZH=y CONFIG_LANG_ZH_TW=n CONFIG_LANG_DEFAULT_ZH_TW=n CONFIG_LANG_ES=n CONFIG_APRS_AFSK=y CONFIG_NET_PPP=n CONFIG_NET_HTTP=n CONFIG_SFR=n CONFIG_MONITOR_SCAN=y CONFIG_CW=y CONFIG_POCSAG_TX=y CONFIG_SATELLITE_TLE=n CONFIG_UI_KAWAII=n" \
             python3 tools/release.py --board dm32 --version "$VERSION" --git "$GITHUB_SHA" \
             --bin build/dm32/rfoundry_dm32.bin --out "$GITHUB_WORKSPACE/dist")
           python3 - "$GITHUB_WORKSPACE/dist/rfoundry-dm32-$VERSION.json" <<'PY'
@@ -194,7 +195,7 @@ jobs:
               manifest = json.load(f)
           enabled = set(manifest["features"].split(","))
           disabled = set(manifest["off"].split(","))
-          required = {"DMR", "P25", "NXDN", "YSF", "M17", "DSTAR", "MDC1200", "MONITOR_SCAN", "CW"}
+          required = {"DMR", "P25", "NXDN", "YSF", "M17", "DSTAR", "MDC1200", "MONITOR_SCAN", "CW", "POCSAG_TX"}
           missing = (required - enabled) | (required & disabled)
           if missing:
               raise SystemExit(f"full release manifest missing features: {', '.join(sorted(missing))}")
@@ -207,57 +208,10 @@ jobs:
           print("Stable release manifest includes all tested digital voice modes")
           PY
 
-          # Experimental image: the same full build plus the two experimental tools.
-          python3 tools/build_current.py --tree build/experimental --with monitor-scan --with cw --jobs 4
-          mkdir -p dist-exp
-          (cd build/experimental && MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- CONFIG_M17=y CONFIG_MDC1200=y CONFIG_DEBUGLINK=n CONFIG_LANG_ZH=y CONFIG_LANG_ES=n CONFIG_APRS_AFSK=y CONFIG_DMR_IP_GATEWAY=n CONFIG_MONITOR_SCAN=y CONFIG_CW=y CONFIG_UI_KAWAII=n" \
-            python3 tools/release.py --board dm32 --version "$VERSION" --git "$GITHUB_SHA" \
-            --bin build/dm32/rfoundry_dm32.bin --out "$GITHUB_WORKSPACE/dist-exp")
-          python3 - "$VERSION" <<'PY'
-          import hashlib
-          import json
-          import pathlib
-          import shutil
-          import sys
-
-          version = sys.argv[1]
-          out = pathlib.Path("dist-exp")
-          old = "rfoundry-dm32-%s" % version
-          new = "rfoundry-dm32-experimental-%s" % version
-          for ext in ("bin", "json"):
-              shutil.move(out / (old + "." + ext), out / (new + "." + ext))
-          manifest_path = out / (new + ".json")
-          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-          manifest["variant"] = "experimental"
-          manifest["image"]["file"] = new + ".bin"
-          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-          lines = []
-          for name in (new + ".bin", new + ".json"):
-              digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
-              lines.append("%s  %s\n" % (digest, name))
-          (out / "SHA256SUMS").write_text("".join(lines), encoding="ascii")
-          PY
-          cat dist-exp/SHA256SUMS >> dist/SHA256SUMS
-          cp dist-exp/*.bin dist-exp/*.json dist/
-          rm -rf dist-exp
-          python3 - "$GITHUB_WORKSPACE/dist/rfoundry-dm32-experimental-$VERSION.json" <<'PY'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding="utf-8") as f:
-              manifest = json.load(f)
-          enabled = set(manifest["features"].split(","))
-          disabled = set(manifest["off"].split(","))
-          required = {"DMR", "P25", "NXDN", "YSF", "M17", "DSTAR", "MDC1200", "MONITOR_SCAN", "CW"}
-          missing = (required - enabled) | (required & disabled)
-          if missing:
-              raise SystemExit(f"experimental manifest missing features: {', '.join(sorted(missing))}")
-          print("Experimental release manifest includes Monitor Scan and CW")
-          PY
           # Satellite image: a separate build that trades M17 and D-STAR for the RAM the tracker needs.
           python3 tools/build_current.py --tree build/satellite --with satellite --jobs 4
           mkdir -p dist-sat
-          (cd build/satellite && MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- CONFIG_M17=n CONFIG_DSTAR=n CONFIG_MDC1200=y CONFIG_LANG_ZH=y CONFIG_LANG_ES=n CONFIG_APRS_AFSK=y CONFIG_DMR_IP_GATEWAY=n CONFIG_SATELLITE_TLE=y CONFIG_UI_KAWAII=n" \
+          (cd build/satellite && MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- RFOUNDRY_PRESET=custom CONFIG_M17=n CONFIG_DSTAR=n CONFIG_MDC1200=y CONFIG_LANG_ZH=y CONFIG_LANG_ZH_TW=n CONFIG_LANG_DEFAULT_ZH_TW=n CONFIG_LANG_ES=n CONFIG_APRS_AFSK=y CONFIG_NET_PPP=n CONFIG_NET_HTTP=n CONFIG_SFR=n CONFIG_SATELLITE_TLE=y CONFIG_MONITOR_SCAN=y CONFIG_CW=y CONFIG_POCSAG_TX=y CONFIG_UI_KAWAII=n" \
             python3 tools/release.py --board dm32 --version "$VERSION" --git "$GITHUB_SHA" \
             --bin build/dm32/rfoundry_dm32.bin --out "$GITHUB_WORKSPACE/dist-sat")
           python3 - "$VERSION" <<'PY'
@@ -295,7 +249,7 @@ jobs:
               manifest = json.load(f)
           enabled = set(manifest["features"].split(","))
           disabled = set(manifest["off"].split(","))
-          required = {"DMR", "P25", "NXDN", "YSF", "SATELLITE_TLE", "MDC1200"}
+          required = {"DMR", "P25", "NXDN", "YSF", "SATELLITE_TLE", "MDC1200", "MONITOR_SCAN", "CW", "POCSAG_TX"}
           missing = (required - enabled) | (required & disabled)
           if missing:
               raise SystemExit(f"satellite manifest missing features: {', '.join(sorted(missing))}")
@@ -306,57 +260,8 @@ jobs:
               raise SystemExit("satellite image must leave M17 and D-STAR off")
           print("Satellite release manifest includes the tracker and excludes M17/D-STAR")
           PY
-          # Satellite + experimental image: the tracker plus Monitor Scan and CW.
-          python3 tools/build_current.py --tree build/sat-exp --with satellite --with monitor-scan --with cw --jobs 4
-          mkdir -p dist-sat-exp
-          (cd build/sat-exp && MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- CONFIG_M17=n CONFIG_DSTAR=n CONFIG_MDC1200=y CONFIG_LANG_ZH=y CONFIG_LANG_ES=n CONFIG_APRS_AFSK=y CONFIG_DMR_IP_GATEWAY=n CONFIG_SATELLITE_TLE=y CONFIG_MONITOR_SCAN=y CONFIG_CW=y CONFIG_UI_KAWAII=n" \
-            python3 tools/release.py --board dm32 --version "$VERSION" --git "$GITHUB_SHA" \
-            --bin build/dm32/rfoundry_dm32.bin --out "$GITHUB_WORKSPACE/dist-sat-exp")
-          python3 - "$VERSION" <<'PY'
-          import hashlib
-          import json
-          import pathlib
-          import shutil
-          import sys
-
-          version = sys.argv[1]
-          out = pathlib.Path("dist-sat-exp")
-          old = "rfoundry-dm32-%s" % version
-          new = "rfoundry-dm32-satellite-experimental-%s" % version
-          for ext in ("bin", "json"):
-              shutil.move(out / (old + "." + ext), out / (new + "." + ext))
-          manifest_path = out / (new + ".json")
-          manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-          manifest["variant"] = "satellite-experimental"
-          manifest["image"]["file"] = new + ".bin"
-          manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-          lines = []
-          for name in (new + ".bin", new + ".json"):
-              digest = hashlib.sha256((out / name).read_bytes()).hexdigest()
-              lines.append("%s  %s\n" % (digest, name))
-          (out / "SHA256SUMS").write_text("".join(lines), encoding="ascii")
-          PY
-          cat dist-sat-exp/SHA256SUMS >> dist/SHA256SUMS
-          cp dist-sat-exp/*.bin dist-sat-exp/*.json dist/
-          rm -rf dist-sat-exp
-          python3 - "$GITHUB_WORKSPACE/dist/rfoundry-dm32-satellite-experimental-$VERSION.json" <<'PY'
-          import json
-          import sys
-
-          with open(sys.argv[1], encoding="utf-8") as f:
-              manifest = json.load(f)
-          enabled = set(manifest["features"].split(","))
-          disabled = set(manifest["off"].split(","))
-          required = {"DMR", "P25", "NXDN", "YSF", "SATELLITE_TLE", "MDC1200", "MONITOR_SCAN", "CW"}
-          missing = (required - enabled) | (required & disabled)
-          if missing:
-              raise SystemExit(f"satellite+experimental manifest missing features: {', '.join(sorted(missing))}")
-          if "M17" in enabled or "M17" not in disabled or "DSTAR" in enabled:
-              raise SystemExit("satellite+experimental image must leave M17 and D-STAR off")
-          print("Satellite+experimental release manifest includes the tracker, Monitor Scan and CW")
-          PY
-          # Every image is built without the IP services on the serial host link (build_current.py leaves the
-          # gateway off, which takes PPP and its services with it) and with all of APRS.
+          # Every image is built without the IP services on the serial host link (build_current.py leaves PPP
+          # and its services off) and with all of APRS.
           python3 - "$GITHUB_WORKSPACE/dist" <<'PY'
           import glob
           import json
@@ -372,7 +277,7 @@ jobs:
               enabled = set(manifest["features"].split(","))
               disabled = set(manifest["off"].split(","))
               named = os.path.basename(path)
-              if not {"POCSAG", "DMR", "P25"} <= enabled:
+              if not {"POCSAG", "POCSAG_TX", "MONITOR_SCAN", "CW", "DMR", "P25"} <= enabled:
                   raise SystemExit(f"{named} lacks paging or baseband support")
               services = network & enabled
               if services:
@@ -410,10 +315,8 @@ jobs:
             echo "---"
             echo "AMBE-codec-free images for the Baofeng DM-32UV, built from ${GITHUB_SHA::8}."
             echo
-            echo "- rfoundry-dm32-$VERSION.bin: the stable full build with all digital voice modes, Monitor Scan and CW."
-            echo "- rfoundry-dm32-experimental-$VERSION.bin: the full build with Monitor Scan and CW explicitly enabled."
-            echo "- rfoundry-dm32-satellite-$VERSION.bin: satellite tracking; M17 and D-STAR are off in this image."
-            echo "- rfoundry-dm32-satellite-experimental-$VERSION.bin: satellite tracking plus Monitor Scan and CW; M17 and D-STAR are off."
+            echo "- rfoundry-dm32-$VERSION.bin: the full build with all digital voice modes, Monitor Scan, CW and POCSAG TX."
+            echo "- rfoundry-dm32-satellite-$VERSION.bin: satellite tracking, Monitor Scan, CW and POCSAG TX; M17 and D-STAR are off."
             echo
             echo "Hosted web flasher:"
             echo "https://bh8gcj.github.io/DM32-nxdn-p25/flasher/ (it reads the codec from your own radio; choose the stable image from this release)."

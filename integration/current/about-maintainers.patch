@@ -1,0 +1,68 @@
+--- a/AUTHORS
++++ b/AUTHORS
+@@ -6,3 +6,4 @@
+ Spencer Fowler N4NQV <19397858+sfowlr@users.noreply.github.com>
+ Alan Barrow KM4BA <68825469+pinztrek@users.noreply.github.com>
+ lyra XE1POC (DM32-NXDN-P25)
++BH8GCJ
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2268,10 +2268,15 @@
+ 			if (!lang_built(l))
+ 				continue;
+ 			bool where = false, last = false;
++			bool spencer = false, alan = false, lyra = false, bh8gcj = false;
+ 			sim_reset(&sim_geoms[g], SIM_MAP_K);
+ 			lang_set(l);
+ 			if (sim_run("ok 7 up ok ok wait:200", err, sizeof err)) {
+ 				for (int i = 0; i < 40 && !last; i++) {
++					spencer |= sim_run("expect:shows=N4NQV", err, sizeof err);
++					alan |= sim_run("expect:shows=KM4BA", err, sizeof err);
++					lyra |= sim_run("expect:shows=XE1POC", err, sizeof err);
++					bh8gcj |= sim_run("expect:shows=BH8GCJ", err, sizeof err);
+ 					where = where || sim_run("expect:shows=github.com/radiofoundry", err, sizeof err);
+ 					last = sim_run("expect:shows=DVSI", err, sizeof err);
+ 					sim_run("down", err, sizeof err);
+@@ -2282,9 +2287,14 @@
+ 					"the last line");
+ 				fails++;
+ 			}
++			if (!(spencer && alan && lyra && bh8gcj)) {
++				printf("FAIL about maintainer credits [%s %s]\n", gn, lang_code(l));
++				fails++;
++			}
+ 		}
+ 		lang_set(LANG_ENGLISH);
+ 	}
++	printf("# About maintainer credits checked across display geometries and languages\n");
+ }
+ 
+ // Transmitting, at every display class: a private call shows the contact's name, even a 16-character one (the ID
+@@ -3229,15 +3239,16 @@
+             fails++;
+             continue;
+         }
+-        bool fork = false, spencer = false, alan = false;
+-        for (unsigned row = 0; row < 40 && !(fork && spencer && alan); ++row) {
++        bool fork = false, spencer = false, alan = false, bh8gcj = false;
++        for (unsigned row = 0; row < 40 && !(fork && spencer && alan && bh8gcj); ++row) {
+             fork |= sim_run("expect:shows=XE1POC", err, sizeof err);
+             spencer |= sim_run("expect:shows=N4NQV", err, sizeof err);
+             alan |= sim_run("expect:shows=KM4BA", err, sizeof err);
++            bh8gcj |= sim_run("expect:shows=BH8GCJ", err, sizeof err);
+             if (!sim_run("down", err, sizeof err))
+                 break;
+         }
+-        if (!(fork && spencer && alan) || !sim_run("long:back wait:2000", err, sizeof err)) {
++        if (!(fork && spencer && alan && bh8gcj) || !sim_run("long:back wait:2000", err, sizeof err)) {
+             printf("FAIL Classic About maintainer credits [%s]\n", sizes[i]);
+             fails++;
+             continue;
+@@ -3519,6 +3530,7 @@
+ int main(int argc, char **argv)
+ {
+     const char *only = argc > 1 && argv[1][0] != '-' ? argv[1] : NULL; (void)argc;
++    if (argc > 1 && !strcmp(argv[1], "--about")) { about_checks(); return fails != 0; }
+ #if CONFIG_UI_COLOR
+     if (argc > 1 && !strcmp(argv[1], "--black-orange")) { black_orange_checks(); return fails != 0; }
+ #endif

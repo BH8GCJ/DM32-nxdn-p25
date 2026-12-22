@@ -145,7 +145,6 @@ msgid "No position received"
 msgstr "未收到位置"
 
 #: core/ui/ui_app.c
-#: core/ui/ui_app.c
 msgctxt "HOTSPOT_BANNER_STARTED_BY_HOST"
 msgid "Hotspot started by host"
 msgstr "主机已启动热点"
@@ -340,6 +339,11 @@ msgctxt "VFO_TOAST_BACK_TO_CHANNELS"
 msgid "Back to channels"
 msgstr "返回信道"
 
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_PICK_ZONES"
+msgid "Select zones in Zone scan list"
+msgstr ""
+
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
 msgid "Scan: not in this build"
@@ -354,6 +358,11 @@ msgstr "扫描已停止"
 msgctxt "SCAN_TOAST_SCANNING_BAND"
 msgid "Scanning RX bands"
 msgstr "正在扫描频段"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_SCANNING_SELECTED"
+msgid "Scanning selected zones"
+msgstr ""
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
@@ -891,6 +900,91 @@ msgid "Brazil"
 msgstr "巴西"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_PERSON"
+msgid "Person"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_CAR"
+msgid "Car"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_PICKUP"
+msgid "Pickup"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_VAN"
+msgid "Van"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_TRUCK"
+msgid "Truck"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_MOTORCYCLE"
+msgid "Motorcycle"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_BICYCLE"
+msgid "Bicycle"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_RV"
+msgid "RV"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_BUS"
+msgid "Bus"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_BOAT"
+msgid "Boat"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_SAILBOAT"
+msgid "Sailboat"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_AIRCRAFT"
+msgid "Small aircraft"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_HOUSE"
+msgid "House"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_HOUSE_YAGI"
+msgid "House, yagi"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_CAMPSITE"
+msgid "Campsite"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_SYMBOL_WEATHER"
+msgid "Weather station"
+msgstr ""
+
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "TOAST_BUSY_SAVING"
+msgid "Busy saving: try again"
+msgstr "正在保存：请重试"
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_NO_CALLSIGN"
 msgid "Set your callsign (the radio name) in qdmr."
 msgstr "请在 qdmr 中设置呼号（电台名）。"
@@ -948,7 +1042,7 @@ msgstr "  已发 "
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
 msgid "0-9 type  OK edit/save  Back"
-msgstr "0-9 输入  OK 编辑/保存  返回"
+msgstr "0-9 输入  OK 保存  返回"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_HINT_REGION_CUSTOM"
@@ -960,7 +1054,7 @@ msgctxt "HINT_OK_EDIT_BACK"
 msgid "OK edit  Back"
 msgstr "OK 编辑  返回"
 
-#: core/ui/ui_aprs.c
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_0_9_PICK_BACK"
 msgid "0-9 pick  Back"
 msgstr "0-9 选  返回"
@@ -1031,6 +1125,16 @@ msgid "DMR destination"
 msgstr "DMR 目的地"
 
 #: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_SYMBOL"
+msgid "Symbol"
+msgstr "标志"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_COMMENT"
+msgid "Comment"
+msgstr ""
+
+#: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
 msgid "NMEA on USB"
 msgstr "USB NMEA"
@@ -1074,6 +1178,11 @@ msgstr "信标开"
 msgctxt "APRS_TOAST_BEACONS_OFF"
 msgid "Beacons off"
 msgstr "信标关"
+
+#: core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "WHY_TYPING_NOT_IN_BUILD"
+msgid "Typing: not in this build"
+msgstr "输入：本版本无"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_WHY_CANT_RECEIVE"
@@ -1196,9 +1305,14 @@ msgid "Battery"
 msgstr "电池"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_TITLE_HEARD"
-msgid "Heard"
-msgstr "收到"
+msgctxt "APRS_POPUP_NEW_STATION"
+msgid "Station position"
+msgstr "台站定位"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_POPUP_HINT"
+msgid "OK card  Back hide"
+msgstr "OK 卡片  返回 隐藏"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_BEARING_N"
@@ -1241,14 +1355,9 @@ msgid "NW"
 msgstr "西北"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_POPUP_HINT"
-msgid "OK card  Back hide"
-msgstr "OK 卡片  返回 隐藏"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_POPUP_NEW_STATION"
-msgid "Station position"
-msgstr "台站定位"
+msgctxt "APRS_TITLE_HEARD"
+msgid "Heard"
+msgstr "收到"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_EMPTY_NOTHING_HEARD"
@@ -1296,11 +1405,6 @@ msgid "Course"
 msgstr "移动方位"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_SYMBOL"
-msgid "Symbol"
-msgstr "标志"
-
-#: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_PACKETS"
 msgid "Packets"
 msgstr "数据包"
@@ -1309,6 +1413,11 @@ msgstr "数据包"
 msgctxt "HINT_OK_CHOOSE_BACK"
 msgid "OK choose  Back"
 msgstr "OK 选  返回"
+
+#: core/ui/ui_aprs.c
+msgctxt "HINT_OK_MESSAGE_BACK"
+msgid "OK Message  Back"
+msgstr "OK 消息  返回"
 
 #: core/ui/ui_dstar.c
 msgctxt "DSTAR_RX_FROM"
@@ -2351,11 +2460,6 @@ msgid "Reject"
 msgstr "拒绝"
 
 #: core/ui/ui_menus.c
-msgctxt "TOAST_BUSY_SAVING"
-msgid "Busy saving: try again"
-msgstr "正在保存：请重试"
-
-#: core/ui/ui_menus.c
 msgctxt "SHARE_TOAST_IMPORTING"
 msgid "Importing..."
 msgstr "正在导入..."
@@ -2494,6 +2598,11 @@ msgstr "密钥"
 msgctxt "CHAN_LABEL_DMR_KEY"
 msgid "Key ID"
 msgstr "密钥 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_RIC"
+msgid "RIC"
+msgstr "地址码"
 
 #: core/ui/ui_menus.c
 msgctxt "CHMAP_TEXT_NUMBER"
@@ -3190,10 +3299,6 @@ msgctxt "HINT_OK_CHOOSE_BACK_CANCELS"
 msgid "OK choose  Back cancel"
 msgstr "OK 选  返回取消"
 
-msgctxt "HINT_OK_MESSAGE_BACK"
-msgid "OK Message  Back"
-msgstr "OK 消息  返回"
-
 #: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_ADDED_TO"
 msgid "Added to "
@@ -3643,11 +3748,6 @@ msgstr "ID 从 1 开始"
 msgctxt "MYID_TOAST_SAVED"
 msgid "DMR ID saved"
 msgstr "DMR ID 已保存"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_TYPING_NOT_IN_BUILD"
-msgid "Typing: not in this build"
-msgstr "输入：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_TITLE_MY_RADIO"
@@ -4208,6 +4308,11 @@ msgstr "搜索亚音"
 msgctxt "RSSI_GRAPH_TITLE"
 msgid "RSSI graph"
 msgstr "RSSI 曲线"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_MENU"
+msgid "Paging"
+msgstr "寻呼"
 
 #: core/ui/ui_menus.c
 msgctxt "WORD_DUAL_WATCH"
@@ -5035,6 +5140,21 @@ msgid "Hint row"
 msgstr "提示行"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_LABEL_POSITION_POPUP_DMR"
+msgid "DMR position popup"
+msgstr "DMR 位置弹窗"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_POSITION_POPUP_YSF"
+msgid "YSF position popup"
+msgstr "YSF 位置弹窗"
+
+#: core/ui/ui_menus.c
+msgctxt "SET_LABEL_POSITION_POPUP_DSTAR"
+msgid "D-STAR position popup"
+msgstr "D-STAR 位置弹窗"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_LABEL_VISUAL_STYLE"
 msgid "Visual style"
 msgstr "界面风格"
@@ -5715,11 +5835,6 @@ msgid "Set them with qdmr"
 msgstr "请用 qdmr 设置"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_MENU"
-msgid "Paging"
-msgstr "寻呼"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_RX"
 msgid "Receive pages"
 msgstr "寻呼接收"
@@ -5728,6 +5843,11 @@ msgstr "寻呼接收"
 msgctxt "POCSAG_TX"
 msgid "Send pages"
 msgstr "寻呼发射"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_UNAVAILABLE"
+msgid "Sending pages isn't available in this build"
+msgstr "此版本不支持发送寻呼"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
@@ -5815,9 +5935,159 @@ msgid "inverted"
 msgstr "反相"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_PENDING"
-msgid "Not available yet"
-msgstr "暂未开放"
+msgctxt "POCSAG_TX_CANCEL"
+msgid "Keep editing"
+msgstr "继续编辑"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CONFIRM"
+msgid "Send this page"
+msgstr "发送此寻呼"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FUNCTION"
+msgid "Function"
+msgstr "功能码"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TYPE"
+msgid "Type"
+msgstr "类型"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TONE"
+msgid "Tone"
+msgstr "音调"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_NUMERIC"
+msgid "Numeric"
+msgstr "数字"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_ASCII"
+msgid "Text"
+msgstr "文本"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD"
+msgid "Baud"
+msgstr "波特率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVERT"
+msgid "Invert"
+msgstr "反相"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ"
+msgid "Frequency"
+msgstr "频率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CUSTOM"
+msgid "Custom"
+msgstr "自定义"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CHANNEL"
+msgid "Channel"
+msgstr "信道"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CUSTOM_FREQ"
+msgid "Custom freq"
+msgstr "自定义频率"
+
+#: core/ui/ui_menus.c
+msgctxt "TEXT_EMPTY"
+msgid "(empty)"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_REVIEW"
+msgid "Review and send"
+msgstr "确认并发送"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD_SUFFIX"
+msgid "baud"
+msgstr "波特"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVERTED_SUFFIX"
+msgid " Inverted"
+msgstr " 已反相"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_REQUIRED"
+msgid "Enter a custom frequency first"
+msgstr "请先输入自定义频率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_NOT_READY"
+msgid "Can't send on this channel"
+msgstr "当前信道无法发送"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVALID"
+msgid "Check the ID and message text"
+msgstr "请检查地址码和消息文本"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BUSY"
+msgid "A page is already being sent"
+msgstr "已有寻呼正在发送"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_QUEUED"
+msgid "Page queued"
+msgstr "寻呼已排队"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_OFF"
+msgid "Select Custom first"
+msgstr "请先选择自定义"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_BAD"
+msgid "Can't transmit on this frequency"
+msgstr "无法在此频率发射"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PROGRESS"
+msgid "Sending page"
+msgstr "正在发送"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_DONE"
+msgid "Page sent"
+msgstr "发送完成"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FAILED"
+msgid "Page failed"
+msgstr "发送失败"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CANCELLED"
+msgid "Page cancelled"
+msgstr "已取消发送"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CONFIRM_TITLE"
+msgid "Confirm page"
+msgstr "确认寻呼"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CONFIRM_HINT"
+msgid "OK send  Back edit"
+msgstr "确定发送  返回编辑"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_HINT"
+msgid "OK edit  Back"
+msgstr "确定编辑  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "PICKER_CHIP_CURRENT"
@@ -5853,6 +6123,26 @@ msgstr "通话对象"
 msgctxt "PICKER_HINT"
 msgid "{PTT once  OK use  Hold OK set|OK use  Hold OK set}"
 msgstr "{PTT 一次  OK 使用  长按 OK 设定|OK 使用  长按 OK 设定}"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ZONE_LIST"
+msgid "Zone scan list"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_SELECTION_HINT"
+msgid "OK select  Back"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_MULTI_ZONE"
+msgid "Zone scan"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_CHANNEL_LIST"
+msgid "Channel scan list"
+msgstr ""
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MENU_STOP"
@@ -6487,12 +6777,12 @@ msgstr "此处不允许"
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_INTO_BAND"
 msgid "Tune into a band, then PTT"
-msgstr "请先调到频段再按 PTT"
+msgstr "调到可发射频段后再按 PTT"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_PICK_ANOTHER_CHANNEL"
 msgid "Pick another channel"
-msgstr "请另选信道"
+msgstr "请选择其他信道"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_RELEASE_PTT"
@@ -6537,7 +6827,7 @@ msgstr ""
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_TUNE_OUT_OF_BAND"
 msgid "Tune out of the band"
-msgstr "请调离该频段"
+msgstr "请调到频段外"
 
 #: core/ui/ui_screens.c
 msgctxt "DENY_FIX_PICK_USER_CHANNEL"
@@ -7108,6 +7398,11 @@ msgstr "0 所有设置  长按 OK 保存"
 msgctxt "DIAG_HINT"
 msgid "* more  Back"
 msgstr "* 更多  返回"
+
+#: core/ui/ui_svc_aprs.c
+msgctxt "APRS_ERR_COMMENT_NOT_SAVED"
+msgid "Comment not saved: no APRS set in the codeplug"
+msgstr ""
 
 #: core/ui/ui_svc_storage.c
 msgctxt "STORE_ERR_CODEPLUG_WRITE"
