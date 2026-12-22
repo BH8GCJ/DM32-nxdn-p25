@@ -687,6 +687,8 @@ def prepare(tree, dstar=False):
 	gnu_patch(tree, 'popup-and-paging-fixes.patch')
 	if dstar:
 		gnu_patch(tree, 'popup-and-paging-dstar.patch')  # checked D-STAR position ingestion and its source-dependent tests
+	# Classic flows must find the actual style row after protocol-dependent position-popup switches.
+	git_apply(tree, 'classic-popup-navigation.patch')
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so

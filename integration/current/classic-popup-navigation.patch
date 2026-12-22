@@ -1,0 +1,88 @@
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3048,6 +3048,21 @@
+ #endif
+ 
+ #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR
++// Position-popup settings add protocol-dependent Display rows before the visual style. Walk the real menu and
++// require its focused label instead of letting a stale row count toggle a different setting.
++static bool display_style_focus(char *err, size_t capacity)
++{
++	if (!sim_run("ok 7 2 expect:screen=group", err, capacity))
++		return false;
++	for (unsigned row = 0; row < 40; row++) {
++		if (sim_run("expect:focus=Visual_style", err, capacity))
++			return true;
++		if (!sim_run("down", err, capacity))
++			return false;
++	}
++	return sim_run("expect:focus=Visual_style", err, capacity);
++}
++
+ static void home_name_layout_checks(void)
+ {
+ 	static const char channel[] = "3 COUNTY DMR";
+@@ -3056,7 +3071,8 @@
+ 	sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_K);
+ 	int name = sim_text_height(channel), freq = sim_text_height(frequency);
+ 	if (name == 0 || freq <= name ||
+-	    !sim_run("ok 7 2 down down down down down down down down down expect:shows=Large_channel_name ok long:back wait:2000",
++	    !display_style_focus(error, sizeof error) ||
++	    !sim_run("down expect:focus=Large_channel_name ok long:back wait:2000",
+ 		     error, sizeof error) || ui_svc_setting_get(UI_SET_HOME_NAME_FIRST) != 1) {
+ 		printf("FAIL Pink Home layout selection (name %d, frequency %d)\n", name, freq);
+ 		fails++;
+@@ -3086,7 +3102,7 @@
+     for (unsigned g = 0; g < 2; ++g) {
+         char err[240] = "", issues[1][160];
+         sim_reset(sim_geom_find(sizes[g]), SIM_MAP_K);
+-        if (!sim_run("ok 7 2 down down down down down down down down expect:shows=Visual_style ok ok ok expect:shows=Factory_Classic long:back wait:2000 ok", err, sizeof err)) {
++        if (!display_style_focus(err, sizeof err) || !sim_run("ok ok ok expect:shows=Factory_Classic long:back wait:2000 ok", err, sizeof err)) {
+             printf("FAIL menu icons setup [%s]: %s\n", sizes[g], err); fails++; continue;
+         }
+         for (unsigned focus = 0; focus < 7; ++focus) {
+@@ -3131,7 +3147,7 @@
+             char err[240] = "", cmd[120], issues[1][160];
+             sim_reset(sim_geom_find(sizes[g]), SIM_MAP_K);
+             snprintf(cmd, sizeof cmd, "dlmode:%s battery:100", modes[m].mode);
+-            if (!sim_run("ok 7 2 down down down down down down down down ok ok ok long:back wait:2000", err, sizeof err) ||
++            if (!display_style_focus(err, sizeof err) || !sim_run("ok ok ok long:back wait:2000", err, sizeof err) ||
+                 !sim_run(cmd, err, sizeof err)) { printf("FAIL Classic setup %s %s: %s\n", sizes[g], modes[m].mode, err); fails++; continue; }
+             if (m == 0 && !sim_run("expect:shows=S0 expect:shows=CC expect:shows=TS", err, sizeof err)) { printf("FAIL Classic DMR persistent fields: %s\n", err); fails++; }
+             if (m != 0) {
+@@ -3190,7 +3206,7 @@
+     for (unsigned i = 0; i < 2; ++i) {
+         char err[256] = "", issues[1][160];
+         sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
+-        if (!sim_run("ok 7 2 down down down down down down down down ok ok ok long:back wait:2000 vfokey quick 4 4 back wait:4000", err, sizeof err)) {
++        if (!display_style_focus(err, sizeof err) || !sim_run("ok ok ok long:back wait:2000 vfokey quick 4 4 back wait:4000", err, sizeof err)) {
+             printf("FAIL Classic WIRES-X setup %s: %s\n", sizes[i], err); fails++; continue;
+         }
+         const char *paths[] = {"quick 9 expect:screen=wiresx back back", "quick 9 expect:screen=wiresx ok expect:shows=Waiting_for_node back back", "quick 9 expect:screen=wiresx down ok 0 0 0 1 4 ok expect:shows=Waiting_for_node back back"};
+@@ -3212,7 +3228,7 @@
+     for (unsigned i = 0; i < 2; ++i) {
+         char err[256] = "", issues[1][160];
+         sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
+-        if (!sim_run("ok 7 2 down down down down down down down down ok ok ok long:back wait:2000 quick 7 ctx 1 zone+ wait:500 expect:dual=1 expect:shows=Local_repeaters expect:shows=Simplex expect:shows=453.625 expect:shows=146.520 expect:shows=S0", err, sizeof err) || sim_layout_issues(issues, 1)) {
++        if (!display_style_focus(err, sizeof err) || !sim_run("ok ok ok long:back wait:2000 quick 7 ctx 1 zone+ wait:500 expect:dual=1 expect:shows=Local_repeaters expect:shows=Simplex expect:shows=453.625 expect:shows=146.520 expect:shows=S0", err, sizeof err) || sim_layout_issues(issues, 1)) {
+             printf("FAIL Classic two zones [%s]: %s %s\n", sizes[i], err, err[0] ? "" : issues[0]); fails++;
+         } else printf("# PASS Classic two zones, frequencies and idle meters [%s]\n", sizes[i]);
+     }
+@@ -3225,7 +3241,7 @@
+     for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
+         char err[240] = "", issues[1][160];
+         sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
+-        if (!sim_run("ok 7 2 down down down down down down down down expect:shows=Visual_style ok ok ok "
++        if (!display_style_focus(err, sizeof err) || !sim_run("ok ok ok "
+                      "expect:shows=Factory_Classic long:back wait:2000", err, sizeof err) ||
+             ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != UI_STYLE_FACTORY ||
+             !sim_run("reboot battery:100 expect:shows=100%", err, sizeof err) ||
+@@ -3320,7 +3336,7 @@
+ 		char err[240] = "", issues[1][160];
+ 		sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
+ 		int old_height = ui_layout.strip_h;
+-		if (!sim_run("ok 7 2 down down down down down down down down expect:shows=Visual_style ok ok "
++		if (!display_style_focus(err, sizeof err) || !sim_run("ok ok "
+ 			     "expect:shows=Centered_Home long:back wait:2000 expect:shows=Local_repeaters "
+ 			     "expect:centered=COUNTY_DMR expect:centered=TG_3100_USA", err, sizeof err) ||
+ 		    ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != UI_STYLE_CENTERED || ui_layout.strip_h <= old_height ||
