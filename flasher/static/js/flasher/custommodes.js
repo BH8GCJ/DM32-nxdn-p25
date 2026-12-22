@@ -3,19 +3,21 @@
 const modules = [
 	["p25", "P25"], ["nxdn", "NXDN"], ["ysf", "YSF (System Fusion)"], ["m17", "M17"],
 	["dstar", "D-STAR"], ["aprs", "APRS"], ["mdc1200", "MDC-1200"], ["rssi-graph", "RSSI"],
-	["monitor-scan", "Monitor Scan", true], ["cw", "CW", true], ["satellite", "Satellite", true],
+	["monitor-scan", "Monitor Scan", true], ["cw", "CW", true], ["pocsag-tx", "POCSAG TX", true],
+	["satellite", "Satellite", true],
 ];
 
 const feature = (id) => id === "satellite" ? "SATELLITE_TLE" : id.toUpperCase().replaceAll("-", "_");
 const featureSet = (value) => new Set(Array.isArray(value) ? value : String(value ?? "").split(","));
 
-// Old firmware doesn't know these options. Updates keep a tool on only when
-// the connected build reports it on. New custom selections leave experimental modules off.
+// Preserve the connected firmware's choices. A new selection uses the merged
+// standard build; only satellite tracking needs an explicit choice.
 export function moduleOmissions(off, features) {
 	const disabled = featureSet(off);
 	const enabled = featureSet(features);
 	return new Set(modules
-		.filter(([id, , experimental]) => disabled.has(feature(id)) || (experimental && !enabled.has(feature(id))))
+		.filter(([id, , reported]) => disabled.has(feature(id)) ||
+			(reported && (features === undefined ? id === "satellite" : !enabled.has(feature(id)))))
 		.map(([id]) => id));
 }
 
@@ -28,11 +30,13 @@ export function moduleMissingDependency(id, omitted) {
 	return ((id === "m17" || id === "dstar") && !omitted.has("satellite")) ||
 		(id === "dstar" && omitted.has("p25")) ||
 		(id === "m17" && ["p25", "nxdn", "ysf"].every((mode) => omitted.has(mode))) ||
+		(id === "pocsag-tx" && ["p25", "nxdn", "ysf"].every((mode) => omitted.has(mode))) ||
 		(id === "mdc1200" && omitted.has("aprs"));
 }
 
 export const moduleEnabled = (id, omitted) => !omitted.has(id) && !moduleMissingDependency(id, omitted);
-export const isStandardPreset = (id) => ["full", "multimode", "dmr-fm"].includes(id);
+export const isStandardPreset = (id) => ["full", "satellite", "multimode", "dmr-fm"].includes(id);
+export const releasePreset = (id) => ({ experimental: "full", "satellite-experimental": "satellite" }[id] || id || "full");
 
 export function customFirmwareRelease(releases, omitted) {
 	return releases.find((release) => {
@@ -45,9 +49,10 @@ export function customFirmwareRelease(releases, omitted) {
 
 export function localBuildCommand(omitted) {
 	const command = ["python3 tools/build_current.py"];
-	for (const [id, , experimental] of modules) {
-		if (experimental && !omitted.has(id)) command.push(`--with ${id}`);
-		if (!experimental && omitted.has(id)) command.push(`--without ${id}`);
+	for (const [id] of modules) {
+		if (id === "satellite") {
+			if (!omitted.has(id)) command.push(`--with ${id}`);
+		} else if (omitted.has(id)) command.push(`--without ${id}`);
 	}
 	return command.join(" ");
 }

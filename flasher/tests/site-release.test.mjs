@@ -21,6 +21,24 @@ test('home download, manifest and flasher agree', () => {
   }
 });
 
+test('release offers merged standard and satellite packages with their original formats', () => {
+  const { releases } = JSON.parse(read('data/releases.json'));
+  assert.deepEqual(releases.map(r => r.variant).sort(), ['full', 'satellite']);
+  const strings = JSON.parse(read('flash/index.html').toString().match(/id="i18n">(.*?)<\/script>/s)[1]);
+  for (const r of releases) {
+    assert.ok(strings[`flash.preset.${r.variant}`]);
+    const manifest = JSON.parse(read(r.manifest));
+    assert.equal(manifest.format, 'rfoundry-release/1');
+    assert.equal(manifest.codec.included, false);
+    const features = new Set(r.features.split(','));
+    for (const feature of ['MONITOR_SCAN', 'CW', 'POCSAG_TX']) assert.ok(features.has(feature), feature);
+    assert.equal(features.has('SATELLITE_TLE'), r.variant === 'satellite');
+    assert.equal(features.has('M17'), r.variant === 'full');
+    assert.equal(features.has('DSTAR'), r.variant === 'full');
+    assert.ok(!r.image.includes('experimental'));
+  }
+});
+
 test('tone feedback has Chinese labels and substitutions', () => {
   const html = read('codeplug/index.html').toString();
   const strings = JSON.parse(html.match(/id="i18n">(.*?)<\/script>/s)[1]);

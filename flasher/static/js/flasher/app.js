@@ -58,7 +58,7 @@ import * as crumbs from "./trail.js?v=886b7b9885";
 import { missingApi, kitPanel, kitLine } from "./manual.js?v=1b0ba78bd5";
 import { showBetaNotice } from "./beta.js?v=577af8a3f5";
 import { DROP_OK, START_KEEP, currentBuild, planUpdate } from "./update.js?v=b42c8b3b49";
-import { availableModules, customFirmwareRelease, isStandardPreset, localBuildCommand, moduleEnabled, moduleMissingDependency, moduleOmissions } from "./custommodes.js?v=51ded13117";
+import { availableModules, customFirmwareRelease, isStandardPreset, localBuildCommand, moduleEnabled, moduleMissingDependency, moduleOmissions, releasePreset } from "./custommodes.js?v=2dbf07caaa";
 import { readDfuInfo, choiceFor, hwoptAction, pendingHwopt, majorsFor, runsOriginal, BOOTLOADER } from "./origversion.js?v=f8cb42fcd5";
 import { readOriginal, deviceKind, spiSeconds, Guard } from "./origbackup.js?v=7a73e5cf54";
 import { toSerial, CLICK_WAIT_MS } from "./netmode.js?v=0efd865d15";
@@ -1000,7 +1000,7 @@ async function connectForUpdate(status) {
 		S.firmwarePreset = "custom";
 		S.omittedModules = moduleOmissions(S.current.off, p.features);
 	} else {
-		S.firmwarePreset = S.current.preset || "full";
+		S.firmwarePreset = releasePreset(S.current.preset);
 		if (!firmwareReleases().some((r) => firmwarePresetId(r) === S.firmwarePreset)) S.firmwarePreset = "full";
 	}
 	S.editBuild = false;
