@@ -1401,7 +1401,7 @@
  	./aprsRadioTest
  	./aprsRadioMdcTest
  	./radioCoreTest
-@@ -926,6 +931,14 @@
+@@ -926,6 +931,20 @@
  uiFlowTestReplay: uiFlowTest.c $(UIDEPS)
  	$(CC) $(UIFLAGS) -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_DMR_REPLAY=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
  
@@ -1412,6 +1412,12 @@
 +TESTS += uiFlowTestPocsagRxOnly
 +uiFlowTestPocsagRxOnly: uiFlowTest.c $(UIDEPS)
 +	$(CC) $(UIFLAGS) -DCONFIG_POCSAG=1 -DCONFIG_POCSAG_TX=0 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
++
++run: run-paging-ui
++run-paging-ui: uiFlowTestPocsagTx uiFlowTestPocsagRxOnly
++	./uiFlowTestPocsagTx
++	./uiFlowTestPocsagRxOnly
++.PHONY: run-paging-ui
 +
  # Classic is an opt-in color style; test it using the same font options as the DM32.
  .PHONY: check-classic-ui
