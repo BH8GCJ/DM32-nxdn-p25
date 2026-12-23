@@ -901,14 +901,12 @@ diff --git a/tests/host/gfxTest.c b/tests/host/gfxTest.c
  }
  
  static void test_big_text(void)
-@@ -796,6 +835,7 @@
+@@ -796,4 +835,5 @@
  	test_pass_wait();
  	test_idle_pill_contrast();
  	test_big_text();
 +	test_value_preview();
  	test_hc_strip_white();
- 	test_black_orange();
- #if CONFIG_SPLASH_IMAGE
 diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
 --- a/tests/host/uiSim.c
 +++ b/tests/host/uiSim.c

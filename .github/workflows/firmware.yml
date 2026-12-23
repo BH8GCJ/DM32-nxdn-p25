@@ -66,6 +66,11 @@ jobs:
       - name: Check signal tools in release profiles
         run: python3 tools/test_signal_tools_defaults.py
 
+      - name: Check scan and Rooms integration inputs
+        run: |
+          python3 -m unittest discover -s tests -p test_build_current.py -v
+          python3 -m unittest discover -s tests -p test_receive_tool_translations.py -v
+
       - name: Build firmware
         run: python3 tools/build_current.py --jobs 4
 

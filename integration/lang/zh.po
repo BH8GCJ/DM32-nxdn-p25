@@ -342,7 +342,7 @@ msgstr "返回信道"
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_PICK_ZONES"
 msgid "Select zones in Zone scan list"
-msgstr ""
+msgstr "请在区域扫描列表中选择区域"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
@@ -362,7 +362,7 @@ msgstr "正在扫描频段"
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_SELECTED"
 msgid "Scanning selected zones"
-msgstr ""
+msgstr "正在扫描所选区域"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
@@ -4247,7 +4247,7 @@ msgstr ""
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_SCAN"
 msgid "Scan nearby (RX only)"
-msgstr ""
+msgstr "扫描附近（仅接收）"
 
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_TITLE"
@@ -4342,7 +4342,7 @@ msgstr "未识别"
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_ANALOG"
 msgid "Analog"
-msgstr ""
+msgstr "模拟"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_DIGITAL"
@@ -4367,7 +4367,7 @@ msgstr "恢复失败，发射锁定"
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_MANUAL_FM"
 msgid "Listening in analog"
-msgstr ""
+msgstr "模拟接收中"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_RECEIVING"
@@ -4412,7 +4412,7 @@ msgstr "RSSI 门限"
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_RX_BANDS"
 msgid "All RX bands"
-msgstr ""
+msgstr "全部接收频段"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_CONTINUE"
@@ -6137,22 +6137,22 @@ msgstr "{PTT 一次  OK 使用  长按 OK 设定|OK 使用  长按 OK 设定}"
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ZONE_LIST"
 msgid "Zone scan list"
-msgstr ""
+msgstr "区域扫描列表"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_SELECTION_HINT"
 msgid "OK select  Back"
-msgstr ""
+msgstr "OK 选择  返回"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MULTI_ZONE"
 msgid "Zone scan"
-msgstr ""
+msgstr "区域扫描"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_CHANNEL_LIST"
 msgid "Channel scan list"
-msgstr ""
+msgstr "信道扫描列表"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MENU_STOP"
@@ -6232,77 +6232,77 @@ msgstr "旧配置"
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_FIND"
 msgid "Find node"
-msgstr ""
+msgstr "查找节点"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_CONNECT"
 msgid "Connect by ID"
-msgstr ""
+msgstr "按 ID 连接"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_DISCONNECT"
 msgid "Disconnect"
-msgstr ""
+msgstr "断开连接"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_STATUS"
 msgid "Status"
-msgstr ""
+msgstr "状态"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_NODE"
 msgid "Node"
-msgstr ""
+msgstr "节点"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_ROOM"
 msgid "Room"
-msgstr ""
+msgstr "房间"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_READY"
 msgid "Ready"
-msgstr ""
+msgstr "就绪"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_WAITING"
 msgid "Waiting for node"
-msgstr ""
+msgstr "等待节点"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_LINKED"
 msgid "Connected"
-msgstr ""
+msgstr "已连接"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_UNLINKED"
 msgid "Disconnected"
-msgstr ""
+msgstr "已断开"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_BUSY"
 msgid "Node busy"
-msgstr ""
+msgstr "节点忙"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_OFFLINE"
 msgid "Unavailable"
-msgstr ""
+msgstr "不可用"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_NO_REPLY"
 msgid "No reply"
-msgstr ""
+msgstr "无响应"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_REFUSED"
 msgid "TX refused"
-msgstr ""
+msgstr "发射被拒绝"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_ENTER_ID"
 msgid "Enter a 5-digit ID"
-msgstr ""
+msgstr "输入 5 位 ID"
 
 #: core/ui/ui_pin.c
 msgctxt "PIN_FOUR_HINT"
@@ -7533,3 +7533,47 @@ msgstr "接收中"
 msgctxt "POCSAG_RX_FREQ_BAD"
 msgid "Can't receive on this frequency"
 msgstr "此频率无法接收"
+
+msgctxt "WX_ROW_RETRY"
+msgid "Retry"
+msgstr "重试"
+
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "房间目录"
+
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "搜索"
+
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "无响应"
+
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "下一页"
+
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "等待节点响应..."
+
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "未找到结果"
+
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "尚无目录"
+
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " / "
+
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "房间目录"
+
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK 连接  返回"

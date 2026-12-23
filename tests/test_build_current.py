@@ -1,4 +1,6 @@
+import ast
 import importlib.util
+import inspect
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -23,6 +25,33 @@ class BuildTreeGuards(unittest.TestCase):
                 run.assert_not_called()
             self.assertEqual(existing.read_text(encoding='utf-8'), 'keep this file')
             self.assertFalse((tree / '.git').exists())
+
+    def test_scan_rooms_patch_order_precedes_catalog_sync(self):
+        body = ast.parse(inspect.getsource(build_current.prepare))
+        applied = sorted((node.lineno, node.args[1].value)
+                         for node in ast.walk(body)
+                         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                         and node.func.id == 'git_apply' and len(node.args) > 1
+                         and isinstance(node.args[1], ast.Constant))
+        positions = {name: line for line, name in applied}
+        chain = ('receive-tools-usability.patch', 'upstream-scan-sync.patch',
+                 'ysf-rooms-sync.patch', 'scan-wx-memory-budget.patch')
+        lines = [positions[name] for name in chain]
+        self.assertEqual(lines, sorted(lines))
+        catalog_loop = next(node.lineno for node in ast.walk(body)
+                            if isinstance(node, ast.For) and isinstance(node.target, ast.Name)
+                            and node.target.id == 'lang')
+        self.assertLess(lines[-1], catalog_loop)
+        for name in chain:
+            self.assertTrue((build_current.PATCH_DIR / name).is_file(), name)
+
+    def test_rooms_gallery_is_persistent(self):
+        gallery = build_current.ROOT / 'integration/rooms-gallery/docs/ux/screens'
+        for geometry in ('128x64', '160x120i5', '240x320'):
+            for screen in ('ysf_wiresx', 'ysf_rooms', 'ysf_room_search'):
+                image = gallery / geometry / (screen + '.png')
+                with self.subTest(geometry=geometry, screen=screen):
+                    self.assertTrue(image.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
 
 
 if __name__ == '__main__':

@@ -4087,7 +4087,7 @@ msgstr ""
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_SCAN"
 msgid "Scan nearby (RX only)"
-msgstr ""
+msgstr "掃描附近（僅接收）"
 
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_TITLE"
@@ -4177,7 +4177,7 @@ msgstr "未識別"
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_ANALOG"
 msgid "Analog"
-msgstr ""
+msgstr "類比"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_DIGITAL"
@@ -4202,7 +4202,7 @@ msgstr "恢復失敗，發射鎖定"
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_MANUAL_FM"
 msgid "Listening in analog"
-msgstr ""
+msgstr "類比接收中"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_RECEIVING"
@@ -4247,7 +4247,7 @@ msgstr "RSSI 門限"
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_RX_BANDS"
 msgid "All RX bands"
-msgstr ""
+msgstr "全部接收頻段"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_CONTINUE"
@@ -5677,77 +5677,77 @@ msgstr "舊配置"
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_FIND"
 msgid "Find node"
-msgstr ""
+msgstr "尋找節點"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_CONNECT"
 msgid "Connect by ID"
-msgstr ""
+msgstr "依 ID 連線"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_DISCONNECT"
 msgid "Disconnect"
-msgstr ""
+msgstr "中斷連線"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_STATUS"
 msgid "Status"
-msgstr ""
+msgstr "狀態"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_NODE"
 msgid "Node"
-msgstr ""
+msgstr "節點"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_ROOM"
 msgid "Room"
-msgstr ""
+msgstr "房間"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_READY"
 msgid "Ready"
-msgstr ""
+msgstr "就緒"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_WAITING"
 msgid "Waiting for node"
-msgstr ""
+msgstr "等待節點"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_LINKED"
 msgid "Connected"
-msgstr ""
+msgstr "已連線"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_UNLINKED"
 msgid "Disconnected"
-msgstr ""
+msgstr "已中斷"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_BUSY"
 msgid "Node busy"
-msgstr ""
+msgstr "節點忙碌"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_OFFLINE"
 msgid "Unavailable"
-msgstr ""
+msgstr "無法使用"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_NO_REPLY"
 msgid "No reply"
-msgstr ""
+msgstr "無回應"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_REFUSED"
 msgid "TX refused"
-msgstr ""
+msgstr "發射遭拒"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_ENTER_ID"
 msgid "Enter a 5-digit ID"
-msgstr ""
+msgstr "輸入 5 位 ID"
 
 #: core/ui/ui_pin.c
 msgctxt "PIN_FOUR_HINT"
@@ -6973,3 +6973,77 @@ msgstr "此頻率無法接收"
 msgctxt "TEXT_EMPTY"
 msgid "(empty)"
 msgstr "（空）"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_PICK_ZONES"
+msgid "Select zones in Zone scan list"
+msgstr "請在區域掃描列表中選擇區域"
+
+#: core/ui/ui_app.c
+msgctxt "SCAN_TOAST_SCANNING_SELECTED"
+msgid "Scanning selected zones"
+msgstr "正在掃描所選區域"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_ZONE_LIST"
+msgid "Zone scan list"
+msgstr "區域掃描列表"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_SELECTION_HINT"
+msgid "OK select  Back"
+msgstr "OK 選擇  返回"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_MULTI_ZONE"
+msgid "Zone scan"
+msgstr "區域掃描"
+
+#: core/ui/ui_menus.c
+msgctxt "SCAN_CHANNEL_LIST"
+msgid "Channel scan list"
+msgstr "頻道掃描列表"
+
+msgctxt "WX_ROW_RETRY"
+msgid "Retry"
+msgstr "重試"
+
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "房間目錄"
+
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "搜尋"
+
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "無回應"
+
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "下一頁"
+
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "等候節點回應..."
+
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "找不到結果"
+
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "尚無目錄"
+
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " / "
+
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "房間目錄"
+
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK 連線  返回"

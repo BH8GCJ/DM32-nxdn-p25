@@ -1,0 +1,94 @@
+--- a/boards/dm32/board.mk
++++ b/boards/dm32/board.mk
+@@ -15,8 +15,9 @@
+ # 40 KB default) and has 320 rows
+ MCU_DEFS   += -DGFX_INDEXED=1 -DGFX_FB_BYTES=38400u -DGFX_MAX_ROWS=320u
+ 
+-# Call history, WIRES-X and UI zone scratch share the SRAM above the codec tables with voice replay.
+-MCU_DEFS += -DUI_RECENT_SECTION='".ui_recent"' -DYSF_WX_SECTION='".ysf_wiresx"' -DUI_ZONE_WORK_SECTION='".ui_zone_work"'
++# Call history and WIRES-X share the SRAM above the codec tables with voice replay.
++# Rooms' directory needs that space; the small UI zone scratch uses ordinary BSS.
++MCU_DEFS += -DUI_RECENT_SECTION='".ui_recent"' -DYSF_WX_SECTION='".ysf_wiresx"'
+ 
+ # YSF voice trial (#376). Three fewer 30 ms slots, same sync position within the slot.
+ MCU_DEFS += -DYSF_VOICE_PREAMBLE_MS=110u
+--- a/boards/dm32/freertos_board.h
++++ b/boards/dm32/freertos_board.h
+@@ -12,7 +12,12 @@
+ // 1 KB from 34, the talk permit before keying 0.5 KB from 33). The debug link's tasks view reports the least free since
+ // start (tasks.heap_min_free)
+ #if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
+-#define configTOTAL_HEAP_SIZE	(32 * 1024 + 512)
++// The owned Rooms request grows the radio task's local queue item. Keep another
++// 32 words above its new deepest chain, and reserve those words in the heap.
++// Keep the restored Tone editor's UI chain above the same checked reserve.
++#define RADIO_TASK_STACK	800
++#define UI_TASK_STACK_WORDS	536
++#define configTOTAL_HEAP_SIZE	(32 * 1024 + 512 + (RADIO_TASK_STACK - 768 + UI_TASK_STACK_WORDS - 504) * 4)
+ #else
+ // Smaller digital-mode sets can use larger task frames after LTO.
+ // Add space for those stacks while keeping the same heap headroom.
+--- a/docs/spec/hardware-dm32.md
++++ b/docs/spec/hardware-dm32.md
+@@ -1783,6 +1783,12 @@
+ | `.ram_lo` | the `RFOUNDRY_CPU_RAM` state (radio task, APRS, hotspot rings, DMR data) and the 2 KB interrupt stack |
+ | `.data`, `.bss` | frame buffer 40 KB, RTOS heap 33 KB (every task stack and queue; `boards/dm32/freertos_board.h`), vocoder states 13 KB, the network buffers (TCP connections, the network personality's packets and frame, the gateway's bursts and frame), 2 KB start-up stack |
+ 
++Call history and WIRES-X state, including the single 20-entry Rooms directory, share the replay SRAM region
++0x18005000..0x18007EEF. The UI zone-edit workspace stays in ordinary `.bss`: its 364 bytes would otherwise exceed
++that fixed replay region after adding the directory. Neither the codec tables nor the retained crash region is
++extended. In the full digital-mode build, the radio task has 800 stack words and the UI task has 536. Both additional
++32-word reserves are included in the RTOS heap. Queued Rooms searches own their 16-byte text rather than a UI pointer.
++
+ The image sizes and the RAM left in each build are in [feature-matrix.md](../feature-matrix.md), "Whole images".
+ 
+ ### 17.2 Runtime stub entry (`CONFIG_STUB_ENTRY`)
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -268,11 +268,11 @@
+ #if CONFIG_ZONE_EDIT
+ // A list shows again, or the codeplug changed under it (ui_menus.c): the zone editor's focus follows its change
+ void ui_menus_resume(void);
++// The codeplug changed and no zone change of ours is queued: the editor's screens read their zone again
++void ui_menus_codeplug(void);
++#endif
+ #if CONFIG_CW
+ bool ui_morse_tx_confirm(uint8_t screen, uint16_t focus);
+-#endif
+-// The codeplug changed and no zone change of ours is queued: the editor's screens read their zone again
+-void ui_menus_codeplug(void);
+ #endif
+ #if CONFIG_ZONE_WRITE
+ // Zone indexes moved (zone_edit_map from..to; the zone editor's or an import's): the stack's zone screens follow;
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -10234,10 +10234,12 @@
+ #define SET_NUMBERED_ROWS (GROUPS - 1u)
+ static const set_group_t *set_group_at(uint8_t g) { return g < GROUPS ? &groups[g] : NULL; }
+ 
++#if CONFIG_SCAN
+ static void zone_scan_open(void)
+ {
+ 	ui_push(SCR_GROUP, GROUPS - 1u);
+ }
++#endif
+ 
+ uint8_t ui_set_group_count(void) { return GROUPS - 1u; }
+ tr_id_t ui_set_group_name(uint8_t g)
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -15631,12 +15631,12 @@
+ #if CONFIG_AIR_RAW
+ 	// The bench holds the modem: none, and the engine is back after it
+ 	req(RREQ_ZONE_POS, 2);
+-	radio_req_t r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
++	radio_req_t r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 1 };
+ 	radio_sm_request(&sm, &r, now);
+ 	air_open_fails = 0;
+ 	run(10000);
+ 	CHECK(sm.air_bench && !air_now_running(mode) && !fair[0].open);
+-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
++	r = (radio_req_t){ .type = RREQ_AIR_BENCH };
+ 	radio_sm_request(&sm, &r, now);
+ 	CHECK(air_now_running(mode));
+ #else

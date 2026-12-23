@@ -340,7 +340,7 @@ msgstr "Retour aux canaux"
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_PICK_ZONES"
 msgid "Select zones in Zone scan list"
-msgstr ""
+msgstr "Choisir les zones dans la liste"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
@@ -360,7 +360,7 @@ msgstr "Balayage des bandes RX"
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_SELECTED"
 msgid "Scanning selected zones"
-msgstr ""
+msgstr "Balayage des zones choisies"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
@@ -4245,7 +4245,7 @@ msgstr ""
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_SCAN"
 msgid "Scan nearby (RX only)"
-msgstr ""
+msgstr "Balayer à proximité (RX seul)"
 
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_TITLE"
@@ -4280,7 +4280,7 @@ msgstr "Zones/Canaux reçus"
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_ZONE_SCAN_SPEED"
 msgid "Zone scan speed"
-msgstr ""
+msgstr "Vitesse de balayage"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_PAST_BANDS"
@@ -6135,22 +6135,22 @@ msgstr "{PTT 1x OK val mtnOK|OK val mtnOK}"
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ZONE_LIST"
 msgid "Zone scan list"
-msgstr ""
+msgstr "Zones à balayer"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_SELECTION_HINT"
 msgid "OK select  Back"
-msgstr ""
+msgstr "OK choisir  Retour"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MULTI_ZONE"
 msgid "Zone scan"
-msgstr ""
+msgstr "Balayage de zones"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_CHANNEL_LIST"
 msgid "Channel scan list"
-msgstr ""
+msgstr "Canaux à balayer"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MENU_STOP"
@@ -6230,77 +6230,77 @@ msgstr "Ancien codeplug"
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_FIND"
 msgid "Find node"
-msgstr ""
+msgstr "Rechercher noeud"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_CONNECT"
 msgid "Connect by ID"
-msgstr ""
+msgstr "Connexion par ID"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_DISCONNECT"
 msgid "Disconnect"
-msgstr ""
+msgstr "Déconnecter"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_STATUS"
 msgid "Status"
-msgstr ""
+msgstr "État"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_NODE"
 msgid "Node"
-msgstr ""
+msgstr "Noeud"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_ROOM"
 msgid "Room"
-msgstr ""
+msgstr "Salon"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_READY"
 msgid "Ready"
-msgstr ""
+msgstr "Prêt"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_WAITING"
 msgid "Waiting for node"
-msgstr ""
+msgstr "Attente du noeud"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_LINKED"
 msgid "Connected"
-msgstr ""
+msgstr "Connecté"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_UNLINKED"
 msgid "Disconnected"
-msgstr ""
+msgstr "Déconnecté"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_BUSY"
 msgid "Node busy"
-msgstr ""
+msgstr "Noeud occupé"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_OFFLINE"
 msgid "Unavailable"
-msgstr ""
+msgstr "Indisponible"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_NO_REPLY"
 msgid "No reply"
-msgstr ""
+msgstr "Aucune réponse"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_REFUSED"
 msgid "TX refused"
-msgstr ""
+msgstr "Émission refusée"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_ENTER_ID"
 msgid "Enter a 5-digit ID"
-msgstr ""
+msgstr "ID à 5 chiffres"
 
 #: core/ui/ui_pin.c
 msgctxt "PIN_FOUR_HINT"
@@ -7531,3 +7531,47 @@ msgstr "À l'écoute"
 msgctxt "POCSAG_RX_FREQ_BAD"
 msgid "Can't receive on this frequency"
 msgstr "Réception impossible sur cette fréquence"
+
+msgctxt "WX_ROW_RETRY"
+msgid "Retry"
+msgstr "Réessayer"
+
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Salons"
+
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "Rechercher"
+
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "Aucune réponse"
+
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "Page suivante"
+
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "Attente du noeud..."
+
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "Aucun résultat"
+
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "Pas encore de liste"
+
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " sur "
+
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "Salons"
+
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK connecter  Retour"

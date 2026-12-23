@@ -340,7 +340,7 @@ msgstr "Volver a canales"
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_PICK_ZONES"
 msgid "Select zones in Zone scan list"
-msgstr ""
+msgstr "Elige zonas en la lista de escaneo"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_SCAN_NOT_IN_BUILD"
@@ -360,7 +360,7 @@ msgstr "Escaneando bandas RX"
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_SELECTED"
 msgid "Scanning selected zones"
-msgstr ""
+msgstr "Escaneando zonas elegidas"
 
 #: core/ui/ui_app.c
 msgctxt "SCAN_TOAST_SCANNING_ZONE"
@@ -4245,7 +4245,7 @@ msgstr ""
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_SCAN"
 msgid "Scan nearby (RX only)"
-msgstr ""
+msgstr "Escanear cerca (solo RX)"
 
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_TITLE"
@@ -4280,7 +4280,7 @@ msgstr "Zonas/Can recibidos"
 #: core/ui/ui_menus.c
 msgctxt "TOOLS_ROW_ZONE_SCAN_SPEED"
 msgid "Zone scan speed"
-msgstr ""
+msgstr "Velocidad de escaneo"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_LABEL_RX_PAST_BANDS"
@@ -6135,22 +6135,22 @@ msgstr "{PTT una vez  OK usar  Mant OK fijar|OK usar  Mant OK fijar}"
 #: core/ui/ui_menus.c
 msgctxt "SCAN_ZONE_LIST"
 msgid "Zone scan list"
-msgstr ""
+msgstr "Lista de zonas a escanear"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_SELECTION_HINT"
 msgid "OK select  Back"
-msgstr ""
+msgstr "OK elegir  Atrás"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MULTI_ZONE"
 msgid "Zone scan"
-msgstr ""
+msgstr "Escaneo de zonas"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_CHANNEL_LIST"
 msgid "Channel scan list"
-msgstr ""
+msgstr "Lista de canales a escanear"
 
 #: core/ui/ui_menus.c
 msgctxt "SCAN_MENU_STOP"
@@ -7531,3 +7531,47 @@ msgstr "Escuchando"
 msgctxt "POCSAG_RX_FREQ_BAD"
 msgid "Can't receive on this frequency"
 msgstr "No se puede recibir en esta frecuencia"
+
+msgctxt "WX_ROW_RETRY"
+msgid "Retry"
+msgstr "Reintentar"
+
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Salas"
+
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "Buscar"
+
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "Sin respuesta"
+
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "Página siguiente"
+
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "Esperando al nodo..."
+
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "Sin resultados"
+
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "Aún sin lista"
+
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " de "
+
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "Salas"
+
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK conectar  Atrás"

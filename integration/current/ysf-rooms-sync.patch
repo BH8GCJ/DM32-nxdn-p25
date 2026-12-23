@@ -1,0 +1,2016 @@
+--- a/Makefile
++++ b/Makefile
+@@ -159,6 +159,8 @@
+ APP_DIRS := $(CORE_DIRS) $(PLATFORM_DIRS) $(BOARD_DIRS)
+ # Sorted: the link order steers LTO's code, and $(wildcard)'s order depends on the make (gotchas 13.10)
+ APP_SRC := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.c)))
++# The original parser stays in the source archive; Rooms uses the MIT streaming parser.
++APP_SRC := $(filter-out core/ysf/ysf_wiresx.c,$(APP_SRC))
+ APP_ASM := $(foreach d,$(APP_DIRS),$(sort $(wildcard $(d)/*.S)))
+ # D-PRS uses the shared APRS position parser and geometry without starting an APRS radio backend.
+ ifeq ($(CONFIG_DSTAR),y)
+--- /dev/null
++++ b/core/ysf/ysf_wx.c
+@@ -0,0 +1,287 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Room commands and replies (ysf_wx.h, docs/spec/ysf.md 10).
++#include "ysf/ysf_wx.h"
++
++#include <stddef.h>
++#include <string.h>
++
++// ── Commands (9.2): a sequence byte, three bytes of command, 0x27, the parameters in ASCII, space padded as a
++// commercial portable sends them, 0x03 and the byte sum of everything before the sum ──
++#define WX_SEP		0x27		// a node's replies have 0x26 there
++#define WX_END		0x03
++
++static const uint8_t code[][3] = {
++	[YSF_WX_DX] = { 0x5D, 0x71, 0x5F },	// DX: the node's status
++	[YSF_WX_CONNECT] = { 0x5D, 0x23, 0x5F },	// CONNECT
++	[YSF_WX_DISCONNECT] = { 0x5D, 0x2A, 0x5F },	// DISCONNECT
++	[YSF_WX_ALL] = { 0x5D, 0x66, 0x5F },	// ALL: the room list (SEARCH too, with other parameters)
++};
++
++static void digits(uint8_t *out, uint32_t v, uint8_t n)
++{
++	while (n--) {
++		out[n] = (uint8_t)('0' + v % 10u);
++		v /= 10u;
++	}
++}
++
++static uint8_t sum8(const uint8_t *d, uint16_t n)
++{
++	uint8_t s = 0;
++
++	while (n--)
++		s = (uint8_t)(s + *d++);
++	return s;
++}
++
++uint8_t ysf_wx_command(uint8_t cmd, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX])
++{
++	uint8_t n = 0;
++
++	if (cmd < YSF_WX_DX || cmd > YSF_WX_SEARCH ||
++	    (cmd == YSF_WX_CONNECT && arg > YSF_WX_ROOM_ID_MAX))
++		return 0;
++	out[n++] = 0x00;
++	memcpy(out + n, code[cmd == YSF_WX_SEARCH ? YSF_WX_ALL : cmd], 3);
++	n += 3;
++	out[n++] = WX_SEP;
++	switch (cmd) {
++	case YSF_WX_DX:
++	case YSF_WX_DISCONNECT:
++		memset(out + n, ' ', 10);		// ten spaces
++		n += 10;
++		break;
++	case YSF_WX_CONNECT:
++		digits(out + n, arg % 100000u, 5);	// the room ID in a field of ten
++		n += 5;
++		memset(out + n, ' ', 5);
++		n += 5;
++		break;
++	case YSF_WX_ALL:
++		out[n++] = '0';				// "01": the list; the first entry in three digits
++		out[n++] = '1';
++		digits(out + n, arg >= 1 && arg <= 999 ? arg : 1, 3);
++		n += 3;
++		break;
++	case YSF_WX_SEARCH:
++		out[n++] = '1';				// "11": a search; the first entry in three digits (spaces for the
++		out[n++] = '1';				// first page, as a portable sends it); the text in 16, upper case
++		if (arg > 1 && arg <= 999)
++			digits(out + n, arg, 3);
++		else
++			memset(out + n, ' ', 3);
++		n += 3;
++		for (uint8_t i = 0; i < YSF_WX_TEXT_LEN; i++) {
++			char c = text && *text ? *text++ : ' ';
++
++			out[n++] = (uint8_t)(c >= 'a' && c <= 'z' ? c - 'a' + 'A' : c);
++		}
++		break;
++	default:
++		break;
++	}
++	out[n++] = WX_END;
++	out[n] = sum8(out, n);
++	return (uint8_t)(n + 1);
++}
++
++// ── Replies (9.3), parsed as their bytes come ──
++#define ROOMS_AT	29		// a list's first room entry
++#define ROOM_LEN	50
++
++static void text_of(const uint8_t *src, uint8_t n, char *out)
++{
++	int8_t k = (int8_t)n;
++
++	for (uint8_t i = 0; i < n; i++)
++		out[i] = (src[i] >= 0x20 && src[i] < 0x7F) ? (char)src[i] : ' ';
++	while (k > 0 && out[k - 1] == ' ')
++		k--;
++	out[k] = '\0';
++}
++
++static unsigned num_of(const uint8_t *src, uint8_t n)
++{
++	unsigned v = 0;
++
++	while (n--) {
++		if (*src >= '0' && *src <= '9')
++			v = v * 10u + (unsigned)(*src - '0');
++		src++;
++	}
++	return v;
++}
++
++// out keeps the last reply taken: the room list stays for the screens while other replies come and go (a reply
++// that isn't a list never writes its room entries)
++void ysf_wx_rx_begin(ysf_wx_rx_t *r)
++{
++	memset(r, 0, offsetof(ysf_wx_rx_t, out));
++	r->skip = r->list_keep;
++	r->on = true;
++}
++
++static bool is_list(const uint8_t *h)
++{
++	return h[1] == 0x5D && h[2] == 0x46 && h[3] == 0x5F;
++}
++
++static bool id_valid(const uint8_t *p)
++{
++	for (unsigned i = 0; i < 5; i++)
++		if (p[i] < '0' || p[i] > '9')
++			return false;
++	return true;
++}
++
++static void take(ysf_wx_rx_t *r, uint8_t b)
++{
++	uint16_t p = r->pos;
++
++	if (p < sizeof r->hdr)
++		r->hdr[p] = b;
++	if (p >= ROOMS_AT && !r->skip && is_list(r->hdr)) {
++		unsigned j = (unsigned)(p - ROOMS_AT) / ROOM_LEN, i = (unsigned)(p - ROOMS_AT) % ROOM_LEN;
++
++		r->rec[i] = b;
++		if (i == ROOM_LEN - 1 && j < YSF_WX_ROOMS) {
++			// An entry: '5', its ID, its name in 16, its users in 3, a description, CR
++			ysf_wx_room_t *room = &r->out.room[j];
++			unsigned u = num_of(r->rec + 22, 3);
++
++			if (r->rec[1] != ' ' && (!id_valid(r->rec + 1) || r->rec[0] != '5' || r->rec[49] != '\r'))
++				r->broken = true;
++			r->list_torn = true;
++			__atomic_thread_fence(__ATOMIC_SEQ_CST);	// seen before the entry changes
++			text_of(r->rec + 1, 5, room->id);
++			text_of(r->rec + 6, 16, room->name);
++			room->users = (uint8_t)(u > 255 ? 255 : u);
++		}
++	}
++	// The end marker: a 0x03 followed by the sum of every byte before that sum (the last such pair counts: the
++	// sum may itself be 0x03, and the frames are padded past the end)
++	if (r->end && p > r->end && b != 0 && b != ' ')
++		r->tail_bad = true;
++	if (p >= 1 && r->prev == WX_END && b == r->sum) {
++		r->tail_bad = false;
++		r->end = p;		// the 0x03 is at p - 1
++	}
++	r->sum = (uint8_t)(r->sum + b);
++	r->prev = b;
++	__atomic_store_n(&r->pos, (uint16_t)(p + 1), __ATOMIC_RELEASE);	// hdr[p] before it (the debug link's copy)
++}
++
++bool ysf_wx_rx_frame(ysf_wx_rx_t *r, uint8_t fn, uint8_t bn, uint8_t ft, const uint8_t c1[20], const uint8_t c2[20],
++		     uint8_t ok)
++{
++	uint16_t at;
++
++	if (!r->on || fn == 0)
++		return false;		// FN 0 carries the callsigns again
++	if (fn > 7 || ft > 7 || !ft || fn > ft || bn > 3 || r->pos > 4096) {
++		r->broken = true;
++		return false;
++	}
++	// Blocks counted as BN moves on: a reply of five blocks or more wraps it to 0
++	if (bn != r->bn) {
++		r->blk = (uint8_t)(r->blk + ((bn - r->bn) & 3u));
++		r->bn = bn;
++	}
++	// Block 0: FN 1 holds data bytes 0-19 behind the remarks, FN 2 on 40 each (260 in all); each later block starts
++	// its FN 1 with a 0x00 and 19 bytes, then 40 a frame (259)
++	at = r->blk == 0 ? 0 : (uint16_t)(260u + (r->blk - 1u) * 259u);
++	if (fn == 1) {
++		if (!(ok & 2) || r->pos != at || (r->blk && c2[0] != 0)) {
++			r->broken = true;
++		} else {
++			for (uint8_t i = r->blk ? 1 : 0; i < 20; i++)
++				take(r, c2[i]);
++		}
++	} else {
++		at = (uint16_t)(at + (r->blk ? 19u : 20u) + (fn - 2u) * 40u);
++		if ((ok & 3) != 3 || r->pos != at) {
++			r->broken = true;
++		} else {
++			for (uint8_t i = 0; i < 20; i++)
++				take(r, c1[i]);
++			for (uint8_t i = 0; i < 20; i++)
++				take(r, c2[i]);
++		}
++	}
++	return fn == ft && ft < 7;
++}
++
++bool ysf_wx_rx_end(ysf_wx_rx_t *r)
++{
++	const uint8_t *h = r->hdr;
++	ysf_wx_t *w = &r->out;
++	unsigned end, o;
++
++	if (!r->on)
++		return false;
++	r->on = false;
++	if (r->broken || r->tail_bad || !r->end || r->pos < 7 || h[4] != 0x26)
++		return false;
++	if (r->skip && is_list(h))
++		return false;
++	end = r->end - 1u;		// the 0x03
++	if (is_list(h) && end >= ROOMS_AT) {
++		// The list and a search's result alike: [7..11] the node's ID, [12..21] its callsign, [22] '1' for a
++		// search's result, [23..24] rooms on the page, [25..27] in all. A node may fill the page up to 20 with
++		// blank entries (a search with one match came as 20 rows): the first entry without an ID ends the page
++		unsigned n, k = 0;
++		char call[sizeof w->node_call];
++
++		n = num_of(h + 23, 2);
++		if (n > YSF_WX_ROOMS || (h[5] != '0' && h[5] != '2') || h[6] != '1' ||
++		    !id_valid(h + 7) || !id_valid(h + 23) ||
++		    ROOMS_AT + n * ROOM_LEN > end || h[28] != '\r')
++			return false;
++		// Validate before changing the held status: a rejected reply is not a new node.
++		// A list names its node by callsign only: another node's name and room are not this one's.
++		text_of(h + 12, 10, call);
++		if (strcmp(call, w->node_call) != 0) {
++			w->node_name[0] = w->room_id[0] = w->room_name[0] = '\0';
++			w->connected = false;
++		}
++		w->search = h[5] == '0';
++		while (k < n && k < YSF_WX_ROOMS && ROOMS_AT + (k + 1u) * ROOM_LEN <= end && w->room[k].id[0] != '\0')
++			k++;
++		w->rooms = (uint8_t)k;
++		w->rooms_total = (uint16_t)num_of(h + 25, 3);
++		w->kind = YSF_WX_ALL;
++		text_of(h + 7, 5, w->node_id);
++		text_of(h + 12, 10, w->node_call);
++		return true;
++	}
++	if (h[1] != 0x5D || h[3] != 0x5F)
++		return false;
++	// Status, connect and disconnect, in two layouts: a commercial repeater's node answers 0x52 (status) and 0x42
++	// (connect, disconnect) with 18 bytes before the node's ID; 0x51 and 0x41 have the fields from [5]. Then the
++	// node's ID (5), its callsign (10), its name (14), its link state, the room's ID (5), its name (16). The state is
++	// "12" with no room; a commercial node says "15" in a room, a hotspot gateway "13" linked to a reflector and
++	// "10" when a connect failed (no such room; it is then out of any room)
++	switch (h[2]) {
++	case 0x51: case 0x41: o = 5; break;
++	case 0x52: case 0x42: o = 23; break;
++	default: return false;
++	}
++	if (end < o + 52u || !id_valid(h + o))
++		return false;
++	bool connected = h[o + 29] == '1' && (h[o + 30] == '5' || h[o + 30] == '3');
++	if (connected && !id_valid(h + o + 31))
++		return false;
++	w->connected = connected;
++	w->kind = (h[2] & 0xF0) == 0x50 ? YSF_WX_DX : w->connected ? YSF_WX_CONNECT : YSF_WX_DISCONNECT;
++	text_of(h + o, 5, w->node_id);
++	text_of(h + o + 5, 10, w->node_call);
++	text_of(h + o + 15, 14, w->node_name);
++	if (w->connected) {
++		text_of(h + o + 31, 5, w->room_id);
++		text_of(h + o + 36, 16, w->room_name);
++	} else {
++		w->room_id[0] = w->room_name[0] = '\0';
++	}
++	return true;
++}
+--- /dev/null
++++ b/core/ysf/ysf_wx.h
+@@ -0,0 +1,77 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Rooms (docs/spec/ysf.md 10): the commands a radio sends the node it hears (a repeater or a gateway linked to a
++// room network), as a short data transmission, and the node's replies. Bytes in, values out: the frames are the
++// call layer's (ysf.h), the keying the radio core's. No RTOS or board call.
++#ifndef RFOUNDRY_YSF_WX_H
++#define RFOUNDRY_YSF_WX_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++// Commands
++enum { YSF_WX_DX = 1, YSF_WX_CONNECT, YSF_WX_DISCONNECT, YSF_WX_ALL, YSF_WX_SEARCH, YSF_WX_NONE = 0 };
++// Keep the original WIRES-X entry points' command values.
++#define YSF_WX_LINK YSF_WX_CONNECT
++#define YSF_WX_UNLINK YSF_WX_DISCONNECT
++#define YSF_WX_ID_MAX YSF_WX_ROOM_ID_MAX
++#define YSF_WX_CMD_MAX		40	// a command's bytes, at most
++#define YSF_WX_TEXT_LEN		16	// a search's ASCII text, in bytes
++#define YSF_WX_ROOMS		20	// rooms on one page of a list
++#define YSF_WX_ROOM_ID_MAX	99999u
++#define YSF_WX_HDR		80	// a reply's first bytes kept: the status reply's fields (to [74]) and a list's header
++
++// cmd's bytes for arg (CONNECT: the room ID; ALL and SEARCH: the first entry, 1-based; SEARCH: text) into out; their count, 0
++// for no such command
++uint8_t ysf_wx_command(uint8_t cmd, uint32_t arg, const char *text, uint8_t out[YSF_WX_CMD_MAX]);
++
++typedef struct {
++	char id[6];		// 5 digits
++	char name[17];
++	uint8_t users;
++} ysf_wx_room_t;
++
++// What the node said last
++typedef struct {
++	uint32_t serial;		// moves at every reply taken
++	uint8_t kind;			// YSF_WX_*: what it answered (DX, CONNECT, DISCONNECT, ALL)
++	bool connected;			// the node is in a room
++	char node_id[6], node_call[11], node_name[15];
++	char room_id[6], room_name[17];	// "" when not in a room
++	bool search;			// the list is a search's result
++	uint8_t rooms;			// rooms on this page
++	uint16_t rooms_total;		// rooms the node knows (a list)
++	ysf_wx_room_t room[YSF_WX_ROOMS];
++} ysf_wx_t;
++
++// A reply being received: the data of a data transmission's frames, in order, parsed as it comes (no buffer for the
++// whole reply: a room list is over 1 KB). The caller's memory
++typedef struct {
++	bool on;			// a data transmission is being received
++	bool broken;			// a frame was lost: this reply is dropped
++	bool tail_bad;			// nonpadding bytes after the checked end
++	bool skip;			// list_keep as this reply began: a list is not taken
++	uint8_t bn, blk;		// the last block number heard, and the blocks counted (BN has two bits)
++	uint16_t pos;			// bytes taken so far
++	uint8_t sum, prev;		// their byte sum, the last one
++	uint16_t end;			// where a checked end marker was, + 1; 0 none
++	uint8_t hdr[YSF_WX_HDR];	// the reply's first bytes
++	uint8_t rec[50];		// the room entry being filled
++	ysf_wx_t out;			// what it is being parsed into; it keeps the last reply taken, the room list too
++	// The owner's, over the replies. list_keep: the list held is on the screen and no other was asked for, so a list
++	// (another station's answer) is not taken. list_torn: a list began to overwrite the one held; whoever shows the
++	// list shows none until a whole one came and the owner clears this
++	bool list_keep;
++	volatile bool list_torn;
++} ysf_wx_rx_t;
++
++void ysf_wx_rx_begin(ysf_wx_rx_t *r);
++// A frame of a data transmission: its FN, BN and FT and the two 20-byte channels (ok bit 0: the first decoded, bit 1
++// the second). True when the reply is whole (FN = FT of a block that isn't full)
++bool ysf_wx_rx_frame(ysf_wx_rx_t *r, uint8_t fn, uint8_t bn, uint8_t ft, const uint8_t c1[20], const uint8_t c2[20],
++		     uint8_t ok);
++// The reply is over (a terminator, or rx_frame said so): true, and r->out filled (its serial not moved), when it
++// parsed as a node's reply
++bool ysf_wx_rx_end(ysf_wx_rx_t *r);
++
++#endif
+--- a/core/ysf/ysf_engine.c
++++ b/core/ysf/ysf_engine.c
+@@ -396,8 +396,13 @@
+ {
+ 	ysf_engine_t *e = ctx;
+ 
+-	if (e->tx_burst && index == 0)
+-		memcpy(out, e->tx_burst, 20);
++	if (e->tx_burst) {
++		unsigned at = index * 20u;
++		unsigned n = at < e->tx_burst_len ? e->tx_burst_len - at : 0;
++		memset(out, 0, 20);
++		if (n)
++			memcpy(out, e->tx_burst + at, n > 20 ? 20 : n);
++	}
+ 	else if (e->hooks.tx_data)
+ 		e->hooks.tx_data(e->ctx, index, out);
+ 	else
+@@ -639,7 +644,7 @@
+ 		e->txcfg.vw_subheader = !data && e->cfg.dt == YSF_DT_VOICE_FR;
+ 		if (data) {
+ 			e->txcfg.dt = YSF_DT_DATA_FR;
+-			e->txcfg.data_frames = 2;
++			e->txcfg.data_frames = (uint8_t)(2u + (e->tx_burst_len > 20 ? 1u : 0u));
+ 			e->txcfg.data = tx_data_wrap;
+ 			e->txcfg.cm = YSF_CM_GROUP;
+ 			memset(e->txcfg.dest, '*', YSF_CALLSIGN_LEN);
+@@ -662,7 +667,15 @@
+ 
+ bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t data[20])
+ {
+-	return air_session_tx_state(&e->session) == AIR_TX_IDLE && tx_prepare(e, data, NULL);
++	return ysf_engine_tx_prepare_data_len(e, data, 20);
++}
++
++bool ysf_engine_tx_prepare_data_len(ysf_engine_t *e, const uint8_t *data, uint8_t len)
++{
++	if (!data || !len || len > 60 || air_session_tx_state(&e->session) != AIR_TX_IDLE)
++		return false;
++	e->tx_burst_len = len;
++	return tx_prepare(e, data, NULL);
+ }
+ 
+ bool ysf_engine_tx_go(ysf_engine_t *e)
+--- a/core/ysf/ysf_engine.h
++++ b/core/ysf/ysf_engine.h
+@@ -108,6 +108,7 @@
+ 	ysf_engine_cfg_t cfg;
+ 	ysf_engine_hooks_t hooks;
+ 	void *ctx;
++	uint8_t tx_burst_len;
+ 	const uint8_t *tx_burst;	// one finite Data FR unit, owned by the caller until clear
+ 	ysf_tx_config txcfg;	// the sequence builder's config (refreshed on prepare)
+ 	// The frame buffers, receive and transmit, share storage: the radio is half-duplex, so a transmission
+@@ -167,6 +168,7 @@
+ // V/D voice with caller-owned status data, valid through TX clear.
+ bool ysf_engine_tx_prepare_station(ysf_engine_t *e, const uint8_t station[20]);
+ bool ysf_engine_tx_prepare_data(ysf_engine_t *e, const uint8_t data[20]);
++bool ysf_engine_tx_prepare_data_len(ysf_engine_t *e, const uint8_t *data, uint8_t len);
+ bool ysf_engine_tx_go(ysf_engine_t *e);
+ void ysf_engine_tx_stop(ysf_engine_t *e);
+ void ysf_engine_tx_abort(ysf_engine_t *e);
+--- a/core/radio/radio_ysf.c
++++ b/core/radio/radio_ysf.c
+@@ -54,9 +54,9 @@
+ static struct {
+ 	radio_ysf_wx_view_t view;
+ 	ysf_wx_rx_t rx;
+-	ysf_wx_reply_t reply;
+ 	uint32_t room, started_ms;
+-	uint8_t unit[YSF_WX_UNIT], sequence, command, expected;
++	uint8_t unit[YSF_WX_CMD_MAX], length, command, expected;
++	bool cancelled, wait_clock;
+ 	// The RX provider fills reply while ready is false. The radio task
+ 	// copies it to view before releasing that mailbox.
+ 	bool ready, staged, transmitting;
+@@ -364,88 +364,157 @@
+ }
+ #endif
+ 
++static uint32_t wx_number(const char *p)
++{
++	uint32_t n = 0;
++	while (*p >= '0' && *p <= '9')
++		n = n * 10u + (uint32_t)(*p++ - '0');
++	return n;
++}
++
+ static void wx_frame(const ysf_rx_frame_t *f, void *ctx)
+ {
+ 	(void)ctx;
+ 	uint8_t expected = __atomic_load_n(&wx.expected, __ATOMIC_ACQUIRE);
+-
+-	if (!f || !expected || (f->fich.sc != 0 && f->fich.sc != eng->cfg.rx_dgid &&
+-			       f->fich.sc != eng->cfg.tx_dgid)) {
+-		wx.rx.next = 0;
++	if (!f || !expected || !eng || (f->fich.sc != 0 && f->fich.sc != eng->cfg.rx_dgid &&
++				       f->fich.sc != eng->cfg.tx_dgid)) {
++		wx.rx.on = false;
+ 		return;
+ 	}
+ 	if (__atomic_load_n(&wx.ready, __ATOMIC_ACQUIRE))
+ 		return;
+-	if (ysf_wx_rx_frame(&wx.rx, f, &wx.reply) &&
+-	    wx.reply.command == (expected == YSF_WX_DX ? YSF_WX_DX : YSF_WX_LINK))
++	bool end = false;
++	if (f->fich.fi == YSF_FI_HEADER) {
++		ysf_wx_rx_begin(&wx.rx);
++		return;
++	}
++	if (f->fich.fi == YSF_FI_TERMINATOR) {
++		end = true;
++	} else if (f->fich.fi == YSF_FI_COMMUNICATION && f->fich.dt == YSF_DT_DATA_FR) {
++		// Late entry is valid only at the first block's first data frame.
++		if (!wx.rx.on && f->fich.fn == 1 && f->fich.bn == 0)
++			ysf_wx_rx_begin(&wx.rx);
++		end = ysf_wx_rx_frame(&wx.rx, f->fich.fn, f->fich.bn, f->fich.ft,
++				      f->dch, f->dch2, f->dch_len == 20 ? 3 : 0);
++	}
++	if (!end || !ysf_wx_rx_end(&wx.rx))
++		return;
++	const ysf_wx_t *r = &wx.rx.out;
++	bool list = expected == YSF_WX_ALL || expected == YSF_WX_SEARCH;
++	bool match = list ? r->kind == YSF_WX_ALL && r->search == (expected == YSF_WX_SEARCH) :
++		expected == YSF_WX_DX ? r->kind == YSF_WX_DX :
++		(r->kind == YSF_WX_CONNECT || r->kind == YSF_WX_DISCONNECT) &&
++		(!r->connected || (expected == YSF_WX_CONNECT && wx_number(r->room_id) == wx.room));
++	if (match)
+ 		__atomic_store_n(&wx.ready, true, __ATOMIC_RELEASE);
+ }
+ 
+-static void wx_reset(void)
++void radio_ysf_wx_cancel(void)
+ {
+ 	__atomic_store_n(&wx.expected, 0, __ATOMIC_RELEASE);
+ 	__atomic_store_n(&wx.ready, false, __ATOMIC_RELEASE);
++	wx.cancelled = true;
++	if (!wx.transmitting)
++		wx.staged = false;
++	wx.rx.list_keep = true;
++	if (wx.view.state == RADIO_WX_WAITING)
++		wx.view.state = RADIO_WX_IDLE;
++}
++
++static void wx_reset(void)
++{
++	radio_ysf_wx_cancel();
+ 	wx.staged = wx.transmitting = false;
+ 	memset(&wx.view, 0, sizeof(wx.view));
+-}
+-
+-bool radio_ysf_wx_stage(uint8_t command, uint32_t room, uint32_t now_ms)
+-{
+-	if (wx.view.state == RADIO_WX_WAITING || !eng ||
++	wx.rx.on = false;
++	wx.rx.list_torn = true;
++}
++
++bool radio_ysf_wx_stage_text(uint8_t command, uint32_t room, const char *text, uint32_t now_ms)
++{
++	if (wx.view.state == RADIO_WX_WAITING || !eng || wx.transmitting ||
+ 	    (eng->session.fit & (AIR_FIT_RX | AIR_FIT_TX)) != (AIR_FIT_RX | AIR_FIT_TX) ||
+-	    eng->cfg.src[0] == ' ' || eng->cfg.src[0] == 0 ||
+-	    !ysf_wx_request(command, room, wx.sequence, wx.unit))
+-		return false;
+-	wx.sequence++;
++	    eng->cfg.src[0] == ' ' || eng->cfg.src[0] == 0)
++		return false;
++	uint8_t length = ysf_wx_command(command, room, text, wx.unit);
++	if (!length)
++		return false;
++	wx.length = length;
++	wx.cancelled = false;
+ 	wx.command = command;
+ 	wx.room = room;
+ 	wx.started_ms = now_ms;
++	wx.wait_clock = false;
++	wx.view.asked_cmd = command;
+ 	wx.view.state = RADIO_WX_WAITING;
++	wx.rx.list_keep = command != YSF_WX_ALL && command != YSF_WX_SEARCH;
+ 	wx.staged = true;
+ 	__atomic_store_n(&wx.ready, false, __ATOMIC_RELEASE);
+ 	return true;
+ }
+ 
++bool radio_ysf_wx_stage(uint8_t command, uint32_t room, uint32_t now_ms)
++{
++	return radio_ysf_wx_stage_text(command, room, NULL, now_ms);
++}
++
+ bool radio_ysf_wx_transmitting(void) { return wx.transmitting; }
+ 
+ void radio_ysf_wx_snapshot(radio_ysf_wx_view_t *out)
+ {
+ 	*out = wx.view;
++	if (__atomic_load_n(&wx.rx.list_torn, __ATOMIC_ACQUIRE))
++		out->rooms = 0;
++}
++
++bool radio_ysf_wx_room(uint8_t index, ysf_wx_room_t *out)
++{
++	if (index >= wx.view.rooms || __atomic_load_n(&wx.expected, __ATOMIC_ACQUIRE) ||
++	    __atomic_load_n(&wx.rx.list_torn, __ATOMIC_ACQUIRE))
++		return false;
++	*out = wx.rx.out.room[index];
++	__atomic_thread_fence(__ATOMIC_ACQUIRE);
++	return !__atomic_load_n(&wx.expected, __ATOMIC_ACQUIRE) && !wx.rx.list_torn;
+ }
+ 
+ void radio_ysf_wx_refused(void)
+ {
++	radio_ysf_wx_cancel();
+ 	wx.staged = false;
+ 	wx.view.state = RADIO_WX_REFUSED;
+-	__atomic_store_n(&wx.expected, 0, __ATOMIC_RELEASE);
+ }
+ 
+ void radio_ysf_wx_tick(uint32_t now_ms)
+ {
+-	if (wx.view.state != RADIO_WX_WAITING || wx.transmitting)
+-		return;
++	if (wx.view.state != RADIO_WX_WAITING || wx.staged || wx.transmitting)
++		return;
++	if (!wx.wait_clock) {
++		wx.started_ms = now_ms;
++		wx.wait_clock = true;
++	}
+ 	if (__atomic_load_n(&wx.ready, __ATOMIC_ACQUIRE)) {
+-		static const uint8_t states[] = {
+-			[YSF_WX_OFFLINE] = RADIO_WX_OFFLINE,
+-			[YSF_WX_BUSY] = RADIO_WX_BUSY, [YSF_WX_UNLINKED] = RADIO_WX_UNLINKED,
+-			[YSF_WX_LINKED] = RADIO_WX_LINKED,
+-		};
+-		uint8_t command = __atomic_load_n(&wx.expected, __ATOMIC_ACQUIRE);
+-		uint8_t status = wx.reply.status;
+-		if (status != YSF_WX_LINKED ||
+-		    (command != YSF_WX_UNLINK && (command != YSF_WX_LINK || wx.room == wx.reply.room))) {
+-			memcpy(wx.view.node, wx.reply.node, sizeof(wx.view.node));
+-			memcpy(wx.view.name, wx.reply.name, sizeof(wx.view.name));
+-			wx.view.node_id = wx.reply.node_id;
+-			wx.view.room = wx.reply.room;
+-			wx.view.state = states[status];
+-			__atomic_store_n(&wx.expected, 0, __ATOMIC_RELEASE);
++		const ysf_wx_t *r = &wx.rx.out;
++		memcpy(wx.view.node, r->node_call, sizeof(wx.view.node));
++		memcpy(wx.view.name, r->room_name, sizeof(wx.view.name));
++		wx.view.node_id = wx_number(r->node_id);
++		wx.view.room = wx_number(r->room_id);
++		wx.view.state = r->connected ? RADIO_WX_LINKED : RADIO_WX_UNLINKED;
++		if (r->kind == YSF_WX_ALL) {
++			wx.view.rooms = r->rooms;
++			wx.view.rooms_total = r->rooms_total;
++			wx.view.rooms_first = wx.room ? (uint16_t)wx.room : 1;
++			wx.view.search = r->search;
++			wx.rx.list_keep = true;
++			__atomic_store_n(&wx.rx.list_torn, false, __ATOMIC_RELEASE);
+ 		}
++		wx.view.serial++;
++		__atomic_store_n(&wx.expected, 0, __ATOMIC_RELEASE);
+ 		__atomic_store_n(&wx.ready, false, __ATOMIC_RELEASE);
+ 	}
+-	if (wx.view.state == RADIO_WX_WAITING && now_ms - wx.started_ms >= 6000u) {
++	if (wx.view.state == RADIO_WX_WAITING && now_ms - wx.started_ms >= 8000u) {
+ 		wx.view.state = RADIO_WX_TIMEOUT;
+ 		__atomic_store_n(&wx.expected, 0, __ATOMIC_RELEASE);
++		wx.rx.list_keep = true;
+ 	}
+ }
+ 
+@@ -633,7 +702,7 @@
+ 		return;
+ 	ysf_engine_end(eng);	// the provider closed: no hook runs after this
+ 	wx_reset();
+-	wx.rx.next = 0;
++	wx.rx.on = false;
+ 	__atomic_store_n(&tx_ambe_ready, false, __ATOMIC_RELEASE);
+ 	uint8_t active = __atomic_load_n(&rx_path, __ATOMIC_ACQUIRE);
+ 	if (active == YSF_PATH_AMBE) {
+@@ -830,7 +899,7 @@
+ 		return false;
+ 	if (wx.staged) {
+ 		air_session_tx_preamble(&eng->session, 0x77, 200);
+-		wx.transmitting = ysf_engine_tx_prepare_data(eng, wx.unit);
++		wx.transmitting = ysf_engine_tx_prepare_data_len(eng, wx.unit, wx.length);
+ 		if (wx.transmitting && ambe_mode())
+ 			ambeVoiceStop();
+ #if CONFIG_P25 && CONFIG_IMBE
+@@ -865,7 +934,7 @@
+ 		return false;
+ 	if (wx.transmitting) {
+ 		wx.staged = false;
+-		__atomic_store_n(&wx.expected, wx.command, __ATOMIC_RELEASE);
++		__atomic_store_n(&wx.expected, wx.cancelled ? 0 : wx.command, __ATOMIC_RELEASE);
+ 		return true;
+ 	}
+ 	if (ambe_mode()) {
+--- a/core/radio/radio_ysf.h
++++ b/core/radio/radio_ysf.h
+@@ -15,7 +15,7 @@
+ #include "config.h"
+ #include "codeplug/codeplug.h"
+ #include "ysf/ysf_frame.h"
+-#include "ysf/ysf_wiresx.h"
++#include "ysf/ysf_wx.h"
+ 
+ // The YSF settings (RAM only, reset at start-up; ysf.md 8.2): the VFO's, and the shape of what is in force
+ typedef struct {
+@@ -49,6 +49,10 @@
+ 	char node[YSF_CALLSIGN_LEN + 1];
+ 	char name[17];
+ 	uint8_t state;
++	uint8_t rooms, asked_cmd;
++	uint16_t rooms_total, rooms_first;
++	bool search;
++	uint32_t serial;
+ } radio_ysf_wx_view_t;
+ 
+ // The radio view's part (radio_view_t.ysf): the call heard now, or the last one
+@@ -125,6 +129,9 @@
+ bool radio_ysf_poll(radio_ysf_view_t *v);
+ 
+ bool radio_ysf_wx_stage(uint8_t command, uint32_t room, uint32_t now_ms);
++bool radio_ysf_wx_stage_text(uint8_t command, uint32_t arg, const char *text, uint32_t now_ms);
++bool radio_ysf_wx_room(uint8_t index, ysf_wx_room_t *out);
++void radio_ysf_wx_cancel(void);
+ bool radio_ysf_wx_transmitting(void);
+ void radio_ysf_wx_refused(void);
+ void radio_ysf_wx_tick(uint32_t now_ms);
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -12490,12 +12490,18 @@
+ #endif
+ #if CONFIG_YSF
+ 	case RREQ_YSF_WX:
++		if ((uint8_t)req->arg == YSF_WX_NONE) {
++			radio_ysf_wx_cancel();
++			radio_ysf_poll(&sm->view.ysf);
++			changed(sm);
++			break;
++		}
+ 		if (sm->view.ch.mode != RADIO_MODE_YSF || req->arg2 != sm->view.ch.rx_hz)
+ 			break;
+ 		if (busy || sm->ptt || sm->standby || sm->power_off_req || sm->air_tx ||
+ 		    sm->view.state != RS_IDLE || sm->view.scan || dual_running(sm) ||
+ 		    tx_check(sm) != TXDENY_NONE ||
+-		    !radio_ysf_wx_stage((uint8_t)req->arg, (uint32_t)req->arg >> 8, now_ms)) {
++		    !radio_ysf_wx_stage_text((uint8_t)req->arg, (uint32_t)req->arg >> 8, req->ysf_text, now_ms)) {
+ 			if (sm->view.ysf.wx_state != RADIO_WX_WAITING)
+ 				radio_ysf_wx_refused();
+ 		} else {
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -283,6 +283,9 @@
+ 	uint8_t type;		// radio_req_type_t
+ 	int32_t arg;
+ 	uint32_t arg2;
++#if CONFIG_YSF
++	char ysf_text[YSF_WX_TEXT_LEN + 1]; // owned by the queued request, never a UI pointer
++#endif
+ } radio_req_t;
+ 
+ #if CONFIG_DMR
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -1054,7 +1054,16 @@
+ #if CONFIG_YSF
+ bool radio_req_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz)
+ {
++	return radio_req_ysf_wx_text(command, room, rx_hz, NULL);
++}
++
++bool radio_req_ysf_wx_text(uint8_t command, uint32_t room, uint32_t rx_hz, const char *text)
++{
+ 	radio_req_t req = { .type = RREQ_YSF_WX, .arg = (int32_t)((room << 8) | command), .arg2 = rx_hz };
++	if (text) {
++		strncpy(req.ysf_text, text, YSF_WX_TEXT_LEN);
++		req.ysf_text[YSF_WX_TEXT_LEN] = 0;
++	}
+ 	return requests != NULL && room <= YSF_WX_ID_MAX && send(&req, pdMS_TO_TICKS(50));
+ }
+ 
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -809,6 +809,7 @@
+ // The YSF settings (RAM only, radio_ysf.h): the same
+ void radio_get_ysf_wx(radio_ysf_wx_view_t *out);
+ bool radio_req_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz);
++bool radio_req_ysf_wx_text(uint8_t command, uint32_t arg, uint32_t rx_hz, const char *text);
+ void radio_req_ysf_settings(const radio_ysf_settings_t *s);
+ // A stored channel's DG-ID and/or destination for now (mask RADIO_YSF_QUICK_*): the same
+ void radio_req_ysf_quick(const radio_ysf_settings_t *s, uint8_t mask);
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -113,6 +113,8 @@
+ bool ui_svc_ysf_dt(uint8_t dt);
+ #if CONFIG_YSF
+ void ui_svc_ysf_wx_info(radio_ysf_wx_view_t *out);
++bool ui_svc_ysf_wx_text(uint8_t command, uint32_t arg, uint32_t rx_hz, const char *text);
++bool ui_svc_ysf_wx_room(uint8_t index, ysf_wx_room_t *out);
+ #endif
+ bool ui_svc_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz);
+ // The VFO's SFR role (CONFIG_SFR, sfr.md 4): a as a channel's SFR byte A; false: not in this build
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -306,6 +306,9 @@
+ 
+ #if CONFIG_YSF
+ void ui_svc_ysf_wx_info(radio_ysf_wx_view_t *out) { radio_get_ysf_wx(out); }
++bool ui_svc_ysf_wx_text(uint8_t c, uint32_t arg, uint32_t hz, const char *text)
++{ return radio_req_ysf_wx_text(c, arg, hz, text); }
++bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { return radio_ysf_wx_room(i, out); }
+ #endif
+ 
+ bool ui_svc_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz)
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -55,6 +55,9 @@
+ WEAK bool ui_svc_ysf_destination(const char *dest) { (void)dest; return false; }
+ #if CONFIG_YSF
+ WEAK void ui_svc_ysf_wx_info(radio_ysf_wx_view_t *out) { *out = (radio_ysf_wx_view_t){0}; }
++WEAK bool ui_svc_ysf_wx_text(uint8_t c, uint32_t a, uint32_t hz, const char *text)
++{ (void)c; (void)a; (void)hz; (void)text; return false; }
++WEAK bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out) { (void)i; (void)out; return false; }
+ #endif
+ WEAK bool ui_svc_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz)
+ { (void)command; (void)room; (void)rx_hz; return false; }
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -83,7 +83,10 @@
+ // banner that carries one must push the same kind of screen
+ #define MSG_APRS_ARG	0x8000u
+ #if CONFIG_YSF
+-	SCR_YSF_WX,
++	SCR_YSF_WX, SCR_YSF_ROOMS,
++#if CONFIG_CHANNEL_EDIT
++	SCR_YSF_SEARCH,
++#endif
+ #endif
+ #if CONFIG_DSTAR
+ 	SCR_DSTAR_RX, SCR_DSTAR_MESSAGE,
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -172,7 +172,7 @@
+ 		ui_svc_focus_target(0, false);
+ }
+ 
+-#if CONFIG_BACKLIGHT_TEST || CONFIG_TONE_SCAN || CONFIG_STARTUP_PIN || CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_SATELLITE_TLE
++#if CONFIG_BACKLIGHT_TEST || CONFIG_TONE_SCAN || CONFIG_STARTUP_PIN || CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_SATELLITE_TLE || CONFIG_YSF
+ // Screens from the top down to stack level `from` run their leave hooks.
+ static void left(uint8_t from)
+ {
+@@ -3299,7 +3299,9 @@
+ 	const ui_scr_def_t *d = ui_scr[stack[sp].scr];
+ 	if (ev->action == ACT_QUICK && ev->gesture == GESTURE_PRESS && stack[sp].scr != SCR_QUICK &&
+ 			stack[sp].scr != SCR_DIAG && stack[sp].scr != SCR_HOME && !typing &&
++#if CONFIG_CHANNEL_EDIT
+ 			!(stack[sp].scr == SCR_CHANNEL && ui_channel_wants_star()) &&	// * types the row's key
++#endif
+ 			!ON_BL_TEST()) {	// * steps the rate in the backlight tests
+ 		ui_push(SCR_QUICK, 0);
+ 		return;
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2685,7 +2685,12 @@
+ 
+ 	gfx_clear(ui_col.bg);
+ 
+-	int y = ui_draw_top(ui_view(), &ui_st, tr(prefixes[text_prefix]), title) + 2;
++	const char *prefix = tr(prefixes[text_prefix]);
++#if CONFIG_YSF && CONFIG_CHANNEL_EDIT
++	if (ui_frame()->scr == SCR_YSF_SEARCH)
++		prefix = TR(WX_ROW_SEARCH, "Search");
++#endif
++	int y = ui_draw_top(ui_view(), &ui_st, prefix, title) + 2;
+ 	// The count sits bottom right of the entry area, on a line of its own so the text never runs under it
+ 	int bottom = L->hint_y - L->small->h;
+ #if CONFIG_LANG_CJK
+@@ -12161,7 +12166,47 @@
+ };
+ 
+ #if CONFIG_YSF
+-enum { WX_FIND, WX_LINK, WX_UNLINK, WX_STATUS, WX_NODE, WX_ROOM, WX_ROWS };
++enum { WX_FIND, WX_LINK, WX_UNLINK, WX_STATUS, WX_NODE, WX_ROOM, WX_ROOMS,
++#if CONFIG_CHANNEL_EDIT
++	WX_SEARCH,
++#endif
++	WX_ROWS };
++
++static bool wx_searching, wx_connecting;
++static uint16_t wx_requested_first;
++#if CONFIG_CHANNEL_EDIT
++static char wx_search_text[YSF_WX_TEXT_LEN + 1];
++#endif
++static radio_ysf_wx_view_t wx_info;
++static char wx_body_text[48];
++
++static bool wx_send_page(uint16_t first)
++{
++	const char *text = NULL;
++#if CONFIG_CHANNEL_EDIT
++	text = wx_searching ? wx_search_text : NULL;
++#endif
++	if (!ui_svc_ysf_wx_text(wx_searching ? YSF_WX_SEARCH : YSF_WX_ALL, first, ui_view()->ch.rx_hz, text)) {
++		ui_toast(TR(YSF_WX_REFUSED, "TX refused"));
++		return false;
++	}
++	wx_requested_first = first;
++	return true;
++}
++
++static void wx_leave(void)
++{
++	if (!wx_connecting)
++		ui_svc_ysf_wx(YSF_WX_NONE, 0, ui_view()->ch.rx_hz);
++}
++
++#if CONFIG_CHANNEL_EDIT
++static void wx_search_kept(void)
++{
++	if (wx_search_text[0] && wx_send_page(1))
++		ui_push(SCR_YSF_ROOMS, 0);
++}
++#endif
+ 
+ static uint32_t wx_id;
+ static uint8_t wx_digits;
+@@ -12170,8 +12215,6 @@
+ static void wx_enter(void)
+ {
+ 	wx_edit = false;
+-	wx_digits = 0;
+-	wx_id = 0;
+ }
+ 
+ static uint16_t wx_count(void) { return WX_ROWS; }
+@@ -12181,7 +12224,10 @@
+ 	static const tr_id_t labels[] = {
+ 		TRN(YSF_WX_FIND, "Find node"), TRN(YSF_WX_CONNECT, "Connect by ID"),
+ 		TRN(YSF_WX_DISCONNECT, "Disconnect"), TRN(YSF_WX_STATUS, "Status"),
+-		TRN(YSF_WX_NODE, "Node"), TRN(YSF_WX_ROOM, "Room"),
++		TRN(YSF_WX_NODE, "Node"), TRN(YSF_WX_ROOM, "Room"), TRN(WX_ROW_ROOMS, "Rooms"),
++#if CONFIG_CHANNEL_EDIT
++		TRN(WX_ROW_SEARCH, "Search"),
++#endif
+ 	};
+ 	static const tr_id_t statuses[] = {
+ 		[RADIO_WX_IDLE] = TRN(YSF_WX_READY, "Ready"),
+@@ -12214,7 +12260,7 @@
+ 			sb_str(&b, i == WX_NODE ? info.node : info.name);
+ 		}
+ 	}
+-	if (i >= WX_STATUS || state == RADIO_WX_WAITING)
++	if ((i >= WX_STATUS && i <= WX_ROOM) || state == RADIO_WX_WAITING)
+ 		it->flags |= UI_ITEM_DIM;
+ 	if (i == WX_LINK && wx_edit)
+ 		it->flags |= UI_ITEM_EDIT;
+@@ -12222,11 +12268,29 @@
+ 
+ static void wx_select(uint16_t i, bool hold)
+ {
+-	if (hold || i >= WX_STATUS || ui_view()->ysf.wx_state == RADIO_WX_WAITING)
++	if (hold || ui_view()->ysf.wx_state == RADIO_WX_WAITING)
++		return;
++	if (i == WX_ROOMS) {
++		wx_searching = false;
++		if (wx_send_page(1))
++			ui_push(SCR_YSF_ROOMS, 0);
++		return;
++	}
++#if CONFIG_CHANNEL_EDIT
++	if (i == WX_SEARCH) {
++		wx_searching = true;
++		wx_search_text[0] = 0;
++		text_open(wx_search_text, YSF_WX_TEXT_LEN, SCR_YSF_SEARCH);
++		text_done = wx_search_kept;
++		return;
++	}
++#endif
++	if (i >= WX_STATUS)
+ 		return;
+ 	if (i == WX_LINK) {
+ 		if (!wx_edit) {
+-			wx_enter();
++			wx_digits = 0;
++			wx_id = 0;
+ 			wx_edit = true;
+ 			return;
+ 		}
+@@ -12271,8 +12335,112 @@
+ static const ui_scr_def_t wx_screen = {
+ 	.name = "wiresx", .flags = SF_LIST | SF_FIELD, .prefix = TRX(YSF_WX_TITLE, "WIRES-X"),
+ 	.hint = TRN(HINT_BACK, "Back"), .count = wx_count, .item = wx_item,
+-	.enter = wx_enter, .select = wx_select, .key = wx_key,
++	.enter = wx_enter, .select = wx_select, .key = wx_key, .leave = wx_leave,
+ };
++
++static uint16_t wx_rooms_count(void)
++{
++	ui_svc_ysf_wx_info(&wx_info);
++	if (wx_info.state == RADIO_WX_WAITING)
++		return 0;
++	if (wx_info.state == RADIO_WX_TIMEOUT || wx_info.state == RADIO_WX_REFUSED)
++		return 1;
++	return (uint16_t)(wx_info.rooms + (wx_info.rooms &&
++		wx_info.rooms_first + wx_info.rooms <= 999u &&
++		wx_info.rooms_first + wx_info.rooms - 1u < wx_info.rooms_total ? 1u : 0u));
++}
++
++static void wx_rooms_item(uint16_t i, ui_item_t *it)
++{
++	if (wx_info.state == RADIO_WX_TIMEOUT || wx_info.state == RADIO_WX_REFUSED) {
++		str_copy(it->label, sizeof it->label, TR(WX_ROW_RETRY, "Retry"));
++		return;
++	}
++	if (i >= wx_info.rooms) {
++		str_copy(it->label, sizeof it->label, TR(WX_ROW_NEXT_PAGE, "Next page"));
++		return;
++	}
++	ysf_wx_room_t room;
++	if (!ui_svc_ysf_wx_room((uint8_t)i, &room))
++		return;
++	str_copy(it->label, sizeof it->label, room.name[0] ? room.name : room.id);
++	sbuf_t b;
++	sb_init(&b, it->value, sizeof it->value);
++	sb_str(&b, room.id);
++	sb_chr(&b, ' ');
++	sb_u32(&b, room.users, 1);
++}
++
++static void wx_rooms_select(uint16_t i, bool hold)
++{
++	if (hold || wx_info.state == RADIO_WX_WAITING)
++		return;
++	if (wx_info.state == RADIO_WX_TIMEOUT || wx_info.state == RADIO_WX_REFUSED) {
++		wx_send_page(wx_requested_first); // Do not skip the unanswered page.
++		return;
++	}
++	if (i >= wx_info.rooms) {
++		uint32_t next = (uint32_t)wx_info.rooms_first + wx_info.rooms;
++		if (next <= 999)
++			wx_send_page((uint16_t)next);
++		return;
++	}
++	ysf_wx_room_t room;
++	if (!ui_svc_ysf_wx_room((uint8_t)i, &room))
++		return;
++	uint32_t id = 0;
++	for (unsigned j = 0; j < 5; j++) {
++		if (room.id[j] < '0' || room.id[j] > '9')
++			return;
++		id = id * 10u + (uint32_t)(room.id[j] - '0');
++	}
++	if (ui_svc_ysf_wx(YSF_WX_LINK, id, ui_view()->ch.rx_hz)) {
++		wx_id = id;
++		wx_digits = 5;
++		wx_connecting = true; // A successful selection leaves the list, not the exchange.
++		ui_pop();
++		ui_frame()->focus = WX_LINK;
++		ui_frame()->top = 0;
++		wx_connecting = false;
++	} else {
++		ui_toast(TR(YSF_WX_REFUSED, "TX refused"));
++	}
++}
++
++static const char *wx_rooms_body(void)
++{
++	ui_svc_ysf_wx_info(&wx_info);
++	if (wx_info.state == RADIO_WX_WAITING)
++		return TR(WX_BODY_WAITING, "Waiting for the node...");
++	if (wx_info.state == RADIO_WX_TIMEOUT)
++		return TR(WX_VALUE_NO_ANSWER, "No answer");
++	if (wx_info.state == RADIO_WX_REFUSED)
++		return TR(YSF_WX_REFUSED, "TX refused");
++	if (!wx_info.rooms)
++		return wx_searching ? TR(WX_BODY_NOTHING_FOUND, "Nothing found") : TR(WX_BODY_NO_LIST, "No list yet");
++	sbuf_t b;
++	sb_init(&b, wx_body_text, sizeof wx_body_text);
++	sb_u32(&b, wx_info.rooms_first, 1);
++	sb_chr(&b, '-');
++	sb_u32(&b, (uint32_t)wx_info.rooms_first + wx_info.rooms - 1u, 1);
++	sb_str(&b, TR(WX_BODY_OF, " of "));
++	sb_u32(&b, wx_info.rooms_total, 1);
++	return wx_body_text;
++}
++
++static const ui_scr_def_t wx_rooms_screen = {
++	.name = "room-list", .flags = SF_LIST | SF_FIELD, .prefix = TRN(WX_TITLE_ROOMS, "Rooms"),
++	.hint = TRN(HINT_OK_CONNECT_BACK, "OK connect  Back"), .count = wx_rooms_count,
++	.item = wx_rooms_item, .select = wx_rooms_select, .body = wx_rooms_body, .leave = wx_leave,
++};
++#if CONFIG_CHANNEL_EDIT
++static const ui_scr_def_t wx_search_screen = {
++	.name = "room-search", .flags = SF_LIST, .prefix = TRN(WX_ROW_SEARCH, "Search"),
++	.hint = TRN(TEXT_HINT_KEEP, TEXT_ALT_OPEN "Back delete  # ABC/123/abc  OK keep"
++		TEXT_ALT_NEXT "Back del  # mode  OK" TEXT_ALT_CLOSE),
++	.count = text_count, .item = text_item, .key = text_key_fn, .enter = text_enter, .draw = text_draw,
++};
++#endif
+ #endif
+ 
+ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+@@ -12280,7 +12448,10 @@
+ 	[SCR_DSTAR_RX] = &ui_dstar_received_screen, [SCR_DSTAR_MESSAGE] = &ui_dstar_message_screen,
+ #endif
+ #if CONFIG_YSF
+-	[SCR_YSF_WX] = &wx_screen,
++	[SCR_YSF_WX] = &wx_screen, [SCR_YSF_ROOMS] = &wx_rooms_screen,
++#if CONFIG_CHANNEL_EDIT
++	[SCR_YSF_SEARCH] = &wx_search_screen,
++#endif
+ #endif
+ 	[SCR_HOME] = &home_screen, [SCR_QUICK] = &quick_screen, [SCR_HUB] = &hub_screen,
+ 	[SCR_FIND] = &ui_find_screen,
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -161,8 +161,13 @@
+ nxdnEngineTestScramble: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(SCRAMBLE) $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_NXDN=1 -DCONFIG_AIR_AES=1 -DCONFIG_NXDN_SCRAMBLER=1 -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(SCRAMBLE) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
+ 
++# Standalone MIT streaming Rooms parser (no radio, codec or RF).
++TESTS   += ysfWxTest
++ysfWxTest: ysfWxTest.c $(CORE)/ysf/ysf_wx.c $(CORE)/ysf/ysf_wx.h
++	$(CC) $(CFLAGS) -Wshadow -o $@ ysfWxTest.c $(CORE)/ysf/ysf_wx.c
++
+ # YSF frames, their FEC and voice, and the engine on two made-up providers (core/ysf)
+-YSF     := $(CORE)/ysf/ysf_frame.c $(CORE)/ysf/ysf_voice.c $(CORE)/ysf/ysf_rx.c $(CORE)/ysf/ysf_tx.c $(CORE)/ysf/ysf_wiresx.c $(CORE)/dmr/ambe/ambeFec.c
++YSF     := $(CORE)/ysf/ysf_frame.c $(CORE)/ysf/ysf_voice.c $(CORE)/ysf/ysf_rx.c $(CORE)/ysf/ysf_tx.c $(CORE)/ysf/ysf_wx.c $(CORE)/dmr/ambe/ambeFec.c
+ TESTS   += ysfTest ysfEngineTest
+ ysfTest: ysfTest.c $(YSF) $(FEC) $(wildcard $(CORE)/ysf/*.h) $(CORE)/dmr/ambe/ambeFec.h
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_YSF=1 -o $@ ysfTest.c $(YSF) $(FEC)
+@@ -931,6 +936,12 @@
+ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
+            '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE
+ UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
++# Explicit compile checks for Rooms' two feature gates.
++uiFlowTestYsfNoEdit: $(UIDEPS) uiFlowTest.c
++	$(CC) $(UIFLAGS) -DCONFIG_YSF=1 -DCONFIG_CHANNEL_EDIT=0 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
++uiFlowTestNoYsf: $(UIDEPS) uiFlowTest.c
++	$(CC) $(UIFLAGS) -DCONFIG_YSF=0 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
++
+ uiFlowTest: UIFLAGS += -DCONFIG_M17=1
+ TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestNxdnScrambler uiSim
+ 
+@@ -963,6 +974,10 @@
+ CLASSIC_DSTAR_FLAGS := $(if $(CLASSIC_DSTAR),-DCONFIG_DSTAR=1,)
+ uiFlowTestClassic: uiFlowTest.c $(UIDEPS) $(CORE)/ui/factory_hub_art.inc
+ 	$(CC) $(UIFLAGS) -DCONFIG_UI_KAWAII=1 -DCONFIG_FONT_AA=1 -DCONFIG_FONT_BIG=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_M17=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 $(CLASSIC_DSTAR_FLAGS) -o $@ uiFlowTest.c $(UIAPP) $(CLASSIC_DSTAR) $(if $(CLASSIC_DSTAR),$(CORE)/aprs/aprs_fmt.c,) -lz -lm
++# Same Classic fonts and modes, without the optional palette-changing Kawaii style.
++uiFlowTestClassicRooms: uiFlowTest.c $(UIDEPS) $(CORE)/ui/factory_hub_art.inc
++	$(CC) $(UIFLAGS) -DCONFIG_UI_KAWAII=0 -DCONFIG_FONT_AA=1 -DCONFIG_FONT_BIG=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_M17=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 $(CLASSIC_DSTAR_FLAGS) -o $@ uiFlowTest.c $(UIAPP) $(CLASSIC_DSTAR) $(if $(CLASSIC_DSTAR),$(CORE)/aprs/aprs_fmt.c,) -lz -lm
++
+ # Use the real splash-enabled scratch configuration in the simulator, too.
+ uiFlowTestClassicRam: uiFlowTest.c $(UIDEPS) $(CORE)/ui/factory_hub_art.inc
+ 	$(CC) $(UIFLAGS) -DCONFIG_SPLASH_IMAGE=1 -DCONFIG_UI_KAWAII=1 -DCONFIG_FONT_AA=1 -DCONFIG_FONT_BIG=1 -DCONFIG_RSSI_GRAPH=1 -DCONFIG_M17=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 $(CLASSIC_DSTAR_FLAGS) -o $@ uiFlowTest.c $(UIAPP) $(CLASSIC_DSTAR) $(if $(CLASSIC_DSTAR),$(CORE)/aprs/aprs_fmt.c,) -lz -lm
+@@ -1004,6 +1019,10 @@
+ uiSim: UIFLAGS += -DCONFIG_HOTSPOT_M17=1 -DCONFIG_AIR=1 -DCONFIG_AIR_AES=0
+ # ... and in the UI flows, in every visual style with uiFlowTestClassic
+ uiFlowTest uiFlowTestClassic: UIFLAGS += -DCONFIG_HOTSPOT_M17=1
++# Explicit Rooms gallery renderer; keep the default simulator's feature set unchanged.
++uiSimRooms: uiSim.c $(UIDEPS) $(CJK)
++	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -DCONFIG_UI_KAWAII=0 -o $@ uiSim.c $(UIAPP) $(CJK) -lz -lm
++
+ uiSim: uiSim.c $(UIDEPS) $(CJK)
+ 	$(CC) $(UIFLAGS) $(UI_LANG_FLAG) -o $@ uiSim.c $(UIAPP) $(CJK) -lz -lm
+ 
+--- /dev/null
++++ b/tests/host/ysfWxTest.c
+@@ -0,0 +1,186 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// WIRES-X byte-stream regressions, based on the official MIT Rooms layout.
++#include <assert.h>
++#include <stdio.h>
++#include <stddef.h>
++#include <string.h>
++#include "ysf/ysf_wx.h"
++
++static uint8_t data[1400];
++static ysf_wx_rx_t rx;
++
++static unsigned finish(unsigned n)
++{
++	uint8_t sum = 0;
++	data[n++] = 3;
++	for (unsigned i = 0; i < n; i++)
++		sum = (uint8_t)(sum + data[i]);
++	data[n++] = sum;
++	return n;
++}
++
++// Feed the exact Data FR block layout, optionally losing or duplicating a frame.
++static bool receive(unsigned len, int drop, int duplicate)
++{
++	unsigned pos = 0, block = 0, frame = 0;
++	ysf_wx_rx_begin(&rx);
++	do {
++		unsigned first = block ? 19u : 20u;
++		unsigned ft = 1;
++		while (ft < 7 && first + (ft - 1u) * 40u < len - pos)
++			ft++;
++		for (unsigned fn = 1; fn <= ft; fn++, frame++) {
++			uint8_t a[20], b[20];
++			memset(a, ' ', sizeof a);
++			memset(b, ' ', sizeof b);
++			if (fn == 1) {
++				unsigned at = block ? 1u : 0u;
++				if (block)
++					b[0] = 0;
++				while (at < 20 && pos < len)
++					b[at++] = data[pos++];
++			} else {
++				for (unsigned i = 0; i < 20 && pos < len; i++)
++					a[i] = data[pos++];
++				for (unsigned i = 0; i < 20 && pos < len; i++)
++					b[i] = data[pos++];
++			}
++			if ((int)frame == drop)
++				continue;
++			ysf_wx_rx_frame(&rx, (uint8_t)fn, (uint8_t)(block & 3u), (uint8_t)ft, a, b, 3);
++			if ((int)frame == duplicate)
++				ysf_wx_rx_frame(&rx, (uint8_t)fn, (uint8_t)(block & 3u), (uint8_t)ft, a, b, 3);
++		}
++		block++;
++	} while (pos < len);
++	return ysf_wx_rx_end(&rx);
++}
++
++static unsigned status(uint8_t code, const char *state)
++{
++	memset(data, ' ', sizeof data);
++	data[0] = 0;
++	data[1] = 0x5d;
++	data[2] = code;
++	data[3] = 0x5f;
++	data[4] = 0x26;
++	unsigned o = code == 0x52 || code == 0x42 ? 23u : 5u;
++	memcpy(data + o, "54321N0RPT     NODE-NAME     ", 29);
++	memcpy(data + o + 29, state, 2);
++	memcpy(data + o + 31, "27299TEST-ROOM       ", 21);
++	return finish(o + 52);
++}
++
++static unsigned directory(void)
++{
++	memset(data, ' ', sizeof data);
++	memcpy(data, "\0\x5d\x46\x5f\x26" "2154321N0RPT     020137", 28);
++	data[28] = '\r';
++	for (unsigned j = 0; j < 20; j++) {
++		uint8_t *r = data + 29 + j * 50;
++		char id[6];
++		snprintf(id, sizeof id, "%05u", 10000 + j);
++		r[0] = '5';
++		memcpy(r + 1, id, 5);
++		memcpy(r + 6, "TEST-ROOM", 9);
++		memcpy(r + 22, j ? "019" : "999", 3);
++		r[49] = '\r';
++	}
++	// Force a fifth block and BN 3 -> 0, without allocating a full reply in the parser.
++	return finish(1129);
++}
++
++int main(void)
++{
++	uint8_t cmd[YSF_WX_CMD_MAX];
++	assert(ysf_wx_command(YSF_WX_DX, 0, NULL, cmd) == 17);
++	assert(cmd[4] == 0x27 && cmd[15] == 3);
++	assert(ysf_wx_command(YSF_WX_CONNECT, 14, NULL, cmd) == 17);
++	assert(!memcmp(cmd + 5, "00014     ", 10));
++	assert(!ysf_wx_command(YSF_WX_CONNECT, 100000, NULL, cmd));
++	assert(!ysf_wx_command(YSF_WX_NONE, 0, NULL, cmd));
++	assert(ysf_wx_command(YSF_WX_ALL, 21, NULL, cmd) == 12);
++	assert(!memcmp(cmd + 5, "01021", 5));
++	assert(ysf_wx_command(YSF_WX_SEARCH, 21, "abcdefghijklmnopMORE", cmd) == 28);
++	assert(!memcmp(cmd + 5, "11021ABCDEFGHIJKLMNOP", 21));
++	const uint8_t codes[] = {0x51, 0x41, 0x52, 0x42};
++	for (unsigned i = 0; i < sizeof codes; i++) {
++		unsigned n = status(codes[i], "13");
++		assert(receive(n, -1, -1));
++		assert(rx.out.connected && !strcmp(rx.out.room_id, "27299"));
++		assert(!strcmp(rx.out.node_call, "N0RPT"));
++		n = status(codes[i], "15");
++		assert(receive(n, -1, -1) && rx.out.connected);
++		n = status(codes[i], "10");
++		assert(receive(n, -1, -1) && !rx.out.connected && !rx.out.room_id[0]);
++	}
++	unsigned n = directory();
++	assert(receive(n, -1, -1));
++	assert(rx.out.rooms == 20 && rx.out.rooms_total == 137 && rx.out.room[0].users == 255);
++	assert(!strcmp(rx.out.room[19].id, "10019"));
++	assert(!receive(n, 3, -1));
++	assert(!receive(n, -1, 4));
++	data[n - 1] ^= 1;
++	assert(!receive(n, -1, -1));
++	data[n - 1] ^= 1;
++	data[n] = '!';
++	assert(!receive(n + 1, -1, -1));
++	assert(receive(n, -1, -1));
++	rx.list_torn = false;
++	rx.list_keep = true;
++	data[30] = '9';
++	n = finish(1129);
++	assert(!receive(n, -1, -1));
++	assert(!rx.list_torn && !strcmp(rx.out.room[0].id, "10000"));
++	rx.list_keep = false;
++	assert(receive(n, -1, -1));
++	assert(!strcmp(rx.out.room[0].id, "90000"));
++	n = status(0x51, "12");
++	assert(receive(n, -1, -1));
++	assert(!strcmp(rx.out.room[0].id, "90000"));
++	n = directory();
++	assert(!receive(n - 2, -1, -1));
++	assert(rx.list_torn);
++	// Invalid replies cannot change published metadata, even if they name a different node.
++	n = status(0x51, "13");
++	assert(receive(n, -1, -1));
++	ysf_wx_t held = rx.out;
++	n = directory();
++	data[7] = 'X';
++	n = finish(1129);
++	assert(!receive(n, -1, -1));
++	assert(!memcmp(&held, &rx.out, offsetof(ysf_wx_t, room)));
++	n = directory();
++	memcpy(data + 23, "21040", 5);
++	n = finish(1129);
++	assert(!receive(n, -1, -1));
++	assert(!memcmp(&held, &rx.out, offsetof(ysf_wx_t, room)));
++	n = directory();
++	memcpy(data + 23, "2X040", 5);
++	n = finish(1129);
++	assert(!receive(n, -1, -1));
++	assert(!memcmp(&held, &rx.out, offsetof(ysf_wx_t, room)));
++	n = directory();
++	data[5] = '9';
++	n = finish(1129);
++	assert(!receive(n, -1, -1));
++	assert(!memcmp(&held, &rx.out, offsetof(ysf_wx_t, room)));
++	// The inverse connected bit must not leak out before the invalid room ID is checked.
++	n = status(0x51, "12");
++	assert(receive(n, -1, -1));
++	held = rx.out;
++	n = status(0x42, "15");
++	data[23 + 31] = 'X';
++	n = finish(23 + 52);
++	assert(!receive(n, -1, -1));
++	assert(!memcmp(&held, &rx.out, offsetof(ysf_wx_t, room)));
++	uint8_t unit[20] = {0};
++	ysf_wx_rx_begin(&rx);
++	rx.pos = 260;
++	unit[0] = 9;
++	ysf_wx_rx_frame(&rx, 1, 1, 1, unit, unit, 3);
++	assert(rx.broken && !ysf_wx_rx_end(&rx));
++	printf("ysfWxTest: all assertions passed; parser=%zu, directory=%zu bytes\n", sizeof rx, sizeof rx.out.room);
++	return 0;
++}
+--- a/tests/host/ysfEngineTest.c
++++ b/tests/host/ysfEngineTest.c
+@@ -13,7 +13,7 @@
+ #include <string.h>
+ 
+ #include "ysf/ysf_engine.h"
+-#include "ysf/ysf_wiresx.h"
++#include "ysf/ysf_wx.h"
+ #include "ysf/ysf_voice.h"
+ #include "air/air_syms.h"
+ #include "dmr/ambe/ambeFec.h"
+@@ -720,23 +720,16 @@
+ 
+ static void testWiresX(void)
+ {
+-	static const uint8_t expected[] = { 1, 0x5d, 0x23, 0x5f, ' ', '1', '2', '3', '4', '5', 3, 2 };
+-	uint8_t command[YSF_WX_UNIT];
+-	CHECK(ysf_wx_request(YSF_WX_LINK, 12345, 1, command) &&
+-	      memcmp(command, expected, sizeof(expected)) == 0, "WIRES-X known connect packet");
+-	CHECK(!ysf_wx_request(YSF_WX_LINK, 100000, 0, command), "WIRES-X rejects a six-digit room");
+-	CHECK(ysf_wx_request(YSF_WX_LINK, 14, 3, command) &&
+-	      memcmp(command + 5, "00014", 5) == 0, "WIRES-X preserves leading zeroes");
+-	CHECK(ysf_wx_request(YSF_WX_UNLINK, 0, 0, command) && command[2] == 0x2a &&
+-	      command[4] == 3 && command[5] == 0xe9, "WIRES-X disconnect packet");
+-	CHECK(ysf_wx_request(YSF_WX_DX, 0, 0, command) && command[2] == 0x71 &&
+-	      command[4] == 3 && command[5] == 0x30, "WIRES-X discovery packet");
++	uint8_t command[YSF_WX_CMD_MAX] = {0};
++	uint8_t length = ysf_wx_command(YSF_WX_SEARCH, 21, "test room", command);
++	CHECK(length == 28 && !memcmp(command + 5, "11021TEST ROOM       ", 21), "WIRES-X search packet");
++	CHECK(!ysf_wx_command(YSF_WX_LINK, 100000, NULL, command), "WIRES-X rejects a six-digit room");
+ 
+ 	ysf_engine_cfg_t cfg = base_cfg(YSF_DT_VD_MODE2, false);
+ 	cfg.silence = NULL;  // A Data FR burst needs no speech frames.
+ 	begin(0, &cfg, &hooks);
+ 	begin(1, &cfg, &hooks);
+-	CHECK(ysf_engine_tx_prepare_data(&r[0].e, command), "prepare Data FR without a vocoder");
++	CHECK(ysf_engine_tx_prepare_data_len(&r[0].e, command, length), "prepare Data FR without a vocoder");
+ 	prov[0].keyed = true;
+ 	CHECK(ysf_engine_tx_go(&r[0].e), "start Data FR");
+ 	for (unsigned i = 0; i < 60 && prov[0].on; i++) {
+@@ -744,53 +737,18 @@
+ 		step(1);
+ 	}
+ 	CHECK(ysf_engine_tx_state(&r[0].e) == AIR_TX_DONE &&
+-	      prov[0].sent_syms == 4 * YSF_FRAME_DIBITS && !prov[0].underruns,
+-	      "Data FR finishes after header, two communications, and terminator");
++	      prov[0].sent_syms == 5 * YSF_FRAME_DIBITS && !prov[0].underruns,
++	      "Data FR search finishes after header, three communications, and terminator");
+ 	CHECK(r[1].starts == 1 && r[1].ends == 1 && r[1].call.fich.dt == YSF_DT_DATA_FR &&
+-	      r[1].call.fich.ft == 1 && r[1].call.fich.fn == 2 && !r[1].nvoice &&
+-	      r[1].ndata == 1 && memcmp(r[1].data[0], command, sizeof(command)) == 0,
++	      r[1].call.fich.ft == 2 && r[1].call.fich.fn == 3 && !r[1].nvoice &&
++	      r[1].ndata == 3 && memcmp(r[1].data[0], command, 20) == 0 &&
++	      memcmp(r[1].data[1], command + 20, length - 20) == 0,
+ 	      "WIRES-X payload and FICH survive the RF engine");
+ 	ysf_engine_tx_clear(&r[0].e);
+ 	CHECK(!ysf_engine_tx_prepare(&r[0].e), "voice still requires its codec after the Data FR burst");
+ 	ysf_engine_end(&r[0].e);
+ 	ysf_engine_end(&r[1].e);
+ 
+-	ysf_wx_rx_t rx = {0};
+-	ysf_wx_reply_t reply;
+-	uint8_t payload[100];
+-	memset(payload, ' ', sizeof(payload));
+-	memcpy(payload, "\x00\x5d\x41\x5f\x26" "01234NODE-1    ", 20);
+-	payload[35] = '3';
+-	memcpy(payload + 36, "00014GB-HUBNET", 14);
+-	payload[89] = 3;
+-	payload[90] = 0;
+-	for (unsigned i = 0; i < 90; i++)
+-		payload[90] += payload[i];
+-	ysf_rx_frame_t f = { .fich = { .fi = YSF_FI_COMMUNICATION, .dt = YSF_DT_DATA_FR, .ft = 3, .fn = 1 },
+-			     .dch_len = 20 };
+-	memcpy(f.dch2, payload, 20);
+-	CHECK(!ysf_wx_rx_frame(&rx, &f, &reply), "WIRES-X waits for the rest of the reply");
+-	f.fich.fn = 3;
+-	CHECK(!ysf_wx_rx_frame(&rx, &f, &reply), "WIRES-X discards a reply with a missing frame");
+-	f.fich.fn = 1;
+-	ysf_wx_rx_frame(&rx, &f, &reply);
+-	for (unsigned i = 2; i <= 3; i++) {
+-		f.fich.fn = (uint8_t)i;
+-		memcpy(f.dch, payload + 20 + (i - 2) * 40, 20);
+-		memcpy(f.dch2, payload + 40 + (i - 2) * 40, 20);
+-		bool got = ysf_wx_rx_frame(&rx, &f, &reply);
+-		CHECK(got == (i == 3), "WIRES-X completes only at FT");
+-	}
+-	CHECK(reply.command == YSF_WX_LINK && reply.status == YSF_WX_LINKED && reply.room == 14 &&
+-	      !strcmp(reply.node, "NODE-1") && !strcmp(reply.name, "GB-HUBNET"), "WIRES-X parses the reply");
+-	payload[90] ^= 1;
+-	for (unsigned i = 1; i <= 3; i++) {
+-		f.fich.fn = (uint8_t)i;
+-		memcpy(f.dch2, payload + (i - 1) * 40, 20);
+-		if (i > 1)
+-			memcpy(f.dch, payload + (i - 1) * 40 - 20, 20);
+-		CHECK(!ysf_wx_rx_frame(&rx, &f, &reply), "WIRES-X discards a bad checksum");
+-	}
+ }
+ 
+ // Replay MSB-first packed AMBE parameters through the firmware's TX engine.
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1112,7 +1112,7 @@
+ 
+ static void req(uint8_t type, int32_t arg)
+ {
+-	radio_req_t r = { type, arg, 0 };
++	radio_req_t r = { .type = type, .arg = arg, .arg2 = 0 };
+ 	radio_sm_request(&sm, &r, now);
+ }
+ 
+@@ -3817,7 +3817,7 @@
+ 	req(RREQ_HS_ENTER, 0);
+ 	CHECK(sm.hotspot && sm.view.hotspot && !sim.started && sim.cb == NULL && !sm.view.dmr.active);
+ 	CHECK(hw.set_mode_calls == modes);	// already in DMR
+-	radio_req_t r = { RREQ_HS_FREQ, 438800000, 438800000 };
++	radio_req_t r = { .type = RREQ_HS_FREQ, .arg = 438800000, .arg2 = 438800000 };
+ 	radio_sm_request(&sm, &r, now);
+ 	CHECK(hw.rx_hz == 438800000 && hw.tx_hz == 438800000 && hw.tx_calls == tx0 + 1 &&
+ 		hw.tx_power == 1);
+@@ -5075,7 +5075,13 @@
+ void radio_get_ysf_wx(radio_ysf_wx_view_t *out) { radio_ysf_wx_snapshot(out); }
+ bool radio_req_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz)
+ {
+-	radio_req_t r = { RREQ_YSF_WX, (int32_t)((room << 8) | command), rx_hz };
++	return radio_req_ysf_wx_text(command, room, rx_hz, NULL);
++}
++bool radio_req_ysf_wx_text(uint8_t command, uint32_t room, uint32_t rx_hz, const char *text)
++{
++	radio_req_t r = { .type = RREQ_YSF_WX, .arg = (int32_t)((room << 8) | command), .arg2 = rx_hz };
++	if (text)
++		strncpy(r.ysf_text, text, sizeof r.ysf_text - 1);
+ 	radio_sm_request(&sm, &r, now);
+ 	return true;
+ }
+@@ -5112,7 +5118,7 @@
+ void radio_req_vfo_step_size(uint32_t hz) { req(RREQ_VFO_STEP_SIZE, (int32_t)hz); }
+ void radio_req_dual(const radio_dual_ref_t ref[2], uint8_t sel)
+ {
+-	radio_req_t r = { RREQ_DUAL, 0, 0 };
++	radio_req_t r = { .type = RREQ_DUAL, .arg = 0, .arg2 = 0 };
+ 	if (ref != NULL) {
+ 		r.arg = (int32_t)radio_dual_arg(&ref[0], sel == 0);
+ 		r.arg2 = radio_dual_arg(&ref[1], sel != 0);
+@@ -5147,7 +5153,7 @@
+ void radio_req_beep(uint8_t b) { req(RREQ_BEEP, b); }
+ void radio_req_beep_after(uint8_t b, uint32_t delay_ms)
+ {
+-	radio_req_t r = { RREQ_BEEP, b, delay_ms };
++	radio_req_t r = { .type = RREQ_BEEP, .arg = b, .arg2 = delay_ms };
+ 	radio_sm_request(&sm, &r, now);
+ }
+ void radio_req_vibrate(uint8_t v) { req(RREQ_VIBRATE, v); }
+@@ -7110,7 +7116,7 @@
+ 	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == 1120000000);
+ 
+ 	// A range can cross a hardware gap. Advance directly to the next receiver band, on the original raster.
+-	radio_sm_request(&sm, &(radio_req_t){ RREQ_SCAN_VFO, 174000000, 400025000 }, now);
++	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_SCAN_VFO, .arg = 174000000, .arg2 = 400025000 }, now);
+ 	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == 174000000);
+ 	req(RREQ_SCAN, RSCAN_NUISANCE);
+ 	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.rx_hz == 400000000);
+@@ -7135,7 +7141,7 @@
+ 	req(RREQ_VFO_SET, 146520000);
+ 	req(RREQ_VFO_TX, 145920000);
+ 	CHECK(sm.view.ch.tx_hz == 145920000);
+-	radio_sm_request(&sm, &(radio_req_t){ RREQ_SCAN_VFO, 400000000, 400025000 }, now);
++	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_SCAN_VFO, .arg = 400000000, .arg2 = 400025000 }, now);
+ 	CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.tx_hz == sm.view.ch.rx_hz);
+ 	req(RREQ_SCAN, RSCAN_CANCEL);
+ 	CHECK(sm.view.ch.rx_hz == 146520000 && sm.view.ch.tx_hz == 145920000);
+@@ -7143,7 +7149,7 @@
+ 
+ 	// PTT while still searching returns to that same split before transmitting.
+ 	req(RREQ_VFO_TX, 145920000);
+-	radio_sm_request(&sm, &(radio_req_t){ RREQ_SCAN_VFO, 400000000, 400025000 }, now);
++	radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_SCAN_VFO, .arg = 400000000, .arg2 = 400025000 }, now);
+ 	req(RREQ_PTT, 1);
+ 	CHECK(sm.view.scan == SCAN_OFF && sm.view.ch.rx_hz == 146520000);
+ 	CHECK(sm.view.state == RS_TX && hw.tx_hz == 145920000);
+@@ -8662,7 +8668,7 @@
+ 	start();
+ 	req(RREQ_ZONE_POS, 3);			// DMR rptr, power 2
+ 	CHECK(sm.dmr_running);
+-	radio_req_t r = { RREQ_AIR_BENCH, 1 | (5 << 8), 0 };
++	radio_req_t r = { .type = RREQ_AIR_BENCH, .arg = 1 | (5 << 8), .arg2 = 0 };
+ 	radio_sm_request(&sm, &r, now);
+ 	CHECK(sm.air_bench && sm.bench_seq == 5 && !sm.dmr_running && hw_mode == RADIO_MODE_DMR && hw.rx_bw == RADIO_BW_12K5);
+ 	req(RREQ_PTT, 1);			// PTT gives way to the bench
+@@ -8676,7 +8682,7 @@
+ 	for (int i = 0; i < AIR_DEPTH; i++) {
+ 		CHECK(fake_air0.tx_queue(&c));
+ 	}
+-	r = (radio_req_t){ RREQ_AIR_TX, 1 | (6 << 8), 200 };
++	r = (radio_req_t){ .type = RREQ_AIR_TX, .arg = 1 | (6 << 8), .arg2 = 200 };
+ 	radio_sm_request(&sm, &r, now);
+ 	CHECK(sm.bench_keyed && hw.keyed && fair[0].on && sm.view.state == RS_TX && sm.view.tx_auto);
+ 	CHECK(hw.tx_hz == 438500000 && hw.tx_bw == RADIO_BW_12K5 && hw.tx_tone.type == TONE_NONE);
+@@ -8691,16 +8697,16 @@
+ 	sm.set.tx_inhibit = false;
+ 	fake_air0.close();
+ 	// Leave: the channel again, DMR takes the modem back
+-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
++	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0, .arg2 = 0 };
+ 	radio_sm_request(&sm, &r, now);
+ 	CHECK(!sm.air_bench && sm.dmr_running);
+ 	// From a P25 channel: the engine stops for the bench and comes back after
+ 	req(RREQ_ZONE_POS, 2);
+ 	CHECK(radio_p25_running());
+-	r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
++	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 1, .arg2 = 0 };
+ 	radio_sm_request(&sm, &r, now);
+ 	CHECK(sm.air_bench && !radio_p25_running());
+-	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
++	r = (radio_req_t){ .type = RREQ_AIR_BENCH, .arg = 0, .arg2 = 0 };
+ 	radio_sm_request(&sm, &r, now);
+ 	CHECK(!sm.air_bench && radio_p25_running());
+ }
+@@ -10469,7 +10475,7 @@
+ 		CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+ 
+ 		// A user range straddling the boundary keeps the original frequency raster.
+-		radio_sm_request(&sm, &(radio_req_t){ RREQ_SCAN_VFO, 136991000, 137040000 }, now);
++		radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_SCAN_VFO, .arg = 136991000, .arg2 = 137040000 }, now);
+ 		CHECK(sm.scan.lo_hz == 136991000 && sm.scan.hi_hz == 137040000);
+ 		CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.mode == RADIO_MODE_FM && sm.view.am);
+ 		for (unsigned i = 0; i < 80 && sm.view.ch.rx_hz < 137000000; i++)
+@@ -10478,7 +10484,7 @@
+ 		CHECK((sm.view.ch.vfo_digital & VFO_DIG_NXDN_MASK) == variant && radio_nxdn_running());
+ 		req(RREQ_SCAN, RSCAN_CANCEL);
+ 		CHECK(sm.view.ch.mode == RADIO_MODE_NXDN);
+-		radio_sm_request(&sm, &(radio_req_t){ RREQ_SCAN_VFO, 136975000, 136995000 }, now);
++		radio_sm_request(&sm, &(radio_req_t){ .type = RREQ_SCAN_VFO, .arg = 136975000, .arg2 = 136995000 }, now);
+ 		CHECK(sm.view.scan == SCAN_VFO && sm.view.ch.mode == RADIO_MODE_FM && sm.view.am);
+ 		req(RREQ_SCAN, RSCAN_CANCEL);
+ 		CHECK(sm.view.ch.mode == RADIO_MODE_NXDN && !sm.view.am);
+@@ -12063,7 +12069,7 @@
+ 	radio_t3_dial_args("0123456789*#01234567", w);	// the first 16
+ 	CHECK(w[0] == 0x01234567u && w[1] == 0x89AB0123u);
+ 	radio_t3_dial_args("5551234", w);
+-	radio_req_t r = { RREQ_T3_DIAL, (int32_t)w[0], w[1] };
++	radio_req_t r = { .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
+ 	radio_sm_request(&sm, &r, now);
+ 	req(RREQ_DMR_TARGET, (int32_t)((1u << 24) | T3_ID_PSTNI));
+ 	unsigned from = sim.air_count;
+@@ -12103,7 +12109,7 @@
+ 
+ 	// No digits: refused, nothing asked for
+ 	radio_t3_dial_args("", w);
+-	r = (radio_req_t){ RREQ_T3_DIAL, (int32_t)w[0], w[1] };
++	r = (radio_req_t){ .type = RREQ_T3_DIAL, .arg = (int32_t)w[0], .arg2 = w[1] };
+ 	radio_sm_request(&sm, &r, now);
+ 	from = sim.air_count;
+ 	req(RREQ_PTT, 1);
+@@ -13561,6 +13567,7 @@
+ 	reply[3] = 0x5f;
+ 	reply[4] = 0x26;
+ 	memcpy(reply + 5, "01234YSFNODE   ", 15);
++	reply[34] = '1';
+ 	reply[35] = status;
+ 	if (status == '3')
+ 		memcpy(reply + 36, "32453KC-WIDE", 12);
+@@ -13590,6 +13597,79 @@
+ 	run(150);
+ }
+ 
++// A directory through real frame FEC, RX engine, and the radio task's reply mailbox.
++static void wx_directory_on_air(bool search, int lost_frame)
++{
++	uint8_t bytes[1100], csd[20], air[YSF_FRAME_BYTES];
++	memset(bytes, ' ', sizeof bytes);
++	memcpy(bytes, "\0\x5d\x46\x5f\x26" "2101234YSFNODE   020040", 28);
++	bytes[5] = search ? '0' : '2';
++	bytes[28] = '\r';
++	for (unsigned j = 0; j < 20; j++) {
++		uint8_t *r = bytes + 29 + j * 50;
++		char id[6];
++		snprintf(id, sizeof id, "%05u", 32453 + j);
++		r[0] = '5';
++		memcpy(r + 1, id, 5);
++		memcpy(r + 6, "RADIO-ROOM", 10);
++		memcpy(r + 22, "002", 3);
++		r[49] = '\r';
++	}
++	bytes[1029] = 3;
++	bytes[1030] = 0;
++	for (unsigned i = 0; i <= 1029; i++)
++		bytes[1030] += bytes[i];
++	memcpy(csd, "**********YSFNODE   ", 20);
++	unsigned at = 0, block = 0, frame = 0;
++	ysf_fich f = { .dt = YSF_DT_DATA_FR, .cs = YSF_CS_CSD };
++	f.fi = YSF_FI_HEADER;
++	for (unsigned phase = 0; phase < 3; phase++) {
++		do {
++			unsigned ft = 1;
++			if (phase == 1)
++				while (ft < 7 && (block ? 19u : 20u) + (ft - 1u) * 40u < 1031u - at)
++					ft++;
++			for (unsigned fn = 0; fn <= (phase == 1 ? ft : 0); fn++) {
++				uint8_t c1[20], c2[20];
++				memcpy(c1, csd, 20);
++				memcpy(c2, csd, 20);
++				f.fi = phase == 0 ? YSF_FI_HEADER : phase == 1 ? YSF_FI_COMMUNICATION : YSF_FI_TERMINATOR;
++				f.fn = (uint8_t)fn;
++				f.ft = phase == 1 ? (uint8_t)ft : 0;
++				f.bn = (uint8_t)(block & 3u);
++				if (phase == 1 && fn) {
++					memset(c1, ' ', 20);
++					memset(c2, ' ', 20);
++					if (fn == 1) {
++						unsigned k = block ? 1u : 0u;
++						c2[0] = 0;
++						for (; k < 20 && at < 1031; k++)
++							c2[k] = bytes[at++];
++					} else {
++						for (unsigned k = 0; k < 20 && at < 1031; k++)
++							c1[k] = bytes[at++];
++						for (unsigned k = 0; k < 20 && at < 1031; k++)
++							c2[k] = bytes[at++];
++					}
++					if ((int)frame++ == lost_frame)
++						continue;
++				}
++				ysf_frame_build(&f, c1, c2, air);
++				for (unsigned pos = 0; pos < sizeof air;) {
++					unsigned len = sizeof air - pos;
++					if (len > AIR_CHUNK / 4)
++						len = AIR_CHUNK / 4;
++					air_deliver(&fair[0], air + pos, (uint16_t)(len * 4u));
++					pos += len;
++				}
++			}
++			if (phase == 1)
++				block++;
++		} while (phase == 1 && at < 1031);
++	}
++	run(150);
++}
++
+ static void test_ysf_wiresx(void)
+ {
+ 	static const char identity[] = "XE1ABC    DOWN      UP        ";
+@@ -13625,11 +13705,39 @@
+ 	radio_get_ysf_wx(&wx);
+ 	CHECK(sm.view.ysf.wx_state == RADIO_WX_UNLINKED && wx.room == 0);
+ 	CHECK(radio_req_ysf_wx(YSF_WX_DX, 0, hz));
+-	run(6200);
++	run(9200);
+ 	CHECK(!hw.keyed && sm.view.ysf.wx_state == RADIO_WX_TIMEOUT);
+ 
+ 	CHECK(radio_req_ysf_wx(YSF_WX_DX, 0, hz + 100));
+ 	CHECK(!hw.keyed && sm.view.ysf.wx_state == RADIO_WX_TIMEOUT);
++	CHECK(radio_req_ysf_wx_text(YSF_WX_ALL, 1, hz, NULL));
++	run(1000);
++	wx_directory_on_air(false, 3);
++	CHECK(sm.view.ysf.wx_state == RADIO_WX_WAITING);
++	wx_directory_on_air(false, -1);
++	radio_get_ysf_wx(&wx);
++	CHECK(wx.rooms == 20 && wx.rooms_total == 40 && wx.rooms_first == 1 && !wx.search);
++	ysf_wx_room_t entry;
++	CHECK(radio_ysf_wx_room(19, &entry) && !strcmp(entry.id, "32472"));
++	uint32_t serial = wx.serial;
++	wx_directory_on_air(true, -1); // No request: unsolicited directory must not replace the held list.
++	radio_get_ysf_wx(&wx);
++	CHECK(wx.serial == serial && !wx.search && radio_ysf_wx_room(0, &entry));
++	CHECK(radio_req_ysf_wx_text(YSF_WX_SEARCH, 21, hz, "radio"));
++	run(1000);
++	wx_directory_on_air(false, -1); // A directory is not the pending search's reply.
++	CHECK(sm.view.ysf.wx_state == RADIO_WX_WAITING);
++	wx_directory_on_air(true, -1);
++	radio_get_ysf_wx(&wx);
++	CHECK(wx.rooms == 20 && wx.search && wx.rooms_first == 21 && wx.serial == serial + 1);
++	CHECK(radio_req_ysf_wx_text(YSF_WX_ALL, 21, hz, NULL));
++	run(1000);
++	CHECK(radio_req_ysf_wx(YSF_WX_NONE, 0, hz));
++	wx_directory_on_air(false, -1);
++	run(9000);
++	radio_get_ysf_wx(&wx);
++	CHECK(wx.state == RADIO_WX_IDLE && wx.serial == serial + 1 && !hw.keyed);
++
+ 	req(RREQ_PTT, 1);
+ 	run(200);
+ 	CHECK(hw.keyed && aud.started && !sm.view.tx_auto && sm.view.ysf.tx_dt == YSF_DT_VD_MODE2);
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -154,6 +154,24 @@
+ 	  "screen=quick shows=00 hides=00/99 aircode=0 temporary=1", 4, false },
+ 	{ "YSF WIRES-X: enter a five-digit room ID", "vfokey quick 4 4 back wait:4000", "quick 9 down ok 0 0 0 1 4 ok",
+ 	  "screen=wiresx shows=00014 shows=Waiting_for_node", 10, false },
++#if CONFIG_YSF
++	{ "YSF Rooms: directory drawn", "vfokey quick 4 4 back wait:4000",
++	  "quick 9 down down down down down down ok wait:1700",
++	  "screen=room-list shows=TEST-ROOM-1 shows=00014 shows=Next_page", 15, false },
++	{ "YSF Rooms: select directory entry connects", "vfokey quick 4 4 back wait:4000",
++	  "quick 9 down down down down down down ok wait:1700 ok",
++	  "screen=wiresx shows=00014 shows=Waiting_for_node", 16, false },
++	{ "YSF Rooms: unanswered next page retries same page", "vfokey quick 4 4 back wait:4000",
++	  "quick 9 down down down down down down ok wait:1700 down down ok wait:9700 ok wait:1700",
++	  "screen=room-list shows=TEST-ROOM-3 shows=00016", 20, false },
++	{ "YSF Rooms: leave cancels directory wait", "vfokey quick 4 4 back wait:4000",
++	  "quick 9 down down down down down down ok back wait:9700",
++	  "screen=wiresx shows=Ready", 17, false },
++#if CONFIG_CHANNEL_EDIT
++	{ "YSF Rooms: search screen drawn", "vfokey quick 4 4 back wait:4000",
++	  "quick 9 down down down down down down down ok", "screen=room-search", 15, false },
++#endif
++#endif
+ 	{ "YSF Quick: destination", "dlmode:ysf", "quick 8 back back back back back back ok",
+ 	  "screen=quick airdest=ALL temporary=1", 9, false },
+ #if CONFIG_P25 && CONFIG_IMBE
+@@ -3260,7 +3278,12 @@
+         if (!display_style_focus(err, sizeof err) || !sim_run("ok ok ok long:back wait:2000 vfokey quick 4 4 back wait:4000", err, sizeof err)) {
+             printf("FAIL Classic WIRES-X setup %s: %s\n", sizes[i], err); fails++; continue;
+         }
+-        const char *paths[] = {"quick 9 expect:screen=wiresx back back", "quick 9 expect:screen=wiresx ok expect:shows=Waiting_for_node back back", "quick 9 expect:screen=wiresx down ok 0 0 0 1 4 ok expect:shows=Waiting_for_node back back"};
++        const char *paths[] = {
++            "quick 9 down down down down down down ok wait:1700 expect:screen=room-list expect:shows=TEST-ROOM-1 back back back",
++#if CONFIG_CHANNEL_EDIT
++            "quick 9 down down down down down down down ok expect:screen=room-search back back back",
++#endif
++            "quick 9 expect:screen=wiresx back back", "quick 9 expect:screen=wiresx ok expect:shows=Waiting_for_node back back", "quick 9 expect:screen=wiresx down ok 0 0 0 1 4 ok expect:shows=Waiting_for_node back back"};
+         for (unsigned j = 0; j < sizeof paths / sizeof paths[0]; ++j) {
+             if (!sim_run(paths[j], err, sizeof err) || !sim_run("expect:screen=home expect:shows=S0 expect:shows=DG-ID", err, sizeof err) ||
+                 ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != UI_STYLE_FACTORY || !classic_freq_check(sim_view()->state == RS_TX) || sim_layout_issues(issues, 1) ||
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -60,6 +60,11 @@
+ 	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
+ 	{ "rx_db48", "rx:9995599,91,g" },
+ #if CONFIG_YSF
++	{ "ysf_wiresx", "vfokey quick 4 4 back wait:4000 quick 9" },
++	{ "ysf_rooms", "vfokey quick 4 4 back wait:4000 quick 9 down down down down down down ok wait:1700" },
++#if CONFIG_CHANNEL_EDIT
++	{ "ysf_room_search", "vfokey quick 4 4 back wait:4000 quick 9 down down down down down down down ok" },
++#endif
+ 	{ "ysf_portrait_idle", "dlmode:ysf" },
+ 	{ "ysf_portrait_rx", "dlmode:ysf ysfrx:EA5XYZ" },
+ 	{ "ysf_portrait_tx", "dlmode:ysf pttdown" },
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2536,19 +2536,61 @@
+ 
+ #if CONFIG_YSF
+ static uint32_t wx_tx_due, wx_timeout_due;
+-bool ui_svc_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz)
+-{
+-	if ((command != YSF_WX_DX && (command != YSF_WX_LINK || room != 14)) || rx_hz != view.ch.rx_hz ||
+-	    view.state != RS_IDLE || view.ysf.wx_state == RADIO_WX_WAITING)
++static radio_ysf_wx_view_t wx_sim;
++static uint16_t wx_sim_first;
++static uint8_t wx_sim_command, wx_sim_page_attempt;
++static bool wx_sim_search;
++
++void ui_svc_ysf_wx_info(radio_ysf_wx_view_t *out)
++{
++	*out = wx_sim;
++	out->state = view.ysf.wx_state;
++}
++
++bool ui_svc_ysf_wx_room(uint8_t i, ysf_wx_room_t *out)
++{
++	if (view.ysf.wx_state == RADIO_WX_WAITING || i >= wx_sim.rooms)
++		return false;
++	memset(out, 0, sizeof *out);
++	snprintf(out->id, sizeof out->id, "%05u", 14u + wx_sim.rooms_first - 1u + i);
++	snprintf(out->name, sizeof out->name, "TEST-ROOM-%u", wx_sim.rooms_first + i);
++	out->users = (uint8_t)(i + 1);
++	return true;
++}
++
++bool ui_svc_ysf_wx_text(uint8_t command, uint32_t room, uint32_t rx_hz, const char *text)
++{
++	if (command == YSF_WX_NONE) {
++		wx_timeout_due = 0;
++		view.ysf.wx_state = RADIO_WX_IDLE;
++		changed();
++		return true;
++	}
++	if (rx_hz != view.ch.rx_hz || view.state != RS_IDLE || view.ysf.wx_state == RADIO_WX_WAITING)
++		return false;
++	if (command == YSF_WX_SEARCH && (!text || !*text))
+ 		return false;
+ 	view.ysf.wx_state = RADIO_WX_WAITING;
+ 	view.state = RS_TX;
+ 	view.tx_auto = true;
+ 	view.tx_elapsed_ms = 0;
++	wx_sim_command = command;
++	wx_sim_first = (uint16_t)(room ? room : 1);
++	wx_sim_search = command == YSF_WX_SEARCH;
++	if (command == YSF_WX_ALL || command == YSF_WX_SEARCH) {
++		wx_sim.rooms = 0;
++		if (room > 1)
++			wx_sim_page_attempt++;
++	}
+ 	wx_tx_due = now_ms + 1500;
+-	wx_timeout_due = now_ms + 6000;
++	wx_timeout_due = now_ms + 9500;
+ 	changed();
+ 	return true;
++}
++
++bool ui_svc_ysf_wx(uint8_t command, uint32_t room, uint32_t rx_hz)
++{
++	return ui_svc_ysf_wx_text(command, room, rx_hz, NULL);
+ }
+ #endif
+ 
+@@ -3113,6 +3155,16 @@
+ 		wx_tx_due = 0;
+ 		view.tx_auto = false;
+ 		view.state = RS_IDLE;
++		if (wx_timeout_due && (wx_sim_command == YSF_WX_ALL || wx_sim_command == YSF_WX_SEARCH) &&
++		    (wx_sim_first == 1 || wx_sim_page_attempt > 1)) {
++			wx_timeout_due = 0;
++			wx_sim.serial++;
++			wx_sim.rooms_first = wx_sim_first;
++			wx_sim.rooms = wx_sim_first == 1 ? 2 : 1;
++			wx_sim.rooms_total = 3;
++			wx_sim.search = wx_sim_search;
++			view.ysf.wx_state = RADIO_WX_UNLINKED;
++		}
+ 		changed();
+ 	}
+ 	if (wx_timeout_due && now_ms >= wx_timeout_due) {
+@@ -3259,6 +3311,8 @@
+ 	now_ms = 1000;
+ #if CONFIG_YSF
+ 	wx_tx_due = wx_timeout_due = 0;
++	memset(&wx_sim, 0, sizeof wx_sim);
++	wx_sim_page_attempt = 0;
+ #endif
+ 	load_channel();
+ 	soft_volume = false;
+--- a/docs/spec/ysf.md
++++ b/docs/spec/ysf.md
+@@ -224,3 +224,76 @@
+ 
+ The parser and fake-provider tests are host-tested. No YSF RF or on-air
+ verification has been performed.
++
++## 10. WIRES-X Rooms
++
++The existing WIRES-X entry remains available on a YSF channel. It controls the
++node heard on that RF channel; it does not download a directory over the Internet.
++The implementation is selected by `CONFIG_YSF`, including the directory and UI.
++`CONFIG_CHANNEL_EDIT=n` removes the Search row and search-input screen, but keeps
++status, ID connect, disconnect, and directory selection. No new voice codec is
++required for a Data FR command.
++
++### Commands and replies
++
++`core/ysf/ysf_wx.c` is the official RadioFoundry MIT streaming parser, adapted from
++commit `96232b7283b8d14f3c0a7182805e0d25b8d87929` at main
++`99a4c0cace69e3ec2d2b6df007ba3fdb3f9c5778`. The older
++`ysf_wiresx.c` and its license remain in the source archive, but it is not built.
++
++Commands contain a sequence byte, `5D command 5F`, model byte `27`, padded ASCII
++parameters, ETX `03`, and the byte sum through ETX. DX (`71`), connect (`23`), and
++disconnect (`2A`) use 17 bytes. Directory (`66`, `01` plus a three-digit first
++entry) uses 12. Search (`66`, `11`, first entry, and 16 uppercase characters) uses
++28. The search field is 16 ASCII bytes, not 16 Unicode characters; multibyte
++room-name searches are not supported. A page starts at entry 1, then advances
++by the number of entries received;
++the three-digit protocol limits the next start to 999. Search text is copied into
++the radio request queue, never retained as a UI-owned pointer.
++
++Status `51`/`41` begins its node fields at byte 5; `52`/`42` begins them at byte
++23. Node ID, callsign, and name precede the two-character link state. Only `13`
++and `15` mean connected; `10` is a failed connect and `12` is disconnected.
++Connect replies must name the requested room, and a directory cannot complete a
++pending search or status command. A reply must pass its field bounds, frame
++order, ETX, checksum, and padding checks before publication.
++
++### Streaming and ownership
++
++The parser retains an 80-byte header and one 50-byte entry while streaming Data
++FR blocks. The first block carries 260 bytes, subsequent blocks 259; their first
++byte is reserved and BN wraps modulo four. Lost, duplicated, reordered, or
++invalid frames invalidate the whole reply. At most 20 entries are retained.
++Each entry holds a five-digit ID, 16-character name, and users saturated at 255.
++The host ABI measures the parser at 696 bytes, of which 480 is directory storage.
++These are structure measurements, not a firmware linker-size claim.
++
++The radio exchange remains in the existing `YSF_WX_SECTION` allocation (the
++DMR replay memory region where the board provides it). The radio view carries
++only directory metadata; individual rows are read from the held parser output.
++A list being replaced is hidden until a complete, valid answer arrives. Other
++stations' unsolicited directories cannot replace the held list. Status replies
++do not overwrite its entries. The provider publishes a ready mailbox, and the
++radio task consumes it before allowing another response.
++
++The existing node readiness, callsign, channel-frequency identity, PTT, scan,
++dual watch, busy, transmit-band and TX-refused checks still gate automatic TX.
++The 200 ms preamble and receive/vocoder restoration remain in their existing
++paths. Timeout is eight seconds after returning from the command transmission,
++not time spent preparing or transmitting. Leaving a Rooms screen cancels its
++pending reply; a command already on air completes its finite burst and restores
++RX, but does not rearm the canceled request. A failed next page can be retried
++without advancing the page number.
++
++### Verification
++
++`ysfWxTest` exercises command bytes, 16-character search, short/long status,
++link states, multi-block BN wrap, loss, duplicate/order failure, checksum and
++bad-tail rejection, truncated replies, saturation, and held-directory ownership.
++`ysfEngineTest` sends the 28-byte search through two fake providers without a
++vocoder. `radioCoreTestYsf` covers the real frame/FEC/engine path, pending command
++matching, unsolicited replies, cancellation, refusal, and receive restoration.
++`uiFlowTest` opens and draws the existing entry, directory, and search screens,
++selects an entry, retries an unanswered page, and cancels on leaving. It includes
++small-screen layouts and Factory Classic paths. There has been no hardware,
++service, or RF access for this port.
+--- /dev/null
++++ b/docs/user/24-ysf-rooms.md
+@@ -0,0 +1,56 @@
++<!-- SPDX-License-Identifier: MIT -->
++<!-- Copyright (c) 2026 The RadioFoundry Authors -->
++
++# YSF WIRES-X Rooms
++
++On a YSF channel, open **Quick settings**, then **WIRES-X**. These commands use
++the selected channel's RF node. They do not connect the radio directly to an
++Internet room. The feature is available when the build includes YSF; consult
++[Radio reference](23-radios.md) for the radio's supported features.
++
++Set your source callsign before using the node. Stay on the node's channel and
++wait for any current transmission to finish. Normal transmit inhibit, transmit
++band limits, scan, and dual-watch protections still apply. **TX refused** means
++the command was not permitted to transmit; it does not mean a room rejected it.
++
++| Row | Action |
++| --- | --- |
++| Find node | Ask the local node for its identity and connection status. |
++| Connect ID | Enter the five-digit room ID and confirm. |
++| Disconnect | Ask the local node to leave its current room. |
++| Status | Ask for the current node and room again. |
++| Rooms | Request the first page of the node's room directory. |
++| Search | Enter an ASCII name of up to 16 bytes and request matching rooms. |
++
++The Node and Room rows show the last accepted status. A node may report that it
++is not connected, or that a connect request failed. A command remains **Waiting
++for node** until an appropriate, valid answer is received. No reply within eight
++seconds after the command burst finishes changes the state to **No reply**.
++
++## Browse and connect
++
++**Rooms** displays at most 20 entries at a time, with each room's name, five-digit
++ID, and user count. Choose an entry to send a connect request. You return to the
++WIRES-X screen while the node answers. Directory names and user counts are what
++the node last reported; they are not live Internet updates.
++
++Choose **Next page** when it is offered. If a page receives no reply, choose
++**Retry** to request that same page again. A failed request does not skip to the
++following page. A new directory starts from its first entry. Room totals and
++search results depend on the node's directory and supported protocol.
++
++**Search** uses the normal text editor. Enter an ASCII room name and confirm to
++show its results. The protocol carries 16 bytes, uppercases ASCII letters, and
++does not support Chinese or other multibyte room-name searches. A build with channel
++editing disabled omits Search because its text editor is not included. The
++remaining WIRES-X and Rooms actions are still available.
++
++**Back** leaves the directory or search and cancels waiting for its answer.
++Leaving WIRES-X also cancels its pending request. If a short automatic command
++burst has already begun transmitting, it finishes and restores receive; leaving
++the screen does not start another transmission. PTT and changing the channel
++continue to use their normal radio protections.
++
++This port has host parser, engine, radio-core, and UI-flow coverage. It has not
++been verified over RF or on hardware. The wire format and implementation details
++are in the [YSF specification](../spec/ysf.md#10-wires-x-rooms).
+--- a/docs/user/README.md
++++ b/docs/user/README.md
+@@ -38,6 +38,7 @@
+ 14. [Hotspot mode](14-hotspot.md): MMDVMHost and Pi-Star, SFR, two radios as a duplex repeater
+ 15. [USB network mode](15-usb-network.md): IP over DMR, the status page, rig control, KISS, TFTP, SNMP, control station
+ 16. [Battery and power](16-battery-and-power.md)
++24. [YSF WIRES-X Rooms](24-ysf-rooms.md): node status, room directory, search, and connect
+ 
+ ### Reference
+ 
