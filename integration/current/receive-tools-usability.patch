@@ -1,0 +1,1274 @@
+diff --git a/core/radio/monitor_cw.h b/core/radio/monitor_cw.h
+--- a/core/radio/monitor_cw.h
++++ b/core/radio/monitor_cw.h
+@@ -7,7 +7,7 @@
+ #include <stddef.h>
+ /* Hardware-independent prototype. The radio task must own tuning and inhibit TX. */
+ enum mc_mode { MC_UNKNOWN, MC_FM, MC_DMR, MC_P25, MC_NXDN48, MC_NXDN96, MC_YSF, MC_M17, MC_DSTAR, MC_CW, MC_DPMR };
+-enum mc_filter { MC_ANALOG=1, MC_DIGITAL=2, MC_BOTH=3, MC_MORSE=4 };
++enum mc_filter { MC_ANALOG=1, MC_DIGITAL=2, MC_BOTH=3, MC_MORSE=4, MC_SKIP_UNKNOWN=16 };
+ enum mc_action { MC_IDLE, MC_TUNE, MC_PROBE, MC_FOUND, MC_STOP };
+ enum mc_state { MC_OFF, MC_SETTLE, MC_LISTEN, MC_VERIFY, MC_HELD, MC_PAUSED };
+ #define MC_LIST_MAX 16u
+@@ -65,7 +65,7 @@
+     return mc_stop(s);
+ }
+ static inline enum mc_action mc_start(struct mc_scan *s, const struct mc_cfg *c, uint32_t now, mc_allowed allowed, void *ctx) {
+-    if (!allowed || c->list_count>MC_LIST_MAX || !c->lo || c->hi<c->lo || c->step<10 || c->settle<25 || c->dwell<75 || !c->verify || c->threshold < -150 || c->threshold > -30 || !c->filter || (c->filter & ~7u)) return mc_stop(s);
++    if (!allowed || c->list_count>MC_LIST_MAX || !c->lo || c->hi<c->lo || c->step<10 || c->settle<25 || c->dwell<75 || !c->verify || c->threshold < -150 || c->threshold > -30 || !(c->filter & (MC_BOTH | MC_MORSE)) || (c->filter & ~(MC_BOTH | MC_MORSE | MC_SKIP_UNKNOWN))) return mc_stop(s);
+     s->cfg=*c; s->hz=0; return mc_advance(s,now,allowed,ctx);
+ }
+ static inline void mc_pause(struct mc_scan *s) { if (s->state!=MC_OFF) s->state=MC_PAUSED; }
+@@ -87,8 +87,8 @@
+         if (s->state==MC_LISTEN) { s->state=MC_VERIFY; s->since=now; return MC_PROBE; }
+     }
+     if (s->state==MC_VERIFY && now-s->since>=s->cfg.verify) {
+-        /* Unknown strong RF is useful only in combined FM/digital discovery. */
+-        if ((s->cfg.filter & MC_BOTH)==MC_BOTH && fresh && a.rssi>=s->cfg.threshold && a.evidence==MC_UNKNOWN) { s->mode=MC_UNKNOWN; s->state=MC_HELD; return MC_FOUND; }
++        /* Unknown strong RF is useful only in combined FM/digital discovery, and only when not skipped. */
++        if ((s->cfg.filter & MC_BOTH)==MC_BOTH && !(s->cfg.filter & MC_SKIP_UNKNOWN) && fresh && a.rssi>=s->cfg.threshold && a.evidence==MC_UNKNOWN) { s->mode=MC_UNKNOWN; s->state=MC_HELD; return MC_FOUND; }
+         return mc_advance(s,now,allowed,ctx);
+     }
+     if (s->state==MC_LISTEN && now-s->since>=s->cfg.dwell) return mc_advance(s,now,allowed,ctx);
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -924,7 +924,7 @@
+ bool radio_req_monitor_scan_start(uint32_t lo_hz, uint32_t hi_hz, uint32_t step_hz, int16_t threshold_dbm, uint8_t filter)
+ {
+ 	if (requests == NULL || step_hz < 6250 || lo_hz > hi_hz || threshold_dbm < -150 ||
+-	    threshold_dbm > -30 || !filter || (filter & ~(MC_BOTH | MC_MORSE)))
++	    threshold_dbm > -30 || !(filter & (MC_BOTH | MC_MORSE)) || (filter & ~(MC_BOTH | MC_MORSE | MC_SKIP_UNKNOWN)))
+ 		return false;
+ 	xSemaphoreTake(view_lock, portMAX_DELAY);
+ 	bool sent = false;
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -10523,7 +10523,7 @@
+ 			continue;
+ 		if (p->mode == MC_CW && !(cfg->filter & MC_MORSE))
+ 			continue;
+-		if (p->mode != MC_CW && p->mode != MC_FM && !(cfg->filter & MC_BOTH))
++		if (p->mode != MC_CW && p->mode != MC_FM && !(cfg->filter & MC_DIGITAL))
+ 			continue;
+ 		return monitor_tune_profile(sm, sm->monitor_session.scan.hz, p);
+ 	}
+@@ -10560,6 +10560,7 @@
+ 	for (uint8_t i = 0; i < MONITOR_PROBES; i++) {
+ 		const monitor_probe_t *p = &monitor_probes[i];
+ 		if (!monitor_mode_ready(p) || (p->mode == MC_CW && !(cfg.filter & MC_MORSE)) ||
++		    (p->mode != MC_CW && p->mode != MC_FM && !(cfg.filter & MC_DIGITAL)) ||
+ 		    (cfg.probe_mask && !(cfg.probe_mask & (1u << p->mode))))
+ 			continue;
+ 		cfg.enabled |= (uint16_t)(1u << p->mode);
+@@ -11326,7 +11327,8 @@
+ 
+ #if CONFIG_POCSAG
+ static void battery_poll(radio_sm_t *sm, uint32_t now_ms);
+-static bool paging_held;
++static bool paging_held, paging_held_custom;
++static uint32_t paging_held_hz;
+ static void paging_release(radio_sm_t *sm, uint32_t now_ms)
+ {
+ 	pocsag_rx_stop();
+@@ -11336,14 +11338,22 @@
+ 
+ static bool paging_poll(radio_sm_t *sm, uint32_t now_ms)
+ {
+-	if (paging_held && !paging_wanted)
++	bool custom = paging_rx_custom;
++	uint32_t hz = custom ? paging_rx_hz : sm->view.ch.rx_hz;
++	if (paging_held && (!paging_wanted || paging_held_custom != custom || paging_held_hz != hz))
+ 		paging_release(sm, now_ms);
+ 	if (!paging_wanted || paging_failed) return false;
+ 	if (!paging_held) {
+ 		bool busy = sm->standby || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.scan ||
+-			dual_running(sm) || sm->view.bcast || sm->view.am || sm->view.ch.mode != RADIO_MODE_FM ||
+-			(sm->view.state != RS_IDLE && sm->view.state != RS_RX) || !sm->view.ch.rx_hz ||
+-			!board_in_band(sm->view.ch.rx_hz, false);
++			dual_running(sm) || (!custom && (sm->view.bcast || sm->view.am || sm->view.ch.mode != RADIO_MODE_FM)) ||
++			(sm->view.state != RS_IDLE && sm->view.state != RS_RX) || !hz ||
++			!board_in_band(hz, false) || radio_listen_band(hz);
++#if CONFIG_DMR
++		busy |= sm->dmr_keyed;
++#endif
++#if CONFIG_AIR
++		busy |= sm->air_tx || sm->air_keyed;
++#endif
+ #if CONFIG_APRS_AFSK
+ 		busy |= sm->aprs_phase != APRS_RF_OFF;
+ #endif
+@@ -11364,6 +11374,12 @@
+ 		aprs_rx_stop();
+ #endif
+ 		end_reception(sm, now_ms);
++		// Custom reception borrows the modem without changing the selected channel's mode.
++		// tune() restores its digital engine or analog receiver when the tap is released.
++		dmr_end(sm);
++#if CONFIG_BCAST_FM
++		bcast_power(sm, false);
++#endif
+ 		sm->view.state = RS_IDLE;
+ 		outputs(sm);
+ #if CONFIG_BATTERY_SAVE
+@@ -11373,12 +11389,13 @@
+ 		static const subtone_t none = { TONE_NONE, 0 };
+ 		sm->board_mode = RADIO_MODE_DMR;
+ 		board.radio->set_mode(RADIO_MODE_DMR);
+-		board.radio->rx(sm->view.ch.rx_hz, RADIO_BW_12K5, &none);
+-		if (!pocsag_bb_start()) {
++		if (!board.radio->rx(hz, RADIO_BW_12K5, &none) || !pocsag_bb_start()) {
+ 			paging_failed = true;
+ 			tune(sm, now_ms);
+ 			return false;
+ 		}
++		paging_held_custom = custom;
++		paging_held_hz = hz;
+ 		paging_held = true;
+ 		changed(sm);
+ 	}
+diff --git a/core/pocsag/pocsag_rx.h b/core/pocsag/pocsag_rx.h
+--- a/core/pocsag/pocsag_rx.h
++++ b/core/pocsag/pocsag_rx.h
+@@ -41,6 +41,8 @@
+ 
+ // UI publishes intent; only the radio task switches hardware.
+ extern volatile bool paging_wanted, paging_failed;
++extern volatile bool paging_rx_custom;
++extern volatile uint32_t paging_rx_hz;	// used only when paging_rx_custom is true
+ 
+ // Read what the board holds and decode it. Call from the radio task, once a tick, while the path is ours
+ void pocsag_rx_service(uint32_t now_ms);
+diff --git a/core/pocsag/pocsag_rx.c b/core/pocsag/pocsag_rx.c
+--- a/core/pocsag/pocsag_rx.c
++++ b/core/pocsag/pocsag_rx.c
+@@ -46,6 +46,8 @@
+ 
+ static rx_t rx;
+ volatile bool paging_wanted, paging_failed;
++volatile bool paging_rx_custom;
++volatile uint32_t paging_rx_hz;
+ static bool timed;
+ static uint32_t next_us;
+ 
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -8719,13 +8719,14 @@
+ };
+ 
+ #if CONFIG_MONITOR_SCAN
+-enum { MS_START, MS_BAND, MS_LO, MS_HI, MS_STEP, MS_RSSI, MS_FILTER, MS_CONFIG_COUNT };
++enum { MS_START, MS_BAND, MS_LO, MS_HI, MS_STEP, MS_RSSI, MS_FILTER, MS_SKIP_UNKNOWN, MS_CONFIG_COUNT };
+ enum { MS_PAUSE, MS_SKIP, MS_SAVE, MS_STOP, MS_FREQ, MS_SIGNAL, MS_MODE, MS_CC, MS_TS, MS_TG, MS_ID,
+        MS_SOURCE, MS_VOICE, MS_NET, MS_SYS, MS_SITE, MS_UNMAPPED, MS_SRC_ID, MS_ACTIVE_COUNT };
+ static const uint32_t monitor_steps[] = { 6250, 12500, 25000, 50000, 100000 };
+ static uint32_t monitor_lo, monitor_hi;
+ #define MONITOR_ALL_BANDS UINT8_MAX
+ static uint8_t monitor_band = MONITOR_ALL_BANDS, monitor_step = 1, monitor_filter, monitor_edit, monitor_length;
++static bool monitor_skip_unknown;
+ static uint32_t monitor_band_lo, monitor_band_hi;
+ static int16_t monitor_threshold = -75;
+ static char monitor_digits[UI_ENTRY_MAX + 1u];
+@@ -8862,6 +8863,7 @@
+ 		TRN(MSCAN_START, "Start sweep"), TRN(MSCAN_BAND, "Band"),
+ 		TRN(TOOLS_ROW_SCAN_LOW, "Scan low"), TRN(TOOLS_ROW_SCAN_HIGH, "Scan high"),
+ 		TRN(MSCAN_STEP, "Frequency step"), TRN(MSCAN_THRESHOLD, "RSSI threshold"), TRN(LABEL_MODE, "Mode"),
++		TRN(MSCAN_SKIP_UNKNOWN, "Skip unknown"),
+ 	};
+ 	str_copy(it->label, sizeof it->label, tr(names[i]));
+ 	sbuf_t b;
+@@ -8898,6 +8900,9 @@
+ 		sb_str(&b, " dBm");
+ 		break;
+ 	case MS_FILTER: sb_str(&b, monitor_filter_name()); break;
++	case MS_SKIP_UNKNOWN:
++		sb_str(&b, monitor_skip_unknown ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		break;
+ 	default: break;
+ 	}
+ }
+@@ -9119,7 +9124,8 @@
+ 		if (!idle || monitor_lo > monitor_hi || !monitor_frequency_allowed(monitor_lo) ||
+ 		    !monitor_frequency_allowed(monitor_hi) ||
+ 		    !radio_req_monitor_scan_start(monitor_lo, monitor_hi, monitor_steps[monitor_step],
+-						  monitor_threshold, filters[monitor_filter]))
++						  monitor_threshold,
++						  (uint8_t)(filters[monitor_filter] | (monitor_skip_unknown ? MC_SKIP_UNKNOWN : 0))))
+ 			ui_toast(TR(MSCAN_START_FAILED, "Sweep couldn't start"));
+ 		return;
+ 	}
+@@ -9156,6 +9162,9 @@
+ 		break;
+ 	case MS_FILTER:
+ 		monitor_filter = (uint8_t)((monitor_filter + monitor_filter_count() + direction) % monitor_filter_count());
++		break;
++	case MS_SKIP_UNKNOWN:
++		monitor_skip_unknown = !monitor_skip_unknown;
+ 		break;
+ 	default: break;
+ 	}
+@@ -11072,141 +11081,114 @@
+ 	.hint = TRN(HINT_BACK, "Back"), .count = poc_count, .item = poc_item, .select = poc_select,
+ };
+ 
+-static int poc_value_x(const font_t *f)
+-{
+-	static const tr_id_t names[] = {
+-		TRN(POCSAG_ID, "ID"), TRN(POCSAG_BODY, "Body"), TRN(POCSAG_LISTEN_PAGES, "Pages"),
+-		TRN(POCSAG_LISTEN_WORDS, "Words"), TRN(POCSAG_LISTEN_SYNC, "Syncs"),
+-		TRN(POCSAG_LISTEN_RATE, "Rate"), TRN(POCSAG_LISTEN_PREAMBLE, "Preamble"),
+-		TRN(POCSAG_LISTEN_SYNC_STATE, "Sync"), TRN(POCSAG_LISTEN_LEVEL, "Level"),
+-		TRN(POCSAG_LISTEN_GAP, "Gap"), TRN(POCSAG_LISTEN_PEAK, "Peak"),
+-		TRN(POCSAG_LISTEN_CLIP, "Clip"), TRN(POCSAG_LISTEN_SAMPLES, "Samples"),
+-	};
+-	int width = 0;
+-	for (size_t i = 0; i < sizeof names / sizeof names[0]; i++) {
+-		int w = gfx_text_width(f, tr(names[i]));
+-		if (w > width)
+-			width = w;
+-	}
+-	return 6 + width + 6;
+-}
+-
+-static void poc_row_at(const font_t *f, int y, int x, tr_id_t name, const char *value)
+-{
+-	if (y + f->h > ui_layout.hint_y - 2)
+-		return;			// the hint bar's strip is not ours to paint
+-	const char *label = tr(name);
+-	gfx_text(f, 6, y, label, ui_col.dim);
+-	gfx_text(f, x, y, value, ui_col.fg);
++enum { POC_RX_FREQ, POC_RX_CUSTOM_FREQ, POC_RX_ID, POC_RX_BODY, POC_RX_PAGES };
++static bool poc_rx_freq_custom, poc_rx_freq_edit;
++static uint32_t poc_rx_freq_hz;
++static char poc_rx_freq_digits[UI_ENTRY_MAX + 1];
++static uint8_t poc_rx_freq_len;
++
++static void poc_rx_apply(void)
++{
++	paging_rx_custom = poc_rx_freq_custom;
++	paging_rx_hz = poc_rx_freq_hz;
++	paging_failed = false;
++	paging_wanted = poc_listen && !poc_tap_failed && (!poc_rx_freq_custom || poc_rx_freq_hz != 0u);
++}
++
++static uint16_t poc_rx_count(void) { return 5; }
++
++static void poc_rx_item(uint16_t i, ui_item_t *it)
++{
++	it->num = (char)('1' + i);
++	sbuf_t v;
++	sb_init(&v, it->value, sizeof it->value);
++	switch (i) {
++	case POC_RX_FREQ:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_TX_FREQ, "Frequency"));
++		sb_str(&v, tr(poc_rx_freq_custom ? TRN(POCSAG_TX_FREQ_CUSTOM, "Custom") :
++			TRN(POCSAG_TX_FREQ_CHANNEL, "Channel")));
++		break;
++	case POC_RX_CUSTOM_FREQ:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_TX_CUSTOM_FREQ, "Custom freq"));
++		if (!poc_rx_freq_custom)
++			it->flags |= UI_ITEM_DIM;
++		if (poc_rx_freq_edit) {
++			uint8_t mhz = poc_rx_freq_len == UI_ENTRY_MAX ? UI_ENTRY_GHZ_MHZ : UI_ENTRY_MHZ;
++			for (uint8_t k = 0; k < poc_rx_freq_len; k++) {
++				if (k == mhz)
++					sb_chr(&v, '.');
++				sb_chr(&v, poc_rx_freq_digits[k]);
++			}
++			sb_chr(&v, '_');
++			it->flags |= UI_ITEM_EDIT;
++		} else if (poc_rx_freq_hz != 0u) {
++			sb_freq(&v, poc_rx_freq_hz);
++		} else {
++			sb_str(&v, "--");
++		}
++		break;
++	// Read-only rows stay focusable so small displays can scroll to them.
++	case POC_RX_ID:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_ID, "ID"));
++		if (poc_stats.batches)
++			sb_u32(&v, poc_stats.last_ric, 1);
++		else
++			sb_chr(&v, '-');
++		break;
++	case POC_RX_BODY:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_BODY, "Body"));
++		sb_str(&v, !poc_stats.batches ? "-" : poc_stats.last_text[0] ? poc_stats.last_text :
++			TR(TEXT_EMPTY, "(empty)"));
++		it->flags |= UI_ITEM_VALUE_PREVIEW;
++		break;
++	default:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_LISTEN_PAGES, "Pages"));
++		sb_u32(&v, poc_stats.batches, 1);
++		break;
++	}
++}
++
++static const char *poc_rx_hint(void)
++{
++	static char hint[96];
++	const char *status = poc_tap_failed ? TR(POCSAG_LISTEN_TAP, "No baseband") :
++		poc_rx_freq_custom && !poc_rx_freq_hz ? TR(POCSAG_RX_FREQ_REQUIRED, "Set frequency first") :
++		paging_failed ? TR(POCSAG_RX_NOT_READY, "Can't receive here") : TR(POCSAG_RX_LISTEN, "Listening");
++	sbuf_t b;
++	sb_init(&b, hint, sizeof hint);
++	sb_str(&b, status);
++	sb_str(&b, "  ");
++	sb_str(&b, poc_rx_freq_edit ? TR(HINT_TYPE_OK_EDIT_SAVE_BACK, "0-9 type  OK edit/save  Back") :
++		TR(HINT_OK_CHANGE_BACK, "OK change  Back"));
++	return hint;
+ }
+ 
+ static void poc_draw(void)
+ {
+-	ui_layout_t *L = &ui_layout;
+-	// The frame keeps whatever the screen before this one painted: every screen starts by
+-	// clearing it (ui_draw_list does the same), or the list it was opened from shows through.
+-	gfx_clear(ui_col.bg);
+-	int y = ui_draw_top(ui_view(), &ui_st, TR(POCSAG_RX, "Receive pages"), NULL) + 2;
+-	const font_t *f = L->small;
+-	int vx = poc_value_x(f);
+-	char v[24];
+-	sbuf_t b;
+-	if (paging_failed || poc_tap_failed) {
+-		gfx_text(f, 6, y, TR(POCSAG_LISTEN_TAP, "No baseband"), ui_col.warn);
+-		ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
+-		return;
+-	}
+ 	pocsag_rx_stats(&poc_stats);
+-	sb_init(&b, v, sizeof v);
+-	if (poc_stats.batches != 0u)
+-		sb_u32(&b, poc_stats.last_ric, 1);
+-	else
+-		sb_str(&b, "-");
+-	poc_row_at(f, y, vx, TRN(POCSAG_ID, "ID"), v);
+-	y += f->h + 3;
+-	poc_row_at(f, y, vx, TRN(POCSAG_BODY, "Body"), poc_stats.batches != 0u ? poc_stats.last_text : "-");
+-	y += f->h + 3;
+-	// The page block first: on a 128x64 panel this is all that fits above the hint bar
+-	if (poc_stats.batches != 0u) {
+-		sb_init(&b, v, sizeof v);
+-		sb_u32(&b, poc_stats.batches, 1);
+-		poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_PAGES, "Pages"), v);
+-		y += f->h + 3;
+-	}
+-	sb_init(&b, v, sizeof v);
+-	sb_u32(&b, poc_stats.words_ok, 1);
+-	sb_str(&b, "/");
+-	sb_u32(&b, poc_stats.words_fixed, 1);
+-	sb_str(&b, "/");
+-	sb_u32(&b, poc_stats.words_bad, 1);
+-	poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_WORDS, "Words"), v);
+-	y += f->h + 3;
+-	sb_init(&b, v, sizeof v);
+-	sb_u32(&b, poc_stats.syncs, 1);
+-	poc_row_at(f, y, vx, TRN(POCSAG_LISTEN_SYNC, "Syncs"), v);
+-	y += f->h + 3;
+-	if (y + 2 + f->h <= ui_layout.hint_y - 2) {
+-		gfx_hline(6, y, gfx_width() - 12, ui_col.line);
+-		y += 4;
+-	}
+-	// The receiver's readings, one named value each
+-	static const tr_id_t diag[] = {
+-		TRN(POCSAG_LISTEN_RATE, "Rate"), TRN(POCSAG_LISTEN_PREAMBLE, "Preamble"),
+-		TRN(POCSAG_LISTEN_SYNC_STATE, "Sync"), TRN(POCSAG_LISTEN_LEVEL, "Level"),
+-		TRN(POCSAG_LISTEN_GAP, "Gap"), TRN(POCSAG_LISTEN_PEAK, "Peak"),
+-		TRN(POCSAG_LISTEN_CLIP, "Clip"), TRN(POCSAG_LISTEN_SAMPLES, "Samples"),
+-	};
+-	for (size_t i = 0; i < sizeof diag / sizeof diag[0]; i++) {
+-		if (y + f->h > ui_layout.hint_y - 2)
+-			break;
+-		sb_init(&b, v, sizeof v);
+-		switch (i) {
+-		case 0:
+-			sb_str(&b, "BB ");
+-			sb_u32(&b, poc_stats.baud, 1);
+-			break;
+-		case 1:
+-			sb_u32(&b, poc_stats.preamble, 1);
+-			break;
+-		case 2:
+-			if (poc_stats.locked) {
+-				sb_str(&b, tr(TRN(POCSAG_LISTEN_LOCKED, "Locked")));
+-			} else if (poc_stats.errors == 32) {
+-				sb_chr(&b, '-');
+-			} else {
+-				sb_u32(&b, poc_stats.errors, 1);
+-				sb_chr(&b, '/');
+-				sb_u32(&b, 32, 1);
+-				if (poc_stats.inverted) {
+-					sb_chr(&b, ' ');
+-					sb_str(&b, tr(TRN(POCSAG_LISTEN_INVERTED, "inverted")));
+-				}
+-			}
+-			break;
+-		case 3: sb_u32(&b, poc_stats.level, 1); break;
+-		case 4: sb_u32(&b, poc_stats.gaps, 1); break;
+-		case 5: sb_u32(&b, poc_stats.peak, 1); break;
+-		case 6: sb_u32(&b, poc_stats.clips, 1); break;
+-		default: sb_u32(&b, poc_stats.samples, 1); break;
+-		}
+-		poc_row_at(f, y, vx, diag[i], v);
+-		y += f->h + 3;
+-	}
+-	ui_draw_bottom(&ui_st, TR(POCSAG_LISTEN_HINT, "OK stop"));
++	ui_list_t l = {0};
++	l.prefix = TR(POCSAG_RX, "Receive pages");
++	l.count = poc_rx_count();
++	l.focus = ui_frame()->focus;
++	l.top = &ui_frame()->top;
++	l.item = poc_rx_item;
++	l.hint = poc_rx_hint();
++	ui_draw_list(ui_view(), &ui_st, &l);
+ }
+ 
+ static void poc_enter(void)
+ {
+-	paging_failed = false;
+ 	poc_tap_failed = !pocsag_bb_available();
+-	paging_wanted = !poc_tap_failed;
++	poc_rx_freq_edit = false;
+ 	poc_listen = true;
+ 	poc_last_s = 0;
++	poc_rx_apply();
+ }
+ 
+ static void poc_leave(void)
+ {
+ 	paging_wanted = false;
++	poc_rx_freq_edit = false;
+ 	poc_listen = false;
+ }
+ 
+@@ -11225,16 +11207,58 @@
+ #endif
+ }
+ 
++static void poc_rx_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	if (i == POC_RX_FREQ) {
++		poc_rx_freq_custom = !poc_rx_freq_custom;
++		poc_rx_freq_edit = false;
++		poc_rx_apply();
++	} else if (i == POC_RX_CUSTOM_FREQ) {
++		if (!poc_rx_freq_custom) {
++			ui_toast(TR(POCSAG_TX_FREQ_OFF, "Select Custom first"));
++			return;
++		}
++		poc_rx_freq_edit = true;
++		poc_rx_freq_len = 0;
++		poc_rx_freq_digits[0] = '\0';
++	}
++}
++
+ static bool poc_key(const input_event_t *ev)
+ {
+-	if (ev->gesture != GESTURE_PRESS || ev->action != ACT_SELECT)
++	if (!poc_rx_freq_edit)
+ 		return false;
+-	ui_pop();
++	if (ev->gesture != GESTURE_PRESS)
++		return true;
++	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
++		ui_freq_entry_digit(poc_rx_freq_digits, &poc_rx_freq_len,
++			(char)('0' + ev->action - ACT_DIGIT_0));
++	} else if (ev->action == ACT_BACK) {
++		if (poc_rx_freq_len > 0u)
++			poc_rx_freq_digits[--poc_rx_freq_len] = '\0';
++		else
++			poc_rx_freq_edit = false;
++	} else if (ev->action == ACT_SELECT) {
++		uint32_t hz = ui_freq_entry_hz(poc_rx_freq_digits, poc_rx_freq_len);
++		if (!hz)
++			return true;
++		if (!board_in_band(hz, false) || radio_listen_band(hz)) {
++			ui_toast(TR(POCSAG_RX_FREQ_BAD, "Can't receive on this frequency"));
++			return true;
++		}
++		poc_rx_freq_hz = hz;
++		poc_rx_freq_edit = false;
++		poc_rx_apply();
++	}
++	ui_dirty();
+ 	return true;
+ }
+ 
+ static const ui_scr_def_t paging_rx_screen = {
+-	.name = "paging-rx", .draw = poc_draw, .key = poc_key, .enter = poc_enter, .leave = poc_leave,
++	.name = "paging-rx", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(POCSAG_RX, "Receive pages"),
++	.hint = TRN(HINT_OK_CHANGE_BACK, "OK change  Back"), .count = poc_rx_count, .item = poc_rx_item,
++	.select = poc_rx_select, .draw = poc_draw, .key = poc_key, .enter = poc_enter, .leave = poc_leave,
+ };
+ 
+ #if CONFIG_POCSAG_TX
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -266,6 +266,7 @@
+ #define UI_ITEM_INFO	0x10u	// a text line, not something to pick (never focused)
+ #define UI_ITEM_FACTORY_HUB 0x40u // presentation only, hub rows
+ #define UI_ITEM_PREVIEW	0x20u	// the label is the start of a longer text (a message): shortened at its end, not the middle
++#define UI_ITEM_VALUE_PREVIEW 0x80u // shorten a text value at its end without hiding its label
+ 
+ typedef struct {
+ 	char label[36];
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5843,7 +5843,7 @@
+ // alternate may be empty: the value is left out). Only a label too long even next to the shortest value is shortened:
+ // at the end for a preview, else from the middle (gfx_text_fit). Margins shrink to nothing before anything is cut
+ static void row_text(const font_t *f, int x, int y, int w, const char *label, const char *value, color_t fg,
+-	color_t vfg, bool preview)
++	color_t vfg, bool preview, bool value_preview)
+ {
+ 	char lab[48], val[48];
+ 	bool more = true;
+@@ -5857,6 +5857,11 @@
+ 		vw = gfx_text_width(f, val);
+ 		if (x + lw + (vw ? gap + vw : 0) <= w)
+ 			break;
++	}
++	if (value_preview && vw) {
++		fit_end(f, val, w - x - lw - gap - 1, lab, sizeof lab);
++		str_copy(val, sizeof val, lab);
++		vw = gfx_text_width(f, val);
+ 	}
+ 	int room = w - x - (vw ? vw + gap : 0);
+ 	if (lw <= room) {
+@@ -6119,7 +6124,7 @@
+ 			rf = L->tiny;
+ #endif
+ 		row_text(rf, x, ry + (row_h - rf->h) / 2, w - (kawaii() ? 8 : 0), it.label, val, fg, vfg,
+-			(it.flags & UI_ITEM_PREVIEW) != 0);
++			(it.flags & UI_ITEM_PREVIEW) != 0, (it.flags & UI_ITEM_VALUE_PREVIEW) != 0);
+ 	}
+ 	// Scroll marks: more above / below
+ 	if (top > 0)
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -48,6 +48,10 @@
+ #include "debuglink/dl_fmt.h"
+ #include "radio/tx_limit.h"
+ #include "radio/battery.h"
++#if CONFIG_POCSAG
++#include "pocsag/pocsag_rx.h"
++#include "hal_baseband.h"
++#endif
+ #if CONFIG_DMR_TRUNK_TX
+ #include "radio/radio_trunk.h"
+ #include "codeplug/codeplug_tag.h"
+@@ -643,6 +647,27 @@
+ static uint8_t replay_storage[AMBE_REPLAY_BYTES];
+ #endif
+ 
++#if CONFIG_POCSAG
++static bool paging_tap_on, paging_tap_fail;
++static int paging_tap_starts, paging_tap_stops;
++static bool paging_tap_start(void)
++{
++	paging_tap_starts++;
++	if (paging_tap_fail || paging_tap_on)
++		return false;
++	paging_tap_on = true;
++	return true;
++}
++static void paging_tap_stop(void) { paging_tap_on = false; paging_tap_stops++; }
++static uint16_t paging_tap_read(int16_t *buf, uint16_t max) { (void)buf; (void)max; return 0; }
++static uint32_t paging_tap_time(void) { return 0; }
++static const hal_baseband_t paging_tap = {
++	.rx_rate_hz = POCSAG_RX_RATE_HZ, .rx_channels = 1,
++	.rx_start = paging_tap_start, .rx_stop = paging_tap_stop,
++	.rx_read = paging_tap_read, .rx_time_us = paging_tap_time,
++};
++#endif
++
+ const board_t board = {
+ 	.name = "fake",
+ 	.hwopts = fake_hwopts,
+@@ -663,6 +688,9 @@
+ 	.home_keys = home_keys,
+ 	.home_key_count = 1,
+ 	.radio = &fake_radio,
++#if CONFIG_POCSAG
++	.baseband = &paging_tap,
++#endif
+ 	.power = &fake_power,
+ 	.input = &fake_input,
+ 	.dmr = &sim_modem,
+@@ -1671,6 +1699,158 @@
+ 	req(RREQ_PTT, 0);
+ }
+ 
++#if CONFIG_POCSAG
++static void paging_rx_end(void)
++{
++	paging_wanted = false;
++	poll_for(RADIO_POLL_MS);
++	CHECK(!paging_tap_on && hw.rx_hz == sm.view.ch.rx_hz);
++}
++
++#if CONFIG_AM_RX
++static bool paging_am_rx(uint32_t hz, radio_bw_t bw)
++{
++	static const subtone_t none = { TONE_NONE, 0 };
++	return r_rx(hz, bw, &none);
++}
++#endif
++
++static void test_paging_rx(void)
++{
++	setup_codeplug();
++	start();
++	paging_failed = paging_rx_custom = false;
++	paging_wanted = true;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_tap_on && !paging_failed && hw.rx_hz == 146520000 && hw_mode == RADIO_MODE_DMR);
++	CHECK(hw.rx_bw == RADIO_BW_12K5 && hw.rx_tone.type == TONE_NONE && hw.tx_calls == 0);
++	paging_rx_end();
++	CHECK(hw_mode == RADIO_MODE_FM);
++
++	// Channel reception stays FM-only, while Custom can borrow an idle digital receiver.
++	req(RREQ_CH_STEP, 2);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.dmr_running);
++	int starts = paging_tap_starts;
++	paging_wanted = true;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_failed && !paging_tap_on && paging_tap_starts == starts);
++	paging_failed = false;
++	paging_rx_custom = true;
++	paging_rx_hz = 433000000;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_tap_on && !paging_failed && hw.rx_hz == 433000000 && !sm.dmr_running);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && hw.tx_calls == 0);
++	int stops = paging_tap_stops;
++	paging_rx_hz = 434000000;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_tap_on && hw.rx_hz == 434000000 && paging_tap_stops == stops + 1);
++	CHECK(paging_tap_starts == starts + 2);
++	paging_rx_end();
++	CHECK(sm.dmr_running && sm.view.ch.mode == RADIO_MODE_DMR);
++
++	// The source flag matters even when the custom and channel frequencies are identical.
++	req(RREQ_CH_STEP, -2);
++	paging_rx_hz = sm.view.ch.rx_hz;
++	paging_wanted = true;
++	poll_for(RADIO_POLL_MS);
++	stops = paging_tap_stops;
++	paging_rx_custom = false;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_tap_on && paging_tap_stops == stops + 1 && !paging_failed);
++	paging_rx_end();
++
++	// Selected AM/broadcast profiles are not the Custom frequency's mode.
++	paging_rx_custom = true;
++	paging_rx_hz = 433000000;
++	for (int profile = 0; profile < 2; profile++) {
++		sm.view.am = profile == 0;
++		sm.view.bcast = profile == 1;
++		paging_wanted = true;
++		poll_for(RADIO_POLL_MS);
++		CHECK(paging_tap_on && !paging_failed && hw.rx_hz == 433000000);
++		CHECK(sm.view.am == (profile == 0) && sm.view.bcast == (profile == 1));
++		sm.view.am = sm.view.bcast = false;
++		paging_rx_end();
++	}
++
++	// Validate the actual frequency, and never acquire the tap on an invalid request.
++	const uint32_t invalid[] = { 0, 300000000 };
++	for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; i++) {
++		paging_rx_hz = invalid[i];
++		paging_wanted = true;
++		starts = paging_tap_starts;
++		poll_for(RADIO_POLL_MS);
++		CHECK(paging_failed && !paging_tap_on && paging_tap_starts == starts);
++		paging_wanted = paging_failed = false;
++	}
++#if CONFIG_AM_RX
++	fake_radio.rx_am = paging_am_rx;
++	paging_rx_hz = 121500000;
++	CHECK(board_in_band(paging_rx_hz, false) && radio_listen_band(paging_rx_hz));
++	paging_wanted = true;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_failed && !paging_tap_on);
++	paging_wanted = paging_failed = false;
++	fake_radio.rx_am = NULL;
++#endif
++
++	// Real ownership conflicts retain the existing busy -> failed behavior.
++	paging_rx_hz = 433000000;
++	bool *const busy[] = { &sm.standby, &sm.hotspot, &sm.ptt,
++#if CONFIG_DMR
++		&sm.dmr_keyed,
++#endif
++#if CONFIG_AIR
++		&sm.air_tx, &sm.air_keyed,
++#endif
++	};
++	for (unsigned i = 0; i < sizeof busy / sizeof busy[0]; i++) {
++		*busy[i] = true;
++		paging_wanted = true;
++		starts = paging_tap_starts;
++		poll_for(RADIO_POLL_MS);
++		CHECK(paging_failed && !paging_tap_on && paging_tap_starts == starts);
++		*busy[i] = false;
++		paging_wanted = paging_failed = false;
++	}
++	sm.view.scan = 1;
++	paging_wanted = true;
++	starts = paging_tap_starts;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_failed && !paging_tap_on && paging_tap_starts == starts);
++	sm.view.scan = 0;
++	paging_wanted = paging_failed = false;
++#if CONFIG_MONITOR_SCAN
++	sm.monitor_session.owns_rx = true;
++	paging_wanted = true;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_failed && !paging_tap_on);
++	sm.monitor_session.owns_rx = false;
++	paging_wanted = paging_failed = false;
++	// A failed RF tune never starts the discriminator tap.
++	scan_failed_hz = paging_rx_hz;
++	paging_wanted = true;
++	starts = paging_tap_starts;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_failed && !paging_tap_on && paging_tap_starts == starts);
++	CHECK(hw.rx_hz == sm.view.ch.rx_hz && hw_mode == RADIO_MODE_FM);
++	scan_failed_hz = 0;
++	paging_wanted = paging_failed = false;
++#endif
++	// A tap failure restores the channel, as does changing a held request to an invalid frequency.
++	paging_tap_fail = paging_wanted = true;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_failed && !paging_tap_on && hw.rx_hz == sm.view.ch.rx_hz && hw_mode == RADIO_MODE_FM);
++	paging_tap_fail = paging_failed = false;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_tap_on);
++	paging_rx_hz = 300000000;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_failed && !paging_tap_on && hw.rx_hz == sm.view.ch.rx_hz && hw_mode == RADIO_MODE_FM);
++	paging_wanted = paging_failed = paging_rx_custom = false;
++}
++#endif
++
+ #if CONFIG_POCSAG_TX
+ #if CONFIG_P25
+ static void setup_codeplug_p25(void);
+@@ -1760,6 +1940,19 @@
+ 		radio_sm_poll(&sm, now);
+ 	}
+ 	CHECK(sm.view.state == RS_IDLE && sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running() && fair[0].open);
++
++	// Custom receive also releases the idle AIR provider and restores it after listening.
++	paging_rx_custom = true;
++	paging_rx_hz = 433000000;
++	paging_wanted = true;
++	paging_failed = false;
++	tx0 = hw.tx_calls;
++	poll_for(RADIO_POLL_MS);
++	CHECK(paging_tap_on && !paging_failed && !radio_p25_running() && !fair[0].open);
++	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && hw.rx_hz == 433000000 && hw.tx_calls == tx0);
++	paging_rx_end();
++	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && radio_p25_running() && fair[0].open);
++	paging_rx_custom = false;
+ #endif
+ }
+ #endif
+@@ -14458,6 +14651,17 @@
+ 	CHECK(sm.view.monitor_scan.state == MC_HELD && sm.view.monitor_scan.mode == MC_FM && hw.audio);
+ 	req(RREQ_MONITOR_SCAN, RADIO_MONITOR_STOP);
+ 	CHECK(!scan_hw_rx_only && hw.rx_hz == saved_hz);
++	// Skip unknown: an unidentified but strong signal does not hold a combined sweep.
++	struct mc_cfg skip = cfg;
++	skip.hi = skip.lo;
++	skip.filter = MC_BOTH | MC_SKIP_UNKNOWN;
++	hw.st.rssi_dbm = -72;
++	hw.st.noise = 120;
++	CHECK(radio_sm_monitor_start(&sm, &skip, now));
++	run(4300);
++	CHECK(sm.view.monitor_scan.state != MC_HELD && !hw.audio);
++	req(RREQ_MONITOR_SCAN, RADIO_MONITOR_STOP);
++	CHECK(!scan_hw_rx_only && hw.rx_hz == saved_hz);
+ #if CONFIG_CW
+ 	req(RREQ_BANDWIDTH, RADIO_BW_12K5);
+ 	req(RREQ_CW_TOOL, CW_RX_START);
+@@ -14888,6 +15092,9 @@
+ 	test_channel_squelch();
+ 	test_parked_kind();
+ 	test_tx();
++#if CONFIG_POCSAG
++	test_paging_rx();
++#endif
+ #if CONFIG_POCSAG_TX
+ 	test_paging_tx();
+ #endif
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -536,7 +536,10 @@
+ #if CONFIG_POCSAG
+ 	{ "Paging menu from Tools", "", "ok 6 up ok", "screen=paging shows=Receive_pages shows=Send_pages hides=RIC", 4, false },
+ 	{ "Paging receive starts directly without a tap", "paging", "ok", "screen=paging-rx shows=No_baseband", 1, false },
+-	{ "Paging receive stops with OK", "paging ok", "ok", "screen=paging focus=Receive_pages", 1, false },
++	{ "Paging receive uses numbered frequency rows", "paging ok", "1 1",
++	  "screen=paging-rx shows=Frequency shows=Channel hides=Words hides=Preamble", 2, false },
++	{ "Paging receive scrolls to the read-only page rows", "paging ok", "down down down down",
++	  "screen=paging-rx shows=Pages hides=Words", 4, false },
+ 	{ "Paging receive exits with Back", "paging ok", "back", "screen=paging", 1, false },
+ #if CONFIG_POCSAG_TX
+ 	{ "Paging send opens the editable form", "paging", "down ok", "screen=paging-tx", 2, false },
+@@ -2958,9 +2961,9 @@
+ 		fails++;
+ 		return;
+ 	}
+-	// Below the missing baseband notice: whatever is there came from the list underneath
++	// Below the five receive rows: the old Tools list must not show through.
+ 	int stale = 0;
+-	for (int y = ui_layout.hint_y / 2; y < ui_layout.hint_y - 3; y += 2)
++	for (int y = ui_layout.hint_y - 2 * ui_layout.small->h; y < ui_layout.hint_y - 3; y += 2)
+ 		for (int x = 3; x < gfx_width() - 3; x += 5)
+ 			if (gfx_get_pixel(x, y) != ui_col.bg)
+ 				stale++;
+@@ -2968,8 +2971,15 @@
+ 		printf("FAIL paging receiver frame: %d pixels of the Tools list show through\n", stale);
+ 		fails++;
+ 	}
+-	if (paging_wanted || !sim_run("back paging-tap ok expect:screen=paging-rx expect:shows=Words "
+-				      "left expect:shows=BB right expect:shows=BB", err, sizeof err) || !paging_wanted ||
++	if (paging_wanted || !sim_run("back paging-tap ok expect:screen=paging-rx expect:shows=Frequency "
++				      "expect:shows=Channel expect:shows=Pages expect:hides=Words", err, sizeof err) || !paging_wanted ||
++	    !sim_run("2 expect:toast=Select_Custom_first wait:2100 1 expect:shows=Custom", err, sizeof err) ||
++	    !paging_rx_custom || paging_wanted ||
++	    !sim_run("2 4 3 3 ok expect:shows=433.000", err, sizeof err) ||
++	    !paging_wanted || paging_rx_hz != 433000000u ||
++	    !sim_run("am 2 1 0 8 ok expect:toast=Can't_receive_on_this_frequency back back back back wait:2100 "
++		     "expect:shows=433.000", err, sizeof err) || paging_rx_hz != 433000000u ||
++	    !sim_run("1 expect:shows=Channel", err, sizeof err) || paging_rx_custom || !paging_wanted ||
+ #if CONFIG_POCSAG_TX
+ 	    !sim_run("back down ok expect:screen=paging-tx", err, sizeof err) || paging_wanted ||
+ #else
+diff --git a/tests/host/gfxTest.c b/tests/host/gfxTest.c
+--- a/tests/host/gfxTest.c
++++ b/tests/host/gfxTest.c
+@@ -421,6 +421,45 @@
+ 	ui_accent_set(UI_ACCENT_DEFAULT);
+ 	ui_strip_set(false);
+ 	gfx_init(&disp);
++}
++
++static const char *preview_value;
++
++static void preview_item(uint16_t i, ui_item_t *it)
++{
++	(void)i;
++	strcpy(it->label, "Body");
++	snprintf(it->value, sizeof it->value, "%s", preview_value);
++	it->flags = UI_ITEM_VALUE_PREVIEW;
++}
++
++static void test_value_preview(void)
++{
++	hal_display_t d = disp;
++	d.width = 128; d.height = 64; d.bpp = 1;
++	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
++	CHECK(gfx_init(&d));
++	ui_layout_init();
++	radio_view_t v;
++	base_view(&v);
++	ui_state_t st = { .battery_pct = 84 };
++	uint16_t top = 0;
++	ui_list_t l = { .prefix = "Receive", .count = 1, .top = &top, .item = preview_item };
++	color_t label[64][28];
++	preview_value = "-";
++	ui_draw_list(&v, &st, &l);
++	for (int y = 0; y < 64; y++)
++		for (int x = 0; x < 28; x++)
++			label[y][x] = gfx_get_pixel(x, y);
++	preview_value = "A message far longer than the display width";
++	ui_draw_list(&v, &st, &l);
++	unsigned changed = 0;
++	for (int y = 0; y < 64; y++)
++		for (int x = 0; x < 28; x++)
++			changed += label[y][x] != gfx_get_pixel(x, y);
++	CHECK(changed == 0); // shortening a value must not shorten or overwrite its label
++	gfx_init(&disp);
++	ui_layout_init();
+ }
+ 
+ static void test_big_text(void)
+@@ -796,6 +835,7 @@
+ 	test_pass_wait();
+ 	test_idle_pill_contrast();
+ 	test_big_text();
++	test_value_preview();
+ 	test_hc_strip_white();
+ 	test_black_orange();
+ #if CONFIG_SPLASH_IMAGE
+diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -105,6 +105,9 @@
+ #endif
+ 	{ "caller_actions", "call:9991234,91,g wait:11000 ctx" },
+ 	{ "compose", "call:9991234,91,g wait:11000 ctx 3" },
++#if CONFIG_POCSAG
++	{ "paging_receive", "paging-tap paging ok" },
++#endif
+ 	{ "aprs_station", "wait:600000 aprs:heard ok" },
+ 	{ "aprs_station_text", "aprs:heard ok up up" },
+ 	{ "aprs_station_evicted", "aprs:heard ok aprs:evict down" },
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -132,7 +132,10 @@
+ 
+ ### Frequency Scan (CONFIG_MONITOR_SCAN)
+ 
+-The Frequency Scan tool, formerly labeled Monitor Scan, has independent bounds, step, RSSI threshold and mode filters. The band selector
++The Frequency Scan tool, formerly labeled Monitor Scan, has independent bounds, step, RSSI threshold and mode filters. The mode filter
++can also skip unidentified signals (`MC_SKIP_UNKNOWN`): a combined analog/digital sweep then moves past strong RF it cannot classify,
++while without it an unidentified signal stops the scan. An analog-only filter does not probe digital decoders. A digital-only filter
++rejects an FM match; neither single-class filter holds on unidentified RF. The band selector
+ defaults to **All RX bands**, including active receive-only entries. Individual board bands and custom bounds
+ remain available. The UI recomputes the bounds if the active receive table changes and accepts frequencies above
+ 1 GHz. Unsupported gaps are skipped. The feature matrix and build configuration determine where the tool is
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -454,9 +454,13 @@
+ ### 2.6 Paging
+ 
+ With `CONFIG_POCSAG`, Tools > Paging (`paging`) offers Receive pages and Send pages.
+-Receive pages (`paging-rx`) requests the [baseband receiver](pocsag.md) on entry. Left and Right do not
+-change the input. OK or Back returns to Paging. Going Home also clears the request. If the tap is
+-missing or the radio cannot start reception, the screen shows No baseband.
++Receive pages (`paging-rx`) requests the [baseband receiver](pocsag.md) on entry. It uses the same
++numbered-list layout as the send form, with two frequency fields and three read-only page summaries.
++OK changes Frequency between Channel and Custom or opens the Custom freq digits editor. Channel
++requires an FM channel; Custom uses the entered receive frequency regardless of the selected channel
++mode. An unset custom frequency does not start reception. The footer shows Listening, Set frequency
++first, No baseband or Can't receive here. Back returns to Paging and stops listening; going Home also
++clears the request. Back inside the digits editor removes a digit or closes the empty editor.
+ Send pages (`paging-tx`) opens an editable numbered list when transmit is enabled in this build. The
+ user selects a RIC, function (F0 to F3), text type, rate, inversion and frequency, edits the message
+ and explicitly confirms on a separate screen before the radio can transmit. The Frequency row switches
+@@ -470,19 +474,11 @@
+ 
+ | Row | |
+ |---|---|
+-| ID | the RIC of the last page heard |
+-| Body | that page's text |
+-| Pages | completed pages |
+-| Words | codewords that came in clean, that the check repaired, and that it rejected |
+-| Syncs | sync words taken |
+-| Rate | the candidate speed the bit clock is following (BB baseband or AF audio) |
+-| Preamble | the longest alternating run since the last gap |
+-| Sync | the last accepted sync distance out of 32, "Locked" while a batch is in progress, "inverted" for the other polarity |
+-| Level | average magnitude of the samples |
+-| Gap | discontinuity events |
+-| Peak | peak magnitude |
+-| Clip | clipped samples |
+-| Samples | samples read |
++| 1. Frequency | Channel or Custom |
++| 2. Custom freq | session-local receive frequency; editable only when Custom is selected |
++| 3. ID | the RIC of the last page heard, or a dash before any page |
++| 4. Body | a preview of that page's text, shortened at the end without hiding the row label |
++| 5. Pages | completed pages |
+ 
+ ## 3. Key meanings
+ 
+diff --git a/docs/spec/pocsag.md b/docs/spec/pocsag.md
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -123,9 +123,13 @@
+ | `pocsag_rx_service(now_ms)` | read and slice baseband samples in the radio loop |
+ | `pocsag_rx_stats(&s)` | batches, syncs, codewords good/repaired/bad, baud/preamble, lock/error and peak/clip counters, and the last page heard |
+ 
+-The screen sets `paging_wanted` on entry if a compatible tap exists. The radio loop checks that the
+-current channel is FM and the radio is free, switches to the DMR receive setup at the channel frequency,
+-and restores the channel when listening stops. It signals a busy radio or failed start with `paging_failed`.
++The screen sets `paging_wanted` on entry if a compatible tap exists and a frequency is selected.
++`paging_rx_custom` selects `paging_rx_hz` instead of the channel's receive frequency. Channel reception
++requires an FM channel. Custom reception ignores the selected channel mode without changing the saved
++channel. Both paths require a frequency in the radio's receive bands that uses the main baseband path,
++not an AM, broadcast or narrow-FM-only receiver. The radio must be free before it switches to the DMR
++receive setup. It restores the channel when listening stops or the frequency source changes, then starts
++again at the new frequency if requested. A busy radio or failed start sets `paging_failed`.
+ 
+ The slicer tracks the PCM baseline and signal magnitude, applies hysteresis, and uses three independent phase accumulators
+ at 8000 samples/s. It integrates central samples and applies bounded phase corrections on transitions
+@@ -142,15 +146,21 @@
+ a false character boundary. No RIC is filtered: the screen reports any valid address.
+ 
+ The 512, 1200 and 2400 baud clocks search in parallel. Alternating bits speed up phase tracking.
+-Bd/PRE shows the candidate speed and longest alternating run since the last gap. SC shows the last
+-accepted sync distance and polarity, not a minimum over noise. LOCK means a batch is in progress.
+-PCM/GAP shows average magnitude and discontinuity events. N counts samples read.
++Receiver statistics retain the candidate speed, longest alternating run since the last gap, last
++accepted sync distance and polarity, batch lock, sample levels and discontinuity counters. These are
++diagnostic data, not rows on the receive page.
+ 
+ If a block timestamp differs from the expected sample time by more than 1 ms, the receiver resets the
+ bit clock, partial codeword and current page. Counters and the last completed page remain visible.
+ Sync search starts over rather than joining data across the gap.
+ 
+-Select **Tools > Paging > Receive pages** to listen. Press OK or Back to stop.
++Select **Tools > Paging > Receive pages** to listen. The numbered form shows Frequency, Custom freq,
++ID, Body and Pages. Frequency switches between Channel and Custom. Custom freq opens the shared MHz
++digits editor; Back removes a digit or closes an empty editor, and OK validates and stores the value.
++The last three rows show the last page's address, a preview of its text and the completed-page count.
++The footer reports listening, a missing tap, an unset custom frequency or a refused start. Back leaves
++the page and stops listening; going Home also clears the request. OK changes the selected frequency
++field rather than leaving the page. Custom frequency is session-local, not a saved channel setting.
+ When transmit is enabled in the build, choose **Send pages** to review a page. Confirming sends
+ at 1200 or 2400 baud; 512 baud transmit is unavailable. The form also selects the TX frequency:
+ Channel uses the channel's transmit frequency, and Custom uses the frequency typed in the Custom
+diff --git a/docs/user/12-scan.md b/docs/user/12-scan.md
+--- a/docs/user/12-scan.md
++++ b/docs/user/12-scan.md
+@@ -81,7 +81,9 @@
+ 
+ Open **Tools > Frequency Scan** (formerly **Monitor Scan**) on builds with this tool. Select **Band > All RX bands** to cover the
+ active receive range, or choose a band and edit **Scan low** and **Scan high**. Frequencies above 1 GHz are accepted
+-on radios that support them. Choose the step, signal threshold and mode filter, then start the scan.
++on radios that support them. Choose the step, signal threshold and mode filter, then start the scan. With **All modes**, a strong signal the radio
++cannot identify stops the scan; set **Skip unknown** to **On** to move past it instead. **Analog** and **Digital**
++already pass over signals of the other kind.
+ 
+ The **Analog** filter includes AM and broadcast FM where the radio provides those receivers; the result shows
+ AM, WFM or FM accordingly. Digital modes are tried on the other supported receive bands. **Pause** silences a held
+diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-signaling.md
+--- a/docs/user/10-messages-and-signaling.md
++++ b/docs/user/10-messages-and-signaling.md
+@@ -11,9 +11,17 @@
+ 
+ ## Paging
+ 
+-On an FM channel, select **Tools > Paging > Receive pages** to listen through the baseband (BB)
+-input. The screen shows the last address, message and receiver readings. **No baseband** means the
+-input is unavailable or the radio is busy. Press OK or Back to stop and return to Paging.
++Select **Tools > Paging > Receive pages** to listen through the baseband input. The numbered list
++shows **Frequency**, **Custom freq**, **ID**, **Body** and **Pages**, without receiver diagnostic counters.
++Set **Frequency** to **Channel** to use an FM channel's receive frequency, or **Custom** to use a
++separate frequency regardless of the selected channel mode. Select **Custom freq**, type the MHz
++value and press OK to store it. Back removes a digit or closes the empty editor. The custom frequency
++is kept until the radio restarts; it does not change the saved channel.
++
++The footer shows **Listening** when reception is requested, **Set frequency first** for an unset custom
++frequency, **No baseband** for an unavailable input, or **Can't receive here** when reception cannot
++start. **ID** and **Body** show the last page's address and text preview; **Pages** counts completed
++pages. Press Back outside the editor to stop and return to Paging. Going Home also stops reception.
+ When transmit is enabled in the build, **Send pages** supports 1200 and 2400 baud. Review each
+ page and confirm the send. Numbered rows match APRS; select **Function** to choose F0 through F3. The
+ **Frequency** row sends on the channel's frequency or on a custom frequency you enter in **Custom
+diff --git a/docs/ux/screens/160x120i5/paging_receive.png b/docs/ux/screens/160x120i5/paging_receive.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..333bf7e83ca99f26a717d491700cb3fd7335477f
+GIT binary patch
+literal 1021
+zcmV<Z0|NYsP)<h;3K|Lk000e1NJLTq005Q%004Lh0ssI2pDmn6000BTNkl<Zc-rlp
+z?QPsJ42Ex%j8kNbu2*E0EYKfW<%%M}#n8tqik5B4dL9^sqq8ZVUXh{{q>rz^UtCjP
+zk5fC_FvJ@AT_7O>+)%<iH0>?DmMvL9v~+p6iiEmF$F9D&M7(~+;$h9_h1SA=5++U>
+zEngLaA)-(WSw5y+5?T_eFXn{hr4y-6Xw8Z=F=!b|w}heU<XOv^yrL<Jx~H5GNixqI
+zt0dBJ<#^|a$J_`Z;i<<FNO*A+A|cl?62ATZ<eK{Wk?{F^>PMd&7&tL9hmKEf{IPYS
+z>rJlO$Xp{~v*Y5Yd0aMIwsyobdAM8b#F0?=Zy&naV}1#Rt=h02(NgO@W)#*w^^L>e
+zD73hag!XI{MM9sWU2n}Op}S>pB0V84EpII)VRuC;#==;4ISL$K$rEam<15*WX|q=2
+z6r%9_*&5&SWLtYAM8Z=Cnxmo%B;-0uLbwSZe?Go1@yz?L_t#~&-1TtNRB!JK=~uiT
+zqQs~XM>&t2dIYyEulpoYi*b`Q8iTv&K+}{jbF3?2ahP)bif;)EHEl%iwU(vV!rmwx
+zE1|Yy7j-VS6F13fX<pG)OqYa3QBRXF|H7+8VFU@A1Kkyc77y>4MVq-)7Ynu8Ay2J(
+zRr5(mIdgN65D5VZ0bqecndUL~>-TfXkFOR8u`g_@*u00(+k7OPAeZWAkdP>ZF(r$N
+zHzcH-0X7u?0002Mc3zgF#`=>oHKK%F@*v?g5(+Jg66SH41S{MBSQ6%2`$Qf~3j~Tn
+zB)mka@-esN{2K|UuWOL-4ibvuMK770hTjAvL_)YoHnJ!HEWKeQB?cDDx|b09Lb!I<
+zm!8h}B=qeI3F!S2sslD(6#C9<z$fAM-$tl5*TUwnmW;6rT?=6&cUq3QYjIg@5or?@
+zhpmN&N@!ePVQ)FpwH8{67m;j9q~kXgM}R_8LWBVT0000000000000000000000000
+z00000005lB8%)mszuhi=P;0k8F#N@)+3zdw#opsVzG;WMI?W$`L{nnFGvD`9NI1m9
+zvV{56NTy72`qZ9De9eEfG`c0!M(jRs4O)C|ev6`nP0RWBdUSOlrh`2W^!@(1DJEHS
+zM(f^d9{Rq8);PCQYqze2#n};D!ln_Ugta)>FJV_-wFKE+&eVn``A<#bNN5~HyB%YT
+zBa!Nsy-{e9(3q4Kk#LC5!o#1n&{B8QCX{jE&F^*T?<lq1n+l81UC-EyGGAGg_a1s{
+rA8Owc*5^mSA@D`vvOaUbHa-6U3L|}#32>SU00000NkvXXu0mjftt-|V
+
+literal 0
+HcmV?d00001
+
+diff --git a/docs/ux/screens/160x128/paging_receive.png b/docs/ux/screens/160x128/paging_receive.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..f511f0e8553c57e6bf02f8677da869a80ab7e4cc
+GIT binary patch
+literal 1047
+zcmV+y1nB#TP)<h;3K|Lk000e1NJLTq005u>004jp0ssI20|E6+000BtNkl<Zc-rlq
+zZEoBk5Qcq}9H+`Ha=pk`=>_s5SJ}4OXlwB?yv)KH@bd^&4vX=aml+29quck_H)Y|n
+zo%!qoO?pGl;RHsW%LyF2wO&)(vl3B^nkowscq`V}es5nZ(ZX({SeUb!HF#5mIYr>W
+zNU`TZ+;>C|HU=~v@hX9p5bg6<qh~^Ng}>_l7k8)(v|HejbNfY-tT@j~O8!ieWrW{2
+z>JXxb+)-5OF~!ynf$Ibt$~zI5voHi+e%8Ky{H82i{tJA&-R!2f0}PyAf^q9QdU5C5
+z(TJ)$DZUXuN8sXvlfTA3U936wW3-7wh0@O~0vm6q4{WZPUtpuJ+@SZU$vu5W56=DS
+z8>Pk`teB3#qUFW-G>X7JL#ysuPhfXV;}HD<pH}WdU?UqZWYNY*iP@kd?eZmJ6K&gk
+zX{H#EbD3AdgI_<F$M1QmgAN2n;DKb|SZz3gDdz|bmtg<g@5N~I{_Fiw^q#947rUx`
+zI{c`cyl$dXD?QM)z1a5n9%~-gftM$JE~pd(L(+g^SH7r&z-fV#gBYuuyvyhzr=0Qh
+zTn%gRUgbcB2e%d2?njq=C61Fmh?il+vU95{fs>NIOyKy1@!(MeF3M2l!HR`fjL*d=
+zZKp7~j3y4+_G;=Am?Z1cATR<00s{aHdC>8f$M@IZ&qobRun#V3T)c*f4?Pfg`Y3I;
+zL0~)>&QGK)UqxV&ECgno1ONa40C1&kQZa=Vb7oTO`2?;K4}nJ%*ibqtaO~58qjMNC
+zlfdyoM<AY31Jigg0uQKT`eTFg6#{`5&$bYFeSwXX%3iAZCUFT67=d9zQHjq009`i7
+z1lwt)RCh<lJ{U&c<%TC&K7oDvV1hw!fvuxTp9lNSwxEZ=$A1fMUR;BV9|uLhhlUGq
+zAu1~$8*)CKtT6&I8oy`_?kcdju0!7>t7;8aQYs^i6QW<eP3i&qEePHT0000000000
+z0000000000000000000000000000000000002*(wH2(zNKlkKsxq7`p^BarZ-b?%x
+z{fV7y^SwxwG0Dc;fI2;I%>8<5fm>Og6*!(g!L&+Fv0R(L;`mRc(k-yviEi_;L&avF
+zBjyAyJ~8>eYKYEF0-q1r*U!&iV+s~$z5Vo@g{|H~nHh2aMt#K^oSZ>}3ta3(6gcNA
+z{RFPEAs2L=Nmg#)g8zSM9D%Fe(I=h}KbnMSyQYl?D*}t*?jizrO&AT!!!=mRhH{fp
+zT=wH@do$yn_>OIoVsllSCwDvUBra*y=m#A`?ZjrZc^h+pd=np==MWeg@(0VOq<Zn8
+RWjX)=002ovPDHLkV1l=L-Rl4V
+
+literal 0
+HcmV?d00001
+
+diff --git a/docs/ux/screens/128x64/paging_receive.png b/docs/ux/screens/128x64/paging_receive.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..b575bd8cc47778bd6cd8164ae39122a7db3e4698
+GIT binary patch
+literal 536
+zcmV+z0_XjSP)<h;3K|Lk000e1NJLTq004jh002M%0{{R3=osxh00006P)t-s$k4bH
+z7!ZwYzpDTM0nJH7K~#9!V_?7n7!NS8pbDs49+=#C%<>#uK-0-*N~5Az09@d_^O5O|
+z>fUGI0vb*%DU2tLn2^jkmfXnBc?Z>Gh5`oc;6D=B|NsAchW8)g{2yR}^Y43-ZuIGb
+z1itqr%j7e>f1e$7ZR=aG!1lG-K!L{<Q5T>B+jKKPDykn{-wHP9`_{GD?-`E2uc?;U
+zW(ziSn{G}q$lBlk|38LX1#u(;55i&03=e<;0tf+?Mo#OV2?Eb8;3AEjjzS+SH9g>3
+z7&#4vJ_zzd1lad5urP9R3QZ8?fNNoIcwTU3f*?BwdN6P>-~!AH?@$F;8a&bBkpWGB
+z0ab+!rWOoCu>n*!u`nJ$6<}plvvNQcIO&BVz}~2dEMUXH$f)Ug0LAHy$1EJsJ=}oT
+zRqTx@CP)AsriMtd3=Ap^?2Je$mVrSB7*WR&DVBl31Qc_K6bsRUl42!5L;=Gf0RPbd
+zgF}M@12Du=8bFaD!=S+6!1s6up9RB|hIht&1wzS77#t_KEIH}HFrAT;D`<j@hz5g0
+zkNXl&4~8j?oK`^}gh~t;9GYBIJPkksUOo*%Q#2SX?ier0<NzA_(#okorg#a&Zb$&g
+afCvEd63WbatiuZc0000<MNUMnLSTZd@Z9MD
+
+literal 0
+HcmV?d00001
+
+diff --git a/docs/ux/screens/240x320i10x5/paging_receive.png b/docs/ux/screens/240x320i10x5/paging_receive.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..391d61825fdfc38f630705eacac866a46109ccea
+GIT binary patch
+literal 3014
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/docs/ux/screens/240x320/paging_receive.png b/docs/ux/screens/240x320/paging_receive.png
+new file mode 100644
+index 0000000000000000000000000000000000000000..314c4b207c7d401f24dd895edea12179620f0d0d
+GIT binary patch
+literal 2843
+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
+KRcm|o*1rKE8;p+t
+
+literal 0
+HcmV?d00001
+

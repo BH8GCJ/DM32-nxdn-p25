@@ -4190,6 +4190,11 @@ msgid "All modes"
 msgstr "所有模式"
 
 #: core/ui/ui_menus.c
+msgctxt "MSCAN_SKIP_UNKNOWN"
+msgid "Skip unknown"
+msgstr "跳過未知"
+
+#: core/ui/ui_menus.c
 msgctxt "MSCAN_RESTORE_FAULT"
 msgid "Restore failed. TX locked."
 msgstr "恢復失敗，發射鎖定"
@@ -6943,3 +6948,28 @@ msgstr "本機無法識別該區域"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "該邀請已失效"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_REQUIRED"
+msgid "Set frequency first"
+msgstr "請先設定頻率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_NOT_READY"
+msgid "Can't receive here"
+msgstr "無法在此接收"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_LISTEN"
+msgid "Listening"
+msgstr "接收中"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_BAD"
+msgid "Can't receive on this frequency"
+msgstr "此頻率無法接收"
+
+#: core/ui/ui_menus.c
+msgctxt "TEXT_EMPTY"
+msgid "(empty)"
+msgstr "（空）"

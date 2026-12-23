@@ -728,6 +728,8 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'ui-signal-meter-width.patch')
 	# UI: signal icon visible in High contrast (#2124).
 	git_apply(tree, 'ui-signal-icon-high-contrast.patch')
+	# Receive tools: explicit unknown-signal policy and a compact, custom-frequency paging form.
+	git_apply(tree, 'receive-tools-usability.patch')
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so

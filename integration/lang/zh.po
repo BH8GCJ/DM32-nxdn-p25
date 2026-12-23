@@ -4355,6 +4355,11 @@ msgid "All modes"
 msgstr "所有模式"
 
 #: core/ui/ui_menus.c
+msgctxt "MSCAN_SKIP_UNKNOWN"
+msgid "Skip unknown"
+msgstr "跳过未知"
+
+#: core/ui/ui_menus.c
 msgctxt "MSCAN_RESTORE_FAULT"
 msgid "Restore failed. TX locked."
 msgstr "恢复失败，发射锁定"
@@ -6007,7 +6012,7 @@ msgstr "自定义频率"
 #: core/ui/ui_menus.c
 msgctxt "TEXT_EMPTY"
 msgid "(empty)"
-msgstr ""
+msgstr "（空）"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_REVIEW"
@@ -7508,3 +7513,23 @@ msgstr "本机无法识别该区域"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "该邀请已失效"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_REQUIRED"
+msgid "Set frequency first"
+msgstr "请先设置频率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_NOT_READY"
+msgid "Can't receive here"
+msgstr "无法在此接收"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_LISTEN"
+msgid "Listening"
+msgstr "接收中"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_BAD"
+msgid "Can't receive on this frequency"
+msgstr "此频率无法接收"

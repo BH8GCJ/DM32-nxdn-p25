@@ -4353,6 +4353,11 @@ msgid "All modes"
 msgstr "Todos los modos"
 
 #: core/ui/ui_menus.c
+msgctxt "MSCAN_SKIP_UNKNOWN"
+msgid "Skip unknown"
+msgstr "Omitir desconocidos"
+
+#: core/ui/ui_menus.c
 msgctxt "MSCAN_RESTORE_FAULT"
 msgid "Restore failed. TX locked."
 msgstr "Error al volver. TX bloqueado."
@@ -6005,7 +6010,7 @@ msgstr "Frec. propia"
 #: core/ui/ui_menus.c
 msgctxt "TEXT_EMPTY"
 msgid "(empty)"
-msgstr ""
+msgstr "(vacío)"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_REVIEW"
@@ -7506,3 +7511,23 @@ msgstr "Zona no legible por esta radio"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "La oferta ya no existe"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_REQUIRED"
+msgid "Set frequency first"
+msgstr "Configura la frecuencia"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_NOT_READY"
+msgid "Can't receive here"
+msgstr "No se puede recibir aquí"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_LISTEN"
+msgid "Listening"
+msgstr "Escuchando"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_BAD"
+msgid "Can't receive on this frequency"
+msgstr "No se puede recibir en esta frecuencia"
