@@ -88,7 +88,7 @@ jobs:
             dmrFecTest dmrRxChainTest dmrDataTest dmrDataServiceTest dmrDataServiceTestNoTms
             radioCoreTest radioCoreTestP25 t3CodeplugTest t3PduTest t3MsTest t3AccessTest t3ViewTest
             nxdnTest nxdnCodeplugTest nxdnScrambleTest nxdnEngineTest nxdnEngineTestAes nxdnEngineTestScramble radioCoreTestNxdnScrambler ambeVoiceReplayTest radioFeaturesReplayTest
-            aesTest ysfTest ysfEngineTest radioCoreTestYsf
+            aesTest ysfTest ysfWxTest ysfEngineTest radioCoreTestYsf
             cpsFastTest radioCoreTestP25T radioCoreTestP25Nxdn radioCoreTestAirInterop fd6818Test m17Test m17VoiceTest radioCoreTestM17 radioCoreTestDstar dstarTxEqTest
             ambeVoiceRxTrimTest p25CodeplugTest satelliteStoreTest satelliteChannelsTest satelliteOrbitTest satelliteServiceTest
             mmdvmTest codeplugEditTest codeplugEditTestDstar codeplugTagTest settingsTest uiFlowTest uiFlowTestReplay uiFlowTestDstar uiFlowTestNxdnScrambler uiFlowTestPocsagTx uiFlowTestPocsagRxOnly"

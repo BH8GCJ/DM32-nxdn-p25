@@ -1095,7 +1095,7 @@
  	[SCR_FIND] = &ui_find_screen,
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -161,8 +161,13 @@
+@@ -161,8 +161,18 @@
  nxdnEngineTestScramble: nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(SCRAMBLE) $(wildcard $(CORE)/nxdn/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
  	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_NXDN=1 -DCONFIG_AIR_AES=1 -DCONFIG_NXDN_SCRAMBLER=1 -o $@ nxdnEngineTest.c $(CORE)/nxdn/nxdn_engine.c $(NXDN) $(SCRAMBLE) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
  
@@ -1103,6 +1103,11 @@
 +TESTS   += ysfWxTest
 +ysfWxTest: ysfWxTest.c $(CORE)/ysf/ysf_wx.c $(CORE)/ysf/ysf_wx.h
 +	$(CC) $(CFLAGS) -Wshadow -o $@ ysfWxTest.c $(CORE)/ysf/ysf_wx.c
++
++run: run-ysf-wx
++run-ysf-wx: ysfWxTest
++	./ysfWxTest
++.PHONY: run-ysf-wx
 +
  # YSF frames, their FEC and voice, and the engine on two made-up providers (core/ysf)
 -YSF     := $(CORE)/ysf/ysf_frame.c $(CORE)/ysf/ysf_voice.c $(CORE)/ysf/ysf_rx.c $(CORE)/ysf/ysf_tx.c $(CORE)/ysf/ysf_wiresx.c $(CORE)/dmr/ambe/ambeFec.c
