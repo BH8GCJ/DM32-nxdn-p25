@@ -1,0 +1,213 @@
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -752,6 +752,8 @@
+ #endif
+ // The monitor key released after its hold function ran (keyassign.h): FM closes the squelch, DMR doesn't toggle
+ void radio_req_monitor_held_up(void);
++// The FM monitor latch on (a press on DMR) or off; tune() ends it on another channel or a mode that isn't FM
++void radio_req_monitor_latch(bool on);
+ void radio_req_power(int8_t dir);		// temporary change of power level, wraps
+ void radio_req_squelch(int8_t dir);
+ void radio_req_talkaround(bool on);		// temporary simplex on a split FM or DMR channel
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1161,6 +1161,11 @@
+ 	sm->save_on = sm->save_asleep = false;	// rx() below wakes the receiver
+ 	sm->view.rx_sleeping = false;
+ #endif
++	if (sm->monitor_latch && (sm->view.ch.mode != RADIO_MODE_FM || sm->monitor_vfo != sm->view.vfo ||
++				  sm->monitor_ch != sm->view.channel_number)) {
++		// The FM latch belongs to its channel, as digital monitor does. Kept, DMR would read it as digital monitor
++		sm->view.monitor = sm->monitor_latch = false;
++	}
+ 	radio_mode_t mode = (CONFIG_DMR && sm->view.ch.mode == RADIO_MODE_DMR && !parked(&sm->view.ch)) ?
+ 		RADIO_MODE_DMR : RADIO_MODE_FM;
+ 	// P25, NXDN and YSF run with the board in its digital mode, the DMR stack stopped; a retune starts the engine over
+@@ -11698,29 +11703,41 @@
+ 		}
+ #endif
+ 		bool toggle = req->type == RREQ_MONITOR_TOGGLE;
+-		if (!toggle && req->arg == 1) {
++		// The latch is a press that has no release: from here on the same as one, but remembered so tune() can end it
++		bool latch = !toggle && req->arg == 3;
++		int32_t arg = latch ? 1 : req->arg;
++		if (!toggle && arg == 1) {
+ 			sm->monitor_before_hold = sm->view.monitor;
+ 			sm->monitor_hold_toggled = false;
+-		} else if (!toggle && req->arg == 2 && sm->monitor_hold_toggled) {
++			if (!latch)
++				sm->monitor_latch = false;	// the key pressed over the latch takes it: its release ends it, wherever
++		} else if (!toggle && arg == 2 && sm->monitor_hold_toggled) {
+ 			sm->monitor_hold_toggled = false;
+-			break;	// the hold action already chose the latch; releasing it must not undo that choice
++			// the hold action already chose the latch; releasing it must not undo that choice
++			sm->monitor_latch = sm->view.monitor;
++			sm->monitor_ch = sm->view.channel_number;
++			sm->monitor_vfo = sm->view.vfo;
++			break;
+ 		}
+ #if CONFIG_DMR
+ 		// arg 1 down, 0 up, 2 up after the key's hold function ran. DMR: a short press toggles digital monitor (the
+ 		// hear all latch) on its release, so a hold can do something else (#19); FM: the squelch is open while
+ 		// the key is held. A key held across a change to DMR is still released here
+ 		if ((sm->view.ch.mode == RADIO_MODE_DMR || air_mode(sm->view.ch.mode)) && !sm->view.monitor) {
+-			if (toggle || req->arg == 0) {
++			if (toggle || arg == 0) {
+ 				set_hear_all_latch(sm, !hear_all_on(sm));
+ 			}
+ 			break;
+ 		}
+ #endif
+-		bool on = toggle ? !(req->arg ? sm->monitor_before_hold : sm->view.monitor) : req->arg == 1;
+-		if (toggle && req->arg)
++		bool on = toggle ? !(arg ? sm->monitor_before_hold : sm->view.monitor) : arg == 1;
++		if (toggle && arg)
+ 			sm->monitor_hold_toggled = true;
+ 		if (sm->view.monitor != on) {
+ 			sm->view.monitor = on;
++			sm->monitor_latch = toggle ? on : latch;
++			sm->monitor_ch = sm->view.channel_number;
++			sm->monitor_vfo = sm->view.vfo;
+ #if CONFIG_DMR
+ 			if (sm->dmr_running) {
+ 				dmr_configure(sm);	// DMR: hear all while held
+@@ -11728,6 +11745,11 @@
+ #endif
+ 			outputs(sm);
+ 			changed(sm);
++		} else if (toggle) {
++			// the toggle chose the latch state (e.g. a held key whose press already opened it)
++			sm->monitor_latch = on;
++			sm->monitor_ch = sm->view.channel_number;
++			sm->monitor_vfo = sm->view.vfo;
+ 		}
+ 		break;
+ 	}
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -172,7 +172,7 @@
+ 	RREQ_VFO_STEP,		// arg: direction
+ 	RREQ_VFO_SET,		// arg: Hz
+ 	RREQ_PTT,		// arg: 1 down, 2 down with a host audio session's audio (radio_req_ptt_host), 0 up
+-	RREQ_MONITOR,		// arg: 1 down, 0 up
++	RREQ_MONITOR,		// arg: 1 down, 0 up, 2 up after the key's hold function, 3 FM latch on
+ 	RREQ_POWER,		// arg: direction
+ 	RREQ_SQUELCH,		// arg: direction
+ 	RREQ_CLEAR_TEMP,
+@@ -409,6 +409,9 @@
+ 	bool ptt;			// PTT held
+ 	bool monitor_before_hold;	// FM latch before the Monitor key opened the squelch
+ 	bool monitor_hold_toggled;	// its long action changed the latch: release must keep that choice
++	// view.monitor is the FM latch (RREQ_MONITOR 3), not a held key: it lasts as long as its channel (#1016)
++	bool monitor_latch, monitor_vfo;
++	uint16_t monitor_ch;
+ #if CONFIG_DMR && CONFIG_BEEP
+ 	bool dmr_roger_pending;		// local tone after the stack finishes a voice transmission
+ #endif
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -963,6 +963,7 @@
+ void radio_req_monitor_scan(uint8_t cmd) { post(RREQ_MONITOR_SCAN, cmd, pdMS_TO_TICKS(50)); }
+ #endif
+ void radio_req_monitor_held_up(void) { post(RREQ_MONITOR, 2, pdMS_TO_TICKS(50)); }
++void radio_req_monitor_latch(bool on) { post(RREQ_MONITOR, on ? 3 : 0, pdMS_TO_TICKS(50)); }
+ void radio_req_power(int8_t dir) { post(RREQ_POWER, dir, 0); }
+ void radio_req_squelch(int8_t dir) { post(RREQ_SQUELCH, dir, 0); }
+ // The level must not be lost: the user looks at the bar, and the setting is already saved
+diff --git a/core/ui/ui_svc_radio.c b/core/ui/ui_svc_radio.c
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -90,7 +90,7 @@
+ // FM monitor latch: the squelch held open until off (a press of the MONITOR key ends it too)
+ bool ui_svc_monitor(bool on)
+ {
+-	radio_req_monitor(on);
++	radio_req_monitor_latch(on);
+ 	return true;
+ }
+ 
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -4694,6 +4694,7 @@
+ void radio_get_settings(radio_settings_t *s) { *s = sm.set; }
+ void radio_set_settings(const radio_settings_t *s) { radio_sm_set_settings(&sm, s, now); }
+ void radio_req_monitor(bool down) { req(RREQ_MONITOR, down); }
++void radio_req_monitor_latch(bool on) { req(RREQ_MONITOR, on ? 3 : 0); }
+ bool radio_req_monitor_toggle(bool from_hold) { req(RREQ_MONITOR_TOGGLE, from_hold); return true; }
+ void radio_req_reload(void) { req(RREQ_RELOAD, 0); }
+ void radio_req_volume(uint8_t step) { req(RREQ_VOLUME, step); }
+@@ -5834,6 +5835,59 @@
+ 	CHECK(sm.set.reply_s == RADIO_REPLY_CODEPLUG && sm.set.vox == RADIO_VOX_OFF);
+ }
+ 
++#if CONFIG_FM && CONFIG_DMR
++// #1016: the FM monitor latch (quick tile 5, Monitor toggle) belongs to the channel it was set on, as digital monitor
++// does. On a DMR channel it must not become digital monitor. A monitor key held across the change still is one
++static void test_monitor_latch_fm_to_dmr(void)
++{
++	const radio_dmr_view_t *d = &sm.view.dmr;
++
++	setup_codeplug();
++	start();
++	CHECK(sm.view.ch.mode == RADIO_MODE_FM);
++	CHECK(ui_svc_monitor(true) && sm.view.monitor);
++	req(RREQ_ZONE_POS, 1);
++	CHECK(sm.view.ch.mode == RADIO_MODE_FM && sm.view.channel_number == 2 && !sm.view.monitor);	// FM to FM ends it
++	CHECK(ui_svc_monitor(false) && !sm.view.monitor);
++	CHECK(ui_svc_monitor(true) && sm.view.monitor);
++	int tunes = hw.rx_calls;
++	req(RREQ_RELOAD, 0);			// a retune of the same FM channel keeps it
++	run(50);
++	CHECK(hw.rx_calls > tunes && sm.view.channel_number == 2 && sm.view.monitor);
++	req(RREQ_MODE, RADIO_MODE_DMR);		// the same channel, DMR for now
++	run(50);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && !sm.view.monitor && !d->hear_all);
++	req(RREQ_MODE, RADIO_MODE_FM);
++	CHECK(ui_svc_monitor(true) && sm.view.monitor);
++	req(RREQ_ZONE_POS, 3);
++	run(50);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR);
++	CHECK(!d->hear_all && sim.cc_filter == 2);	// the channel's color code, no digital monitor
++	CHECK(ui_svc_hear_all(true) && ui_svc_hear_all(false) && !d->hear_all);	// DMR tile 5 on, then off
++	req(RREQ_CLEAR_TEMP, 0);
++	CHECK(!d->hear_all);
++
++	// Control: the key held on FM across the change is digital monitor until released on DMR
++	start();
++	radio_req_monitor(true);
++	req(RREQ_ZONE_POS, 3);
++	run(50);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && d->hear_all);
++	radio_req_monitor(false);
++	CHECK(!d->hear_all && !sm.view.monitor && sim.cc_filter == 2);
++
++	// The key pressed over the latch takes it: released on DMR, it ends there and toggles nothing
++	start();
++	CHECK(ui_svc_monitor(true) && sm.view.monitor);
++	radio_req_monitor(true);
++	req(RREQ_ZONE_POS, 3);
++	run(50);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && d->hear_all);
++	radio_req_monitor(false);
++	CHECK(!d->hear_all && !d->hear_all_latch && !sm.view.monitor);
++}
++#endif
++
+ // Every setting ui_svc_storage.c answers: where it is read from, the clamps on the way in, the privacy key slot,
+ // and the codeplug jobs' refusals (no channel, a job still pending, the channel unreadable)
+ static void test_ui_settings(void)
+@@ -14504,6 +14558,9 @@
+ 	test_dmr_contact_added();
+ 	test_ui_requests();
+ 	test_ui_glue();
++#if CONFIG_FM && CONFIG_DMR
++	test_monitor_latch_fm_to_dmr();
++#endif
+ 	test_position();
+ #if CONFIG_DUAL_WATCH
+ 	test_ui_dual();

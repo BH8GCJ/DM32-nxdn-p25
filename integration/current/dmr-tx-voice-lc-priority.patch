@@ -1,0 +1,244 @@
+diff --git a/core/dmr/call/dmr_call.c b/core/dmr/call/dmr_call.c
+--- a/core/dmr/call/dmr_call.c
++++ b/core/dmr/call/dmr_call.c
+@@ -179,7 +179,7 @@
+ 	uint8_t tx_ta[DMR_TA_LC_MAX + 1][DMR_LC_BYTES];	// the alias LCs, then our GPS Info
+ 	uint8_t tx_ta_n;	// LCs in the rotation (alias and GPS)
+ 	uint8_t tx_gps_at;	// tx_ta index of the GPS Info, 0xFF none
+-	uint8_t tx_sf;		// superframes started in this transmission
++	uint32_t tx_sf;		// superframes started in this transmission (never saturates: tx_superframe_lc)
+ 	uint8_t tx_emb_cur;	// what the modem spreads now: 0 the voice LC, 1 + n rotation LC n
+ 	bool tx_gps_set;	// dmr_call_set_tx_gps
+ 	dmr_gps_t tx_gps;
+@@ -1522,15 +1522,23 @@
+ }
+ 
+ // What bursts B-E of the superframe about to start carry: the voice LC, or with a talker alias set, one alias LC in
+-// every other superframe (LC, header, LC, block 1, ... from the second superframe on, docs/spec/dmr-modem.md 4).
+-// Our GPS Info, when set, is one more LC at the end of that rotation (LC, GPS, LC, GPS ... without an alias).
++// every other superframe (LC, header, LC, block 1, ... docs/spec/dmr-modem.md 4). Our GPS Info, when set, is one more
++// LC at the end of that rotation (LC, GPS, LC, GPS ... without an alias).
++// The first DMR_CALL_TX_ALIAS_LEAD_SF superframes carry the voice LC alone (issue 898). A receiver that loses the
++// start of an over (headers and superframe 1 gone at key-up or in a fade) late-enters on the first embedded LC it
++// decodes. One network logged a call whose source and talkgroup were the bytes of our alias header: it had taken the
++// alias header of superframe 2 for the call's LC, ignoring its FLCO (its log had our GPS Info of superframe 4 before
++// the alias of superframe 6; a good call shows the alias first). We can't fix such a receiver, but we can make the LC
++// it lands on the voice LC unless it lost more than a second of the over.
++// tx_sf used to saturate at 255: from 92 s into an over every superframe then carried the same rotation LC and the
++// voice LC was never sent again, the same trap for anyone joining a long over. It counts on now (32 bits: 49 years).
+ // Given to the modem before burst A is queued: it takes a new embedded LC at the next burst A it sets up
+ static void tx_superframe_lc(void)
+ {
+ 	uint8_t want = 0;
+ 
+-	if (s.tx_ta_n && (s.tx_sf & 1))
+-		want = (uint8_t)(1 + (s.tx_sf / 2) % s.tx_ta_n);
++	if (s.tx_ta_n && s.tx_sf >= DMR_CALL_TX_ALIAS_LEAD_SF && ((s.tx_sf - DMR_CALL_TX_ALIAS_LEAD_SF) & 1) == 0)
++		want = (uint8_t)(1 + ((s.tx_sf - DMR_CALL_TX_ALIAS_LEAD_SF) / 2) % s.tx_ta_n);
+ 	if (want == s.tx_emb_cur)
+ 		return;
+ 	s.modem->set_embedded_lc(want ? s.tx_ta[want - 1] : s.tx_lc);
+@@ -1627,7 +1635,7 @@
+ #if DMR_AES_ON
+ 		s.stage_enc = false;
+ #endif
+-		if (s.voice_index == 0 && s.tx_sf < 255)
++		if (s.voice_index == 0)
+ 			s.tx_sf++;
+ 		if (s.voice_index == 0 && s.stop_req)
+ 			s.tail_holds++;		// a superframe sent for the source's tail (tx_tail_hold)
+diff --git a/core/dmr/call/dmr_call.h b/core/dmr/call/dmr_call.h
+--- a/core/dmr/call/dmr_call.h
++++ b/core/dmr/call/dmr_call.h
+@@ -41,6 +41,9 @@
+ #define DMR_CALL_TX_DROP_MS		240	// listening, no repeater burst this long during our over: it dropped
+ #define DMR_CALL_TX_START_DROP_MS	540	// the same before our first burst: the modem's search for the slot gets two tries
+ #define DMR_CALL_TX_HEADERS		3	// voice LC headers before burst A
++// Superframes at the start of an over whose embedded LC is the voice LC whatever the talker alias / GPS rotation: a
++// receiver that missed the headers and the first superframe (issue 898) late-enters on the voice LC, not on an alias
++#define DMR_CALL_TX_ALIAS_LEAD_SF	3
+ #define DMR_CALL_TX_TERMINATORS		1
+ #define DMR_CALL_FADE_MS		390	// no voice burst on the call for this long ends it (13 slots)
+ #define DMR_CALL_RESUME_MS		1500	// the same LC this soon after a call faded is that call, not a new one
+diff --git a/tests/host/dmrCallTest.c b/tests/host/dmrCallTest.c
+--- a/tests/host/dmrCallTest.c
++++ b/tests/host/dmrCallTest.c
+@@ -2944,6 +2944,14 @@
+ 	return n;
+ }
+ 
++// Superframe k of an over: -1 the voice LC, else the rotation LC it carries (talker alias LCs, then GPS Info)
++static int tx_rot_at(int k, int rot_n)
++{
++	int r = k - DMR_CALL_TX_ALIAS_LEAD_SF;
++
++	return r >= 0 && (r & 1) == 0 ? (r / 2) % rot_n : -1;
++}
++
+ static void test_tx_alias(void)
+ {
+ 	dmr_call_config_t c = base_cfg();
+@@ -2956,26 +2964,30 @@
+ 	int n = dmr_ta_encode(c.tx_alias, DMR_TA_ISO8, ta);
+ 	CHECK(n == 3);
+ 	dmr_call_ptt(true);
+-	run_ms(360 * 9);
++	run_ms(360 * 12);
+ 	dmr_call_ptt(false);
+ 	run_ms(1200);
+ 	mk_lc(lc, 0, TG_TALK, OWN_ID);
+ 	int sfs = air_superframe_lcs(got, 16);
+-	CHECK(sfs >= 9);
+-	// LC, header, LC, block 1, LC, block 2, LC, header, LC ...
++	CHECK(sfs >= 12);
++	// The lead (LC, LC, LC), then header, LC, block 1, LC, block 2, LC, header ...
++	int alias_sfs = 0;
+ 	for (int k = 0; k < sfs; k++) {
+-		const uint8_t *want = (k & 1) ? ta[(k / 2) % n] : lc;
++		int r = tx_rot_at(k, n);
++		const uint8_t *want = r >= 0 ? ta[r] : lc;
+ 
++		alias_sfs += want != lc;
+ 		CHECK(memcmp(got[k], want, 9) == 0);
+ 	}
+ 	// An independent receiver (the stack's own decoder) gets the text back
+ 	dmr_ta_t rx;
+ 	dmr_ta_reset(&rx);
+-	for (int k = 1; k < sfs; k += 2)
+-		dmr_ta_push(&rx, got[k]);
++	for (int k = 0; k < sfs; k++)
++		if ((got[k][0] & 0x3F) != DMR_FLCO_GROUP_VOICE)
++			dmr_ta_push(&rx, got[k]);
+ 	CHECK(rx.complete && strcmp(rx.text, "Q0TEST Charlie") == 0);
+ 	dmr_call_get_stats(&st);
+-	CHECK(st.tx_alias_lcs == (uint32_t)(sfs / 2));
++	CHECK(st.tx_alias_lcs == (uint32_t)alias_sfs);
+ 
+ 	// 7-bit, the longest alias: header and three blocks
+ 	n = dmr_ta_encode("ABCDEFGHIJKLMNOPQRSTUVWXYZ01234567", DMR_TA_7BIT, ta);
+@@ -2998,6 +3010,80 @@
+ 		CHECK(memcmp(got[k], lc, 9) == 0);
+ }
+ 
++// Issue 898: a network logged one of our calls under a source and talkgroup made of our alias header's text bytes,
++// its GPS Info before the alias: a receiver that lost the headers and the first superframe took superframe 2's alias
++// header for the call's LC. Every embedded LC we send is either the voice LC as configured or a rotation LC (FLCO 4-8),
++// the first superframes carry the voice LC alone, and a long over keeps sending it (the counter once stopped at 255)
++static void tx_embedded_check(const uint8_t lc[9], const uint8_t (*rot)[9], int rot_n, int from, int sfs,
++			      uint8_t got[][9])
++{
++	for (int k = 0; k < sfs; k++) {
++		uint8_t flco = got[k][0] & 0x3F;
++		bool in_rot = false;
++
++		for (int i = 0; i < rot_n; i++)
++			in_rot |= memcmp(got[k], rot[i], 9) == 0;
++		if (flco == DMR_FLCO_GROUP_VOICE)
++			CHECK(memcmp(got[k], lc, 9) == 0);	// our ID and the talkgroup, never alias bytes
++		else
++			CHECK(flco >= DMR_FLCO_TA_HEADER && flco <= DMR_FLCO_GPS && in_rot);
++		// Whoever joins at any superframe finds the voice LC in it or the next one
++		if (k + 1 < sfs)
++			CHECK(memcmp(got[k], lc, 9) == 0 || memcmp(got[k + 1], lc, 9) == 0);
++		if (from + k < DMR_CALL_TX_ALIAS_LEAD_SF)
++			CHECK(memcmp(got[k], lc, 9) == 0);
++	}
++}
++
++static void test_tx_alias_late_entry(void)
++{
++	dmr_call_config_t c = base_cfg();
++	uint8_t lc[9], rot[5][9], got[64][9];
++	const dmr_gps_t gps = { .err = 1, .lat = 491640000, .lon = -1231356000 };
++
++	strcpy(c.tx_alias, "Q0TEST");	// one alias LC: header only, as in the report
++	c.tx_alias_format = DMR_TA_ISO8;
++	setup(&c);
++	dmr_call_set_tx_gps(&gps);
++	int n = dmr_ta_encode(c.tx_alias, DMR_TA_ISO8, rot);
++	CHECK(n == 1);
++	dmr_gps_encode(&gps, rot[n++]);
++	mk_lc(lc, 0, TG_TALK, OWN_ID);
++
++	// Every over length from one superframe to a dozen: the first superframes are the voice LC whatever the rotation
++	for (int len = 1; len <= 12; len++) {
++		sim.air_count = 0;
++		dmr_call_ptt(true);
++		run_ms(360u * (unsigned)len);
++		dmr_call_ptt(false);
++		run_ms(1200);
++		int sfs = air_superframe_lcs(got, 64);
++		CHECK(sfs >= len);
++		tx_embedded_check(lc, (const uint8_t (*)[9])rot, n, 0, sfs, got);
++		if (len >= 2)
++			CHECK(memcmp(got[0], lc, 9) == 0 && memcmp(got[1], lc, 9) == 0);
++	}
++
++	// A long over (TOT off): the air log is cleared past 255 superframes (92 s), and the rotation still alternates
++	// with the voice LC there
++	c.tot_s = 0;
++	setup(&c);
++	dmr_call_set_tx_gps(&gps);
++	dmr_call_ptt(true);
++	run_ms(100000);
++	sim.air_count = 0;
++	run_ms(360 * 12);
++	int sfs = air_superframe_lcs(got, 64);
++	dmr_call_ptt(false);
++	run_ms(1200);
++	CHECK(sfs >= 10);
++	tx_embedded_check(lc, (const uint8_t (*)[9])rot, n, 1000, sfs, got);
++	int voice_lcs = 0;
++	for (int k = 0; k < sfs; k++)
++		voice_lcs += memcmp(got[k], lc, 9) == 0;
++	CHECK(voice_lcs >= sfs / 2 && voice_lcs < sfs);	// alternating, the rotation still going
++}
++
+ // Talker alias formats a receiver must take (TS 102 361-2 7.2.18)
+ static void ta_build(uint8_t format, uint8_t length, const uint8_t *data, int bits, uint8_t lcs[4][9])
+ {
+@@ -3697,12 +3783,15 @@
+ 	mk_lc(lc, 0, TG_TALK, OWN_ID);
+ 	int sfs = air_superframe_lcs(got, 20);
+ 	CHECK(sfs >= 6);
+-	for (int k = 0; k < sfs; k++)
+-		CHECK(memcmp(got[k], (k & 1) ? gps : lc, 9) == 0);
++	int rot_sfs = 0;
++	for (int k = 0; k < sfs; k++) {
++		rot_sfs += tx_rot_at(k, 1) >= 0;
++		CHECK(memcmp(got[k], tx_rot_at(k, 1) >= 0 ? gps : lc, 9) == 0);
++	}
+ 	dmr_call_get_stats(&st);
+-	CHECK(st.tx_gps_lcs == (uint32_t)(sfs / 2) && st.tx_alias_lcs == 0);
++	CHECK(st.tx_gps_lcs == (uint32_t)rot_sfs && st.tx_alias_lcs == 0);
+ 
+-	// With a talker alias: header, block 1, block 2, GPS in the odd superframes
++	// With a talker alias: header, block 1, block 2, GPS in every other superframe after the lead
+ 	strcpy(c.tx_alias, "Q0TEST Charlie");
+ 	c.tx_alias_format = DMR_TA_ISO8;
+ 	setup(&c);
+@@ -3710,13 +3799,13 @@
+ 	int n = dmr_ta_encode(c.tx_alias, DMR_TA_ISO8, ta);
+ 	memcpy(ta[n], gps, 9);
+ 	dmr_call_ptt(true);
+-	run_ms(360 * 10);
++	run_ms(360 * 12);
+ 	dmr_call_ptt(false);
+ 	run_ms(1200);
+ 	sfs = air_superframe_lcs(got, 20);
+-	CHECK(sfs >= 10);
++	CHECK(sfs >= 12);
+ 	for (int k = 0; k < sfs; k++)
+-		CHECK(memcmp(got[k], (k & 1) ? ta[(k / 2) % (n + 1)] : lc, 9) == 0);
++		CHECK(memcmp(got[k], tx_rot_at(k, n + 1) >= 0 ? ta[tx_rot_at(k, n + 1)] : lc, 9) == 0);
+ 	dmr_call_get_stats(&st);
+ 	CHECK(st.tx_gps_lcs >= 1 && st.tx_alias_lcs >= 3);
+ 
+@@ -4129,6 +4218,7 @@
+ 	test_reconfigure();
+ 	test_monitor_both_slots();
+ 	test_tx_alias();
++	test_tx_alias_late_entry();
+ 	test_alias_formats();
+ 	test_pi_header_and_emergency();
+ 	test_private_calls();

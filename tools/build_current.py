@@ -689,6 +689,20 @@ def prepare(tree, dstar=False):
 		gnu_patch(tree, 'popup-and-paging-dstar.patch')  # checked D-STAR position ingestion and its source-dependent tests
 	# Classic flows must find the actual style row after protocol-dependent position-popup switches.
 	git_apply(tree, 'classic-popup-navigation.patch')
+	# Upstream fixes ported 2026-12-23 (the upstream commits are noted per patch).
+	# DMR: a changed TX time-out takes effect without reselecting the channel (#1845).
+	git_apply(tree, 'dmr-tot-setting-live.patch')
+	# DMR TX: voice LC first and through long overs (#904).
+	git_apply(tree, 'dmr-tx-voice-lc-priority.patch')
+	# Radio: the FM monitor latch ends when the channel changes (#2092).
+	git_apply(tree, 'fm-monitor-latch-channel-change.patch')
+	# Radio: field bug fixes (#2171).
+	git_apply(tree, 'radio-field-bug-fixes.patch')
+	# Radio: a full queue keeps a settings change (#2166).
+	git_apply(tree, 'radio-full-queue-settings.patch')
+	# Air: fit search and framer sync-match shortcuts from the P25 Phase 2 restart fix (#2177); the fork has no
+	# Phase 2 air path, so only the shared air files ride along.
+	git_apply(tree, 'air-softmodem-fit-search-perf.patch')
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
