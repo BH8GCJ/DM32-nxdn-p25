@@ -710,6 +710,8 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'p25-trunk-rx-group-list.patch')
 	# P25 trunking: follow patch and simulselect calls for the selected talkgroups (#1887).
 	git_apply(tree, 'p25-trunk-follow-patch-simulselect.patch')
+	# The follower now owns manufacturer regroup messages; the bench uses the public TSBK API.
+	git_apply(tree, 'p25-bench-tsbk-api.patch')
 	# Radio: receive and message fixes (#2146).
 	git_apply(tree, 'radio-receive-message-fixes.patch')
 	# Quick menu Tone: show both tones, apply what the editor shows (#2095).

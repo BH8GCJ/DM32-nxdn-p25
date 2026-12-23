@@ -1,0 +1,22 @@
+--- a/tools/bench/p25/p25tool.c
++++ b/tools/bench/p25/p25tool.c
+@@ -643,7 +643,7 @@
+ }
+ 
+ static const char *const KIND[] = { "other", "mfr", "grant", "iden", "net", "rfss", "adj", "sccb", "sys_srv", "reg_rsp",
+-				     "aff_rsp", "deny", "queued", "patch" };
++				     "aff_rsp", "deny", "queued" };
+ 
+ static void tsbk_json(FILE *f, const uint8_t blk[P25_TSBK_BYTES])
+ {
+@@ -659,10 +659,6 @@
+ 		return;
+ 	}
+ 	switch (m.kind) {
+-	case P25_TSBK_PATCH:
+-		fprintf(f, ",\"supergroup\":%u,\"members\":[%u,%u,%u]", m.u.patch.supergroup,
+-			m.u.patch.members[0], m.u.patch.members[1], m.u.patch.members[2]);
+-		break;
+ 	case P25_TSBK_GRANT:
+ 		fprintf(f, ",\"unit\":%s,\"ch\":%u,\"tg\":%u,\"ch2\":%u,\"tg2\":%u,\"dst\":%u,\"src\":%u",
+ 			m.u.grant.unit ? "true" : "false", m.u.grant.ch, m.u.grant.tg, m.u.grant.ch2, m.u.grant.tg2,

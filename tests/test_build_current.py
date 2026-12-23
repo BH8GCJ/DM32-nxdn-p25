@@ -44,6 +44,10 @@ class BuildTreeGuards(unittest.TestCase):
         self.assertLess(lines[-1], catalog_loop)
         for name in chain:
             self.assertTrue((build_current.PATCH_DIR / name).is_file(), name)
+        bench = 'p25-bench-tsbk-api.patch'
+        self.assertLess(positions['p25-trunk-follow-patch-simulselect.patch'], positions[bench])
+        self.assertLess(positions[bench], catalog_loop)
+        self.assertTrue((build_current.PATCH_DIR / bench).is_file())
 
     def test_rooms_gallery_is_persistent(self):
         gallery = build_current.ROOT / 'integration/rooms-gallery/docs/ux/screens'
