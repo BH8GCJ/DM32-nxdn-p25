@@ -862,7 +862,10 @@ def main():
 		if not (tree / 'core/ui/cjk_font_data.c').exists():
 			raise SystemExit('%s is not prepared; run once without --no-prepare' % tree)
 	else:
-		prepare(tree, dstar)
+		# Reconstruct one complete source tree for every profile. Conditional source
+		# omission changes later shared-patch contexts; CONFIG_DSTAR below alone
+		# decides whether the D-STAR code is compiled into the selected image.
+		prepare(tree, True)
 		# The font editor's extra glyphs are Simplified (index 2, zh.po): they belong to the zh image only
 		if args.lang == 'zh':
 			apply_font_editor_extras(tree)

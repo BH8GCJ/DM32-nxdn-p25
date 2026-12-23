@@ -49,6 +49,26 @@ class BuildTreeGuards(unittest.TestCase):
         self.assertLess(positions[bench], catalog_loop)
         self.assertTrue((build_current.PATCH_DIR / bench).is_file())
 
+    def test_profiles_reconstruct_one_complete_source_tree(self):
+        profiles = ((), ('--with', 'satellite'), ('--no-dstar',),
+                    ('--variant', 'multimode'), ('--variant', 'dmr-fm'))
+        for args in profiles:
+            with self.subTest(args=args), \
+                    patch('sys.argv', ['build_current.py', *args]), \
+                    patch.object(build_current, 'check_monitor_cw'), \
+                    patch.object(build_current, 'apply_font_editor_extras'), \
+                    patch.object(build_current, 'prepare') as prepare, \
+                    patch.object(build_current, 'out', return_value='test'), \
+                    patch.object(build_current, 'run') as run:
+                build_current.main()
+                prepare.assert_called_once()
+                self.assertIs(prepare.call_args.args[1], True)
+                flags = set(run.call_args.args)
+                self.assertIn('CONFIG_DSTAR=' + ('y' if not args else 'n'), flags)
+                if args == ('--with', 'satellite'):
+                    self.assertIn('CONFIG_M17=n', flags)
+                    self.assertIn('CONFIG_SATELLITE_TLE=y', flags)
+
     def test_rooms_gallery_is_persistent(self):
         gallery = build_current.ROOT / 'integration/rooms-gallery/docs/ux/screens'
         for geometry in ('128x64', '160x120i5', '240x320'):
