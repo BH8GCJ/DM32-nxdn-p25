@@ -1,0 +1,292 @@
+diff --git a/core/radio/tones.h b/core/radio/tones.h
+index c30292f..1a5fcf3 100644
+--- a/core/radio/tones.h
++++ b/core/radio/tones.h
+@@ -15,6 +15,12 @@
+ #define TONES_DCS_COUNT		104
+ #define TONES_PICKER_COUNT	(1 + TONES_CTCSS_COUNT + 2 * TONES_DCS_COUNT)
+ 
++// Whether two tones are the same (any two "none" are, whatever their value)
++static inline bool tones_same(const subtone_t *a, const subtone_t *b)
++{
++	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
++}
++
+ #if CONFIG_SUBTONE
+ 
+ // Hz x 10, ascending
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 259ac95..3908b32 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2005,9 +2005,22 @@ static void quick_change(uint8_t kind, int8_t dir)
+ 
+ static void quick_unavailable(uint8_t kind);
+ 
++// The Tone editor applies what it shows to the side(s) it edits when OK, * or a digit closes it. Up / Down apply as
++// they step; this catches the rest: # moved to sides that hold another tone ("None" on both, with an RX tone only,
++// clears it). BACK drops that, as it cancels a spinner
++static void tone_commit(void)
++{
++	uint8_t t = ui_st.tone_target;
++	if (((t & RADIO_TONE_TX) && !tones_same(&view->ch.tx_tone, &ui_st.tone_edit)) ||
++	    ((t & RADIO_TONE_RX) && !tones_same(&view->ch.rx_tone, &ui_st.tone_edit)))
++		radio_req_tone(t, ui_st.tone_edit);
++}
++
+ static void quick_close_editor(void)
+ {
+ 	uint8_t kind = ui_quick_kind(ui_st.quick_focus, view);
++	if (kind == QT_TONE && ui_st.quick_edit)
++		tone_commit();
+ 	if (kind == QT_SPLIT && ui_st.quick_edit && !split_commit())
+ 		return;		// the editor stays open on what was typed
+ 	if (kind == QT_CC && ui_st.quick_edit && !ui_svc_dmr_color_code(ui_st.cc_edit))
+@@ -2070,7 +2083,7 @@ static void quick_unavailable(uint8_t kind)
+ 
+ static void quick_activate(int tile)
+ {
+-	char label[20], value[12];
++	char label[20], value[16];
+ 	ui_st.quick_focus = (uint8_t)tile;
+ 	uint8_t kind = ui_quick_kind(tile, view);
+ 	if (!ui_quick_tile(tile, view, &ui_st, label, sizeof label, value, sizeof value)) {
+@@ -2095,8 +2108,7 @@ static void quick_activate(int tile)
+ 			break;
+ 		}
+ #endif
+-		bool same = view->ch.tx_tone.type == view->ch.rx_tone.type &&
+-			(view->ch.tx_tone.type == TONE_NONE || view->ch.tx_tone.value == view->ch.rx_tone.value);
++		bool same = tones_same(&view->ch.tx_tone, &view->ch.rx_tone);
+ 		ui_st.tone_target = same ? RADIO_TONE_BOTH : RADIO_TONE_TX;
+ 		ui_st.tone_edit = view->ch.tx_tone;
+ 		ui_st.quick_edit = true;
+@@ -2386,9 +2398,13 @@ bool ui_quick_key(const input_event_t *ev)
+ 			ui_st.brightness = (uint8_t)(d == 0 ? 100 : d * 10);
+ 			quick_close_editor();
+ 		} else if (d == 0) {
++			if (ui_st.quick_edit && kind == QT_TONE)
++				tone_commit();
+ 			ui_st.quick_edit = false;
+ 			ui_push(SCR_SETTINGS, 0);
+ 		} else {
++			if (ui_st.quick_edit && kind == QT_TONE)
++				tone_commit();	// before the jump: the next tile reads the view
+ 			ui_st.quick_edit = false;
+ 			quick_activate(d - 1);
+ 		}
+@@ -2451,7 +2467,9 @@ bool ui_quick_key(const input_event_t *ev)
+ 			dirty = true;
+ #endif
+ 		} else if (press) {
+-			if (ui_st.quick_edit)
++			if (ui_st.quick_edit && kind == QT_TONE)
++				ui_st.quick_edit = false;	// a # not yet applied is dropped (Up/Down already applied theirs)
++			else if (ui_st.quick_edit)
+ 				quick_close_editor();
+ 			ui_pop();
+ 		}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 67617ec..e9ce7b8 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -3533,11 +3533,6 @@ static bool ced_typed_tone(subtone_t *t);
+ static char ced_digits[CE_DIGITS + 1];	// typed frequency or ID
+ static uint8_t ced_len;
+ 
+-static bool tone_same(const subtone_t *a, const subtone_t *b)
+-{
+-	return a->type == b->type && (a->type == TONE_NONE || a->value == b->value);
+-}
+-
+ // Where each row's field is in channel_t, for the changed mark: offset, size (0 = never changes), and the bit for the
+ // rows that share alias_tx
+ #define CE_FIELD(f)	{ offsetof(channel_t, f), sizeof(((channel_t *)0)->f), 0 }
+@@ -3627,7 +3622,7 @@ static bool ced_changed(uint8_t r)
+ 	if (r == CE_NAME)
+ 		return strcmp((const char *)a, (const char *)b) != 0;	// the bytes past the end may differ
+ 	if (r == CE_RX_TONE || r == CE_TX_TONE)
+-		return !tone_same((const subtone_t *)a, (const subtone_t *)b);
++		return !tones_same((const subtone_t *)a, (const subtone_t *)b);
+ 	if (ced_fields[r].bit != 0)
+ 		return ((*a ^ *b) & ced_fields[r].bit) != 0;
+ 	return memcmp(a, b, ced_fields[r].len) != 0;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index d827f85..ff930fb 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -14,6 +14,7 @@
+ #include "ui_svc.h"
+ #include "cjk_font.h"	// CJK_FONT_H: the line height a CJK language needs (CONFIG_LANG_CJK)
+ #include "config.h"
++#include "radio/tones.h"
+ #include "radio/radio_am.h"
+ #include "radio/scan.h"	// SCAN_ZONE
+ #include "codeplug/codeplug_modes.h"	// channel kinds: the mode word
+@@ -2421,8 +2422,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
+ 				sb_chr(&b, 'T');
+ 			sb_tone(&b, &v->ch.tx_tone);
+ 		}
+-		bool differ = v->ch.rx_tone.type != v->ch.tx_tone.type || v->ch.rx_tone.value != v->ch.tx_tone.value;
+-		if (v->ch.rx_tone.type != TONE_NONE && differ) {
++		if (v->ch.rx_tone.type != TONE_NONE && !tones_same(&v->ch.rx_tone, &v->ch.tx_tone)) {
+ 			if (v->ch.tx_tone.type != TONE_NONE)
+ 				sb_chr(&b, ' ');
+ 			sb_chr(&b, 'R');
+@@ -6531,21 +6531,27 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
+ 		}
+ 		if (!editing && (v->temp & (RADIO_TEMP_TX_TONE | RADIO_TEMP_RX_TONE)))
+ 			sb_str(&b, GLYPH_DOT);
+-		const subtone_t *t = &v->ch.tx_tone;
+-		bool same = v->ch.tx_tone.type == v->ch.rx_tone.type &&
+-			(v->ch.tx_tone.type == TONE_NONE || v->ch.tx_tone.value == v->ch.rx_tone.value);
+-		if (editing) {
+-			t = &s->tone_edit;
+-		} else if (!same && v->ch.tx_tone.type != TONE_NONE) {
+-			sb_chr(&b, 'T');	// TX only, or TX and RX differ: the TX tone, marked
+-		} else if (!same) {
+-			sb_chr(&b, 'R');
+-			t = &v->ch.rx_tone;
++		const subtone_t *tx = &v->ch.tx_tone, *rx = &v->ch.rx_tone;
++		if (editing || tones_same(tx, rx)) {
++			// The one tone: what the editor will apply, or both sides' own
++			const subtone_t *t = editing ? &s->tone_edit : tx;
++			if (t->type == TONE_NONE)
++				sb_str(&b, TR(VALUE_NONE, "None"));
++			else
++				sb_tone(&b, t);
++		} else {
++			// They differ: each side that has one, marked as on Home ("T100.0 R67.0"; the grid splits it in two)
++			if (tx->type != TONE_NONE) {
++				sb_chr(&b, 'T');
++				sb_tone(&b, tx);
++			}
++			if (rx->type != TONE_NONE) {
++				if (tx->type != TONE_NONE)
++					sb_chr(&b, ' ');
++				sb_chr(&b, 'R');
++				sb_tone(&b, rx);
++			}
+ 		}
+-		if (t->type == TONE_NONE)
+-			sb_str(&b, TR(VALUE_NONE, "None"));
+-		else
+-			sb_tone(&b, t);
+ 		return v->ch.mode == RADIO_MODE_FM;
+ 	}
+ 	case QT_AES: {
+@@ -6823,7 +6829,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
+ 		int cx = i % 3, cy = i / 3;
+ 		int x0 = w * cx / 3, x1 = w * (cx + 1) / 3 - (cx == 2 ? 1 : 0);
+ 		int y0 = top + gh * cy / 3, y1 = top + gh * (cy + 1) / 3 - (cy == 2 ? 1 : 0);
+-		char value[12], fit[12];	// label: "5" and the name's alternates
++		char value[16], fit[16];	// label: "5" and the name's alternates; value: "T100.0 R67.0" and a dot
+ 		bool ok = ui_quick_tile(i, v, s, label, sizeof label, value, sizeof value);
+ 		bool focus = i == s->quick_focus;
+ 		color_t fg = ok ? ui_col.fg : ui_col.line, bg = ui_col.bg;
+@@ -6864,6 +6870,21 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
+ 		const font_t *tf = vf;	// a value too wide for the tile ("<D023N>") drops to the label font
+ 		if (gfx_text_width(tf, value) > x1 - x0 - 3)
+ 			tf = lf;
++		// Two values (Tone's TX and RX) too wide for one line: a line each, in the tiny font where the label font's
++		// two lines don't fit under the label
++		char *second = strchr(value, ' ');
++		int room = y1 - y0 - 1 - lf->h;
++		const font_t *f2 = room >= 2 * lf->h ? lf : L->tiny;
++		if (second != NULL && gfx_text_width(tf, value) > x1 - x0 - 3 && room >= 2 * f2->h) {
++			*second++ = 0;
++			int ly = y0 + 1 + lf->h + (room - 2 * f2->h) / 2;
++			for (const char *line = value; line != NULL; line = line == value ? second : NULL, ly += f2->h) {
++				gfx_text_fit(f2, line, x1 - x0 - 3, fit, sizeof fit);
++				gfx_text(f2, x0 + (x1 - x0 + 1 - gfx_text_width(f2, fit)) / 2, ly, fit, fg);
++			}
++			gfx_clip_off();
++			continue;
++		}
+ 		gfx_text_fit(tf, value, x1 - x0 - 3, fit, sizeof fit);
+ 		int vx = x0 + (x1 - x0 + 1 - gfx_text_width(tf, fit)) / 2;
+ 		int vy = y0 + 1 + lf->h + (y1 - y0 - 1 - lf->h - tf->h) / 2;
+diff --git a/tests/host/gfxTest.c b/tests/host/gfxTest.c
+index 3c4c1a0..a387c3f 100644
+--- a/tests/host/gfxTest.c
++++ b/tests/host/gfxTest.c
+@@ -240,7 +240,7 @@ static void render_set(const char *cls)
+ 	v.temporary = true;
+ 	ui_draw_home(&v, &s);
+ 	snprintf(name, sizeof name, "%s_home_temp", cls); save(name);
+-	char label[20], value[12];
++	char label[20], value[16];
+ 	CHECK(ui_quick_tile(QT_BANDWIDTH, &v, &s, label, sizeof label, value, sizeof value));
+ 	CHECK(strcmp(label, "8Width") == 0 && strcmp(value, GLYPH_DOT "12.5k") == 0);
+ 	s.quick_edit = false;
+@@ -249,6 +249,22 @@ static void render_set(const char *cls)
+ 	v.ch.rx_tone.type = TONE_NONE;
+ 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+ 	CHECK(strcmp(value, GLYPH_DOT "T100.0") == 0);
++	// TX and RX differ: both, as on Home; RX only: marked R
++	v.ch.rx_tone.type = TONE_CTCSS; v.ch.rx_tone.value = 670;
++	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
++	CHECK(strcmp(value, GLYPH_DOT "T100.0 R67.0") == 0);
++	v.ch.tx_tone.type = TONE_DCS_INV; v.ch.tx_tone.value = 0754;
++	v.ch.rx_tone.type = TONE_DCS; v.ch.rx_tone.value = 023;
++	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
++	CHECK(strcmp(value, GLYPH_DOT "TD754I RD023N") == 0);	// the longest: fits the grid's buffer
++	s.quick_focus = 0;
++	ui_draw_quick(&v, &s);
++	snprintf(name, sizeof name, "%s_quick_tone_split", cls); save(name);
++	v.ch.tx_tone.type = TONE_NONE;
++	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
++	CHECK(strcmp(value, GLYPH_DOT "RD023N") == 0);
++	v.ch.tx_tone.type = TONE_CTCSS; v.ch.tx_tone.value = 1000;
++	v.ch.rx_tone.type = TONE_NONE;
+ 	s.quick_focus = QT_TONE; s.quick_edit = true; s.tone_target = RADIO_TONE_TX;
+ 	s.tone_edit.type = TONE_DCS_INV; s.tone_edit.value = 0754;
+ 	CHECK(ui_quick_tile(QT_TONE, &v, &s, label, sizeof label, value, sizeof value));
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index eb705c8..a2f042a 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -3555,6 +3555,12 @@ static bool check(const char *kv, char *err, size_t len)
+ 	else if (strcmp(key, "toast") == 0) { snprintf(got, sizeof got, "%s", s.toast[0] ? s.toast : "none"); prefix = true; }
+ 	else if (strcmp(key, "power") == 0) snprintf(got, sizeof got, "%u", view.power);
+ 	else if (strcmp(key, "sq") == 0) snprintf(got, sizeof got, "%u", view.squelch);
++	// A tone as the debug link writes it, type:value ("ctcss:1000", "none:0")
++	else if (strcmp(key, "txtone") == 0 || strcmp(key, "rxtone") == 0) {
++		static const char *const kinds[] = { "none", "ctcss", "dcs", "dcs_inv" };
++		const subtone_t *t = key[0] == 't' ? &view.ch.tx_tone : &view.ch.rx_tone;
++		snprintf(got, sizeof got, "%s:%u", kinds[t->type & 3u], t->type == TONE_NONE ? 0u : (unsigned)t->value);
++	}
+ 	else if (strcmp(key, "ts") == 0) snprintf(got, sizeof got, "%u", view.dmr.ts);
+ 	else if (strcmp(key, "cc") == 0) snprintf(got, sizeof got, "%u", view.dmr.cc);
+ 	else if (strcmp(key, "aircode") == 0) {
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index f654d13..89bdf40 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -405,6 +405,26 @@ static const flow_t flows[] = {
+ 	{ "8 radio check by name", "", "5 6 3 ctx 4", "checks=1", 5, false },
+ 	{ "9 power one step", "", "quick 1 back", "power=8 screen=home", 3, false },
+ 	{ "9 squelch 2 steps (FM)", "down", "quick 2 up up back", "sq=7 screen=home", 5, false },
++#if CONFIG_SUBTONE
++	// Tone (quick 3) on an FM channel with TX 100.0, no RX tone: # picks the side(s), Up/Dn step, closing the editor
++	// applies what it shows; the tile shows both tones when they differ
++	{ "9 tone: # to RX, Up sets RX only", "down", "quick 3 ctx up ok",
++	  "screen=quick txtone=ctcss:1000 rxtone=ctcss:670", 5, false },
++	{ "9 tone: TX and RX differ, the tile shows both", "down quick 3 ctx up ok", "", "shows=T100.0 shows=R67.0", 0,
++	  false },
++	{ "9 tone: # to both, OK makes them the same", "down quick 3 ctx up ok", "3 ctx ctx ok",
++	  "txtone=ctcss:1000 rxtone=ctcss:1000 shows=100.0 hides=R67.0", 4, false },
++	{ "9 tone: RX only shows R", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok", "",
++	  "txtone=none:0 rxtone=ctcss:670 shows=R67.0", 0, false },
++	{ "9 tone: RX only, # to both, None, OK clears it", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
++	  "3 ctx ctx ok", "txtone=none:0 rxtone=none:0 shows=None", 4, false },
++	{ "9 tone: Down to None on RX clears only RX", "down quick 3 ctx up ok", "3 ctx down ok",
++	  "txtone=ctcss:1000 rxtone=none:0", 4, false },
++	{ "9 tone: BACK drops a # not applied", "down quick 3 ctx up ok", "3 ctx ctx back",
++	  "screen=home txtone=ctcss:1000 rxtone=ctcss:670", 4, false },
++	{ "9 tone: a digit to another tile applies it too", "down quick 3 ctx up ctx ctx down down down down down down down down down down down down down ok",
++	  "3 ctx ctx 2", "txtone=none:0 rxtone=none:0", 4, false },
++#endif
+ 	{ "10 privacy", "", "quick 6 back", "privacy=1 screen=home", 3, false },
+ 	// A clear DMR channel marks nothing after the mode: only encryption shows, as a lock.
+ 	{ "Clear DMR voice leaves Home unmarked", "", "", "nomarkafter=DMR", 0, false },

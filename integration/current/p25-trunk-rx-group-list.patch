@@ -1,0 +1,370 @@
+diff --git a/core/p25/p25_codeplug.c b/core/p25/p25_codeplug.c
+index a91937a..046d546 100644
+--- a/core/p25/p25_codeplug.c
++++ b/core/p25/p25_codeplug.c
+@@ -307,5 +307,52 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
+ 	}
+ 	return true;
+ }
++
++uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
++{
++#if CONFIG_DMR
++	listen_list_t list;
++	uint8_t count = 0;
++
++	if (ch == NULL || groups == NULL || cap == 0u || ch->listen_list == 0u ||
++	    !codeplug_listen_list(ch->listen_list, &list)) {
++		return 0;
++	}
++	for (uint8_t i = 0; i < list.count; i++) {
++		contact_t c;
++		uint32_t tg;
++		bool duplicate = false;
++
++		if (!codeplug_contact(list.contacts[i], &c)) {
++			continue;
++		}
++		if (c.type == CONTACT_GROUP && c.id >= 1u && c.id <= 0xFFFFu) {
++			tg = c.id;
++		} else if (c.type == CONTACT_ALL_CALL) {
++			tg = P25_CP_TG_ALL;
++		} else {
++			continue;
++		}
++		for (uint8_t j = 0; j < count; j++) {
++			if (groups[j] == tg) {
++				duplicate = true;
++				break;
++			}
++		}
++		if (!duplicate) {
++			if (count >= cap) {
++				break;
++			}
++			groups[count++] = (uint16_t)tg;
++		}
++	}
++	return count;
++#else
++	(void)ch;
++	(void)groups;
++	(void)cap;
++	return 0;
++#endif
++}
+ #endif
+ #endif
+diff --git a/core/p25/p25_codeplug.h b/core/p25/p25_codeplug.h
+index f149882..b8149cc 100644
+--- a/core/p25/p25_codeplug.h
++++ b/core/p25/p25_codeplug.h
+@@ -143,6 +143,8 @@ typedef struct {
+ // or its system is missing
+ void p25_trunk_discover(uint32_t hz, p25_trunk_cfg_t *out);
+ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out);
++// The channel's RX group list, as P25 talk group IDs (all-call maps to 65535); private and invalid contacts are skipped
++uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap);
+ #endif
+ 
+ #endif
+diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
+index 4b1f2de..cdc8a35 100644
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -399,36 +399,49 @@ static const p25_follow_hooks_t discover_hooks = { trunk_tune, NULL, NULL, auto_
+ #endif
+ static const p25_follow_hooks_t follow_hooks = { trunk_tune, NULL, trunk_send, NULL };	// no fallback yet (p25-trunking.md 7)
+ 
+-static void trunk_group_add(uint16_t index, uint16_t *groups, uint8_t *count)
++static void trunk_group_add(uint16_t index, uint16_t *groups, uint8_t *count, uint8_t cap)
+ {
+ 	contact_t contact;
++	uint16_t tg;
++
+ 	if (!codeplug_contact(index, &contact))
+ 		return;
+ 	if (contact.type == CONTACT_ALL_CALL)
+-		groups[(*count)++] = P25_CP_TG_ALL;
++		tg = P25_CP_TG_ALL;
+ 	else if (contact.type == CONTACT_GROUP && contact.id >= 1 && contact.id <= UINT16_MAX)
+-		groups[(*count)++] = (uint16_t)contact.id;
++		tg = (uint16_t)contact.id;
++	else
++		return;
++	for (uint8_t i = 0; i < *count; i++) {
++		if (groups[i] == tg)
++			return;
++	}
++	if (*count < cap)
++		groups[(*count)++] = tg;
+ }
+ 
+-static uint8_t trunk_groups(uint16_t index, uint16_t groups[P25_GROUPS_MAX])
++// The channel's RX groups: its list's first CODEPLUG_LIST_LEN contacts (p25_trunk_rx_groups), then this fork's stored
++// extra members (CODEPLUG_KEY_P25_LIST, up to CODEPLUG_LIST_LEN more), checksum-bound to the list's name and first
++// CODEPLUG_LIST_LEN contacts
++static uint8_t trunk_groups(const channel_t *ch, uint16_t groups[P25_GROUPS_MAX])
+ {
+ 	listen_list_t list;
+-	if (!codeplug_listen_list(index, &list))
+-		return 0;
+-	uint8_t n = 0;
++	uint8_t n = p25_trunk_rx_groups(ch, groups, CODEPLUG_LIST_LEN);
++
++	if (ch->listen_list == 0 || !codeplug_listen_list(ch->listen_list, &list) ||
++	    list.count != CODEPLUG_LIST_LEN) {
++		return n;
++	}
+ 	uint16_t check = codeplug_name_check(list.name);
+-	for (uint8_t i = 0; i < list.count && i < CODEPLUG_LIST_LEN; i++) {
+-		trunk_group_add(list.contacts[i], groups, &n);
++	for (uint8_t i = 0; i < CODEPLUG_LIST_LEN; i++) {
+ 		check = (uint16_t)(31u * check + list.contacts[i]);
+ 	}
+-	if (list.count == CODEPLUG_LIST_LEN) {
+-		uint8_t extra[2 + CODEPLUG_LIST_LEN * 2];
+-		int len = codeplug_kv_get(CODEPLUG_KEY_P25_LIST + index - 1u, extra, sizeof(extra));
+-		if (len >= 4 && len <= (int)sizeof(extra) && !(len & 1) &&
+-		    (extra[0] | (extra[1] << 8)) == check) {
+-			for (int i = 2; i < len; i += 2)
+-				trunk_group_add((uint16_t)(extra[i] | (extra[i + 1] << 8)), groups, &n);
+-		}
++	uint8_t extra[2 + CODEPLUG_LIST_LEN * 2];
++	int len = codeplug_kv_get(CODEPLUG_KEY_P25_LIST + ch->listen_list - 1u, extra, sizeof(extra));
++	if (len >= 4 && len <= (int)sizeof(extra) && !(len & 1) &&
++	    (extra[0] | (extra[1] << 8)) == check) {
++		for (int i = 2; i < len; i += 2)
++			trunk_group_add((uint16_t)(extra[i] | (extra[i + 1] << 8)), groups, &n, P25_GROUPS_MAX);
+ 	}
+ 	return n;
+ }
+@@ -448,12 +461,12 @@ static void trunk_params(p25_trunk_t *t, const p25_trunk_cfg_t *l, const channel
+ 		c->flags |= P25_FOLLOW_SKIP_ENC;
+ 	if (l->sys.options & P25_TSYS_PLAN_ONLY)
+ 		c->flags |= P25_FOLLOW_PLAN_ONLY;
++	c->groups = t->groups;
++	c->ngroups = trunk_groups(ch, t->groups);
+ 	if (l->follow_all) {
+ 		c->flags |= P25_FOLLOW_ALL_GROUPS;
+ 	} else if (ch->listen_list != 0) {
+ 		c->flags |= P25_FOLLOW_LIST_ONLY;
+-		c->groups = t->groups;
+-		c->ngroups = trunk_groups(ch->listen_list, t->groups);
+ 	}
+ 	c->unit_id = (set.unit_id != 0 ? set.unit_id : l->unit_id) & 0xFFFFFFu;
+ 	c->talk_group = l->talk_group;
+diff --git a/tests/host/p25CodeplugTest.c b/tests/host/p25CodeplugTest.c
+index f07122e..5852e5a 100644
+--- a/tests/host/p25CodeplugTest.c
++++ b/tests/host/p25CodeplugTest.c
+@@ -377,6 +377,27 @@ static void test_trunk_load(void)
+ 	fb.rx_only = false;
+ 	CHECK(codeplug_set_channel(20, &fb));
+ 	channel_t c = make("County TG", 851012500, 806012500);
++	contact_t tx = { .name = "County Dispatch", .id = 500, .type = CONTACT_GROUP };
++	contact_t rx[] = {
++		{ .name = "County A", .id = 200, .type = CONTACT_GROUP },
++		{ .name = "Private", .id = 55, .type = CONTACT_PRIVATE },
++		{ .name = "All call", .id = 0xFFFFFF, .type = CONTACT_ALL_CALL },
++		{ .name = "County A again", .id = 200, .type = CONTACT_GROUP },
++		{ .name = "County B", .id = 300, .type = CONTACT_GROUP },
++		{ .name = "Too large", .id = 65536, .type = CONTACT_GROUP },
++	};
++	listen_list_t list = { .name = "County", .count = 6, .contacts = { 30, 31, 32, 33, 34, 35 } };
++
++	CHECK(codeplug_set_contact(30, &rx[0]));
++	CHECK(codeplug_set_contact(31, &rx[1]));
++	CHECK(codeplug_set_contact(32, &rx[2]));
++	CHECK(codeplug_set_contact(33, &rx[3]));
++	CHECK(codeplug_set_contact(34, &rx[4]));
++	CHECK(codeplug_set_contact(35, &rx[5]));
++	CHECK(codeplug_set_contact(40, &tx));
++	CHECK(codeplug_set_listen_list(1, &list));
++	c.contact = 40;
++	c.listen_list = 1;
+ 	CHECK(codeplug_set_channel(21, &c));
+ 	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25_TRUNK, .system = 2 };
+ 	uint8_t p = P25_TCH_FOLLOW_ALL;
+@@ -391,7 +412,18 @@ static void test_trunk_load(void)
+ 	      cfg.ctl[2].rx_hz == 851500000 && cfg.ctl_site[2] == 1);
+ 	CHECK(cfg.iden_set == 0x0009 && cfg.iden[0].tx_offset_hz == -45000000 && cfg.iden[3].type == P25_IDEN_TDMA &&
+ 	      cfg.iden[3].slots == 2);
+-	CHECK(cfg.follow_all && cfg.talk_group == P25_CP_TG_DEFAULT && cfg.fallback == 20);
++	CHECK(cfg.follow_all && cfg.talk_group == 500 && cfg.fallback == 20);
++	uint16_t groups[CODEPLUG_LIST_LEN], small[2];
++	CHECK(p25_trunk_rx_groups(&c, groups, CODEPLUG_LIST_LEN) == 3 && groups[0] == 200 &&
++	      groups[1] == P25_CP_TG_ALL && groups[2] == 300);
++	CHECK(p25_trunk_rx_groups(&c, small, 2) == 2 && small[0] == 200 && small[1] == P25_CP_TG_ALL);
++	channel_t no_contact = c, no_list = c;
++	no_contact.contact = 0;
++	no_list.listen_list = 0;
++	CHECK(p25_trunk_load(21, &no_contact, &cfg) && cfg.talk_group == 200);	// the list's first group
++	no_contact.listen_list = 0;
++	CHECK(p25_trunk_load(21, &no_contact, &cfg) && cfg.talk_group == P25_CP_TG_DEFAULT);
++	CHECK(p25_trunk_rx_groups(&no_list, groups, CODEPLUG_LIST_LEN) == 0);
+ 
+ 	// The channel's own "no fallback"; a fallback renamed under the system: none
+ 	t.flags = P25_TAG_NO_FALLBACK;
+diff --git a/tests/host/p25TrunkTest.c b/tests/host/p25TrunkTest.c
+index bd94b48..67b26f2 100644
+--- a/tests/host/p25TrunkTest.c
++++ b/tests/host/p25TrunkTest.c
+@@ -843,6 +843,43 @@ static void testFollowHand(void)
+ 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
+ }
+ 
++// The channel's talk group and its RX group list are both followed, and so is a group patched with the talk group
++static void testFollowRxList(void)
++{
++	static const uint16_t groups[] = { 200, 300 };
++	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1, .site = 3 } };
++	static const struct { uint16_t tg; bool followed; } want[] = {
++		{ 999, false }, { 100, true }, { 200, true }, { 300, true }, { 258, true },
++	};
++	static p25_follow_t f;
++	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100, .ngroups = 2,
++				 .groups = groups, .ncc = 1, .cc = cc };
++	static const uint8_t patch[P25_TSBK_BYTES] = { 0, 0x90, 1, 2, 0, 99, 0, 98, 0, 100 };	// 100 joins 258
++	uint8_t b[P25_TSBK_BYTES];
++
++	for (unsigned i = 0; i < sizeof want / sizeof want[0]; i++) {
++		ntunes = 0;
++		cc_alive = false;
++		p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
++		retune(&f);
++		mk_net(b, WACN, SYSID);
++		p25_follow_tsbk(&f, b, NAC, now_ms);
++		mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
++		p25_follow_tsbk(&f, b, NAC, now_ms);
++		p25_follow_tsbk(&f, patch, NAC, now_ms);
++		CHECK(view(&f).state == P25_FOLLOW_CONTROL, "control channel held");
++		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, want[i].tg, 5555);
++		if (want[i].tg == 258) {
++			b[0] = 2;	// P25_MOT_PATCH_GRANT: the fork's patch grant (upstream follows plain supergroup grants)
++			b[1] = 0x90;
++		}
++		p25_follow_tsbk(&f, b, NAC, now_ms);
++		CHECK((view(&f).state == P25_FOLLOW_VOICE) == want[i].followed, "group %u: state %u", want[i].tg,
++		      view(&f).state);
++		p25_follow_end(&f);
++	}
++}
++
+ // Hold, a plan only, programmed identifiers and control channels by number, any system
+ // ── The transmit side: registration, affiliation, voice requests ──
+ static struct { uint32_t hz, at; uint8_t blk[P25_TSBK_BYTES]; } sends[64];
+@@ -2006,6 +2043,7 @@ int main(void)
+ 	testChannels();
+ 	testMotorolaPatch();
+ 	testFollowHand();
++	testFollowRxList();
+ 	testGrantRecovery();
+ 	testFollowZeroAny();
+ 	testFollowOptions();
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 40d50d1..fb4256c 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -9092,6 +9092,8 @@ static void site_chunk(uint8_t *syms)
+ 
+ // The codec's side (p25_codeplug.c, tested in p25CodeplugTest): channel 3's system
+ static p25_trunk_cfg_t stored_trunk;
++static uint16_t test_rx_groups[CODEPLUG_LIST_LEN];
++static uint8_t test_rx_group_count;
+ static int trunk_loads;
+ static bool trunk_load_fails;
+ void p25_trunk_discover(uint32_t hz, p25_trunk_cfg_t *out)
+@@ -9117,6 +9119,53 @@ bool p25_trunk_load(uint16_t number, const channel_t *ch, p25_trunk_cfg_t *out)
+ 	return true;
+ }
+ 
++// The RX group list: test_rx_groups while the test sets one, else the fake codeplug's list (as p25_codeplug.c's
++// p25_trunk_rx_groups would read it)
++uint8_t p25_trunk_rx_groups(const channel_t *ch, uint16_t *groups, uint8_t cap)
++{
++	listen_list_t list;
++	contact_t c;
++	uint8_t count = 0;
++
++	if (test_rx_group_count != 0) {
++		uint8_t n = test_rx_group_count < cap ? test_rx_group_count : cap;
++		memcpy(groups, test_rx_groups, n * sizeof groups[0]);
++		return n;
++	}
++	if (ch == NULL || groups == NULL || cap == 0u || ch->listen_list == 0u ||
++	    !codeplug_listen_list(ch->listen_list, &list)) {
++		return 0;
++	}
++	for (uint8_t i = 0; i < list.count; i++) {
++		uint32_t tg;
++		bool duplicate = false;
++
++		if (!codeplug_contact(list.contacts[i], &c)) {
++			continue;
++		}
++		if (c.type == CONTACT_GROUP && c.id >= 1u && c.id <= 0xFFFFu) {
++			tg = c.id;
++		} else if (c.type == CONTACT_ALL_CALL) {
++			tg = P25_CP_TG_ALL;
++		} else {
++			continue;
++		}
++		for (uint8_t j = 0; j < count; j++) {
++			if (groups[j] == tg) {
++				duplicate = true;
++				break;
++			}
++		}
++		if (!duplicate) {
++			if (count >= cap) {
++				break;
++			}
++			groups[count++] = (uint16_t)tg;
++		}
++	}
++	return count;
++}
++
+ static void p25t_view_text(char *buf, size_t cap)
+ {
+ 	dl_text_t t;
+@@ -9136,6 +9185,7 @@ static void test_p25_trunk(void)
+ 	add(3, "P25T sys", TS_CC1, RADIO_MODE_DMR, true, 2);
+ 	chans[3].kind = CODEPLUG_KIND_P25_TRUNK;
+ 	chans[3].system = 0;
++	test_rx_group_count = 0;
+ 	memset(&stored_trunk, 0, sizeof stored_trunk);
+ 	stored_trunk.sys = (p25_tsys_t){ .wacn = TS_WACN, .sysid = TS_SYSID, .cc_nac = TS_NAC };
+ 	stored_trunk.unit_id = 4321;
+@@ -9187,6 +9237,30 @@ static void test_p25_trunk(void)
+ 	run(1500);
+ 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
+ 
++	// A group in the channel's RX group list is followed. The list stays for the calls to the talk group below
++	test_rx_groups[0] = 202;
++	test_rx_group_count = 1;
++	req(RREQ_ZONE_POS, 0);
++	req(RREQ_ZONE_POS, 2);
++	run(1500);
++	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
++	far_begin(TS_NAC, 1001, false, 202);
++	site.grant_tg = 202;
++	site.grant_ch = 0x100A;
++	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
++	far_tx = true;
++	run(800);
++	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
++	p25_engine_tx_stop(&far_eng);
++	site.grant_tg = 0;
++	run(600);
++	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
++	req(RREQ_ZONE_POS, 0);
++	req(RREQ_ZONE_POS, 2);
++	run(1500);
++	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL);
++
++	test_rx_group_count = 0;
+ 	// A grant for our talk group: the receiver goes to the voice channel, the call plays, then back
+ 	radio_p25_reset_stats();
+ 	p25VoiceResetStats();

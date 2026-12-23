@@ -1,0 +1,221 @@
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index bfb5b0a..aa9196e 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -14,6 +14,7 @@
+ #include "ui_svc.h"
+ #include "ui_svc_aprs.h"
+ #include "aprs/aprs_fmt.h"
++#include "position/position.h"
+ #include "font.h"
+ #include "fmt.h"
+ #if CONFIG_POCSAG
+@@ -8478,7 +8479,8 @@ static bool tool_shown(uint16_t i)
+ #endif
+ 	if (i == T_VFO_SCAN_LOW || i == T_VFO_SCAN_HIGH || i == T_ZONE_SCAN)
+ 		return false;
+-	return (i != T_DIAG || CONFIG_DIAG) && (i != T_BATTERY || board_volts() != BOARD_VOLTS_NONE) &&
++	return (i != T_POSITION || CONFIG_GPS) && (i != T_DIAG || CONFIG_DIAG) &&
++	       (i != T_BATTERY || board_volts() != BOARD_VOLTS_NONE) &&
+ 	       (i != T_RX_EXT || (CONFIG_RX_EXT && board.rx_ext_count != 0)) && i != T_ZONE_OFFER;
+ }
+ 
+@@ -8492,10 +8494,25 @@ static uint16_t tools_count(void)
+ 	return n;
+ }
+ 
++// A tool's number on the keypad: the count of shown tools up to it, leaving 2 for Position when it is hidden
++static uint16_t tools_number(uint16_t tool)
++{
++	uint16_t n = 0;
++	for (uint16_t i = 0; i <= tool && i < T_COUNT; i++) {
++		if (tool_shown(i))
++			n++;
++	}
++	return (uint16_t)(n + (!CONFIG_GPS && tool > T_POSITION ? 1u : 0u));
++}
++
+ static const char *tools_hint(void)
+ {
+ 	static char hint[24];
+-	uint16_t n = tools_count();
++	uint16_t n = 0;
++	for (uint16_t i = 0; i < T_COUNT; i++) {
++		if (tool_shown(i))
++			n = tools_number(i);
++	}
+ 	sbuf_t b;
+ 	sb_init(&b, hint, sizeof hint);
+ 	if (n >= 10)
+@@ -8551,7 +8568,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 	str_copy(it->label, sizeof it->label, i == T_BATTERY && board_volts() == BOARD_VOLTS_SUPPLY ?
+ 		TR(TITLE_SUPPLY, "Supply") :
+ 		 tr(names[i]));
+-	item_num(it, (uint16_t)(row + 1u));
++	item_num(it, tools_number(i));
+ 	sbuf_t b;
+ 	sb_init(&b, it->value, sizeof it->value);
+ 	switch (i) {
+@@ -9619,6 +9636,7 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
+ static const int16_t v_lock[] = { 0, 30, 60, 300 };
+ static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
+ 	TRN(VALUE_5_MIN, "5 min") };
++#if CONFIG_GPS
+ static const int16_t v_posfmt[] = { UI_POS_DEGREES, UI_POS_DDM, UI_POS_DMS, UI_POS_GRID,
+ #if CONFIG_GPS_UTM
+ 	UI_POS_UTM, UI_POS_MGRS,
+@@ -9631,19 +9649,20 @@ static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
+ #endif
+ };
+ static const int16_t v_possend[] = { 0, 60, 300, 900 };
++static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
++	TRN(VALUE_15_MIN, "15 min") };
++#endif
+ #if CONFIG_POSITION
+ // position_pref_t: where our position comes from. A computer's NMEA only where something takes it in
+ #if CONFIG_POSITION_HOST
+-static const int16_t v_possrc[] = { 0, 1, 2, 3 };
++static const int16_t v_possrc[] = { POSITION_AUTO, POSITION_GPS, POSITION_HOST, POSITION_FIXED };
+ static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"), TRN(POS_VALUE_COMPUTER, "Computer"),
+ 	TRN(POS_VALUE_FIXED, "Fixed") };
+ #else
+-static const int16_t v_possrc[] = { 0, 1, 3 };
++static const int16_t v_possrc[] = { POSITION_AUTO, POSITION_GPS, POSITION_FIXED };
+ static const tr_id_t n_possrc[] = { TRN(VALUE_AUTO, "Auto"), TRX(WORD_GPS, "GPS"), TRN(POS_VALUE_FIXED, "Fixed") };
+ #endif
+ #endif
+-static const tr_id_t n_possend[] = { TRN(VALUE_OFF, "Off"), TRN(VALUE_1_MIN, "1 min"), TRN(VALUE_5_MIN, "5 min"),
+-	TRN(VALUE_15_MIN, "15 min") };
+ #if CONFIG_KEY_ASSIGN
+ // Side keys (core/input/keyassign.h, KEYFN_* values): monitor needs the key held, so it is a press only;
+ // emergency is hold to activate, so a long press only
+@@ -10034,9 +10053,11 @@ static void keep_dstar_message(void)
+ #endif
+ 
+ static const set_item_t s_location[] = {
++#if CONFIG_GPS
+ 	TOGGLE(TRX(WORD_GPS, "GPS"), NULL, UI_SET_GPS),
+ 	LIST(TRN(SET_LABEL_POSITION_FORMAT, "Position format"), NULL, UI_SET_POS_FORMAT, v_posfmt, n_posfmt),
+ 	LIST(TRN(SET_LABEL_SEND_POSITION, "Send position"), "APRS", UI_SET_POS_SEND_S, v_possend, n_possend),
++#endif
+ 	TOGGLE(TRN(SET_LABEL_ANSWER_GPS_REQUESTS, "Answer GPS requests"), "LRRP position location", UI_SET_POS_REPLY),
+ #if CONFIG_POSITION
+ 	// What every position report sends (docs/spec/position.md): DMR GPS Info, LRRP, APRS. After the rows above, so
+@@ -10747,6 +10768,11 @@ static void group_select(uint16_t i, bool hold)
+ 			for (uint8_t t = 0; t < s->n && !ui_svc_key_offered(s->id, s->values[next]); t++)
+ 				next = (uint8_t)((next + 1u) % s->n);
+ 		}
++#endif
++#if CONFIG_POSITION && !CONFIG_GPS
++		// Keep a GPS-only preference from another build readable until the user changes it.
++		if (s->id == UI_SET_POS_SOURCE && s->values[next] == POSITION_GPS)
++			next++;
+ #endif
+ 		set_store(s, s->values[next]);
+ 		break;
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index bdf8f52..b05eaf5 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -995,10 +995,11 @@ uiFlowTestMdc: uiFlowTest.c $(UIDEPS)
+ 
+ # The same flows built as a radio with only a monochrome screen builds them (CONFIG_UI_COLOR=n): no color rows;
+ # without a translation (CONFIG_LANG_ES=n): the Language screen dims Spanish; and with the backlight tests
+-# (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down.
++# (CONFIG_BACKLIGHT_TEST=y, off in uiFlowTest): their screen, and the Advanced rows below it one further down;
++# without GPS (CONFIG_GPS=n): keep host and fixed positions.
+ # uiFlowTest has P25 and NXDN (CONFIG_P25, CONFIG_NXDN) and this one not: their home screen flows run in the first
+ uiFlowTestNoColor: uiFlowTest.c $(UIDEPS)
+-	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
++	$(CC) $(UIFLAGS) -DCONFIG_UI_COLOR=0 -DCONFIG_LANG_ES=0 -DCONFIG_BACKLIGHT_TEST=1 -DCONFIG_GPS=0 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
+ 
+ # UI_LANG=<code> also builds that language in (CONFIG_LANG_<CODE>=1), so a gallery can render in a language that is
+ # off by default: make -B uiSim UI_LANG=fr (docs/dev/translating.md). The CJK face compiles to nothing without Chinese
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index a4a2f4e..a634727 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -121,7 +121,13 @@ typedef struct {
+ 
+ static const flow_t flows[] = {
+ 	{ "menu entry keeps an available first row", "", "ok", "screen=hub focus=Contacts", 1, false },
++#if CONFIG_GPS
+ 	{ "menu disabled row still explains why", "ok 7 5", "up ok", "focus=Send_position toast=No_GPS_on_this_radio", 2, false },
++#elif CONFIG_YSF
++	{ "Location omits the receiver rows", "ok 7 5", "up", "focus=Send_in_YSF_calls", 1, false },
++#else
++	{ "Location omits the receiver rows", "ok 7 5", "up", "focus=Send_in_DMR_calls", 1, false },
++#endif
+ 	{ "menu return preserves focus", "ok 7 down down ok", "back", "screen=settings focus=Talk_&_listen", 1, false },
+ 	{ "menu entry skips unavailable GPS", "", "ok 7 5", "screen=group focus=Answer_GPS_requests", 3, false },
+ 	{ "1 next channel", "", "up", "pos=4", 1, false },
+@@ -1014,7 +1020,13 @@ static const flow_t flows[] = {
+ 	{ "12 446.000 in the VFO", "ok 4 up ok", "4 4 6 0 0 0 ok", "freq=446000000", 7, false },
+ 	{ "13 lock", "", "long:quick", "locked=1", 1, false },
+ 	{ "13 unlock", "long:quick", "long:quick", "locked=0", 1, false },
++#if CONFIG_GPS_SKY
+ 	{ "14 GPS details", "", "ok 6 2", "screen=gps", 3, false },
++#elif CONFIG_GPS
++	{ "14 GPS details without sky view", "", "ok 6 2", "screen=info", 3, false },
++#else
++	{ "14 absent GPS keeps its tool number free", "", "ok 6 2", "screen=tools toast=No_item_with_that_number", 3, false },
++#endif
+ 	{ "15 stop hotspot", "hotspot:on", "ok", "hotspot=0", 2, false },
+ 	{ "15 DMR hotspot shows its color code and DMR call", "hotspot:on", "",
+ 	  "screen=hotspot shows=CC1 shows=9991234 hides=CAN hides=OH6HL", 0, false },
+@@ -1416,8 +1428,14 @@ static const flow_t flows[] = {
+ 	  "aprs_dmr_dst=310999 toast=Invalid_DMR_destination", 2, false },
+ 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
+ 	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
++#if CONFIG_GPS
+ 	{ "L position source", "ok 7 5 down", "ok", "pos_source=1 shows=GPS", 1, false },
+ 	{ "L position source wraps to auto", "ok 7 5 down ok ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
++#else
++	{ "L skip GPS for computer", "ok 7 5 down", "ok", "pos_source=2 shows=Computer", 1, false },
++	{ "L fixed keeps its stored number", "ok 7 5 down ok", "ok", "pos_source=3 shows=Fixed", 1, false },
++	{ "L wrap after fixed", "ok 7 5 down ok ok", "ok", "pos_source=0 shows=Auto", 1, false },
++#endif
+ 	{ "L position in DMR calls", "ok 7 5 down down down", "ok", "pos_dmrgps=1 focus=Send_in_DMR_calls", 1, false },
+ 	{ "L fixed position page", "ok 7 5 down down", "ok", "screen=fixed-pos", 1, false },
+ 	{ "L no fixed position yet", "ok 7 5 down down", "ok", "shows=Not_set", 1, false },
+@@ -1448,6 +1466,7 @@ static const flow_t flows[] = {
+ 	{ "L altitude past the lower limit", "ok 7 5 down down ok", "down down ok down 6 0 0 ok", "pos_alt=-60", 8, false },
+ 	{ "L altitude too high to go below sea level", "ok 7 5 down down ok", "down down ok 6 0 0 down ok", "pos_alt=600",
+ 	  8, false },
++#if CONFIG_GPS_SKY
+ 	// Tools > Position's pages (CONFIG_GPS_SKY, ui_gps.c): Up / Down or the digits turn them
+ 	{ "G GPS status page", "", "ok 6 2", "shows=3D_Fix", 3, false },
+ 	{ "G GPS sky page", "ok 6 2", "down", "screen=gps shows=Sky", 1, false },
+@@ -1455,6 +1474,7 @@ static const flow_t flows[] = {
+ 	{ "G GPS clock page", "ok 6 2", "up", "shows=2026-11-23", 1, false },
+ 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
+ 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
++#endif
+ 	{ "A KISS on USB", "ok 6 " SIM_TOOLS_APRS, "up up up ok", "aprs_kiss=1", 4, false },
+ #if CONFIG_APRS_RX
+ 	{ "A mute APRS audio", "ok 6 " SIM_TOOLS_APRS " up up up up", "ok",
+@@ -2559,7 +2579,12 @@ static void tools_shortcut_checks(void)
+ 		for (uint16_t row = 0; row < count; row++) {
+ 			ui_item_t item = {0};
+ 			tools->item(row, &item);
+-			char expected = row < 10 ? "1234567890"[row] : 0;
++			uint16_t n = (uint16_t)(row + 1u);
++#if !CONFIG_GPS
++			if (row >= 1u)
++				n++;	// Position keeps its number while the row is hidden
++#endif
++			char expected = n <= 10 ? "1234567890"[n - 1] : 0;
+ 			if (item.num != expected) {
+ 				printf("FAIL Tools shortcut for %s on row %u\n", item.label, (unsigned)row);
+ 				fails++;
+@@ -3565,8 +3590,10 @@ static void zone_vfo_stop_checks(void)
+ 		{ SIM_MAP_M, "gps:on left expect:zone=2 expect:screen=home expect:vfo=0 right expect:zone=0" },
+ 		{ SIM_MAP_M, "aprs:evict left right ok 4 up ok expect:vfo=1" },
+ 		{ SIM_MAP_K, "user1 expect:vfo=0 expect:zone=2 user4 expect:vfo=0 expect:zone=0" },
++#if CONFIG_GPS_SKY
+ 		// The GPS pages opened from the menu: the arrows page as before
+ 		{ SIM_MAP_M, "gps:on ok 6 2 expect:screen=gps right expect:screen=gps expect:shows=Sky" },
++#endif
+ 	};
+ 	for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+ 		char err[240] = "";

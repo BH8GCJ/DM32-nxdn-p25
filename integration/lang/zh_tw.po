@@ -4570,6 +4570,11 @@ msgid "Degrees"
 msgstr "度"
 
 #: core/ui/ui_menus.c
+msgctxt "SET_VALUE_POSFMT_DEG_MIN"
+msgid "Deg min"
+msgstr "度分"
+
+#: core/ui/ui_menus.c
 msgctxt "SET_VALUE_POSFMT_DEG_MIN_SEC"
 msgid "Deg min sec"
 msgstr "度分秒"
@@ -5863,6 +5868,16 @@ msgstr "緯度"
 msgctxt "POS_LABEL_LONGITUDE"
 msgid "Longitude"
 msgstr "經度"
+
+#: core/ui/ui_position.c
+msgctxt "POS_LABEL_ALTITUDE"
+msgid "Altitude"
+msgstr "海拔"
+
+#: core/ui/ui_position.c
+msgctxt "POS_TOAST_ALT_RANGE"
+msgid "-500 to 9999 m"
+msgstr "-500 至 9999 m"
 
 #: core/ui/ui_position.c
 msgctxt "POS_TOAST_RANGE"

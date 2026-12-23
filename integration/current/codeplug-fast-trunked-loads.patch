@@ -1,0 +1,538 @@
+diff --git a/boards/md9600/board.mk b/boards/md9600/board.mk
+index cd3f7ee..83990de 100644
+--- a/boards/md9600/board.mk
++++ b/boards/md9600/board.mk
+@@ -12,6 +12,9 @@ APP_BASE   := 0x0800C000
+ # The 128x64 panel is 1 bit per pixel (display_md9600.c): 1 KB of frame buffer and 64 rows, not the 40 KB / 160 row
+ # default
+ MCU_DEFS   += -DGFX_FB_BYTES=1024u -DGFX_MAX_ROWS=64u
++# The start task's deepest chain (make stack-check) is 64 bytes over the core's 640 words with YSF on: 656 words,
++# and 660 for a little room
++MCU_DEFS   += -DSTART_TASK_STACK=660
+ # The revision driven when none is stored and the probe has no verdict: v5 (V4A / V5, the current boards), v4 or v1v3
+ MD9600_REV_DEFAULT ?= v5
+ MCU_DEFS   += -DMD9600_REV_DEFAULT=MD9600_REV_$(shell echo $(MD9600_REV_DEFAULT) | tr a-z A-Z)
+diff --git a/core/codeplug/codeplug_kv.c b/core/codeplug/codeplug_kv.c
+index 8612d85..76a62a0 100644
+--- a/core/codeplug/codeplug_kv.c
++++ b/core/codeplug/codeplug_kv.c
+@@ -65,6 +65,18 @@ static bool walk_ok(const uint8_t *data, uint16_t len, uint16_t *count)
+ 	return true;
+ }
+ 
++static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
++
++// The last area found valid: its header and entry count, and codeplug_kv_serial() then. A later check that reads the
++// same header at the same serial skips the CRC and framing walks; any rewrite changes the CRC or the length, and the
++// raw writers (CPS, TFTP) move the serial. RAM is lost at a restart, so writes outside the firmware are checked
++static struct {
++	uint32_t crc;
++	uint16_t len, count;
++	uint8_t hdr, serial;
++	bool ok;
++} checked;
++
+ // The area in flash, checked (magic, version, bounds, CRC, every entry inside the data). On CODEPLUG_KV_VALID: where
+ // the data starts, its length and its CRC. Under storage_lock
+ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *count, uint32_t *crc)
+@@ -81,6 +93,11 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
+ 		return s;
+ 	}
+ 	*data = a + hdr;
++	uint8_t serial = codeplug_kv_serial();
++	if (checked.ok && checked.crc == *crc && checked.len == *len && checked.hdr == hdr && checked.serial == serial) {
++		*count = checked.count;
++		return CODEPLUG_KV_VALID;
++	}
+ 	uint32_t c = 0, at = 0, entry = 0;
+ 	while (at < *len) {
+ 		uint32_t n = *len - at < sizeof(b) ? *len - at : sizeof(b);
+@@ -101,6 +118,12 @@ static codeplug_kv_state_t check_flash(uint32_t *data, uint16_t *len, uint16_t *
+ 		entry += ENTRY_HDR + get16(&b[2]);
+ 		(*count)++;
+ 	}
++	checked.crc = *crc;
++	checked.len = *len;
++	checked.count = *count;
++	checked.hdr = (uint8_t)hdr;
++	checked.serial = serial;
++	checked.ok = true;
+ 	return CODEPLUG_KV_VALID;
+ }
+ 
+@@ -178,6 +201,13 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
+ 			}
+ 			if (c->first == CODEPLUG_KV_NONE) {
+ 				c->first = (uint16_t)at;
++				c->seen_lo = c->seen_hi = k;
++			} else if (k < c->seen_lo || k > c->seen_hi) {
++				// Keys come mostly in order: one past every key met so far can't be a duplicate, and the walk
++				// back over the area, which made a walk over many entries cost a read per entry per entry, is
++				// left out
++				c->seen_lo = k < c->seen_lo ? k : c->seen_lo;
++				c->seen_hi = k > c->seen_hi ? k : c->seen_hi;
+ 			} else if (seen_flash(data, c->first, at, k)) {
+ 				continue;	// a later entry of a key: no reader takes it (docs/spec/codeplug-settings.md 4)
+ 			}
+@@ -193,8 +223,6 @@ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t
+ 	return found;
+ }
+ 
+-static uint8_t kv_serial;	// codeplug_kv_serial(): one byte, only compared for a change
+-
+ uint8_t codeplug_kv_serial(void)
+ {
+ 	return (uint8_t)(kv_serial + codeplug_serial());	// both only go up: the sum moves when either does
+diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
+index 291d17c..b4cd3d5 100644
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -140,6 +140,7 @@ typedef struct {
+ 	uint16_t at;		// the next entry, from the data's start
+ 	uint16_t first;		// the first entry in range (CODEPLUG_KV_NONE: none yet), where a duplicate check starts
+ 	uint16_t lo, hi;
++	uint16_t seen_lo, seen_hi;	// the lowest and highest key met in range: one outside them needs no duplicate check
+ } codeplug_kv_cursor_t;
+ #define CODEPLUG_KV_NONE	0xFFFFu
+ void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi);
+diff --git a/core/codeplug/codeplug_records.c b/core/codeplug/codeplug_records.c
+index 837a9de..b0e12ff 100644
+--- a/core/codeplug/codeplug_records.c
++++ b/core/codeplug/codeplug_records.c
+@@ -135,6 +135,33 @@ int codeplug_sys_entry_next(int *at, uint8_t system, uint8_t cls, codeplug_sys_e
+ 	return best;
+ }
+ 
++void codeplug_sys_entries_begin(codeplug_kv_cursor_t *c)
++{
++	codeplug_kv_begin(c, CODEPLUG_KEY_SYS_CHAN, (uint16_t)(CODEPLUG_KEY_SYS_CHAN + 0xFFu));
++}
++
++int codeplug_sys_entries_next(codeplug_kv_cursor_t *c, uint8_t system, codeplug_sys_entry_t *e, uint8_t *body,
++			      uint16_t cap)
++{
++	uint8_t v[CODEPLUG_SYS_ENTRY_HDR + 64u];
++	uint16_t k;
++	int len;
++	while ((len = codeplug_kv_next(c, &k, v, sizeof v)) >= 0) {
++		if (len < (int)CODEPLUG_SYS_ENTRY_HDR || v[0] != system) {
++			continue;
++		}
++		e->system = v[0];
++		e->cls = v[1];
++		e->group = v[2];
++		e->flags = v[3];
++		e->len = (uint16_t)(len - (int)CODEPLUG_SYS_ENTRY_HDR);
++		int fit = len > (int)sizeof v ? (int)sizeof v - (int)CODEPLUG_SYS_ENTRY_HDR : (int)e->len;
++		memcpy(body, &v[CODEPLUG_SYS_ENTRY_HDR], (size_t)(fit < (int)cap ? fit : (int)cap));
++		return k - CODEPLUG_KEY_SYS_CHAN;
++	}
++	return -1;
++}
++
+ int codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap)
+ {
+ 	return n == CODEPLUG_SYSTEM_NONE ? -1 : codeplug_kv_get((uint16_t)(CODEPLUG_KEY_SYS_KEY + n), buf, cap);
+diff --git a/core/codeplug/codeplug_records.h b/core/codeplug/codeplug_records.h
+index a2579b7..1c878eb 100644
+--- a/core/codeplug/codeplug_records.h
++++ b/core/codeplug/codeplug_records.h
+@@ -11,6 +11,7 @@
+ #include <stdbool.h>
+ #include "codeplug/codeplug.h"
+ #include "codeplug/codeplug_modes.h"
++#include "codeplug/codeplug_kv.h"
+ 
+ // A reference to a record of a family (5.1): its number + 1 (0 = none) and the name check of the name it had, so a
+ // record deleted or replaced never resolves. 4 octets wherever stored
+@@ -84,6 +85,11 @@ int codeplug_system(uint8_t n, codeplug_system_t *s, uint8_t *block, uint16_t ca
+ // body (at most cap octets, up to 64). Its entry number, -1 at the end
+ int codeplug_sys_entry_next(int *at, uint8_t system, uint8_t cls, codeplug_sys_entry_t *e, uint8_t *body,
+ 			    uint16_t cap);
++// Every entry of system, of any class, in one walk of the area (start c with codeplug_sys_entries_begin): its header in
++// *e, its body into body (at most cap octets, up to 64). Its entry number, -1 at the end. Entries come in no order
++void codeplug_sys_entries_begin(codeplug_kv_cursor_t *c);
++int codeplug_sys_entries_next(codeplug_kv_cursor_t *c, uint8_t system, codeplug_sys_entry_t *e, uint8_t *body,
++			      uint16_t cap);
+ // System n's own secret into buf (at most cap): its length, -1 when none
+ int codeplug_system_secret(uint8_t n, uint8_t *buf, uint16_t cap);
+ 
+diff --git a/core/p25/p25_codeplug.c b/core/p25/p25_codeplug.c
+index 046d546..fa6dcf9 100644
+--- a/core/p25/p25_codeplug.c
++++ b/core/p25/p25_codeplug.c
+@@ -220,21 +220,43 @@ static void p25_trunk_entries(uint8_t system, p25_trunk_cfg_t *out)
+ {
+ 	uint8_t b[24 + CODEPLUG_SYS_HDR];
+ 	codeplug_sys_entry_t e;
+-	int at = -1;
+-	while (out->ctl_count < P25_CP_CTL_MAX &&
+-	       codeplug_sys_entry_next(&at, system, CODEPLUG_ENTRY_CHANNEL, &e, b, 24) >= 0) {
+-		if ((e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
+-			out->ctl_site[out->ctl_count] = e.group;
+-			p25_ctl_decode(b, e.len, &out->ctl[out->ctl_count++]);
+-		}
+-	}
+-	at = -1;
+-	while (codeplug_sys_entry_next(&at, system, CODEPLUG_ENTRY_PLAN, &e, b, 24) >= 0) {
+-		if (e.group < P25_CP_IDEN_MAX && (out->iden_set & (1u << e.group)) == 0) {
+-			out->iden_set |= (uint16_t)(1u << e.group);
+-			p25_iden_decode(b, e.len, &out->iden[e.group]);
++	// One walk of the area for the whole system: a walk per entry re-reads the area each time, which on a system with
++	// many entries held the radio task past its watchdog. Entries come in no order: the lowest numbers win, as before
++	codeplug_kv_cursor_t c;
++	uint8_t ctl_n[P25_CP_CTL_MAX], iden_n[P25_CP_IDEN_MAX];
++	uint8_t serial, walks = 0;
++	int num;
++	do {	// again if a key was written meanwhile: that ends the walk, and the entries left would be missing
++		serial = codeplug_kv_serial();
++		out->ctl_count = 0;
++		out->iden_set = 0;
++		codeplug_sys_entries_begin(&c);
++		while ((num = codeplug_sys_entries_next(&c, system, &e, b, 24)) >= 0) {
++			if (e.cls == CODEPLUG_ENTRY_CHANNEL && (e.flags & CODEPLUG_ENTRY_CONTROL) != 0) {
++				uint8_t i = out->ctl_count;
++				if (i == P25_CP_CTL_MAX && num > ctl_n[i - 1]) {
++					continue;
++				}
++				i -= i == P25_CP_CTL_MAX;	// full: the highest number makes room
++				for (; i > 0 && ctl_n[i - 1] > num; i--) {
++					ctl_n[i] = ctl_n[i - 1];
++					out->ctl_site[i] = out->ctl_site[i - 1];
++					out->ctl[i] = out->ctl[i - 1];
++				}
++				ctl_n[i] = (uint8_t)num;
++				out->ctl_site[i] = e.group;
++				p25_ctl_decode(b, e.len, &out->ctl[i]);
++				if (out->ctl_count < P25_CP_CTL_MAX) {
++					out->ctl_count++;
++				}
++			} else if (e.cls == CODEPLUG_ENTRY_PLAN && e.group < P25_CP_IDEN_MAX &&
++				   ((out->iden_set & (1u << e.group)) == 0 || num < iden_n[e.group])) {
++				out->iden_set |= (uint16_t)(1u << e.group);
++				iden_n[e.group] = (uint8_t)num;
++				p25_iden_decode(b, e.len, &out->iden[e.group]);
++			}
+ 		}
+-	}
++	} while (serial != codeplug_kv_serial() && ++walks < 3);	// bounded: steady writes can't hold the radio task
+ }
+ 
+ void p25_trunk_discover(uint32_t hz, p25_trunk_cfg_t *out)
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 526ee76..1dd1c11 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1756,22 +1756,33 @@ static bool channel_locked(const channel_t *ch)
+ #endif
+ }
+ 
+-static void channel_step(radio_sm_t *sm, int dir, uint32_t now_ms)
++static void channel_step(radio_sm_t *sm, int dir, int steps, uint32_t now_ms)
+ {
+-	uint16_t pos;
++	uint16_t at = sm->view.zone_pos, pos;
+ 	channel_t ch;
+-	int start = sm->view.zone_pos + dir;
+-	for (int i = 0;; i++) {
+-		if (i >= sm->zone.count || !find_channel(&sm->zone, start, dir, &pos, &ch)) {
+-			return;		// nothing else in the zone the radio can use
++	int done = 0;
++	while (done < steps) {
++		int start = at + dir;
++		bool found = false;
++		for (int i = 0; i < sm->zone.count && find_channel(&sm->zone, start, dir, &pos, &ch); i++) {
++			if (!channel_locked(&ch)) {
++				found = true;
++				break;
++			}
++			start = pos + dir;
+ 		}
+-		if (!channel_locked(&ch)) {
+-			break;
++		if (!found) {
++			break;		// nothing else in the zone the radio can use
+ 		}
+-		start = pos + dir;
++		at = pos;
++		done++;
++	}
++	// One tune at the end: a turn of several steps over trunked channels loaded each system on the way. A step that
++	// found nothing left ch on another channel: the last one found is read again
++	if (done != 0 && (done == steps || channel_read(sm->zone.channels[at], &ch))) {
++		set_channel(sm, at, &ch);
++		tune(sm, now_ms);
+ 	}
+-	set_channel(sm, pos, &ch);
+-	tune(sm, now_ms);
+ }
+ 
+ static uint8_t fm_squelch_open_margin(const radio_sm_t *sm, uint8_t level)
+@@ -11666,12 +11677,12 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 		if (busy || steps == 0) {
+ 			break;
+ 		}
++		if (!sm->view.vfo) {
++			channel_step(sm, dir, steps, now_ms);
++			break;
++		}
+ 		for (int i = 0; i < steps; i++) {
+-			if (sm->view.vfo) {
+-				vfo_step(sm, dir, now_ms);
+-			} else {
+-				channel_step(sm, dir, now_ms);
+-			}
++			vfo_step(sm, dir, now_ms);
+ 		}
+ 		break;
+ 	case RREQ_VFO_STEP:
+diff --git a/core/radio/radio_trunk_cp.c b/core/radio/radio_trunk_cp.c
+index d8e34fe..fec1084 100644
+--- a/core/radio/radio_trunk_cp.c
++++ b/core/radio/radio_trunk_cp.c
+@@ -67,7 +67,9 @@ static bool load_key(uint8_t n, t3_cfg_t *c)
+ 	return true;
+ }
+ 
+-bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
++// The system's record, key and data formats into s: whether its key needs are met, false when there is no usable
++// record. noinline: its buffers stay out of the frame the channel walk runs under (the startup task's deepest path)
++static bool __attribute__((noinline)) load_block(uint8_t n, radio_t3_setup_t *s, bool *key_ok)
+ {
+ 	uint8_t v[CODEPLUG_SYS_HDR + BLOCK_LEN];
+ 	codeplug_system_t h;
+@@ -125,7 +127,17 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
+ 		memcpy(s->supl, p + 1, c->supl_len);
+ 	}
+ #endif
++	*key_ok = keyed || (h.flags & CODEPLUG_SYS_NEEDS_KEY) == 0;
++	return true;
++}
+ 
++bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
++{
++	bool key_ok;
++	if (!load_block(n, s, &key_ok)) {
++		return false;
++	}
++	t3_cfg_t *c = &s->cfg;
+ 	// Channels in entry order: the plan's table, and the control channels among them
+ 	codeplug_sys_entry_t e;
+ 	uint8_t r[CHAN_BODY];
+@@ -141,7 +153,7 @@ bool radio_t3_load(uint8_t n, radio_t3_setup_t *s)
+ 		}
+ 	}
+ 	radio_t3_fix(s);
+-	return c->nctrl > 0 && (keyed || (h.flags & CODEPLUG_SYS_NEEDS_KEY) == 0);
++	return c->nctrl > 0 && key_ok;
+ }
+ 
+ // The checks of radio_t3_load without its buffer: the record, the key if one is needed, a control channel
+diff --git a/tests/host/codeplugKvTest.c b/tests/host/codeplugKvTest.c
+index 16178a6..fb9a2c9 100644
+--- a/tests/host/codeplugKvTest.c
++++ b/tests/host/codeplugKvTest.c
+@@ -369,6 +369,30 @@ static void test_walk(void)
+ 	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
+ 	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);		// stays at the end
+ 
++	// Keys outside the ones met so far skip the walk back; a duplicate inside them is still found, either order
++	len = 0;
++	len += entry(&d[len], 0x7103, "a", 1);
++	len += entry(&d[len], 0x7101, "b", 1);
++	len += entry(&d[len], 0x7104, "c", 1);
++	len += entry(&d[len], 0x7101, "B", 1);	// a duplicate inside 0x7101..0x7104
++	len += entry(&d[len], 0x7102, "d", 1);	// new, inside them
++	len += entry(&d[len], 0x7104, "C", 1);	// a duplicate at the top
++	raw_area(d, len, 1, 16, false);
++	codeplug_kv_begin(&c, 0x7100, 0x71FF);
++	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7103);
++	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7101 && v[0] == 'b');
++	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7104 && v[0] == 'c');
++	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == 1 && key == 0x7102 && v[0] == 'd');
++	CHECK(codeplug_kv_next(&c, &key, v, sizeof(v)) == -1);
++	len = 0;
++	len += entry(&d[len], 0x7105, "e", 1);
++	len += entry(&d[len], CODEPLUG_KEY_ARS_SERVER, "\x01\x00\x00\x00", 4);
++	len += entry(&d[len], 0x7100, "a", 1);
++	len += entry(&d[len], 0x7105, "E", 1);
++	len += entry(&d[len], 0x7200, "out", 3);
++	len += entry(&d[len], 0x7102, "cc", 2);
++	raw_area(d, len, 1, 16, false);
++
+ 	// The whole key space: 0x0000 and 0xFFFF are never keys
+ 	unsigned count = 0;
+ 	codeplug_kv_begin(&c, 0, 0xFFFF);
+@@ -450,6 +474,38 @@ static void test_keep(void)
+ 	CHECK(!codeplug_kv_keep(AREA, file));
+ }
+ 
++// The check is cached: a second lookup at the same serial reads no more than a header and entries; a rewrite through
++// the store, a raw rewrite with a new header, or a move of the codeplug serial checks the area again
++static void test_check_cache(void)
++{
++	uint8_t v[8], d[16];
++	fresh();
++	for (uint16_t k = 0; k < 100; k++) {
++		CHECK(codeplug_kv_set(0x7000 + k, "\x00\x00\x00\x00\x00\x00\x00\x00", 8));
++	}
++	uint32_t at = sim_flash_reads();
++	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8);
++	uint32_t first = sim_flash_reads() - at;
++	at = sim_flash_reads();
++	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 8);
++	uint32_t again = sim_flash_reads() - at;
++	CHECK(first > 20u * again);		// the first pays for 100 entries' CRC and framing, the second for one lookup
++	CHECK(codeplug_kv_set(0x7000, "\x05", 1));
++	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) == 1 && v[0] == 5);
++	uint16_t len = entry(d, CODEPLUG_KEY_ARS_SERVER, "\x07\x00\x00\x00", 4);
++	raw_area(d, len, 1, 16, false);	// another tool's area: a new CRC and length, seen without a serial move
++	CHECK(codeplug_kv_get(0x7000, v, sizeof(v)) < 0);
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4 && v[0] == 7);
++	raw_area(d, len, 1, 16, true);	// a bad CRC
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) < 0);
++	raw_area(d, len, 1, 16, false);
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4);
++	sim_flash_data[AREA + 16 + 4] ^= 1;	// a flip under the same header: unseen until the serial moves
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) == 4);
++	codeplug_reload();
++	CHECK(codeplug_kv_get(CODEPLUG_KEY_ARS_SERVER, v, sizeof(v)) < 0);
++}
++
+ // A scalar is 1 to 8 bytes, zero-extended; what a u32 reader can't hold reads as absent (spec 3.1)
+ static void test_scalar(void)
+ {
+@@ -598,6 +654,7 @@ int main(void)
+ 	test_batch();
+ 	test_remove();
+ 	test_walk();
++	test_check_cache();
+ 	test_keep();
+ 	test_scalar();
+ 	test_head();
+diff --git a/tests/host/p25CodeplugTest.c b/tests/host/p25CodeplugTest.c
+index 5852e5a..5f46be6 100644
+--- a/tests/host/p25CodeplugTest.c
++++ b/tests/host/p25CodeplugTest.c
+@@ -20,7 +20,15 @@ static int failures;
+ 
+ #define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); failures++; } } while (0)
+ 
+-void storage_lock(void) {}
++// Another task's key write at the write_at-th lock from now (0: none)
++static unsigned write_at;
++void storage_lock(void)
++{
++	if (write_at != 0 && --write_at == 0) {
++		static uint32_t v;
++		(void)codeplug_kv_set_u32(CODEPLUG_KEY_ARS_SERVER, ++v);
++	}
++}
+ void storage_unlock(void) {}
+ 
+ // The board's air interface (core/radio/radio_p25.c in the firmware): whether the radio runs kind 2 here
+@@ -451,6 +459,77 @@ static void test_trunk_load(void)
+ 	CHECK(codeplug_kv_remove(CODEPLUG_KEY_SYSTEM + 2));
+ 	CHECK(!p25_trunk_load(21, &c, &cfg));
+ }
++
++// A system with more control channels than the set-up holds, stored highest number first, beside other systems' entries
++// and many channels: the lowest numbers in hunt order, the lowest-numbered plan row of a group, and one walk of the area
++// for the entries (a walk per entry held the radio task past its watchdog, #1214)
++static void test_trunk_load_many(void)
++{
++	fresh();
++	uint8_t hd[CODEPLUG_SYS_HDR];
++	memset(hd, 0, sizeof hd);
++	hd[0] = CODEPLUG_SYSTYPE_P25_TRUNK;
++	memset(&hd[12], 0xFF, CODEPLUG_NAME_LEN);
++	p25_tsys_t s = { 0xBEE00, 0x3A1, P25_NAC_ANY, 0, 3, -95 };
++	uint8_t blk[P25_CP_TSYS_LEN];
++	p25_tsys_encode(&s, blk);
++	p25_iden_t id = { 851006250, 6250, -45000000, 12500, P25_IDEN_FDMA, 1 };
++	uint8_t ib[P25_CP_IDEN_LEN];
++	uint8_t key = 0;
++	for (uint8_t sy = 1; sy <= 4; sy++) {
++		memcpy(&hd[12], "Sys", 3);
++		put((uint16_t)(CODEPLUG_KEY_SYSTEM + sy), hd, sizeof hd, blk, sizeof blk);
++		if (sy == 2) {
++			continue;	// written below, out of order
++		}
++		for (int i = 0; i < 14; i++) {
++			uint8_t eh[4] = { sy, CODEPLUG_ENTRY_CHANNEL, 0, CODEPLUG_ENTRY_CONTROL };
++			uint8_t b[10] = { 0 };
++			put((uint16_t)(CODEPLUG_KEY_SYS_CHAN + key++), eh, 4, b, sizeof b);
++		}
++	}
++	for (int i = 0; i < 20; i++) {
++		put_ctl((uint8_t)(219 - i), (uint8_t)(i & 1), 851000000u + (uint32_t)(19 - i) * 12500u);
++	}
++	uint8_t ph[4] = { 2, CODEPLUG_ENTRY_PLAN, 3, 0 };
++	p25_iden_encode(&id, ib);
++	put(CODEPLUG_KEY_SYS_CHAN + 231, ph, 4, ib, sizeof ib);
++	id.tx_offset_hz = 5000000;
++	p25_iden_encode(&id, ib);
++	put(CODEPLUG_KEY_SYS_CHAN + 230, ph, 4, ib, sizeof ib);
++
++	codeplug_tag_t t = { .kind = CODEPLUG_KIND_P25_TRUNK, .system = 2 };
++	channel_t c;
++	char nm[CODEPLUG_NAME_LEN + 1];
++	for (uint16_t n = 1; n <= 150; n++) {
++		snprintf(nm, sizeof nm, "TG %u", (unsigned)n);
++		c = make(nm, 851012500, 806012500);
++		CHECK(codeplug_set_channel(n, &c));
++		CHECK(codeplug_tag_write(n, nm, &t, NULL, 0));
++	}
++	CHECK(codeplug_channel(150, &c));
++	uint16_t len, entries;
++	CHECK(codeplug_kv_info(&len, &entries) == CODEPLUG_KV_VALID);
++	static p25_trunk_cfg_t cfg;
++	uint32_t r0 = sim_flash_reads();
++	CHECK(p25_trunk_load(150, &c, &cfg));
++	uint32_t reads = sim_flash_reads() - r0, check = len / CODEPLUG_KV_HDR + entries;
++	CHECK(cfg.ctl_count == P25_CP_CTL_MAX);
++	for (unsigned i = 0; i < P25_CP_CTL_MAX; i++) {
++		CHECK(cfg.ctl[i].rx_hz == 851000000u + i * 12500u && cfg.ctl_site[i] == ((19 - i) & 1));
++	}
++	CHECK(cfg.iden_set == 0x0008 && cfg.iden[3].tx_offset_hz == 5000000);
++	// One walk of the entries, and lookups that skip the area's check: under 6 checks' worth of reads here
++	CHECK(reads < 8 * check);
++	// A key written during the load, at any point of it, leaves out no entry
++	for (unsigned n = 1; n <= 200; n++) {
++		write_at = n;
++		memset(&cfg, 0, sizeof cfg);
++		CHECK(p25_trunk_load(150, &c, &cfg) && cfg.ctl_count == P25_CP_CTL_MAX && cfg.iden_set == 0x0008);
++		CHECK(cfg.ctl[0].rx_hz == 851000000u && cfg.iden[3].tx_offset_hz == 5000000);
++		write_at = 0;
++	}
++}
+ #endif
+ 
+ int main(void)
+@@ -460,6 +539,7 @@ int main(void)
+ 	test_conv_save();
+ #if CONFIG_P25_TRUNK
+ 	test_trunk_load();
++	test_trunk_load_many();
+ #endif
+ 	sim_flash_free();
+ 	if (failures) {
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index bc57c06..b40c43f 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1209,7 +1209,13 @@ static void test_channel_step(void)
+ 	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0);
+ 	req(RREQ_CH_STEP, -1);			// wraps backwards
+ 	CHECK(sm.view.channel_number == 5);
+-	req(RREQ_CH_STEP, -2);
++	int rx_calls = hw.rx_calls;
++	req(RREQ_CH_STEP, -2);			// one tune for a turn of several steps
++	CHECK(sm.view.channel_number == 2 && hw.rx_calls == rx_calls + 1);
++	rx_calls = hw.rx_calls;
++	req(RREQ_CH_STEP, 3);			// skips the empty slot 3 inside the turn
++	CHECK(sm.view.channel_number == 1 && sm.view.zone_pos == 0 && hw.rx_calls == rx_calls + 1);
++	req(RREQ_CH_STEP, -3);
+ 	CHECK(sm.view.channel_number == 2);
+ 	req(RREQ_ZONE_POS, 3);
+ 	CHECK(sm.view.channel_number == 4);

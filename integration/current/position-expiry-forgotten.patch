@@ -1,0 +1,248 @@
+diff --git a/core/position/position.c b/core/position/position.c
+index 204d30e..28be8f3 100644
+--- a/core/position/position.c
++++ b/core/position/position.c
+@@ -51,9 +51,23 @@ static void clear_fix(fix_t *f)
+ 	f->f.course = 0xFFFFu;
+ }
+ 
+-static bool fresh(const fix_t *f, uint32_t now_ms)
++// Still in date (lock held): younger than POSITION_STALE_MS, a stamp newer than now_ms too. One long out of date is
++// forgotten, so its stamp is not compared for good: half the clock's range later (24.8 days) its age would read as
++// negative, and so as new. A stamp nothing reads for that long is forgotten by position_tick
++#define FORGET_MS	0x40000000	// 12.4 days: far past any look ahead, well before the age wraps
++
++static bool in_date(bool *valid, uint32_t stamp_ms, uint32_t now_ms)
++{
++	int32_t age = (int32_t)(now_ms - stamp_ms);
++	if (*valid && age >= FORGET_MS) {
++		*valid = false;
++	}
++	return *valid && age < (int32_t)POSITION_STALE_MS;
++}
++
++static bool fresh(fix_t *f, uint32_t now_ms)
+ {
+-	return f->valid && (int32_t)(now_ms - f->f.ms) < (int32_t)POSITION_STALE_MS;	// a fix newer than now_ms too
++	return in_date(&f->valid, f->f.ms, now_ms);
+ }
+ #endif
+ 
+@@ -88,6 +102,29 @@ void position_init(void)
+ 	UNLOCK();
+ }
+ 
++// A source nothing reads for weeks (the host's, while the GPS has a fix; the UTC stamps, the GPS last heard) must not
++// come back as new when its age wraps
++void position_tick(uint32_t now_ms)
++{
++#if CONFIG_GPS || CONFIG_POSITION_HOST
++	LOCK();
++#if CONFIG_GPS
++	(void)fresh(&p.gps, now_ms);
++	(void)in_date(&p.gps.utc_date_valid, p.gps.utc_date_ms, now_ms);
++	(void)in_date(&p.gps.utc_time_valid, p.gps.utc_time_ms, now_ms);
++	(void)in_date(&p.gps_heard, p.gps_heard_ms, now_ms);
++#endif
++#if CONFIG_POSITION_HOST
++	(void)fresh(&p.host, now_ms);
++	(void)in_date(&p.host.utc_date_valid, p.host.utc_date_ms, now_ms);
++	(void)in_date(&p.host.utc_time_valid, p.host.utc_time_ms, now_ms);
++#endif
++	UNLOCK();
++#else
++	(void)now_ms;
++#endif
++}
++
+ // The position settings sit in the settings store's APRS block (docs/spec/settings-store.md), where they were first
+ // kept, with a marker of their own: they are there without APRS, and a record APRS wrote before the marker existed
+ // still counts
+@@ -300,15 +337,22 @@ bool position_utc_clock(int8_t utc_offset, uint8_t *hour, uint8_t *minute, uint8
+ 	return true;
+ }
+ 
++#if CONFIG_GPS || CONFIG_POSITION_HOST
++static bool utc_in_date(fix_t *f, uint32_t now_ms)
++{
++	bool date = in_date(&f->utc_date_valid, f->utc_date_ms, now_ms);
++	bool time = in_date(&f->utc_time_valid, f->utc_time_ms, now_ms);
++	return date && time;
++}
++#endif
++
+ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_ms)
+ {
+ 	if (date_ddmmyy == NULL || utc_hms == NULL)
+ 		return false;
+ 	LOCK();
+ #if CONFIG_GPS
+-	if (!p.gps_off && p.gps.utc_date_valid && p.gps.utc_time_valid &&
+-	    (int32_t)(now_ms - p.gps.utc_date_ms) < (int32_t)POSITION_STALE_MS &&
+-	    (int32_t)(now_ms - p.gps.utc_time_ms) < (int32_t)POSITION_STALE_MS) {
++	if (!p.gps_off && utc_in_date(&p.gps, now_ms)) {
+ 		*date_ddmmyy = p.gps.f.date;
+ 		*utc_hms = p.gps.f.utc_hms;
+ 		UNLOCK();
+@@ -316,9 +360,7 @@ bool position_utc_fields(uint32_t *date_ddmmyy, uint32_t *utc_hms, uint32_t now_
+ 	}
+ #endif
+ #if CONFIG_POSITION_HOST
+-	if (p.host.utc_date_valid && p.host.utc_time_valid &&
+-	    (int32_t)(now_ms - p.host.utc_date_ms) < (int32_t)POSITION_STALE_MS &&
+-	    (int32_t)(now_ms - p.host.utc_time_ms) < (int32_t)POSITION_STALE_MS) {
++	if (utc_in_date(&p.host, now_ms)) {
+ 		*date_ddmmyy = p.host.f.date;
+ 		*utc_hms = p.host.f.utc_hms;
+ 		UNLOCK();
+@@ -497,7 +539,7 @@ void position_gps_enable(bool on)
+ bool position_gps(position_gps_t *out, uint32_t now_ms)
+ {
+ 	LOCK();
+-	bool on = !p.gps_off && p.gps_heard && (int32_t)(now_ms - p.gps_heard_ms) < (int32_t)POSITION_STALE_MS;
++	bool on = !p.gps_off && in_date(&p.gps_heard, p.gps_heard_ms, now_ms);
+ 	if (on) {
+ 		out->fix = fresh(&p.gps, now_ms);
+ 		out->sats = p.gps_sats;
+diff --git a/core/position/position.h b/core/position/position.h
+index 27c338e..a633473 100644
+--- a/core/position/position.h
++++ b/core/position/position.h
+@@ -51,6 +51,8 @@ typedef struct {
+ void position_set_lock(void (*lock)(void), void (*unlock)(void));
+ // Start-up: no fix, the settings as defaults until position_load
+ void position_init(void);
++// Once per poll: a fix or UTC stamp left unread for weeks is forgotten, so its age cannot wrap back to new
++void position_tick(uint32_t now_ms);
+ // The stored position settings (start-up, and when the settings were replaced)
+ void position_load(const settings_t *s);
+ void position_get_cfg(position_cfg_t *c);
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 1dd1c11..2c86907 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -12910,6 +12910,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ #if CONFIG_NET_USRP
+ 	host_audio_watch(sm, now_ms);
+ #endif
++#if CONFIG_POSITION
++	position_tick(now_ms);	// before APRS reads the position
++#endif
+ #if RADIO_MDC_RX
+ 	mdc_rx_service(sm, now_ms);	// before APRS: it lets go of the receive audio first where APRS listens
+ #endif
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 0b8171e..3174b01 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1572,6 +1572,71 @@ static void test_gps_status(void)
+ 	CHECK(position_gps(&g, now) && !g.fix);		// the old fix was dropped with the setting
+ }
+ 
++// A fix long out of date is forgotten. Its time stamp is not compared for good: half the clock's range later
++// (24.8 days) its age would read as negative, and the old position would count as new
++static void test_stale_fix_uptime(void)
++{
++	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
++	static const uint32_t later[] = { 0x40000000u, 0x80000000u, 0xC0000000u };
++	position_fix_t fx;
++	position_gps_t g;
++
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	uint32_t t0 = now;
++	position_nmea(rmc, strlen(rmc), false, now);	// a host on the port for a while, then gone
++	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST && fx.lat == 481173000);
++	CHECK(position_fix(&fx, now + 61000) == POSITION_SRC_FIXED);	// a look ahead leaves the fix as it is
++	CHECK(position_fix(&fx, now) == POSITION_SRC_HOST);
++	run(61000);
++	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
++	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
++		now = t0 + later[k];
++		run(RADIO_POLL_MS);
++		CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
++	}
++	// The board's GPS, silent since: not heard, at a minute and after
++	t0 = now;
++	position_nmea(rmc, strlen(rmc), true, now);
++	CHECK(position_gps(&g, now) && g.fix);
++	for (size_t k = 0; k < sizeof later / sizeof later[0]; k++) {
++		CHECK(!position_gps(&g, t0 + 61000));
++		CHECK(!position_gps(&g, t0 + later[k]));
++	}
++	position_nmea(rmc, strlen(rmc), true, t0 + 0xC0000000u);	// until it speaks again
++	CHECK(position_gps(&g, t0 + 0xC0000000u) && g.fix);
++}
++
++// A stamp nothing reads goes out of date for good too (position_tick, from the radio's poll): a host position taken
++// once is not back as new when the board GPS, in use for 30 days since, loses its fix. The same for the GPS last heard,
++// which only the Position screen asks about
++static void test_unread_fix_uptime(void)
++{
++	const char *rmc = "$GPRMC,123519,A,4807.038,N,01131.000,E,022.4,084.4,230394,003.1,W*6A";
++	position_fix_t fx;
++	position_gps_t g;
++
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	position_nmea(rmc, strlen(rmc), false, now);
++	for (int day = 0; day < 30; day++) {
++		position_nmea(rmc, strlen(rmc), true, now);
++		run(RADIO_POLL_MS);
++		CHECK(position_fix(&fx, now) == POSITION_SRC_GPS);
++		now += 86400000u;
++	}
++	run(RADIO_POLL_MS);
++	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
++	for (int day = 0; day < 30; day++) {
++		now += 86400000u;
++		run(RADIO_POLL_MS);
++	}
++	CHECK(!position_gps(&g, now));
++	CHECK(position_fix(&fx, now) == POSITION_SRC_FIXED);
++}
++
+ // DMR destination: EP the default and stored values (a stored 5057 is kept as stored), BVA at the ends of the
+ // 24-bit range (0 and above 16777215 load as the default), PBT random IDs survive store and reload
+ static uint32_t dst_after_reload(uint32_t id)
+@@ -2767,6 +2832,8 @@ int main(void)
+ 	test_dmr_position();
+ 	test_gps_setting();
+ 	test_gps_status();
++	test_stale_fix_uptime();
++	test_unread_fix_uptime();
+ 	test_cfg_store();
+ 	test_dmr_dst();
+ 	test_codeplug_path();
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index b40c43f..bbf8134 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -5154,6 +5154,25 @@ static void test_position(void)
+ 	position_nmea(rmc, strlen(rmc), true, now);
+ 	CHECK(ui_svc_position(&up) && up.fix && up.sats == 8 && up.lat_e7 == 481173000 && up.lon_e7 == 115166666);
+ 	CHECK(up.alt_ok && up.alt_m == 545 && up.course == 84);
++#if CONFIG_SATELLITE_TLE
++	uint32_t gps_date = 0, gps_utc = 0;
++	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
++	CHECK(gps_date == 230394u && gps_utc == 123519u);
++	// Out of date at a minute, and for good: not back when the stamps' age wraps (24.8 days)
++	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + POSITION_STALE_MS));
++	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
++	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x40000000u));
++	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x80000000u));
++	position_nmea(rmc, strlen(rmc), true, now);
++	position_nmea(gga, strlen(gga), true, now);
++	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
++	// The same with nothing reading them in between: the radio's poll forgets them
++	position_tick(now + 0x40000000u);
++	CHECK(!position_utc_fields(&gps_date, &gps_utc, now + 0x80000000u));
++	position_nmea(rmc, strlen(rmc), true, now);
++	position_nmea(gga, strlen(gga), true, now);
++	CHECK(position_utc_fields(&gps_date, &gps_utc, now));
++#endif
+ 	run(10);
+ 	CHECK(dmrDataServiceOwnPosition(&lp) && lp.location.fixValid && lp.location.north && lp.location.east);
+ 	CHECK(lp.location.latDegrees == 48 && lp.location.latMinutes10000 == 70380 && lp.location.lonDegrees == 11 &&

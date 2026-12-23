@@ -1,0 +1,328 @@
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 8efd3e0..e2ccdee 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -110,7 +110,7 @@ typedef struct {
+ 	uint16_t long_press_ms;		// long press threshold for core/input, 0 = INPUT_LONG_MS
+ 	uint16_t repeat_ms;		// key repeat period, 0 = INPUT_REPEAT_MS
+ 	uint8_t gps;			// GPS on: Settings > Location > GPS powers the module (board_gps_enable) and lets APRS use its fix
+-	uint8_t pos_format;		// position format shown (UI list index)
++	uint8_t pos_format;		// position format shown (POS_FMT_*, core/ui/fmt.h; UTM/MGRS keep the fork's values)
+ 	uint16_t pos_send_s;		// send our position every so many seconds, 0 = never (kept only)
+ 	// DMR emergency (dmr_emergency_settings_t, docs/spec/dmr-emergency.md); em_stored 0 = never set (the defaults)
+ 	uint32_t em_dst;		// emergency target, 0 = the channel's talk target
+diff --git a/core/ui/fmt.c b/core/ui/fmt.c
+index 801b4f7..0b0cccb 100644
+--- a/core/ui/fmt.c
++++ b/core/ui/fmt.c
+@@ -208,6 +208,50 @@ void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg)
+ 	sb_chr(b, e7 < 0 ? neg : pos);
+ }
+ 
++void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
++{
++	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
++	uint64_t m = (uint64_t)(a % 10000000u) * 60u;	// minutes x 1e7
++	uint32_t s10 = (uint32_t)((m % 10000000u) * 600u / 10000000u);
++	sb_u32(b, a / 10000000u, 1);
++	sb_chr(b, ' ');
++	sb_u32(b, (uint32_t)(m / 10000000u), 2);
++	sb_chr(b, '\'');
++	sb_u32(b, s10 / 10u, 2);
++	sb_chr(b, '.');
++	sb_u32(b, s10 % 10u, 1);
++	sb_str(b, "\"");
++	sb_chr(b, e7 < 0 ? neg : pos);
++}
++
++void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg)
++{
++	uint32_t a = (uint32_t)(e7 < 0 ? -(int64_t)e7 : e7);
++	uint32_t deg = a / 10000000u;
++	// minutes x 1e4, rounded: 59.99996' and up is the next degree
++	uint32_t m4 = (uint32_t)(((uint64_t)(a % 10000000u) * 60u + 500u) / 1000u);
++	if (m4 >= 600000u) {
++		deg++;
++		m4 -= 600000u;
++	}
++	sb_u32(b, deg, 1);
++	sb_chr(b, ' ');
++	sb_u32(b, m4 / 10000u, 2);
++	sb_chr(b, '.');
++	sb_u32(b, m4 % 10000u, 4);
++	sb_chr(b, '\'');
++	sb_chr(b, e7 < 0 ? neg : pos);
++}
++
++void sb_position(sbuf_t *b, int32_t e7, char pos, char neg, uint8_t format)
++{
++	switch (format) {
++	case POS_FMT_DMS: sb_dms(b, e7, pos, neg); break;
++	case POS_FMT_DDM: sb_ddm(b, e7, pos, neg); break;
++	default: sb_coord(b, e7, pos, neg); break;
++	}
++}
++
+ void sb_compass(sbuf_t *b, uint16_t bearing)
+ {
+ 	static const char *const points[] = { "N", "NE", "E", "SE", "S", "SW", "W", "NW" };
+diff --git a/core/ui/fmt.h b/core/ui/fmt.h
+index 6f662a2..e3db460 100644
+--- a/core/ui/fmt.h
++++ b/core/ui/fmt.h
+@@ -40,6 +40,15 @@ void sb_age_long(sbuf_t *b, uint32_t ms);	// "14m ago", no alternates (for wrapp
+ void sb_degrees(sbuf_t *b, int32_t e7);
+ // A latitude or longitude with 6 decimals (0.1 m) and its hemisphere: "33.990512 N"
+ void sb_coord(sbuf_t *b, int32_t e7, char pos, char neg);
++// Degrees, minutes and seconds to a tenth: 42 21'36.4"N
++void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg);
++// Degrees and minutes to 4 decimals (0.2 m): 33 02.4720'S
++void sb_ddm(sbuf_t *b, int32_t e7, char pos, char neg);
++// Settings > Location > Position format (settings_t.pos_format), for one latitude or longitude. Grid names a square,
++// not a coordinate: it shows degrees. UTM and MGRS name an area too and ui_gps.c draws them whole; they keep the
++// fork's stored values (3 and 4), so DDM is appended after them.
++enum { POS_FMT_DEGREES, POS_FMT_DMS, POS_FMT_GRID, POS_FMT_UTM, POS_FMT_MGRS, POS_FMT_DDM, POS_FMT_COUNT };
++void sb_position(sbuf_t *b, int32_t e7, char pos, char neg, uint8_t format);
+ // The nearest of the 8 compass points to a bearing in degrees: "NE"
+ void sb_compass(sbuf_t *b, uint16_t bearing);
+ // A distance and a compass point: "850 m NE", "12.3 km S", "240 km W"
+diff --git a/core/ui/ui_gps.c b/core/ui/ui_gps.c
+index e088682..e9993ee 100644
+--- a/core/ui/ui_gps.c
++++ b/core/ui/ui_gps.c
+@@ -115,23 +115,6 @@ static void locator(char out[7], int32_t lat_e7, int32_t lon_e7)
+ 	out[6] = 0;
+ }
+ 
+-// 42 21'36.4"N
+-static void sb_dms(sbuf_t *b, int32_t e7, char pos, char neg)
+-{
+-	uint32_t a = (uint32_t)(e7 < 0 ? -e7 : e7);
+-	uint64_t m = (uint64_t)(a % 10000000u) * 60u;	// minutes x 1e7
+-	uint32_t s10 = (uint32_t)((m % 10000000u) * 600u / 10000000u);
+-	sb_u32(b, a / 10000000u, 1);
+-	sb_chr(b, ' ');
+-	sb_u32(b, (uint32_t)(m / 10000000u), 2);
+-	sb_chr(b, '\'');
+-	sb_u32(b, s10 / 10u, 2);
+-	sb_chr(b, '.');
+-	sb_u32(b, s10 % 10u, 1);
+-	sb_str(b, "\"");
+-	sb_chr(b, e7 < 0 ? neg : pos);
+-}
+-
+ static void sb_dop(sbuf_t *b, uint16_t d10)
+ {
+ 	sb_u32(b, d10 / 10u, 1);
+@@ -307,15 +290,14 @@ static bool draw_coordinates(const ui_position_t *p, int *y, int32_t format, boo
+ 		locator(loc, p->lat_e7, p->lon_e7);
+ 		return row(y, TR(WORD_GRID, "Grid"), loc, ui_col.fg);
+ 	}
+-	void (*coord)(sbuf_t *, int32_t, char, char) = format == UI_POS_DMS ? sb_dms : sb_coord;
+ 	char buf[24];
+ 	sbuf_t b;
+ 	sb_init(&b, buf, sizeof buf);
+-	coord(&b, p->lat_e7, 'N', 'S');
++	sb_position(&b, p->lat_e7, 'N', 'S', (uint8_t)format);
+ 	if (!row(y, TR(GPS_LABEL_LAT, "Lat"), buf, ui_col.fg))
+ 		return false;
+ 	sb_init(&b, buf, sizeof buf);
+-	coord(&b, p->lon_e7, 'E', 'W');
++	sb_position(&b, p->lon_e7, 'E', 'W', (uint8_t)format);
+ 	return row(y, TR(GPS_LABEL_LON, "Lon"), buf, ui_col.fg);
+ }
+ 
+@@ -587,12 +569,13 @@ static void draw_grid(const ui_position_t *p, int y)
+ 	sb_dms(&b, p->lon_e7, 'E', 'W');
+ 	if (!row(&y, "", buf, ui_col.fg))
+ 		return;
++	uint8_t alt = ui_svc_setting_get(UI_SET_POS_FORMAT) == UI_POS_DDM ? POS_FMT_DDM : POS_FMT_DEGREES;
+ 	sb_init(&b, buf, sizeof buf);
+-	sb_coord(&b, p->lat_e7, 'N', 'S');
++	sb_position(&b, p->lat_e7, 'N', 'S', alt);
+ 	if (!row(&y, "", buf, ui_col.dim))
+ 		return;
+ 	sb_init(&b, buf, sizeof buf);
+-	sb_coord(&b, p->lon_e7, 'E', 'W');
++	sb_position(&b, p->lon_e7, 'E', 'W', alt);
+ 	row(&y, "", buf, ui_col.dim);
+ }
+ 
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index e9ce7b8..bfb5b0a 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6446,9 +6446,11 @@ static const char *info_body(void)
+ 			sb_u32(&b, p.sats, 1);
+ 			sb_str(&b, TR(POS_UNIT_SATELLITES, " satellites"));
+ 			sb_chr(&b, '\n');
+-			sb_coord(&b, p.lat_e7, 'N', 'S');
++			int32_t fmt = ui_svc_setting_get(UI_SET_POS_FORMAT);
++			uint8_t f8 = fmt >= 0 && fmt < POS_FMT_COUNT ? (uint8_t)fmt : POS_FMT_DEGREES;
++			sb_position(&b, p.lat_e7, 'N', 'S', f8);
+ 			sb_chr(&b, ' ');
+-			sb_coord(&b, p.lon_e7, 'E', 'W');
++			sb_position(&b, p.lon_e7, 'E', 'W', f8);
+ 			if (p.alt_ok) {
+ 				sb_chr(&b, '\n');
+ 				sb_str(&b, TR(POS_BODY_ALTITUDE, "Altitude "));
+@@ -9617,13 +9619,13 @@ static const tr_id_t n_tot[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"),
+ static const int16_t v_lock[] = { 0, 30, 60, 300 };
+ static const tr_id_t n_lock[] = { TRN(VALUE_OFF, "Off"), TRX(VALUE_30_S, "30 s"), TRN(VALUE_1_MIN, "1 min"),
+ 	TRN(VALUE_5_MIN, "5 min") };
+-static const int16_t v_posfmt[] = { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID,
++static const int16_t v_posfmt[] = { UI_POS_DEGREES, UI_POS_DDM, UI_POS_DMS, UI_POS_GRID,
+ #if CONFIG_GPS_UTM
+ 	UI_POS_UTM, UI_POS_MGRS,
+ #endif
+ };
+ static const tr_id_t n_posfmt[] = { TRN(SET_VALUE_POSFMT_DEGREES, "Degrees"),
+-	TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid"),
++	TRN(SET_VALUE_POSFMT_DEG_MIN, "Deg min"), TRN(SET_VALUE_POSFMT_DEG_MIN_SEC, "Deg min sec"), TRN(WORD_GRID, "Grid"),
+ #if CONFIG_GPS_UTM
+ 	TRX(SET_VALUE_POSFMT_UTM, "UTM"), TRX(SET_VALUE_POSFMT_MGRS, "MGRS"),
+ #endif
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index 469b02b..7fd8819 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -13,6 +13,7 @@
+ #include <stdbool.h>
+ #include <stddef.h>
+ #include "config.h"
++#include "fmt.h"	// POS_FMT_* (position format values)
+ #include "i18n.h"
+ #include "radio/radio.h"
+ #include "codeplug/zone_edit.h"
+@@ -35,9 +36,10 @@
+ #include "dstar/dstar_codeplug.h"
+ #endif
+ 
+-// Position format values stored in settings_t.pos_format.
+-enum { UI_POS_DEGREES, UI_POS_DMS, UI_POS_GRID, UI_POS_UTM, UI_POS_MGRS };
+-#define UI_POS_FORMAT_MAX (CONFIG_GPS_UTM ? UI_POS_MGRS : UI_POS_GRID)
++// Position format values stored in settings_t.pos_format (POS_FMT_*, ui/fmt.h). UTM and MGRS keep the fork's stored
++// values (3 and 4); DDM is appended after them.
++enum { UI_POS_DEGREES = POS_FMT_DEGREES, UI_POS_DMS = POS_FMT_DMS, UI_POS_GRID = POS_FMT_GRID,
++       UI_POS_UTM = POS_FMT_UTM, UI_POS_MGRS = POS_FMT_MGRS, UI_POS_DDM = POS_FMT_DDM };
+ 
+ // The UI services' one radio view copy (the UI task's only; too big for its stack). A service fetches it with
+ // radio_get_view and reads it before returning: nothing may hold it across a call into another service
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 1936a1f..876262f 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -16,6 +16,7 @@
+ #include <string.h>
+ #include "board.h"
+ #include "ui_svc.h"
++#include "fmt.h"	// POS_FMT_*
+ #include "i18n.h"
+ #include "radio/radio.h"
+ #include "settings/settings.h"
+@@ -162,6 +163,34 @@ static uint16_t data_row_key(uint8_t id)
+ static bool data_id_post(uint16_t key, uint32_t id);	// a job too: the key's write is the housekeeping task's
+ #endif
+ 
++// Position format values stored in settings_t.pos_format: POS_FMT_* (ui/fmt.h), less the two UTM variants in a build
++// without the projection. A damaged or older record falls back to degrees.
++static bool pos_format_ok(uint8_t f)
++{
++	if (f > UI_POS_DDM)
++		return false;
++#if !CONFIG_GPS_UTM
++	if (f == UI_POS_UTM || f == UI_POS_MGRS)
++		return false;
++#endif
++	return true;
++}
++
++// Clamping for UI_SET_POS_FORMAT: an unknown low/high value goes to the end format (DDM at the top, as upstream's
++// clamp did); UTM/MGRS in a build without them land on Grid, as fork's old 0..UI_POS_GRID clamp did.
++static uint8_t pos_format_clamp(int32_t value)
++{
++	if (value < UI_POS_DEGREES)
++		return UI_POS_DEGREES;
++	if (value > UI_POS_DDM)
++		return UI_POS_DDM;
++#if !CONFIG_GPS_UTM
++	if (value == UI_POS_UTM || value == UI_POS_MGRS)
++		return UI_POS_GRID;
++#endif
++	return (uint8_t)value;
++}
++
+ int32_t ui_svc_setting_get(uint8_t id)
+ {
+ 	radio_settings_t rs;
+@@ -304,7 +333,7 @@ int32_t ui_svc_setting_get(uint8_t id)
+ 		return st.gps != 0;
+ 	case UI_SET_POS_FORMAT:
+ 		settings_read(&st);
+-		return st.pos_format <= UI_POS_FORMAT_MAX ? st.pos_format : UI_POS_DEGREES;
++		return pos_format_ok(st.pos_format) ? st.pos_format : UI_POS_DEGREES;
+ 	case UI_SET_POS_SEND_S:
+ 		settings_read(&st);
+ 		return st.pos_send_s;
+@@ -806,7 +835,7 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 		} else if (id == UI_SET_GPS) {
+ 			st->gps = value != 0;
+ 		} else if (id == UI_SET_POS_FORMAT) {
+-			st->pos_format = (uint8_t)clamp16(value, UI_POS_DEGREES, UI_POS_FORMAT_MAX);
++			st->pos_format = pos_format_clamp(value);
+ 		} else {
+ 			st->pos_send_s = clamp16(value, 0, 0xFFFF);
+ 		}
+diff --git a/tests/host/gfxTest.c b/tests/host/gfxTest.c
+index a387c3f..d040d6c 100644
+--- a/tests/host/gfxTest.c
++++ b/tests/host/gfxTest.c
+@@ -666,6 +666,15 @@ int main(void)
+ 	sb_init(&b, buf, sizeof buf); sb_split(&b, 146520000, 154120000); CHECK(strcmp(buf, "+7.6M") == 0);
+ 	sb_init(&b, buf, sizeof buf); sb_split(&b, 446000000, 446012500); CHECK(strcmp(buf, "+12.5k") == 0);
+ 	sb_init(&b, buf, sizeof buf); sb_split(&b, 446000000, 445999500); CHECK(strcmp(buf, "-0.5k") == 0);
++	// Coordinates: Belmont NSW, -33.0412 151.6583; degrees and minutes round up into the next degree
++	sb_init(&b, buf, sizeof buf); sb_ddm(&b, -330412000, 'N', 'S'); CHECK(strcmp(buf, "33 02.4720'S") == 0);
++	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 1516583000, 'E', 'W'); CHECK(strcmp(buf, "151 39.4980'E") == 0);
++	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 0, 'N', 'S'); CHECK(strcmp(buf, "0 00.0000'N") == 0);
++	sb_init(&b, buf, sizeof buf); sb_ddm(&b, 339999999, 'N', 'S'); CHECK(strcmp(buf, "34 00.0000'N") == 0);
++	sb_init(&b, buf, sizeof buf); sb_ddm(&b, -1799999990, 'E', 'W'); CHECK(strcmp(buf, "179 59.9999'W") == 0);
++	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DDM); CHECK(strcmp(buf, "33 02.4720'S") == 0);
++	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_DMS); CHECK(strcmp(buf, "33 02'28.3\"S") == 0);
++	sb_init(&b, buf, sizeof buf); sb_position(&b, -330412000, 'N', 'S', POS_FMT_GRID); CHECK(strcmp(buf, "33.041200 S") == 0);
+ 	sb_init(&b, buf, sizeof buf); sb_mmss(&b, 187); CHECK(strcmp(buf, "3:07") == 0);
+ 	sb_init(&b, buf, 6); sb_str(&b, "truncated"); CHECK(strcmp(buf, "trunc") == 0);
+ 
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index bbf8134..8942b6f 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -36,6 +36,7 @@
+ #include "dmr/dmr_data_api.h"
+ #include "dmr/dmr_emergency.h"
+ #include "ui/ui_svc.h"
++#include "ui/fmt.h"
+ #include "storage/storage.h"
+ #include "codeplug/codeplug_kv.h"
+ #include "dmr/dmrPrivacy.h"
+@@ -6082,7 +6083,7 @@ static void test_ui_settings(void)
+ 	CHECK(ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 99999) && ui_svc_setting_get(UI_SET_AUTO_LOCK_S) == 3600);
+ 	CHECK(ui_svc_setting_set(UI_SET_LONG_PRESS_MS, 10) && ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 200);
+ 	CHECK(ui_svc_setting_set(UI_SET_REPEAT_MS, 5000) && ui_svc_setting_get(UI_SET_REPEAT_MS) == 1000);
+-	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == UI_POS_FORMAT_MAX);
++	CHECK(ui_svc_setting_set(UI_SET_POS_FORMAT, 9) && ui_svc_setting_get(UI_SET_POS_FORMAT) == POS_FMT_DDM);
+ 	CHECK(ui_svc_setting_set(UI_SET_POS_SEND_S, -1) && ui_svc_setting_get(UI_SET_POS_SEND_S) == 0);
+ 	CHECK(ui_svc_setting_set(UI_SET_GPS, 0) && ui_svc_setting_get(UI_SET_GPS) == 0);
+ 	CHECK(ui_svc_setting_set(UI_SET_THEME, -3) && ui_svc_setting_get(UI_SET_THEME) == 0);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 65e72d9..a4a2f4e 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2518,6 +2518,7 @@ static void gps_format_checks(void)
+ {
+ 	static const struct { uint8_t format; const char *expect; } cases[] = {
+ 		{ UI_POS_DEGREES, "expect:shows=42.360100_N" },
++		{ UI_POS_DDM, "expect:shows=42_21.6060'N expect:shows=71_03.5340'W expect:hides=42.360100_N" },
+ 		{ UI_POS_DMS, "expect:shows=42_21'36.3\"N expect:hides=42.360100_N" },
+ 		{ UI_POS_GRID, "expect:shows=FN42li expect:hides=42.360100_N" },
+ #if CONFIG_GPS_UTM

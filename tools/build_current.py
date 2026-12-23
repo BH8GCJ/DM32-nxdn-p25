@@ -703,6 +703,31 @@ def prepare(tree, dstar=False):
 	# Air: fit search and framer sync-match shortcuts from the P25 Phase 2 restart fix (#2177); the fork has no
 	# Phase 2 air path, so only the shared air files ride along.
 	git_apply(tree, 'air-softmodem-fit-search-perf.patch')
+	# Upstream fixes ported 2026-12-23 (second batch; the upstream commits are noted per patch).
+	# P25: receive Tier III without a radio ID (#1290).
+	git_apply(tree, 'p25-tier3-receive-without-id.patch')
+	# P25: hear the RX group list on trunked channels (#1808).
+	git_apply(tree, 'p25-trunk-rx-group-list.patch')
+	# P25 trunking: follow patch and simulselect calls for the selected talkgroups (#1887).
+	git_apply(tree, 'p25-trunk-follow-patch-simulselect.patch')
+	# Radio: receive and message fixes (#2146).
+	git_apply(tree, 'radio-receive-message-fixes.patch')
+	# Quick menu Tone: show both tones, apply what the editor shows (#2095).
+	git_apply(tree, 'quick-menu-tone-editor.patch')
+	# Codeplug: fast trunked loads and key lookups (#2156).
+	git_apply(tree, 'codeplug-fast-trunked-loads.patch')
+	# Position: a fix long out of date is forgotten (#1505).
+	git_apply(tree, 'position-expiry-forgotten.patch')
+	# Position: altitude of the fixed position (#1640).
+	git_apply(tree, 'position-fixed-altitude.patch')
+	# GPS: degrees and decimal minutes (#1901).
+	git_apply(tree, 'gps-degrees-decimal-minutes.patch')
+	# UI: hide GPS receiver controls without GPS (#1840).
+	git_apply(tree, 'ui-hide-gps-without-gps.patch')
+	# UI: signal meter keeps its length (#1477).
+	git_apply(tree, 'ui-signal-meter-width.patch')
+	# UI: signal icon visible in High contrast (#2124).
+	git_apply(tree, 'ui-signal-icon-high-contrast.patch')
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so

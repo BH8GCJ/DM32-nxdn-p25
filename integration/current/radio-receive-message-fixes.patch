@@ -1,0 +1,1014 @@
+diff --git a/core/dmr/dmrData.c b/core/dmr/dmrData.c
+index 4b9c874..13b3824 100644
+--- a/core/dmr/dmrData.c
++++ b/core/dmr/dmrData.c
+@@ -54,11 +54,15 @@ static void putU32(uint8_t *p, uint32_t v)
+ 	putU16(&p[2], v & 0xFFFF);
+ }
+ 
+-// One UTF-8 sequence of the text as a code point; *len gets the octets it took (1 for a byte that is not UTF-8, so
+-// Latin-1 text typed in the CPS or sent by an older radio still goes out unchanged). Control characters are 0.
+-static uint32_t utf8Next(const char *s, int *len)
++// One character of the radio's text as its UTF-16 code unit: UTF-8 (a CJK catalog's characters; two, three or four
++// octets), the font's glyph bytes (0x80-0x88, core/ui/font.h) as the characters they stand for, C1 controls as '?',
++// Latin-1 as itself; control characters are 0. *len gets the octets it took (1 for a byte that is not UTF-8, so
++// Latin-1 text typed in the CPS or sent by an older radio still goes out unchanged)
++uint16_t dmrDataTextUnit(const char *text, size_t *len)
+ {
+-	const uint8_t *p = (const uint8_t *)s;
++	static const uint16_t glyphs[] = { 0x2026, 0x00B7, 0x2192, 0x00B0, '?', '?', '?', 0x2191, 0x2193 };
++	const uint8_t *p = (const uint8_t *)text;
++	uint32_t cp = 0;
+ 
+ 	*len = 1;
+ 	if (p[0] < 0x80)
+@@ -68,79 +72,62 @@ static uint32_t utf8Next(const char *s, int *len)
+ 	// A terminator ends the sequence: the text of a message is a string, and the octets past its NUL are not ours
+ 	if (((p[0] & 0xE0) == 0xC0) && (p[1] != 0) && ((p[1] & 0xC0) == 0x80))
+ 	{
++		cp = ((uint32_t)(p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+ 		*len = 2;
+-		return ((uint32_t)(p[0] & 0x1F) << 6) | (p[1] & 0x3F);
+ 	}
+-	if (((p[0] & 0xF0) == 0xE0) && (p[1] != 0) && (p[2] != 0) && ((p[1] & 0xC0) == 0x80) &&
++	else if (((p[0] & 0xF0) == 0xE0) && (p[1] != 0) && (p[2] != 0) && ((p[1] & 0xC0) == 0x80) &&
+ 			((p[2] & 0xC0) == 0x80))
+ 	{
+-		*len = 3;
+-		return ((uint32_t)(p[0] & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3F);
++		cp = ((uint32_t)(p[0] & 0x0F) << 12) | ((uint32_t)(p[1] & 0x3F) << 6) | (p[2] & 0x3F);
++		if (cp >= 0x800)
++		{
++			*len = 3;
++		}
+ 	}
+-	if (((p[0] & 0xF8) == 0xF0) && (p[1] != 0) && (p[2] != 0) && (p[3] != 0) && ((p[1] & 0xC0) == 0x80) &&
++	else if (((p[0] & 0xF8) == 0xF0) && (p[1] != 0) && (p[2] != 0) && (p[3] != 0) && ((p[1] & 0xC0) == 0x80) &&
+ 			((p[2] & 0xC0) == 0x80) && ((p[3] & 0xC0) == 0x80))
+ 	{
+ 		*len = 4;
+ 		return 0xFFFD;// beyond the BMP: the text of a text message is UTF-16 plane 0
+ 	}
+-	return 0xFFFD;
++	if (*len > 1)
++	{
++		// A UTF-8 character: C1 controls and DEL as a character of their own are what Latin-1 has no letter for
++		return ((cp < 0x20) || ((cp >= 0x7F) && (cp < 0xA0))) ? '?' : (uint16_t)cp;
++	}
++	if (p[0] < (0x80 + (sizeof(glyphs) / sizeof(glyphs[0]))))
++	{
++		return glyphs[p[0] - 0x80];// the UI's extra glyphs, which are not UTF-8
++	}
++	return ((p[0] >= 0x80) && (p[0] < 0xA0)) ? '?' : p[0];
+ }
+ 
+-// UTF-8 text as UTF-16 code units (plane 0, no byte order mark, no terminator), big or little endian. Returns the
+-// code units written, at most maxUnits; a code point outside the BMP goes as U+FFFD.
+-static int utf16FromUtf8(const char *text, uint8_t *out, int maxUnits, bool bigEndian)
++// The radio's text as UTF-16 code units (plane 0, no byte order mark, no terminator), big or little endian. Returns
++// the code units written, at most maxUnits; a code point outside the BMP goes as U+FFFD. whole (may be NULL) is
++// whether all of the text fit
++size_t dmrDataTextToUtf16(const char *text, uint8_t *out, size_t maxUnits, bool littleEndian, bool *whole)
+ {
+-	int n = 0;
++	size_t n = 0;
+ 
+-	while ((text != NULL) && (text[0] != '\0') && (n < maxUnits))
++	while ((text != NULL) && (*text != '\0') && (n < maxUnits))
+ 	{
+-		int len;
+-		uint32_t cp = utf8Next(text, &len);
++		size_t len;
++		uint16_t u = dmrDataTextUnit(text, &len);
+ 
+-		if ((cp == 0xFFFD) && (len == 1))
+-		{
+-			cp = (uint32_t)(uint8_t)text[0];// not UTF-8: a Latin-1 octet, one code unit (a CPS name, an older radio)
+-		}
+ 		text += len;
+-		if (cp == 0)
++		if (u == 0)
+ 		{
+ 			continue;// a control character is dropped, as the Latin-1 path does
+ 		}
+-		if (cp > 0xFFFF)
+-		{
+-			cp = 0xFFFD;
+-		}
+-		if (bigEndian)
+-		{
+-			out[2 * n] = (uint8_t)(cp >> 8);
+-			out[2 * n + 1] = (uint8_t)(cp & 0xFF);
+-		}
+-		else
+-		{
+-			out[2 * n] = (uint8_t)(cp & 0xFF);
+-			out[2 * n + 1] = (uint8_t)(cp >> 8);
+-		}
++		out[2 * n + (littleEndian ? 1 : 0)] = (uint8_t)(u >> 8);
++		out[2 * n + (littleEndian ? 0 : 1)] = (uint8_t)u;
+ 		n++;
+ 	}
+-	return n;
+-}
+-
+-// Whether the text has a character outside ASCII (a UTF-8 sequence, which ISO 8859-1 would mangle), so a format that
+-// asks for Latin-1 carries it as UTF-16 instead
+-static bool textIsUtf8(const char *text)
+-{
+-	for (const char *p = text; (p != NULL) && (p[0] != '\0');)
++	if (whole != NULL)
+ 	{
+-		int len;
+-
+-		if ((utf8Next(p, &len) == 0xFFFD) || (len == 1))
+-		{
+-			p += 1;
+-			continue;
+-		}
+-		return true;// a two, three or four octet sequence: not Latin-1
++		*whole = (text == NULL) || (*text == '\0');
+ 	}
+-	return false;
++	return n;
+ }
+ 
+ static uint32_t getU32(const uint8_t *p)
+@@ -736,7 +723,7 @@ int dmrDataBuildUDP(bool group, uint32_t dst, uint32_t src, uint16_t srcPort, ui
+ // hand and goes out as one code unit per character)
+ static int tmsText(const char *text, uint8_t seq, bool ackRequested, uint8_t *tms)
+ {
+-	int units = utf16FromUtf8(text, &tms[DMR_TMS_TEXT_OFFSET], DMR_TMS_TEXT_MAX, false);
++	int units = (int)dmrDataTextToUtf16(text, &tms[DMR_TMS_TEXT_OFFSET], DMR_TMS_TEXT_MAX, true, NULL);
+ 
+ 	int length = DMR_TMS_TEXT_OFFSET + (2 * units);
+ 	putU16(&tms[0], length - 2);
+@@ -987,20 +974,19 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
+ 						int preambles, dmrBurst_t *out, int maxBursts)
+ {
+ 	const int blockLen = 12;
+-	int length = (int)strlen(text);
+-	// Latin-1 text stays one octet a character; a character outside it (a Chinese message) goes as UTF-16BE, a text
+-	// DD format every receiver here decodes. The limit counts characters, so it is the same either way
+-	bool utf16 = textIsUtf8(text);
+-	static uint8_t encoded[2 * DMR_ETSI_TEXT_MAX];
+-
+-	if (utf16)
++	// Latin-1 while every character has a byte there; UTF-16BE when one has not (a Chinese message, an arrow glyph
++	// or a C1 byte). The limit counts characters, so it is the same either way
++	int units = (int)dmrDataTextToUtf16(text, txPacket, DMR_ETSI_TEXT_MAX, false, NULL);
++	bool latin1 = true;
++	for (int i = 0; i < units; i++)
+ 	{
+-		length = 2 * utf16FromUtf8(text, encoded, DMR_ETSI_TEXT_MAX, true);
++		latin1 = latin1 && (txPacket[2 * i] == 0);
+ 	}
+-	else if (length > DMR_ETSI_TEXT_MAX)
++	for (int i = 0; latin1 && (i < units); i++)
+ 	{
+-		length = DMR_ETSI_TEXT_MAX;
++		txPacket[i] = txPacket[2 * i + 1];
+ 	}
++	int length = latin1 ? units : (2 * units);
+ 
+ 	int blocks = (length + 4 + blockLen - 1) / blockLen;
+ 	int padOctets = (blocks * blockLen) - 4 - length;
+@@ -1028,12 +1014,11 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
+ 	buf[1] = (DMR_SAP_SHORT_DATA << 4) | (blocks & 0x0F);
+ 	putId(&buf[2], dst);
+ 	putId(&buf[5], src);
+-	buf[8] = ((utf16 ? DMR_DD_UTF16BE : DMR_DD_ISO8859_1) << 2) | 0x01;// S 0, F 1
++	buf[8] = ((latin1 ? DMR_DD_ISO8859_1 : DMR_DD_UTF16BE) << 2) | 0x01;// S 0, F 1
+ 	buf[9] = padOctets * 8;
+ 	addCRC16(buf, 0xCC);
+ 	setBurst(out++, DMR_TYPE_DATA_HEADER, buf, 12);
+ 
+-	memcpy(txPacket, utf16 ? encoded : (const uint8_t *)text, length);
+ 	memset(&txPacket[length], 0, padOctets);
+ 	uint32_t crc = dmrDataCRC32(txPacket, length + padOctets);
+ 	uint8_t *crcPos = &txPacket[length + padOctets];
+@@ -1056,7 +1041,7 @@ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *tex
+ // a Chinese one goes out as its own code units rather than as one code unit per octet.
+ int dmrDataIPTextUDP(const char *text, uint8_t l4[DMR_ETSI_TEXT_UDP_MAX])
+ {
+-	int n = utf16FromUtf8(text, &l4[8], DMR_ETSI_TEXT_MAX, true);
++	int n = (int)dmrDataTextToUtf16(text, &l4[8], DMR_ETSI_TEXT_MAX, false, NULL);
+ 
+ 	if (n == 0)
+ 	{
+diff --git a/core/dmr/dmrData.h b/core/dmr/dmrData.h
+index c76eef8..00a5901 100644
+--- a/core/dmr/dmrData.h
++++ b/core/dmr/dmrData.h
+@@ -299,9 +299,10 @@ int dmrDataBuildUDTLocation(bool group, uint32_t dst, uint32_t src, const dmrDat
+ #define DMR_UDT_FORMAT_ISO8				0x04
+ #define DMR_UDT_FORMAT_UTF16BE			0x07
+ #define DMR_ETSI_TEXT_MAX				140		// characters we send
+-// Text (NUL terminated) as defined short data: ISO 8859-1 for Latin-1 text, UTF-16BE when it has a character outside
+-// it (a Chinese message; DMR_ETSI_TEXT_MAX characters either way), with an ETSI response requested when
+-// responseRequested (individual only). 0 if it doesn't fit
++// Text (NUL terminated) as defined short data: ISO 8859-1 while every character has a Latin-1 byte (the font's
++// degree and middle dot glyphs are U+00B0/U+00B7), UTF-16BE when one has not (a Chinese message, an arrow glyph, a
++// C1 octet; DMR_ETSI_TEXT_MAX characters either way), with an ETSI response requested when responseRequested
++// (individual only). 0 if it doesn't fit
+ int dmrDataBuildEtsiText(bool group, uint32_t dst, uint32_t src, const char *text, bool responseRequested,
+ 						int preambles, dmrBurst_t *out, int maxBursts);
+ // The text of a received defined short data (any of the text DD formats above) or UDT text packet, as UTF-8 ('?' for
+@@ -310,11 +311,16 @@ bool dmrDataDecodeEtsiText(const dmrDataPacket_t *packet, char *text, int textSi
+ // UDT text (UDT_Format ISO 7 bit, ISO 8 bit or UTF-16BE) from bits of appended data, CRC and pad already gone, as
+ // UTF-8. False for another format
+ bool dmrDataDecodeUdtText(uint8_t format, const uint8_t *d, int bits, char *text, int textSize);
+-// ETSI IP text (TS 102 361-3 5.7.1): the text (NUL terminated, DMR_ETSI_TEXT_MAX characters at most) as UTF-16BE
+-// in UDP from and to DMR_UDP_PORT_ETSI_TEXT, full IPv4 header (SAP 4). 0 if it doesn't fit or the text is empty
++// ETSI IP text (TS 102 361-3 5.7.1): the radio's text (NUL terminated, DMR_ETSI_TEXT_MAX characters at most) as
++// UTF-16BE in UDP from and to DMR_UDP_PORT_ETSI_TEXT, full IPv4 header (SAP 4). 0 if it doesn't fit or the text is empty
+ // The same text as the UDP datagram (header, checksum left 0 for the IPv4 layer, then the payload) into l4: its
+ // length, 0 if the text is empty. The data service sends an individual one as confirmed data with it
+ #define DMR_ETSI_TEXT_UDP_MAX			(8 + (2 * DMR_ETSI_TEXT_MAX))
++// The radio's text (Latin-1, the font's glyph bytes 0x80-0x88, UTF-8) as UTF-16 code units, at most maxUnits, big or
++// little endian, no terminator: the units written. whole (may be NULL): all of the text fit
++size_t dmrDataTextToUtf16(const char *text, uint8_t *out, size_t maxUnits, bool littleEndian, bool *whole);
++// One character of that text as its code unit ('?' for an icon without one, 0 for a control); *len: its bytes
++uint16_t dmrDataTextUnit(const char *text, size_t *len);
+ int dmrDataIPTextUDP(const char *text, uint8_t l4[DMR_ETSI_TEXT_UDP_MAX]);
+ int dmrDataBuildIPText(bool group, uint32_t dst, uint32_t src, const char *text, uint8_t blockType, int preambles,
+ 						dmrBurst_t *out, int maxBursts);
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index e98361e..526ee76 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -990,6 +990,7 @@ static void end_reception(radio_sm_t *sm, uint32_t now_ms)
+ // Receive on what view.ch says now
+ static void dmr_begin(radio_sm_t *sm);
+ static void dmr_end(radio_sm_t *sm);
++static void dmr_end_keep(radio_sm_t *sm, bool keep);
+ #if RADIO_MDC_RX
+ static void mdc_rx_stop(radio_sm_t *sm);
+ #endif
+@@ -999,7 +1000,8 @@ static void cw_receive_stop(radio_sm_t *sm);
+ #if CONFIG_AIR
+ // Not inlined: tune's frame is on the radio task's deepest path
+ static void air_stop(radio_sm_t *sm) __attribute__((noinline));
+-static void air_begin(radio_sm_t *sm) __attribute__((noinline));
++static void air_begin(radio_sm_t *sm, uint32_t now_ms) __attribute__((noinline));
++#define AIR_BEGIN_RETRY_MS	1000	// a refused engine start is tried again this often while the channel stays
+ static void air_apply(radio_sm_t *sm);
+ static bool air_running(void);
+ #if CONFIG_SCAN
+@@ -1262,7 +1264,7 @@ static bool tune(radio_sm_t *sm, uint32_t now_ms)
+ 	}
+ #if CONFIG_AIR
+ 	if (air) {
+-		air_begin(sm);
++		air_begin(sm, now_ms);
+ 	}
+ #endif
+ 	if (sm->activity_reset) {
+@@ -2749,8 +2751,9 @@ static void dmr_reconfigure_sfr(radio_sm_t *sm)
+ 	dmr_reconfigure(sm);
+ }
+ 
+-// Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream
+-static void dmr_end(radio_sm_t *sm)
++// Leaving DMR (or into hotspot mode): drop any transmission, stop the stack and the PCM stream. A pause that comes
++// back to the same channel (an FM APRS beacon, a roam probe) keeps the channel's talk target and hear all latch
++static void dmr_end_keep(radio_sm_t *sm, bool keep)
+ {
+ #if CONFIG_AIR
+ 	air_stop(sm);
+@@ -2773,13 +2776,15 @@ static void dmr_end(radio_sm_t *sm)
+ 	sm->view.dmr.sfr_role = SFR_ROLE_OFF;	// no role in force outside DMR (the VFO keeps its stored one in FM)
+ 	sm->view.dmr.sfr_inbound = 0;
+ #endif
+-	sm->manual = false;		// a chosen talk target ends with the channel
+-	sm->view.dmr.target_manual = false;
+-	sm->one_shot = false;
+-	sm->view.dmr.one_shot = false;
+-	sm->hear_all_latch = false;	// and so does the hear all latch
+-	sm->view.dmr.hear_all_latch = false;
+-	sm->view.dmr.hear_all = sm->view.monitor;
++	if (!keep) {
++		sm->manual = false;		// a chosen talk target ends with the channel
++		sm->view.dmr.target_manual = false;
++		sm->one_shot = false;
++		sm->view.dmr.one_shot = false;
++		sm->hear_all_latch = false;	// and so does the hear all latch
++		sm->view.dmr.hear_all_latch = false;
++		sm->view.dmr.hear_all = sm->view.monitor;
++	}
+ 	memset(&sm->view.dmr.call, 0, sizeof(sm->view.dmr.call));
+ 	sm->view.dmr.active = false;
+ 	sm->view.dmr.state = RDMR_IDLE;
+@@ -2787,6 +2792,11 @@ static void dmr_end(radio_sm_t *sm)
+ 	sm->view.dmr.alias[0] = '\0';
+ }
+ 
++static void dmr_end(radio_sm_t *sm)
++{
++	dmr_end_keep(sm, false);
++}
++
+ static uint8_t dmr_deny_reason(uint8_t err)
+ {
+ 	switch (err) {
+@@ -5011,8 +5021,10 @@ static void t3_tick(radio_sm_t *sm, uint32_t now_ms)
+ static void dmr_begin(radio_sm_t *sm) { (void)sm; }
+ #if CONFIG_AIR
+ static void dmr_end(radio_sm_t *sm) { air_stop(sm); }
++static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)keep; air_stop(sm); }
+ #else
+ static void dmr_end(radio_sm_t *sm) { (void)sm; }
++static __attribute__((unused)) void dmr_end_keep(radio_sm_t *sm, bool keep) { (void)sm; (void)keep; }
+ #endif
+ #endif
+ 
+@@ -6527,7 +6539,7 @@ static void roam_cancel(radio_sm_t *sm, uint32_t now_ms)
+ 	roam_abort(&sm->roam, now_ms);
+ 	bool restart = sm->roam_probing || dmr_call_data_busy() || sm->dmr_keyed;
+ 	if (restart) {
+-		dmr_end(sm);		// our probe is on the air: stop it with the stack (tune() starts it again)
++		dmr_end_keep(sm, true);	// our probe is on the air: stop it with the stack (tune() starts it again)
+ 		sm->roam_probing = false;
+ 	}
+ 	if (!roam_tune(sm, sm->roam.cur, restart, now_ms)) {
+@@ -6795,7 +6807,7 @@ static void aprs_rf_start(radio_sm_t *sm, uint32_t now_ms)
+ 	}
+ #endif
+ 	if (sm->board_mode == RADIO_MODE_DMR) {
+-		dmr_end(sm);		// the call stack lets go of the modem before the chip leaves DMR
++		dmr_end_keep(sm, true);	// the call stack lets go of the modem before the chip leaves DMR
+ 	}
+ 	if (sm->board_mode != RADIO_MODE_FM) {
+ 		sm->board_mode = RADIO_MODE_FM;
+@@ -7737,9 +7749,12 @@ static uint8_t air_heard(const radio_sm_t *sm)
+ }
+ #endif
+ 
+-// On an air mode's channel, the board in its digital mode and tuned: the engine starts (dmr_end stopped any before)
+-static void air_begin(radio_sm_t *sm)
++// On an air mode's channel, the board in its digital mode and tuned: the engine starts (dmr_end stopped any before).
++// A refused start (another user of the audio path, no memory) is tried again from the tick (air_retry), so the
++// channel isn't left without an engine, and PTT refused, until the next tune; never on a board that can't run the mode
++static void air_begin(radio_sm_t *sm, uint32_t now_ms)
+ {
++	bool ok = false, fits = false;
+ 	bool hear_all = hear_all_on(sm);
+ 	sm->view.dmr.hear_all_latch = hear_all;
+ 	sm->view.dmr.hear_all = hear_all;
+@@ -7747,44 +7762,65 @@ static void air_begin(radio_sm_t *sm)
+ 	if (sm->view.ch.mode == RADIO_MODE_DSTAR) {
+ 		radio_dstar_begin();
+ 		radio_dstar_poll(&sm->view.dstar);
+-		return;
+-	}
++		ok = radio_dstar_running();
++		fits = radio_dstar_fits();
++	} else
+ #endif
+ #if CONFIG_M17
+-	radio_m17_monitor(hear_all);
+ 	if (sm->view.ch.mode == RADIO_MODE_M17) {
+-		radio_m17_begin(&sm->view.ch, air_number(sm));
++		radio_m17_monitor(hear_all);
++		ok = radio_m17_begin(&sm->view.ch, air_number(sm));
++		fits = radio_m17_fits();
+ 		radio_m17_poll(&sm->view.m17);
+-		return;
+-	}
++	} else
+ #endif
+ #if CONFIG_YSF
+-	radio_ysf_monitor(hear_all);
+ 	if (sm->view.ch.mode == RADIO_MODE_YSF) {
+-		radio_ysf_begin(&sm->view.ch, air_number(sm));
++		radio_ysf_monitor(hear_all);
++		ok = radio_ysf_begin(&sm->view.ch, air_number(sm));
++		fits = radio_ysf_fits();
+ 		radio_ysf_poll(&sm->view.ysf);
+-		return;
+-	}
++	} else
+ #endif
+ #if CONFIG_NXDN
+-	radio_nxdn_monitor(hear_all);
+ 	if (sm->view.ch.mode == RADIO_MODE_NXDN) {
+-		radio_nxdn_begin(&sm->view.ch, air_number(sm));
++		radio_nxdn_monitor(hear_all);
++		ok = radio_nxdn_begin(&sm->view.ch, air_number(sm));
++		fits = radio_nxdn_fits();
+ 		radio_nxdn_poll(&sm->view.nxdn);
+-		return;
+-	}
++	} else
+ #endif
++	{
+ #if CONFIG_P25
+-	radio_p25_monitor(hear_all);
+-	radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
+-	radio_p25_poll(&sm->view.p25);
++		radio_p25_monitor(hear_all);
++		ok = radio_p25_begin(&sm->view.ch, air_number(sm), p25_own_id(sm));
++		fits = radio_p25_fits();
++		radio_p25_poll(&sm->view.p25);
+ #endif
++	}
++	sm->air_retry_ms = ok || !fits ? 0 : (now_ms + AIR_BEGIN_RETRY_MS) | 1;	// 0 is "no retry"
++}
++
++// The tick, the engine not running: a start air_begin had refused is tried again, while the channel is still the
++// air mode's and nothing else has taken the modem since (air_stop clears the retry)
++static void air_retry(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (sm->air_retry_ms == 0 || (int32_t)(now_ms - sm->air_retry_ms) < 0)
++		return;
++	if (!air_mode(sm->view.ch.mode) || sm->board_mode != RADIO_MODE_DMR || sm->hotspot || BENCH_HELD(sm)) {
++		sm->air_retry_ms = 0;
++		return;
++	}
++	air_begin(sm, now_ms);
++	if (sm->air_retry_ms == 0)
++		changed(sm);	// started (or never will): no redraw for each refused try
+ }
+ 
+ // The air modes stop (leaving them, or something else takes the modem): the engine closes, which cuts a
+ // transmission, and the transmitter goes off. Called from dmr_end, so every path that takes the modem stops them too
+ static void air_stop(radio_sm_t *sm)
+ {
++	sm->air_retry_ms = 0;
+ 	sm->air_permit_ms = 0;
+ #if CONFIG_P25
+ 	radio_p25_end();
+@@ -12360,7 +12396,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 			radio_nxdn_apply(&sm->view.ch, air_number(sm));
+ 		} else if (sm->view.ch.mode == RADIO_MODE_NXDN && sm->board_mode == RADIO_MODE_DMR && !BENCH_HELD(sm) &&
+ 			   radio_nxdn_fits()) {
+-			air_begin(sm);		// not running at the old rate: perhaps at the new one
++			air_begin(sm, now_ms);		// not running at the old rate: perhaps at the new one
+ 		}
+ 		radio_nxdn_poll(&sm->view.nxdn);	// the settings in the view now, running or not
+ 		changed(sm);
+@@ -12398,7 +12434,7 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 			radio_ysf_apply(&sm->view.ch, air_number(sm));
+ 		} else if (sm->view.ch.mode == RADIO_MODE_YSF && sm->board_mode == RADIO_MODE_DMR && !BENCH_HELD(sm) &&
+ 			   radio_ysf_fits()) {
+-			air_begin(sm);		// not running at the old deviation: perhaps at the new one
++			air_begin(sm, now_ms);		// not running at the old deviation: perhaps at the new one
+ 		}
+ 		radio_ysf_poll(&sm->view.ysf);	// the settings in the view now, running or not
+ 		changed(sm);
+@@ -13279,6 +13315,8 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ 	if (air_running()) {
+ 		air_permit_poll(sm, now_ms);
+ 		air_tick(sm, now_ms);
++	} else {
++		air_retry(sm, now_ms);
+ 	}
+ #endif
+ #if CONFIG_AIR_RAW
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index b6bb601..b93dc30 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -487,6 +487,9 @@ typedef struct {
+ 	sig_rec_t signaling[SIG_EV_COUNT];
+ #endif		// the settings in effect
+ 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
++#if CONFIG_AIR
++	uint32_t air_retry_ms;		// the engine's start was refused: when air_retry tries again (0: none)
++#endif
+ 	bool tot_warned;		// the time-out warning sounded for this transmission
+ #if CONFIG_SCAN
+ 	scan_t scan;
+diff --git a/drivers/rf/sky72310/sky72310.c b/drivers/rf/sky72310/sky72310.c
+index 3f3b769..dc9b718 100644
+--- a/drivers/rf/sky72310/sky72310.c
++++ b/drivers/rf/sky72310/sky72310.c
+@@ -72,6 +72,7 @@ void sky72310_attach(sky72310_t *dev, const sky72310_bus_t *bus, uint32_t f_osc_
+ 	dev->ref_div = 0;
+ 	dev->pd_gain = pd_gain > 31u ? 31u : pd_gain;
+ 	dev->mux = SKY72310_MUX_OSC;
++	dev->down = false;
+ 	dev->vco_hz = 0;
+ 	dev->writes = 0;
+ }
+@@ -82,6 +83,7 @@ bool sky72310_init(sky72310_t *dev)
+ 	ok &= wr(dev, SKY72310_REG_DELTA_SIGMA, SKY72310_DS_BASE | SKY72310_DS_SIGNED);	// signed dividend
+ 	ok &= wr(dev, SKY72310_REG_MOD_CTRL, 0);				// no modulation offset
+ 	ok &= wr(dev, SKY72310_REG_PD_GAIN, dev->pd_gain);
++	dev->down = false;
+ 	dev->ref_div = 0;
+ 	dev->vco_hz = 0;
+ 	return ok;
+@@ -94,6 +96,10 @@ bool sky72310_set_vco(sky72310_t *dev, uint8_t ref_div, uint32_t f_vco_hz)
+ 		return false;
+ 	}
+ 	bool ok = true;
++	if (dev->down) {
++		// A retune during a battery saver sleep: a chip left down has no local oscillator on the new channel
++		ok &= sky72310_power_down(dev, false);
++	}
+ 	if (ref_div != dev->ref_div) {
+ 		ok &= wr(dev, SKY72310_REG_REF_DIV, (uint16_t)(ref_div - 1u));
+ 		dev->ref_div = ok ? ref_div : 0;
+@@ -107,7 +113,9 @@ bool sky72310_set_vco(sky72310_t *dev, uint8_t ref_div, uint32_t f_vco_hz)
+ 
+ bool sky72310_power_down(sky72310_t *dev, bool down)
+ {
+-	return wr(dev, SKY72310_REG_POWER_MUX, power_word(dev, down));
++	bool ok = wr(dev, SKY72310_REG_POWER_MUX, power_word(dev, down));
++	dev->down = down || !ok;
++	return ok;
+ }
+ 
+ bool sky72310_wait_lock(sky72310_t *dev, uint32_t timeout_us)
+diff --git a/drivers/rf/sky72310/sky72310.h b/drivers/rf/sky72310/sky72310.h
+index ae29caf..ffc9c2d 100644
+--- a/drivers/rf/sky72310/sky72310.h
++++ b/drivers/rf/sky72310/sky72310.h
+@@ -95,6 +95,7 @@ typedef struct {
+ 	uint8_t ref_div;	// reference divider currently programmed, 0 = not yet
+ 	uint8_t pd_gain;	// 0..31 (0.125..1 mA/rad, data sheet register 6)
+ 	uint8_t mux;		// SKY72310_MUX_xxx for Mux_out
++	bool down;		// powered down (sky72310_power_down); the next sky72310_set_vco powers it up
+ 	uint32_t vco_hz;	// last frequency programmed, 0 = none
+ 	uint32_t writes;	// words written (diagnostics)
+ } sky72310_t;
+@@ -102,8 +103,8 @@ typedef struct {
+ void sky72310_attach(sky72310_t *dev, const sky72310_bus_t *bus, uint32_t f_osc_hz, uint8_t pd_gain);
+ // Power up in fractional-N, 18-bit unsigned mode with no modulation, Mux_out as dev->mux
+ bool sky72310_init(sky72310_t *dev);
+-// Program f_vco with the reference divider ref_div (written only when it changes). False: out of range (nothing
+-// written) or a bus error
++// Program f_vco with the reference divider ref_div (written only when it changes), powering the synthesizer up
++// first if it was down. False: out of range (nothing written) or a bus error
+ bool sky72310_set_vco(sky72310_t *dev, uint8_t ref_div, uint32_t f_vco_hz);
+ // Whole synthesizer powered down (true) or up again (false); the last frequency is kept
+ bool sky72310_power_down(sky72310_t *dev, bool down);
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 8cdf7e8..bdf8f52 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -53,6 +53,11 @@ SOURCES := dmrDataTest.c $(DATA) $(FRAME)
+ dmrDataTest: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
+ 	$(CC) $(CFLAGS) -o $@ $(SOURCES)
+ 
++# The same with a CJK catalog: the radio's text is UTF-8 there
++TESTS   += dmrDataTestZh
++dmrDataTestZh: $(SOURCES) $(CORE)/dmr/dmrData.h $(CORE)/hotspot/dmrDataFrame.h
++	$(CC) $(CFLAGS) -DCONFIG_LANG_ZH=1 -o $@ $(SOURCES)
++
+ HSDATA  := hotspotDataTest.c $(CORE)/hotspot/hotspotData.c $(DATA) $(FRAME)
+ 
+ hotspotDataTest: $(HSDATA) $(CORE)/hotspot/hotspotData.h
+@@ -313,6 +318,7 @@ run: $(TESTS)
+ 	./aliasTest
+ 	./aliasDbTest
+ 	./dmrDataTest > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
++	./dmrDataTestZh > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
+ 	./dmrDataServiceTest
+ 	./dmrDataServiceTestNoTms
+ 	./hotspotDataTest
+diff --git a/tests/host/dmrDataServiceTest.c b/tests/host/dmrDataServiceTest.c
+index dfd9897..427561d 100644
+--- a/tests/host/dmrDataServiceTest.c
++++ b/tests/host/dmrDataServiceTest.c
+@@ -1702,6 +1702,37 @@ static void testIpText(void)
+ 	CHECK(dmrDataDecodeIPText(bomBe, sizeof(bomBe), text, sizeof(text)) && (strcmp(text, "b\xD0\x90") == 0));
+ 	CHECK(!dmrDataDecodeIPText(be, 1, text, sizeof(text)));
+ 
++	// Defined short data from our sender: the arrow glyph goes as U+2192 (so UTF-16BE), a C1 byte as '?', and this
++	// radio decodes UTF-16 as UTF-8, so the arrow and the Latin-1 letters come back as their own characters
++	count = dmrDataBuildEtsiText(false, OUR_ID, RADIO_A, "x\x82y\x9Fz\xF1", false, 0, bursts, DMR_DATA_MAX_BURSTS);
++	r = DMR_DATA_RX_NONE;
++	dmrDataRxReset();
++	for (int i = 0; (i < count) && (r != DMR_DATA_RX_PACKET); i++)
++	{
++		r = dmrDataRxBurst(&bursts[i]);
++	}
++	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
++	CHECK(dmrDataDecodeEtsiText(&dmrDataRxPacket, text, sizeof(text)) &&
++		  (strcmp(text, "x\xE2\x86\x92y?z\xC3\xB1") == 0));
++	dmrDataRxReset();
++
++#if CONFIG_DMR_TMS
++	// The same in a Motorola-format TMS message (UTF-16LE), using literal chunks so an escape never swallows a letter
++	dmrDataTMS_t tms;
++	count = dmrDataBuildTMS(false, OUR_ID, RADIO_A, "a" "\x82" "\x85" "\x7F" "\x9F" "\xE9" "z", 1, false,
++			DMR_TYPE_RATE_1_2, 0, bursts, DMR_DATA_MAX_BURSTS);
++	r = DMR_DATA_RX_NONE;
++	dmrDataRxReset();
++	for (int i = 0; (i < count) && (r != DMR_DATA_RX_PACKET); i++)
++	{
++		r = dmrDataRxBurst(&bursts[i]);
++	}
++	CHECK((count > 0) && (r == DMR_DATA_RX_PACKET));
++	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && dmrDataDecodeTMS(udp.payload, udp.length, &tms) &&
++		  (strcmp(tms.text, "a\xE2\x86\x92?\x7F?\xC3\xA9z") == 0));
++	dmrDataRxReset();
++#endif	// CONFIG_DMR_TMS
++
+ 	// Ours, individual, in the default format: confirmed data (no ACK of its own), done when the ETSI response ACKs it
+ 	reset();
+ 	CHECK(sms_send(RADIO_A, false, "hello ETSI", true, DMR_SMS_FORMAT_DEFAULT));
+diff --git a/tests/host/dmrDataTest.c b/tests/host/dmrDataTest.c
+index 1c6d93a..5b6ca84 100644
+--- a/tests/host/dmrDataTest.c
++++ b/tests/host/dmrDataTest.c
+@@ -1231,6 +1231,65 @@ static void fuzzBursts(fuzz_t *f, long iters, long *bad, long *packets)
+ 	}
+ }
+ 
++// The radio's text as it is sent: UTF-8 (a translated canned reply, a CJK character), the font's glyph bytes and
++// Latin-1 become their characters, not one character a byte
++static void testTextEncodings(void)
++{
++	uint8_t u[16];
++	bool whole;
++	dmrBurst_t b[DMR_DATA_MAX_BURSTS];
++	int n;
++	const char *text = "A\xe9\x80\xe4\xbd\xa0";	// A, e acute, the ellipsis glyph, U+4F60
++
++	CHECK(dmrDataTextToUtf16(text, u, 8, false, &whole) == 4 && whole);
++	static const uint8_t be[] = { 0x00, 0x41, 0x00, 0xE9, 0x20, 0x26, 0x4F, 0x60 };
++	CHECK(memcmp(u, be, sizeof be) == 0);
++	CHECK(dmrDataTextToUtf16(text, u, 3, true, &whole) == 3 && !whole);
++	CHECK(u[4] == 0x26 && u[5] == 0x20);	// little endian
++
++	// UTF-8 is the text's own encoding here: a two octet letter is its own unit, a bare C1 byte is '?', and a
++	// control character is dropped
++	CHECK(dmrDataTextToUtf16("\xc3\xb1\x9f\xf1", u, 8, false, &whole) == 3 && whole);
++	static const uint8_t mixed[] = { 0x00, 0xF1, 0x00, 0x3F, 0x00, 0xF1 };
++	CHECK(memcmp(u, mixed, sizeof mixed) == 0);
++	CHECK(dmrDataTextToUtf16("\x01" "ok" "\x0A", u, 8, false, &whole) == 2 && whole && u[0] == 0 &&
++	      u[1] == 'o' && u[2] == 0 && u[3] == 'k');
++	CHECK(dmrDataTextToUtf16("\xf0\x9f\x98\x80!", u, 8, false, &whole) == 2 && whole && u[0] == 0xFF &&
++	      u[1] == 0xFD && u[2] == 0 && u[3] == '!');
++
++	uint8_t l4[DMR_ETSI_TEXT_UDP_MAX];
++	CHECK(dmrDataIPTextUDP("\xe4\xbd\xa0\xe5\xa5\xbd", l4) == 8 + 4);
++	CHECK(l4[8] == 0x4F && l4[9] == 0x60 && l4[10] == 0x59 && l4[11] == 0x7D);
++
++	n = dmrDataBuildTMS(false, 235, 9997008, "\xe4\xbd\xa0!", 1, false, DMR_TYPE_RATE_1_2, 0, b, DMR_DATA_MAX_BURSTS);
++	CHECK(feed(b, n) == DMR_DATA_RX_PACKET);
++	dmrDataUDP_t udp;
++	CHECK(dmrDataGetUDP(&dmrDataRxPacket, &udp) && udp.length == (DMR_TMS_TEXT_OFFSET + 4));
++	CHECK(udp.payload[DMR_TMS_TEXT_OFFSET] == 0x60 && udp.payload[DMR_TMS_TEXT_OFFSET + 1] == 0x4F &&
++	      udp.payload[DMR_TMS_TEXT_OFFSET + 2] == '!' && udp.payload[DMR_TMS_TEXT_OFFSET + 3] == 0);
++
++	n = dmrDataBuildEtsiText(false, 100, 10005, "OK \xe4\xbd\xa0", false, 0, b, DMR_DATA_MAX_BURSTS);
++	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_UTF16BE);
++	static const uint8_t ok[] = { 0x00, 'O', 0x00, 'K', 0x00, ' ', 0x4F, 0x60 };
++	CHECK(dmrDataRxPacket.length == 8 && memcmp(dmrDataRxPacket.data, ok, 8) == 0);
++
++	// The glyphs map to the characters they draw as: ellipsis and arrow as their Unicode, little endian; the three
++	// icons that are lines in gfx.c have no character and go as '?'
++	CHECK(dmrDataTextToUtf16("\x80\x82", u, 8, true, &whole) == 2 && u[0] == 0x26 && u[1] == 0x20 &&
++	      u[2] == 0x92 && u[3] == 0x21);
++	CHECK(dmrDataTextToUtf16("\x84\x85\x86\x87\x88", u, 8, false, &whole) == 5 && whole && u[0] == 0 &&
++	      u[1] == '?' && u[3] == '?' && u[5] == '?' && u[6] == 0x21 && u[7] == 0x91 && u[8] == 0x21 &&
++	      u[9] == 0x93);
++
++	// Short data: Latin-1 while every character has a byte there (the degree glyph is U+00B0), else UTF-16BE
++	n = dmrDataBuildEtsiText(false, 100, 10005, "25\x83 \xe9", false, 0, b, DMR_DATA_MAX_BURSTS);
++	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_ISO8859_1);
++	CHECK(dmrDataRxPacket.length == 5 && memcmp(dmrDataRxPacket.data, "25\xb0 \xe9", 5) == 0);
++	n = dmrDataBuildEtsiText(false, 100, 10005, "to \x82", false, 0, b, DMR_DATA_MAX_BURSTS);
++	CHECK(feed(b, n) == DMR_DATA_RX_PACKET && dmrDataRxPacket.ddFormat == DMR_DD_UTF16BE);
++	CHECK(dmrDataRxPacket.length == 8 && dmrDataRxPacket.data[6] == 0x21 && dmrDataRxPacket.data[7] == 0x92);
++}
++
+ static void testFuzz(void)
+ {
+ 	fuzz_t f;
+@@ -1274,6 +1333,7 @@ int main(void)
+ 	testFrames();
+ 	testCodedFrames();
+ 	testShortPayloads();
++	testTextEncodings();
+ 	testFuzz();
+ 
+ 	printf("# %s (%d failures)\n", failures ? "FAILED" : "PASSED", failures);
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index bf3c286..bc57c06 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -426,6 +426,8 @@ static void capture_end(void)
+ }
+ #endif
+ static bool air_nofit;			// board.air can't carry P25
++static uint32_t air_fit4800 = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;	// what the provider's 4800 profile can do
++static int air_open_fails;		// provider opens refused before one succeeds (air_retry / test_air_retry)
+ static uint32_t air_rng = 0x1234567;
+ 
+ static void air_ev(fake_air_t *p, uint8_t kind, const air_chunk_t *c)
+@@ -569,10 +571,14 @@ static uint32_t air_fit(uint8_t i, const air_profile_t *pr)
+ 	if (air_nofit) {
+ 		return 0;
+ 	}
+-	return pr->sym_rate == 4800 ? AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT : pr->sym_rate == 2400 ? air_fit2400[i] : 0;
++	return pr->sym_rate == 4800 ? air_fit4800 : pr->sym_rate == 2400 ? air_fit2400[i] : 0;
+ }
+ static bool air_open(uint8_t i, const air_profile_t *pr, air_event_cb_t cb, void *ctx)
+ {
++	if (air_open_fails > 0) {
++		air_open_fails--;
++		return false;	// the board's audio path is in use: a refused start, counted or not
++	}
+ #if CONFIG_APRS_RX && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
+ 	if (i == 0 && fm_capture)
+ 		return false;	// the HR_C7000 provider and the FM tap share the copy interrupt
+@@ -4339,6 +4345,58 @@ static void test_aprs_dmr_beacon(void)
+ }
+ #endif
+ 
++// Fork adaptation: board is const here and its fake AFSK transmitter only has a TX side in a build with the air
++// modes (fake_afsk: CONFIG_APRS_AFSK && CONFIG_APRS_DMR && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF): the beacon test is
++// compiled where that transmitter exists (radioCoreTestAirInterop and alike), so it reuses board.afsk instead of
++// attaching its own.
++#if CONFIG_APRS_AFSK && CONFIG_APRS_DMR && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
++// An FM APRS beacon sent from a DMR channel stops the DMR stack for its transmission. Back on the channel, digital
++// monitor and a chosen talk target are as they were: they end with the channel, not with a beacon (#2112)
++static void test_aprs_rf_beacon_keeps_dmr_latches(void)
++{
++	aprs_view_t v0, v1;
++	aprs_cfg_t c;
++	radio_dmr_view_t *d = &sm.view.dmr;
++
++	boot();
++	dmr_start(true);
++	aprs_set_test_call("q1tst");
++	CHECK(ui_svc_setting_set(UI_SET_POS_FIXED_LAT, 337490000) && ui_svc_setting_set(UI_SET_POS_FIXED_LON, -843880000));
++	aprs_get_cfg(&c);
++	c.via = APRS_VIA_RF;
++	c.tx_on = false;
++	aprs_set_cfg(&c, now);
++	req(RREQ_DMR_HEAR_ALL, 1);
++	run(50);
++	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
++	run(APRS_MANUAL_FLOOR_S * 1000u);	// the beacon test before sent one by hand
++	aprs_get_view(&v0);
++	if (v0.block != APRS_OK)
++		printf("# aprs block %d\n", (int)v0.block);
++	CHECK(aprs_send_now());
++	bool fm = false;
++	for (int i = 0; i < 1000 && !(fm && sm.board_mode == RADIO_MODE_DMR && sm.view.state == RS_IDLE); i++) {
++		run(10);
++		fm = fm || sm.board_mode == RADIO_MODE_FM;
++	}
++	aprs_get_view(&v1);
++	CHECK(fm && v1.rf_sent == v0.rf_sent + 1);
++	CHECK(sm.board_mode == RADIO_MODE_DMR && sm.view.ch.mode == RADIO_MODE_DMR);
++	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
++	// A channel change still ends the latch
++	req(RREQ_ZONE_POS, 0);
++	run(50);
++	req(RREQ_ZONE_POS, 3);
++	run(50);
++	CHECK(!d->hear_all_latch && !d->hear_all && sim.cc_filter == 2);
++	aprs_set_test_call("");
++	position_cfg_t pc;
++	position_get_cfg(&pc);
++	pc.fix_lat = pc.fix_lon = 0;
++	position_set_cfg(&pc, now);
++}
++#endif
++
+ #if CONFIG_APRS_RX
+ // One NMEA sentence from src to dst (a private call) on UDP 10110 (SAP 3), as the data service hears it
+ static void hear_dmr_nmea(uint32_t src, uint32_t dst, const char *sentence, size_t length)
+@@ -7903,6 +7961,53 @@ static void test_p25_rx(void)
+ 	aud.feed = false;
+ }
+ 
++// A refused engine start (the provider's audio path in use) is tried again while the channel stays, not only at the
++// next tune: without that PTT stays refused until a retune (#816)
++static void test_p25_begin_retry(void)
++{
++	radio_p25_stats_t st;
++
++	setup_codeplug_p25();
++	start();
++	p25_defaults();
++	air_open_fails = 1;
++	req(RREQ_ZONE_POS, 2);
++	CHECK(sm.view.ch.mode == RADIO_MODE_P25 && !radio_p25_running() && !fair[0].open);
++	run(500);
++	CHECK(!radio_p25_running());
++	run(700);
++	CHECK(radio_p25_running() && fair[0].open && air_open_fails == 0);
++	radio_p25_stats(&st);
++	CHECK(st.begins == 2 && st.begin_fails == 1);
++	run(2000);
++	radio_p25_stats(&st);
++	CHECK(st.begins == 2);		// running: no more starts
++
++	// Refused, then the channel left before the retry: nothing starts on the FM channel
++	req(RREQ_ZONE_POS, 1);
++	air_open_fails = 1;
++	req(RREQ_ZONE_POS, 2);
++	CHECK(!radio_p25_running());
++	req(RREQ_ZONE_POS, 1);
++	CHECK(sm.view.ch.mode != RADIO_MODE_P25);
++	radio_p25_stats(&st);
++	uint32_t begins = st.begins;
++	run(2500);
++	radio_p25_stats(&st);
++	CHECK(st.begins == begins && !radio_p25_running() && sm.air_retry_ms == 0);
++
++	// A board that can't carry P25 at all: one refused start, no retries
++	air_nofit = true;
++	req(RREQ_ZONE_POS, 2);
++	radio_p25_stats(&st);
++	begins = st.begins;
++	CHECK(!radio_p25_running() && sm.air_retry_ms == 0);
++	run(3000);
++	radio_p25_stats(&st);
++	CHECK(st.begins == begins);
++	air_nofit = false;
++}
++
+ // Digital monitor on P25: the monitor key's release latches it, and the squelch then hears every NAC and every call
+ // (a talk group, another NAC, a unit call to someone else); the second release and a retune take it off again
+ static void test_p25_monitor(void)
+@@ -9450,7 +9555,12 @@ static void test_p25_trunk(void)
+ 	req(RREQ_PTT, 1);
+ 	CHECK(sm.view.tx_deny == TXDENY_RX_ONLY && hw.tx_calls == keyed);
+ 	req(RREQ_PTT, 0);
++	run(10000);		// tried again, once a second
++	radio_p25_stats(&st);
++	CHECK(!radio_p25_running() && st.begin_fails > 1 && st.begin_fails <= 11);
+ 	trunk_load_fails = false;
++	run(1100);		// ... and the system is found without a retune
++	CHECK(radio_p25_running() && radio_p25_trunked());
+ 	req(RREQ_ZONE_POS, 0);
+ 	far_stop();
+ 	site.on = false;
+@@ -9606,6 +9716,7 @@ static void test_p25(void)
+ 	test_p25_trunk_tx();
+ #endif
+ 	test_p25_rx();
++	test_p25_begin_retry();
+ 	test_p25_monitor();
+ #if CONFIG_BEEP
+ 	test_air_permit();
+@@ -14952,6 +15063,107 @@ static void test_led_settings_accepted(void)
+ 	CHECK(ui_svc_setting_set(UI_SET_RADIO_LED_BRIGHT, RADIO_LED_BRIGHT_MAX));
+ }
+ 
++#if CONFIG_AIR
++// ---- An air mode's engine refused at the tune: tried again without a retune (air_retry) ----
++static bool air_now_running(uint8_t mode)
++{
++	switch (mode) {
++#if CONFIG_YSF
++	case RADIO_MODE_YSF: return radio_ysf_running();
++#endif
++#if CONFIG_NXDN
++	case RADIO_MODE_NXDN: return radio_nxdn_running();
++#endif
++#if CONFIG_P25
++	case RADIO_MODE_P25: return radio_p25_running();
++#endif
++	default: return false;
++	}
++}
++
++static void test_air_retry(uint8_t mode)
++{
++	setup_codeplug();
++	add(3, "Air", 446100000, mode, false, 2);	// zone Local, position 2
++#if CONFIG_YSF
++	if (mode == RADIO_MODE_YSF) {
++		// YSF channels are codeplug records (ysf_conv_save), not a mode on the base channel
++		add(3, "Air", 446100000, RADIO_MODE_DMR, false, 2);
++		ysf_conv_t conv = { .dt = YSF_DT_VD_MODE2, .narrow = false, .rx_dgid = 0, .tx_dgid = 0 };
++		strcpy(conv.dest, "ALL");
++		CHECK(ysf_conv_save(3, &chans[3], &conv));
++	}
++#endif
++	air_permit_off = true;	// fork: PTT keys at once without the talk permit beep
++	air_nofit = false;
++	memset(fair, 0, sizeof(fair));
++	start();
++
++	// Refused once: PTT is refused until the retry, then the channel works
++	air_open_fails = 1;
++	req(RREQ_ZONE_POS, 2);
++	CHECK(sm.view.ch.mode == mode && !air_now_running(mode) && air_open_fails == 0);
++	req(RREQ_PTT, 1);
++	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_REFUSED);
++	req(RREQ_PTT, 0);
++	run(1100);
++	CHECK(air_now_running(mode) && fair[0].open && fair[0].opens == 1);
++	req(RREQ_PTT, 1);
++	CHECK(sm.view.state == RS_TX && hw.keyed);
++	req(RREQ_PTT, 0);
++	run(1500);
++	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
++
++	// Refused for good: once a second
++	req(RREQ_ZONE_POS, 0);
++	air_open_fails = 100;
++	req(RREQ_ZONE_POS, 2);
++	run(10500);
++	CHECK(!air_now_running(mode) && air_open_fails <= 100 - 1 - 9 && air_open_fails >= 100 - 1 - 10);
++	// Another channel: none
++	req(RREQ_ZONE_POS, 0);
++	air_open_fails = 100;
++	run(10000);
++	CHECK(air_open_fails == 100 && !air_now_running(mode));
++
++#if CONFIG_AIR_RAW
++	// The bench holds the modem: none, and the engine is back after it
++	req(RREQ_ZONE_POS, 2);
++	radio_req_t r = (radio_req_t){ RREQ_AIR_BENCH, 1, 0 };
++	radio_sm_request(&sm, &r, now);
++	air_open_fails = 0;
++	run(10000);
++	CHECK(sm.air_bench && !air_now_running(mode) && !fair[0].open);
++	r = (radio_req_t){ RREQ_AIR_BENCH, 0, 0 };
++	radio_sm_request(&sm, &r, now);
++	CHECK(air_now_running(mode));
++#else
++	// No bench in this build: the retry starts the engine once the provider is free again
++	air_open_fails = 0;
++	req(RREQ_ZONE_POS, 2);
++	run(1100);
++	CHECK(air_now_running(mode));
++#endif
++
++	// The provider can't carry the mode: never tried again
++	req(RREQ_ZONE_POS, 0);
++	air_nofit = true;
++	req(RREQ_ZONE_POS, 2);
++	air_nofit = false;
++	air_fit4800 = air_fit2400[0] = air_fit2400[1] = 0;
++	air_open_fails = 100;
++	run(10000);
++	CHECK(!air_now_running(mode) && air_open_fails == 100);
++	air_open_fails = 0;
++	air_fit4800 = air_fit2400[0] = air_fit2400[1] = AIR_FIT_RX | AIR_FIT_TX | AIR_FIT_SOFT;
++
++	setup_codeplug();
++	req(RREQ_RELOAD, 0);
++	run(50);
++	CHECK(!air_now_running(mode));
++}
++#endif
++
+ int main(int argc, char **argv)
+ {
+ 	test_led_settings_accepted();
+@@ -15113,6 +15325,9 @@ int main(int argc, char **argv)
+ #if CONFIG_APRS_DMR
+ 	test_aprs_dmr_beacon();
+ #endif
++#if CONFIG_APRS_AFSK && CONFIG_APRS_DMR && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
++	test_aprs_rf_beacon_keeps_dmr_latches();
++#endif
+ #if CONFIG_APRS_RX
+ 	test_dmr_aprs_position();
+ #endif
+@@ -15122,9 +15337,11 @@ int main(int argc, char **argv)
+ #endif
+ #if CONFIG_P25
+ 	test_p25();
++	test_air_retry(RADIO_MODE_P25);
+ #endif
+ #if CONFIG_NXDN
+ 	test_nxdn();
++	test_air_retry(RADIO_MODE_NXDN);
+ #endif
+ 	test_dmr_data_glue();	// (last: the data service's state carries over)
+ 	test_factory_reset();
+@@ -15134,6 +15351,7 @@ int main(int argc, char **argv)
+ 	test_ysf_pcm_handoff();
+ 	test_ysf_wiresx();
+ 	test_ysf_quick();
++	test_air_retry(RADIO_MODE_YSF);
+ #endif
+ #if CONFIG_YSF && CONFIG_P25 && CONFIG_IMBE
+ 	test_ysf_cross_dt_rx();
+diff --git a/tests/host/sky72310Test.c b/tests/host/sky72310Test.c
+index 49b3d4c..c03f543 100644
+--- a/tests/host/sky72310Test.c
++++ b/tests/host/sky72310Test.c
+@@ -153,6 +153,18 @@ static void test_words_and_order(void)
+ 	CHECK(sky72310_power_down(&dev, false));
+ 	CHECK(chip.reg[SKY72310_REG_POWER_MUX] == (SKY72310_MUX_FPD << SKY72310_MUX_SHIFT));
+ 
++	// A retune while powered down (battery saver sleep) powers the chip up before the new ratio (#1507)
++	CHECK(sky72310_power_down(&dev, true));
++	chip.n = 0;
++	CHECK(sky72310_set_vco(&dev, 2, 447000000u));
++	CHECK(chip.n == 4);
++	CHECK(chip.words[0] == sky72310_word(SKY72310_REG_POWER_MUX, SKY72310_MUX_FPD << SKY72310_MUX_SHIFT));
++	CHECK(chip.reg[SKY72310_REG_POWER_MUX] == (SKY72310_MUX_FPD << SKY72310_MUX_SHIFT));
++	CHECK(!dev.down);
++	chip.n = 0;
++	CHECK(sky72310_set_vco(&dev, 2, 446000000u));
++	CHECK(chip.n == 3);	// awake: the ratio only
++
+ 	chip.lock = false;
+ 	CHECK(!sky72310_wait_lock(&dev, 100));
+ 	chip.lock = true;

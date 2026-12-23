@@ -1,0 +1,175 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index ff930fb..4ea2025 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -2517,6 +2517,22 @@ static const char *hwopt_action(void)
+ 	return TR(HW_FIX_SETTINGS_PATH, "Settings>Advanced>Hardware");
+ }
+ 
++// The signal line: the meter, then the reading right-aligned in a fixed field as wide as the widest the style shows
++// ("-120 dBm" for the dBm style, "S9+60" for the S meter), so the bar keeps its length when the reading's text grows
++// or shrinks (-99 to -100 dBm, S9 to S9+10)
++static void draw_signal_line(const font_t *f, int y, int w, int gap, int16_t dbm, bool valid, uint8_t style)
++{
++	char buf[16];
++	const char *sig = sig_text(dbm, valid, style, buf, sizeof buf);
++	int tw = gfx_text_width(f, sig);
++	int field = gfx_text_width(f, style == SIG_STYLE_DBM ? "-120 dBm" : "S9+60");
++	if (field < tw)
++		field = tw;
++	int sig_x = w - SIG_EDGE_MARGIN(f) - tw;
++	gfx_text(f, sig_x, y, sig, ui_col.fg);
++	draw_meter(0, y + f->h / 4, w - SIG_EDGE_MARGIN(f) - field - gap, f->h / 2, dbm);
++}
++
+ static const char *deny_reason(const radio_view_t *v, char *buf, size_t len)
+ {
+ 	sbuf_t b;
+@@ -3243,11 +3259,7 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
+ 	}
+ 	if (y + L->small->h <= L->hint_y) {
+ 		int16_t dbm = d->rssi_dbm != 0 ? d->rssi_dbm : v->rssi_dbm;
+-		const char *sig = sig_text(dbm, dbm < 0, s->sig_style, buf, sizeof buf);
+-		int tw = gfx_text_width(L->small, sig);
+-		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
+-		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
+-		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, dbm);
++		draw_signal_line(L->small, y, w, L->small->w / 8, dbm, dbm < 0, s->sig_style);
+ 
+ 		y += L->small->h + 2;
+ 	}
+@@ -3591,11 +3603,7 @@ static void draw_call_page(const radio_view_t *v, const ui_state_t *s)
+ 	if (t->extra[0] != '\0' && y + L->small->h <= L->hint_y)
+ 		y = call_line(L->small, y, t->extra, ui_col.fg);
+ 	if (y + L->small->h <= L->hint_y) {
+-		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf, sizeof buf);
+-		int tw = gfx_text_width(L->small, sig);
+-		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
+-		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
+-		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, v->rssi_dbm);
++		draw_signal_line(L->small, y, w, L->small->w / 8, v->rssi_dbm, v->rssi_dbm < 0, s->sig_style);
+ 		y += L->small->h + 2;
+ 	}
+ 	if (w >= 200 && gfx_height() >= 300 && y + 2 + L->small->h <= L->hint_y) {
+@@ -3668,11 +3676,8 @@ static void draw_activity(const radio_view_t *v, const ui_state_t *s)
+ 				break;
+ 		}
+ #endif
+-		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf, sizeof buf);
+-		int tw = gfx_text_width(big, sig);
+-		int sig_x = w - SIG_EDGE_MARGIN(big) - tw;
+-		gfx_text(big, sig_x, y, sig, ui_col.fg);
+-		draw_meter(0, y + big->h / 4, sig_x - big->w, big->h / 2, v->rssi_dbm != 0 ? v->rssi_dbm : -140);
++		draw_signal_line(big, y, w, big->w, v->rssi_dbm != 0 ? v->rssi_dbm : -140,
++			v->rssi_dbm < 0, s->sig_style);
+ 		if (!two)
+ 			break;
+ #if CONFIG_M17
+@@ -4145,11 +4150,7 @@ static void __attribute__((unused)) draw_ysf_portrait(const radio_view_t *v, con
+ 	sb_str(&b, " 12.5k");
+ 	y = call_line(L->small, y, buf, ui_col.dim) + 2;
+ 	if (rx && y + L->small->h <= L->hint_y) {
+-		const char *sig = sig_text(v->rssi_dbm, v->rssi_dbm < 0, s->sig_style, buf, sizeof buf);
+-		int tw = gfx_text_width(L->small, sig);
+-		int sig_x = w - SIG_EDGE_MARGIN(L->small) - tw;
+-		gfx_text(L->small, sig_x, y, sig, ui_col.fg);
+-		draw_meter(0, y + L->small->h / 4, sig_x - L->small->w / 8, L->small->h / 2, v->rssi_dbm);
++		draw_signal_line(L->small, y, w, L->small->w / 8, v->rssi_dbm, v->rssi_dbm < 0, s->sig_style);
+ 		y += L->small->h + 2;
+ 		if (v->ysf.dest[0]) {
+ 			sb_init(&b, buf, sizeof buf);
+@@ -4608,11 +4609,7 @@ static bool classic_air_portrait(const radio_view_t *v, const ui_state_t *s)
+     y = next;
+     // Always reserve signal and power/air fields, not just after a decoded frame.
+     int16_t dbm = receiving ? v->rssi_dbm : 0;
+-    const char *sig = sig_text(dbm, dbm < 0, s->sig_style, buf, sizeof buf);
+-    int tw = gfx_text_width(sm, buf);
+-    int sig_x = w - SIG_EDGE_MARGIN(sm) - tw;
+-    gfx_text(sm, sig_x, y, sig, ui_col.fg);
+-    draw_meter(0, y + sm->h / 4, sig_x - sm->w, sm->h / 2, dbm ? dbm : -140);
++    draw_signal_line(sm, y, w, sm->w, dbm ? dbm : -140, dbm < 0, s->sig_style);
+     y += sm->h + 3;
+     sb_init(&b, buf, sizeof buf); sb_str(&b, mode_word(v)); sb_str(&b, "  ");
+     if (v->am || v->ch.rx_only) sb_str(&b, "RX only");
+@@ -5478,9 +5475,13 @@ static void factory_dual_pane(const radio_view_t *v, const ui_state_t *s, int i,
+     sb_init(&b, buf, sizeof buf);
+     if (dbm) sb_i32(&b, dbm); else sb_str(&b, "S0");
+     right = gfx_text_width(sm, buf);
++    // A fixed field for the reading, as wide as the widest it can show ("-141" or "S0"), so the bar keeps its length
++    int field = gfx_text_width(sm, "-141");
++    if (field < right)
++        field = right;
+     int my = end - sm->h;
+     gfx_text(sm, w - right, my, buf, rx ? ui_col.warn : ui_col.dim);
+-    draw_meter(0, my + 1, w - right - 4, sm->h - 2, dbm ? dbm : -140);
++    draw_meter(0, my + 1, w - field - 4, sm->h - 2, dbm ? dbm : -140);
+ }
+ #endif
+ 
+diff --git a/tests/host/gfxTest.c b/tests/host/gfxTest.c
+index d040d6c..a2c358a 100644
+--- a/tests/host/gfxTest.c
++++ b/tests/host/gfxTest.c
+@@ -458,6 +458,54 @@ static void test_big_text(void)
+ 	ui_layout_init();
+ }
+ 
++// The rightmost pixel of the signal meter (its lit or unlit segments) on the rows of the line at y
++static int meter_right(int y, int h)
++{
++	int right = -1;
++	for (int yy = y; yy < y + h; yy++)
++		for (int x = 0; x < gfx_width(); x++) {
++			color_t c = gfx_get_pixel(x, yy);
++			if ((c == ui_col.rx || c == ui_col.line) && x > right)
++				right = x;
++		}
++	return right;
++}
++
++// The signal meter keeps its length when the reading crosses from two digits to three (-99 to -100 dBm), on the FM
++// activity line and the DMR call screen alike: the reading sits in a fixed field, not one as wide as its digits
++static void test_meter_width(void)
++{
++	CHECK(gfx_init(&disp));
++	ui_layout_init();
++	const ui_layout_t *L = &ui_layout;
++	radio_view_t v;
++	ui_state_t st;
++	memset(&st, 0, sizeof st);
++	st.battery_pct = 84;
++	st.sig_style = SIG_STYLE_DBM;	// the dBm reading is the one whose width changes from two digits to three
++	base_view(&v);
++	v.state = RS_RX;
++	int right[2];
++	for (int i = 0; i < 2; i++) {
++		v.rssi_dbm = i ? -100 : -99;
++		ui_draw_home(&v, &st);
++		right[i] = meter_right(L->activity_y, L->small->h);
++	}
++	CHECK(right[0] > 0 && right[0] == right[1]);
++
++	base_view(&v);
++	v.ch.mode = RADIO_MODE_DMR;
++	v.dmr.active = true; v.dmr.codec = true; v.dmr.cc = v.dmr.rx_cc = 1; v.dmr.ts = 1;
++	v.state = RS_RX; v.dmr.state = RDMR_RX;
++	v.dmr.call.src = 9991234; v.dmr.call.dst = 201; v.dmr.call.group = true;
++	for (int i = 0; i < 2; i++) {
++		v.dmr.rssi_dbm = i ? -100 : -99;
++		ui_draw_home(&v, &st);
++		right[i] = meter_right(L->strip_h + 1, L->hint_y - L->strip_h - 1);	// the call screen lays out from the top
++	}
++	CHECK(right[0] > 0 && right[0] == right[1]);
++}
++
+ #if CONFIG_SPLASH_IMAGE
+ static void put_splash_crc(uint8_t *p, uint32_t crc)
+ {
+@@ -725,6 +773,7 @@ int main(void)
+ 	// 160x120 color
+ 	ui_layout_init();
+ 	render_set("160x120");
++	test_meter_width();
+ 
+ 	// Flushing sends only rows whose content changed
+ 	radio_view_t v;

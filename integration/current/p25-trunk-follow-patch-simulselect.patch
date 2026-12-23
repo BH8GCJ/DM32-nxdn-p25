@@ -1,0 +1,904 @@
+diff --git a/core/p25/p25.h b/core/p25/p25.h
+index 4db717e..e3a5609 100644
+--- a/core/p25/p25.h
++++ b/core/p25/p25.h
+@@ -117,6 +117,9 @@ typedef struct {
+ 	uint8_t lcf;
+ 	uint8_t mfid;
+ 	bool emergency;		// group calls
++#if CONFIG_P25_TRUNK
++	bool regroup_enc;	// protected MFID 90 group voice
++#endif
+ 	uint16_t tgid;		// group calls
+ 	uint32_t dst;		// unit to unit calls
+ 	uint32_t src;
+diff --git a/core/p25/p25_call.c b/core/p25/p25_call.c
+index b62086d..4eacce4 100644
+--- a/core/p25/p25_call.c
++++ b/core/p25/p25_call.c
+@@ -105,6 +105,24 @@ static void call_end(p25_call_rx_t *c)
+ 		c->sink->end(c->ctx);
+ }
+ 
++static bool voice_lc(const p25_call_rx_t *c, uint8_t *raw, p25_lc_t *lc)
++{
++#if CONFIG_P25_TRUNK
++	// AABH 5.2.1 uses the standard group address and source positions.
++	if (c->rx.trunk && raw[0] == P25_LCF_GROUP && raw[1] == 0x90) {
++		raw[1] = 0;
++		p25_lc_parse(raw, lc);
++		lc->mfid = 0x90;
++		lc->emergency = false;
++		lc->regroup_enc = (raw[2] & 0x40) != 0;
++		return true;
++	}
++#else
++	(void)c;
++#endif
++	return p25_lc_parse(raw, lc);
++}
++
+ static void on_unit(const p25_rx_unit_t *u, void *ctx)
+ {
+ 	p25_call_rx_t *c = ctx;
+@@ -150,7 +168,7 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
+ 
+ 			if (p25_ldu_lc_get(u->air, raw) < 0) {
+ 				c->stats.lc_fail++;
+-			} else if (p25_lc_parse(raw, &lc)) {
++			} else if (voice_lc(c, raw, &lc)) {
+ 				if (!c->call.have_lc || memcmp(&lc, &c->call.lc, sizeof lc))
+ 					changed = true;
+ 				c->call.lc = lc;
+@@ -159,6 +177,10 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
+ 					// A late LDU1 can announce encryption but cannot identify the algorithm until LDU2.
+ 					c->call.algid = 0;
+ 					changed = true;
++				} else if (!c->call.have_alg && c->call.algid != P25_ALGID_CLEAR) {
++					// A later clear link control withdraws that announcement.
++					c->call.algid = P25_ALGID_CLEAR;
++					changed = true;
+ 				}
+ 			}
+ 		} else {
+@@ -212,6 +234,10 @@ static void on_unit(const p25_rx_unit_t *u, void *ctx)
+ 		return;
+ 	// Encrypted voice decodes to noise: it stays here. (A late entry learns the algorithm with its first LDU2;
+ 	// an LDU1 before that is taken as clear, as a call without encryption sync is)
++#if CONFIG_P25_TRUNK
++	if (c->call.have_lc && c->call.lc.regroup_enc)
++		return;
++#endif
+ #if CONFIG_AIR_AES
+ 	bool encrypted = false;
+ #endif
+diff --git a/core/p25/p25_engine.c b/core/p25/p25_engine.c
+index add472c..dfe13b0 100644
+--- a/core/p25/p25_engine.c
++++ b/core/p25/p25_engine.c
+@@ -22,6 +22,10 @@ static void view_end(p25_engine_t *e) { e->seq++; }
+ // The squelch on top of the NAC: every call, or only the ones to our talk group, to everyone or to us
+ static bool wanted(const p25_engine_t *e, const p25_call_t *c)
+ {
++#if CONFIG_P25_TRUNK
++	if (c->have_lc && c->lc.regroup_enc)
++		return false;
++#endif
+ 	if (!e->cfg.rx_tgid)
+ 		return true;
+ 	if (c->have_lc && c->lc.lcf == P25_LCF_UNIT)
+@@ -29,6 +33,10 @@ static bool wanted(const p25_engine_t *e, const p25_call_t *c)
+ 	// Before the link control is in, the header's talk group decides; a late entry waits for its first LDU1
+ 	if (!c->have_lc && c->late)
+ 		return false;
++#if CONFIG_P25_TRUNK
++	if (e->cfg.trunk && e->cfg.rx_alias && c->lc.tgid == e->cfg.rx_alias)
++		return true;
++#endif
+ 	return c->lc.tgid == e->cfg.rx_tgid || c->lc.tgid == P25_TGID_EVERYONE;
+ }
+ 
+diff --git a/core/p25/p25_engine.h b/core/p25/p25_engine.h
+index 159c930..025f82e 100644
+--- a/core/p25/p25_engine.h
++++ b/core/p25/p25_engine.h
+@@ -51,6 +51,7 @@ bool enc_tx;		// refuse PTT if this channel requires encryption and cannot encry
+ 	uint8_t enc_alg;
+ #endif
+ #if CONFIG_P25_TRUNK
++	uint16_t rx_alias;	// additional simulselect supergroup, or zero
+ 	bool trunk;		// trunking signaling is received too (a control channel, or a voice channel it granted)
+ #endif
+ } p25_engine_cfg_t;
+diff --git a/core/p25/p25_follow.c b/core/p25/p25_follow.c
+index eb64cf5..8ec7138 100644
+--- a/core/p25/p25_follow.c
++++ b/core/p25/p25_follow.c
+@@ -21,7 +21,7 @@ _Static_assert(sizeof(p25_follow_t) <= 504, "the trunking follower grew past its
+ 
+ enum { PH_DWELL, PH_IDENT, PH_BACKOFF };
+ // Why a voice channel is left
+-enum { LEAVE_OTHER, LEAVE_TERM, LEAVE_ENC_GRANT, LEAVE_ENC_VOICE, LEAVE_NO_VOICE };
++enum { LEAVE_OTHER, LEAVE_TERM, LEAVE_ENC_GRANT, LEAVE_ENC_VOICE, LEAVE_WRONG, LEAVE_NO_VOICE };
+ #define VOICE_RETRY_MS 5000u
+ 
+ static bool elapsed(uint32_t now, uint32_t since, uint32_t ms)
+@@ -197,10 +197,18 @@ static void hunt_try(p25_follow_t *f, uint32_t now)
+ 
+ static void acc_lost(p25_follow_t *f);
+ 
++static void regroup_clear(p25_follow_t *f)
++{
++	if (f->hold_tg == f->supergroup)
++		f->hold_tg = 0;
++	f->supergroup = 0;
++	f->regroup_opts = 0;
++}
++
+ static void hunt_start(p25_follow_t *f, uint32_t now)
+ {
++	regroup_clear(f);
+ 	acc_lost(f);
+-	memset(f->patch_group, 0, sizeof f->patch_group);
+ 	f->view.state = P25_FOLLOW_HUNT;
+ 	count(&f->view.hunts);
+ 	f->t_nocc = now;
+@@ -239,53 +247,18 @@ static bool group_configured(const p25_follow_cfg_t *c, uint16_t tg)
+ 	return false;
+ }
+ 
+-static void patch_heard(p25_follow_t *f, const p25_tsbk_t *m, uint32_t now)
+-{
+-	uint16_t tg = m->u.patch.supergroup;
+-	unsigned slot = 0;
+-	uint32_t oldest = 0;
+-
+-	if (!tg || (f->cfg->flags & P25_FOLLOW_ALL_GROUPS))
+-		return;
+-	if (m->opcode == P25_MOT_PATCH_DELETE) {
+-		for (unsigned i = 0; i < P25_FOLLOW_PATCH_GROUPS; i++)
+-			if (f->patch_group[i] == tg)
+-				f->patch_group[i] = 0;
+-		return;
+-	}
+-	if (!(group_configured(f->cfg, m->u.patch.members[0]) || group_configured(f->cfg, m->u.patch.members[1]) ||
+-	      group_configured(f->cfg, m->u.patch.members[2])))
+-		return;
+-	for (unsigned i = 0; i < P25_FOLLOW_PATCH_GROUPS; i++) {
+-		uint32_t age = f->patch_group[i] ? now - f->patch_heard[i] : UINT32_MAX;
+-
+-		if (f->patch_group[i] == tg) {
+-			slot = i;
+-			break;
+-		}
+-		if (age > oldest) {
+-			slot = i;
+-			oldest = age;
+-		}
+-	}
+-	f->patch_group[slot] = tg;
+-	f->patch_heard[slot] = now;
+-}
+-
+-static bool group_wanted(const p25_follow_t *f, uint16_t tg, bool patched, uint32_t now)
++static bool group_wanted(const p25_follow_t *f, uint16_t tg, uint32_t now)
+ {
+ 	const p25_follow_cfg_t *c = f->cfg;
+ 
+ 	if (!tg)
+ 		return false;
+-	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms) && tg != f->hold_tg)
+-		return false;
+-	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || group_configured(c, tg))
++	if (f->hold_tg && c->hold_ms && !elapsed(now, f->t_hold, c->hold_ms))
++		return tg == f->hold_tg || (f->supergroup &&
++			((tg == f->supergroup && f->hold_tg == c->talk_group) ||
++			 (tg == c->talk_group && !(c->flags & P25_FOLLOW_LIST_ONLY) && f->hold_tg == f->supergroup)));
++	if ((c->flags & P25_FOLLOW_ALL_GROUPS) || tg == f->supergroup || group_configured(c, tg))
+ 		return true;
+-	if (patched)
+-		for (unsigned i = 0; i < P25_FOLLOW_PATCH_GROUPS; i++)
+-			if (f->patch_group[i] == tg && !elapsed(now, f->patch_heard[i], P25_FOLLOW_PATCH_MS))
+-				return true;
+ 	return false;
+ }
+ 
+@@ -302,7 +275,7 @@ static void reject_grant(p25_follow_t *f, uint8_t reason)
+ }
+ 
+ // One grant (a group's or a unit to unit call's) on channel ch: followed if wanted and playable. True if followed
+-static bool consider(p25_follow_t *f, uint8_t op, bool patched, bool unit, uint16_t ch, uint16_t tg, uint32_t dst,
++static bool consider(p25_follow_t *f, uint8_t op, bool unit, uint16_t ch, uint16_t tg, uint32_t dst,
+ 		     uint32_t src, bool has_svc, uint8_t svc, uint32_t now)
+ {
+ 	const p25_follow_cfg_t *c = f->cfg;
+@@ -315,7 +288,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool patched, bool unit, uint1
+ 			reject_grant(f, P25_GRANT_REJECT_UNIT);
+ 			return false;
+ 		}
+-	} else if (!group_wanted(f, tg, patched, now)) {
++	} else if (!group_wanted(f, tg, now)) {
+ 		reject_grant(f, P25_GRANT_REJECT_GROUP);
+ 		return false;
+ 	} else if (src && src == c->unit_id) {
+@@ -330,7 +303,8 @@ static bool consider(p25_follow_t *f, uint8_t op, bool patched, bool unit, uint1
+ 		bool encrypted = f->left_reason == LEAVE_ENC_GRANT || f->left_reason == LEAVE_ENC_VOICE;
+ 		if (f->left_reason == LEAVE_ENC_GRANT && has_svc && !(svc & P25_SVC_PROTECTED)) {
+ 			f->left_reason = LEAVE_OTHER;
+-		} else if (encrypted || (f->left_reason == LEAVE_TERM && (update || (src && src == c->unit_id)))) {
++		} else if (f->left_reason == LEAVE_WRONG || encrypted ||
++			   (f->left_reason == LEAVE_TERM && (update || (src && src == c->unit_id)))) {
+ 			if (encrypted)
+ 				f->t_left = now;
+ 			reject_grant(f, P25_GRANT_REJECT_RECENT);
+@@ -392,7 +366,7 @@ static bool consider(p25_follow_t *f, uint8_t op, bool patched, bool unit, uint1
+ // not joined again on its updates
+ static void leave(p25_follow_t *f, uint8_t why, uint32_t now)
+ {
+-	bool keep = why == LEAVE_TERM || why == LEAVE_ENC_VOICE;
++	bool keep = why == LEAVE_TERM || why == LEAVE_ENC_VOICE || why == LEAVE_WRONG;
+ 
+ 	if (why == LEAVE_NO_VOICE) {
+ 		unsigned slot = f->next_failed_voice;
+@@ -477,6 +451,7 @@ static void reg_start(p25_follow_t *f, uint32_t now)
+ 
+ static void aff_start(p25_follow_t *f, uint32_t now)
+ {
++	regroup_clear(f);
+ 	if (!f->cfg->talk_group) {
+ 		f->view.reg = P25_REG_READY;	// nothing to affiliate to
+ 		acc_drop(f);
+@@ -721,6 +696,88 @@ static bool acc_grant(p25_follow_t *f, uint8_t op, const p25_grant_t *g, uint32_
+ 	return true;
+ }
+ 
++// AABH sections 2-5. Track only the selected WGID. Never feed a regroup grant
++// to the access state machine, even if its source happens to be our unit ID.
++static uint16_t group_word(const uint8_t *p)
++{
++	return (uint16_t)(p[0] << 8 | p[1]);
++}
++
++static void regroup(p25_follow_t *f, const uint8_t *b, const p25_tsbk_t *m, uint32_t now)
++{
++	uint16_t member = f->cfg->talk_group;
++	uint16_t sg;
++	uint8_t opts = 0;
++
++	if (!member || m->prot)
++		return;
++	if (m->mfid == 0xA4 && m->opcode == 0x30) {
++		opts = b[2];
++		sg = group_word(b + 3);
++		if (!sg || !(opts & 31))
++			return;
++		bool same = sg == f->supergroup && f->regroup_opts;
++		bool seq = (opts & 31) == (f->regroup_opts & 31);
++
++		if (!(opts & 0x20)) {
++			if (same && seq)
++				regroup_clear(f);
++			return;
++		}
++		if (!(opts & 0x40) || group_word(b + 8) != member) {
++			if (same && !seq)
++				regroup_clear(f);
++			return;
++		}
++	} else if (m->mfid == 0x90 && m->opcode <= 1) {
++		sg = group_word(b + 2);
++		if (!sg)
++			return;
++		bool match = false;
++
++		for (unsigned i = 4; i <= 8; i += 2) {
++			uint16_t id = group_word(b + i);
++
++			if (id == member || (m->opcode == 1 && id == sg))
++				match = true;
++		}
++		if (!match)
++			return;
++		if (m->opcode == 1) {
++			if (sg == f->supergroup && !f->regroup_opts)
++				regroup_clear(f);
++			return;
++		}
++	} else {
++		if (m->mfid != 0x90 || !f->supergroup || f->regroup_opts ||
++		    (m->opcode != 2 && m->opcode != 3))
++			return;
++		// The two implicit grants share the standard group grant layouts.
++		uint8_t grant[P25_TSBK_BYTES] = { 0 };
++		p25_tsbk_t msg;
++
++		grant[0] = m->opcode == 2 ? P25_OP_GRP_V_GRANT : P25_OP_GRP_V_UPDT;
++		memcpy(grant + 2, b + 2, 8);
++		if (!p25_tsbk_parse(grant, &msg))
++			return;
++		const p25_grant_t *g = &msg.u.grant;
++
++		count(&f->view.grants);
++		if (f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED)
++			return;
++		if (g->tg == f->supergroup)
++			consider(f, msg.opcode, false, g->ch, g->tg, 0, g->src, g->has_svc, g->svc, now);
++		else if (g->ch2 && g->tg2 == f->supergroup)
++			consider(f, msg.opcode, false, g->ch2, g->tg2, 0, 0, false, 0, now);
++		return;
++	}
++	if (sg != f->supergroup)
++		regroup_clear(f);
++	f->supergroup = sg;
++	f->regroup_opts = opts;
++	f->t_regroup = now;
++}
++
+ // ── Blocks ──
+ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_t nac, uint32_t now)
+ {
+@@ -738,7 +795,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
+ 			hunt_next(f, now);
+ 		return;
+ 	}
+-	if (m.mfid > 1) {
++	if (m.kind == P25_TSBK_MFR) {
+ 		count(&f->view.mfr);
+ 	} else if (f->view.op[m.opcode] != UINT8_MAX) {
+ 		f->view.op[m.opcode]++;
+@@ -770,6 +827,10 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
+ 	}
+ 	f->t_good = now;
+ 	f->acc.heard = true;
++	if (f->supergroup && elapsed(now, f->t_regroup, P25_FOLLOW_REGROUP_MS))
++		regroup_clear(f);
++	if (m.kind == P25_TSBK_MFR)
++		regroup(f, blk, &m, now);
+ 	if (!known)
+ 		return;
+ 	switch (m.kind) {
+@@ -786,7 +847,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
+ 		}
+ 		if ((f->view.wacn <= 0xFFFFFu && f->view.wacn != m.u.net.wacn) ||
+ 		    (f->view.sysid <= 0xFFFu && f->view.sysid != m.u.net.sysid))
+-			memset(f->patch_group, 0, sizeof f->patch_group);
++			regroup_clear(f);
+ 		f->view.wacn = m.u.net.wacn;
+ 		f->view.sysid = m.u.net.sysid;
+ 		f->acc.cc_chan = m.u.net.ch;
+@@ -794,7 +855,7 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
+ 	case P25_TSBK_RFSS:
+ 		if ((f->view.sysid <= 0xFFFu && f->view.sysid != m.u.site.sysid) ||
+ 		    (f->view.rfss != 0xFF && (f->view.rfss != m.u.site.rfss || f->view.site != m.u.site.site)))
+-			memset(f->patch_group, 0, sizeof f->patch_group);
++			regroup_clear(f);
+ 		f->view.sysid = m.u.site.sysid;
+ 		f->view.rfss = m.u.site.rfss;
+ 		f->view.site = m.u.site.site;
+@@ -809,25 +870,23 @@ static void on_block(p25_follow_t *f, const uint8_t blk[P25_TSBK_BYTES], uint16_
+ 		cc_learn(f, m.u.sccb.ch[0]);
+ 		cc_learn(f, m.u.sccb.ch[1]);
+ 		break;
+-	case P25_TSBK_PATCH:
+-		patch_heard(f, &m, now);
+-		break;
+ 	case P25_TSBK_GRANT: {
+ 		const p25_grant_t *g = &m.u.grant;
+-		bool patched = m.mfid == P25_MFID_MOTOROLA;
+-		uint8_t op = patched ? (m.opcode == P25_MOT_PATCH_GRANT ? P25_OP_GRP_V_GRANT : P25_OP_GRP_V_UPDT) : m.opcode;
+ 
+ 		count(&f->view.grants);
+-		// Manufacturer patch grants are receive signaling only.
+-		if (!patched && acc_grant(f, op, g, now))
++		// An ordinary member grant ends a two-way patch, but not simulselect.
++		if (f->supergroup && !(f->regroup_opts & 0x80) && !g->unit &&
++		    (g->tg == c->talk_group || (g->ch2 && g->tg2 == c->talk_group)))
++			regroup_clear(f);
++		if (acc_grant(f, m.opcode, g, now))
+ 			break;
+ 		if (f->view.req == P25_REQ_WAIT || f->view.req == P25_REQ_QUEUED) {
+ 			reject_grant(f, P25_GRANT_REJECT_TX_PENDING);
+ 			break;
+ 		}
+-		if (!consider(f, op, patched, g->unit, g->ch, g->tg, g->dst, g->src, g->has_svc, g->svc, now) && g->ch2 &&
+-		    op == P25_OP_GRP_V_UPDT)
+-			consider(f, op, patched, false, g->ch2, g->tg2, 0, 0, false, 0, now);
++		if (!consider(f, m.opcode, g->unit, g->ch, g->tg, g->dst, g->src, g->has_svc, g->svc, now) && g->ch2 &&
++		    m.opcode == P25_OP_GRP_V_UPDT)
++			consider(f, m.opcode, false, g->ch2, g->tg2, 0, 0, false, 0, now);
+ 		break;
+ 	}
+ 	case P25_TSBK_REG_RSP:
+@@ -908,7 +967,7 @@ void p25_follow_retuned(p25_follow_t *f, uint32_t now)
+ 	if (f->view.state == P25_FOLLOW_VOICE)
+ 		f->t_call = f->t_good = now;
+ 	else if (f->view.state == P25_FOLLOW_CONTROL)
+-		f->t_good = now;
++		f->t_regroup = f->t_good = now;
+ 	view_end(f);
+ }
+ 
+@@ -985,16 +1044,23 @@ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now)
+ 	view_end(f);
+ }
+ 
++uint16_t p25_follow_alias(const p25_follow_t *f)
++{
++	return (f->regroup_opts & 0x80) && f->view.tg == f->cfg->talk_group ?
++		f->supergroup : 0;
++}
++
+ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now)
+ {
+ 	if (f->tuning || f->view.state != P25_FOLLOW_VOICE || f->view.req == P25_REQ_TALK)
+ 		return;
+ 	view_begin(f);
+-	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call && c->lc.tgid != f->view.tg) {
++	if (c->have_lc && c->lc.lcf == P25_LCF_GROUP && !f->view.unit_call && c->lc.tgid != f->view.tg &&
++	    (!c->lc.tgid || c->lc.tgid != p25_follow_alias(f))) {
+ 		// Not the call granted (the channel was given to another one meanwhile)
+ 		count(&f->view.wrong_call);
+-		leave(f, LEAVE_OTHER, now);
+-	} else if (c->have_alg && c->algid != P25_ALGID_CLEAR) {
++		leave(f, LEAVE_WRONG, now);
++	} else if ((c->have_alg && c->algid != P25_ALGID_CLEAR) || (c->have_lc && c->lc.regroup_enc)) {
+ 		f->view.enc = true;
+ 		if (f->cfg->flags & P25_FOLLOW_SKIP_ENC) {
+ 			count(&f->view.enc_skip);
+diff --git a/core/p25/p25_follow.h b/core/p25/p25_follow.h
+index 4236ba0..51cce5c 100644
+--- a/core/p25/p25_follow.h
++++ b/core/p25/p25_follow.h
+@@ -23,18 +23,16 @@
+ #define P25_FOLLOW_IDENS	16
+ #define P25_FOLLOW_LEARN	4		// control channels learned off air (secondary, adjacent sites)
+ 
+-#define P25_FOLLOW_PATCH_GROUPS	4	// recent supergroups that contain a watched talk group
+-
+ // Timers, ms
+ #define P25_FOLLOW_DWELL_MS	600	// a control channel candidate with nothing decoded: the next
+ #define P25_FOLLOW_ID_MS	4000	// ... with signaling but not yet the system's identity
+ #define P25_FOLLOW_CC_LOST_MS	1000	// nothing decoded on the control channel held: hunt again
+ #define P25_FOLLOW_BACKOFF_MS	2000	// after a pass with no control channel, the wait on the first, doubled each pass
+ #define P25_FOLLOW_BACKOFF_MAX	30000
++#define P25_FOLLOW_REGROUP_MS	20000	// Tgrp_rgrp, AABH Annex A
+ #define P25_FOLLOW_REJOIN_MS	1500	// after a call's terminator, its updates are not followed again for this long
+ #define P25_FOLLOW_VOICE_LOST_MS 1000	// defaults for the cfg's 0
+ #define P25_FOLLOW_CALL_MAX_MS	120000
+-#define P25_FOLLOW_PATCH_MS	30000	// expire a patch whose deletion was missed
+ 
+ // p25_follow_cfg_t.flags
+ #define P25_FOLLOW_SKIP_ENC	0x01	// grants and calls marked encrypted are not followed
+@@ -219,12 +217,15 @@ typedef struct {
+ 	uint32_t t_hold;	// the talk group hold began
+ 	uint32_t t_left;	// left or skipped a call
+ 	uint32_t backoff;	// ms
++	uint32_t t_regroup;	// last announcement or return to control
++	uint16_t supergroup;	// receive only, for cfg->talk_group
+ 	uint16_t hold_tg, left_tg, left_ch;
+ 	uint16_t learn[P25_FOLLOW_LEARN];
+ 	uint8_t nlearn;
+ 	uint8_t good;		// the last control channel that answered, 0xFF none
+ 	uint8_t tried;		// candidates tried in this pass
+ 	uint8_t phase;		// in a hunt: dwell, identity wait, backoff
++	uint8_t regroup_opts;	// A4 options including SSN, zero for MFID 90
+ 	uint8_t left_reason;	// why left_ch / left_tg was left or skipped
+ 	bool voice_heard;	// at least one voice unit on the current grant
+ 	struct {
+@@ -237,8 +238,6 @@ typedef struct {
+ 	volatile uint8_t seq;	// odd while view is written
+ 	p25_follow_acc_t acc;
+ 	p25_follow_iden_e iden[P25_FOLLOW_IDENS];
+-	uint32_t patch_heard[P25_FOLLOW_PATCH_GROUPS];
+-	uint16_t patch_group[P25_FOLLOW_PATCH_GROUPS];
+ 	p25_follow_view_t view;
+ } p25_follow_t;
+ 
+@@ -248,6 +247,8 @@ void p25_follow_begin(p25_follow_t *f, const p25_follow_cfg_t *cfg, const p25_fo
+ void p25_follow_end(p25_follow_t *f);
+ // The receiver is on the frequency of the last tune
+ void p25_follow_retuned(p25_follow_t *f, uint32_t now);
++// An additional group accepted on a member grant during simulselect.
++uint16_t p25_follow_alias(const p25_follow_t *f);
+ // A unit the receiver took (p25_engine_hooks_t.rx_unit), and a call's fields (rx_call)
+ void p25_follow_unit(p25_follow_t *f, const p25_rx_unit_t *u, uint32_t now);
+ void p25_follow_call(p25_follow_t *f, const p25_call_t *c, uint32_t now);
+diff --git a/core/p25/p25_tsbk.c b/core/p25/p25_tsbk.c
+index 543231a..f55c062 100644
+--- a/core/p25/p25_tsbk.c
++++ b/core/p25/p25_tsbk.c
+@@ -130,26 +130,7 @@ bool p25_tsbk_parse(const uint8_t blk[P25_TSBK_BYTES], p25_tsbk_t *m)
+ 	// 0x00 is the standard's; 0x01 is taken as the same table (unverified).
+ 	if (m->mfid > 1) {
+ 		m->kind = P25_TSBK_MFR;
+-		if (m->mfid != P25_MFID_MOTOROLA || m->prot)
+-			return false;
+-		switch (op) {
+-		case P25_MOT_PATCH_ADD:
+-		case P25_MOT_PATCH_DELETE:
+-			m->kind = P25_TSBK_PATCH;
+-			m->u.patch.supergroup = (uint16_t)arg(blk, 0, 16);
+-			if (op == P25_MOT_PATCH_ADD)
+-				for (unsigned i = 0; i < 3; i++)
+-					m->u.patch.members[i] = (uint16_t)arg(blk, 16 + 16 * i, 16);
+-			return true;
+-		case P25_MOT_PATCH_GRANT:
+-			op = P25_OP_GRP_V_GRANT;
+-			break;
+-		case P25_MOT_PATCH_UPDATE:
+-			op = P25_OP_GRP_V_UPDT;
+-			break;
+-		default:
+-			return false;
+-		}
++		return false;
+ 	}
+ 	// A protected block's arguments are encrypted
+ 	if (m->prot)
+@@ -296,8 +277,6 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
+ 
+ 		uint8_t format = op;
+ 
+-		if (m->mfid == P25_MFID_MOTOROLA)
+-			format = op == P25_MOT_PATCH_GRANT ? P25_OP_GRP_V_GRANT : P25_OP_GRP_V_UPDT;
+ 		if (format == P25_OP_GRP_V_GRANT) {
+ 			arg_put(blk, 0, 8, g->svc);
+ 			arg_put(blk, 8, 16, g->ch);
+@@ -320,12 +299,6 @@ void p25_tsbk_make(const p25_tsbk_t *m, uint8_t blk[P25_TSBK_BYTES])
+ 		}
+ 		break;
+ 	}
+-	case P25_TSBK_PATCH:
+-		arg_put(blk, 0, 16, m->u.patch.supergroup);
+-		if (op == P25_MOT_PATCH_ADD)
+-			for (unsigned i = 0; i < 3; i++)
+-				arg_put(blk, 16 + 16 * i, 16, m->u.patch.members[i]);
+-		break;
+ 	case P25_TSBK_IDEN: {
+ 		const p25_iden_air_t *i = &m->u.iden;
+ 		uint32_t mag = (uint32_t)(i->tx_off < 0 ? -i->tx_off : i->tx_off);
+diff --git a/core/p25/p25_tsbk.h b/core/p25/p25_tsbk.h
+index 4158d2f..8b94903 100644
+--- a/core/p25/p25_tsbk.h
++++ b/core/p25/p25_tsbk.h
+@@ -58,13 +58,6 @@ void p25_tsbk_seal(uint8_t blk[P25_TSBK_BYTES]);
+ #define P25_OP_IDEN_UP		0x3D
+ #define P25_OPCODES		64
+ 
+-// Motorola's outbound namespace (see the P25 trunking specification)
+-#define P25_MFID_MOTOROLA	0x90
+-#define P25_MOT_PATCH_ADD	0x00
+-#define P25_MOT_PATCH_DELETE	0x01
+-#define P25_MOT_PATCH_GRANT	0x02
+-#define P25_MOT_PATCH_UPDATE	0x03
+-
+ // Service options of a grant
+ #define P25_SVC_EMERGENCY	0x80
+ #define P25_SVC_PROTECTED	0x40	// encrypted
+@@ -84,7 +77,6 @@ enum {
+ 	P25_TSBK_AFF_RSP,	// group affiliation response: aff
+ 	P25_TSBK_DENY,		// deny response: rsp
+ 	P25_TSBK_QUEUED,	// queued response: rsp
+-	P25_TSBK_PATCH,		// Motorola patch add/delete: patch
+ };
+ 
+ // The answer values of a registration and an affiliation response
+@@ -120,10 +112,6 @@ typedef struct {
+ 	union {
+ 		p25_grant_t grant;
+ 		p25_iden_air_t iden;
+-		struct {
+-			uint16_t supergroup;
+-			uint16_t members[3];
+-		} patch;
+ 		struct {
+ 			uint8_t lra;
+ 			uint32_t wacn;
+diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
+index cdc8a35..c01672e 100644
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -516,6 +516,7 @@ static void trunk_service(p25_mem_t *m)
+ 		uint32_t hz = t->hz;
+ 		p25_engine_cfg_t c = m->eng.cfg;
+ 
++		c.rx_alias = t->what == P25_FOLLOW_TUNE_GROUP ? p25_follow_alias(&t->f) : 0;
+ 		c.rx_tgid = t->what == P25_FOLLOW_TUNE_GROUP || t->what == P25_FOLLOW_TUNE_TALK ? (uint16_t)t->id : 0u;
+ 		t->done = want;
+ 		// A frequency the radio can't receive stays untuned: the follower hears nothing there and moves on
+diff --git a/tests/host/p25TrunkTest.c b/tests/host/p25TrunkTest.c
+index 67b26f2..2988fc3 100644
+--- a/tests/host/p25TrunkTest.c
++++ b/tests/host/p25TrunkTest.c
+@@ -545,95 +545,6 @@ static void testGrantRecovery(void)
+ 	CHECK(view(&f).follows == 3, "clear metadata cannot override encryption decoded on the voice channel");
+ }
+ 
+-static void testMotorolaPatch(void)
+-{
+-	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
+-	static const uint16_t groups[] = { 200 };
+-	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .flags = P25_FOLLOW_SKIP_ENC | P25_FOLLOW_LIST_ONLY,
+-				.talk_group = 100, .groups = groups, .ngroups = 1, .ncc = 1, .cc = cc };
+-	p25_follow_t f;
+-	// The layouts are assembled independently of the production serializer.
+-	uint8_t add[P25_TSBK_BYTES] = { 0x80, 0x90, 0x01, 0x2C, 0, 0xC8, 0, 0xC8, 0, 0xC8 };
+-	uint8_t del[P25_TSBK_BYTES] = { 0x81, 0x90, 0x01, 0x2C };
+-	uint8_t grant[P25_TSBK_BYTES] = { 0x82, 0x90, 0x04, 0x10, 0x0A, 0x01, 0x2C, 0x12, 0x34, 0x56 };
+-	uint8_t update[P25_TSBK_BYTES] = { 0x83, 0x90, 0x10, 0x0C, 0x01, 0x2D, 0x10, 0x0A, 0x01, 0x2C };
+-	uint8_t b[P25_TSBK_BYTES];
+-	p25_tsbk_t m;
+-
+-	p25_tsbk_seal(add);
+-	p25_tsbk_seal(del);
+-	p25_tsbk_seal(grant);
+-	p25_tsbk_seal(update);
+-	CHECK(p25_tsbk_parse(add, &m) && m.kind == P25_TSBK_PATCH && m.u.patch.supergroup == 300 &&
+-	      m.u.patch.members[0] == 200 && m.u.patch.members[1] == 200 && m.u.patch.members[2] == 200, "Motorola patch add");
+-	p25_tsbk_make(&m, b);
+-	CHECK(!memcmp(b, add, sizeof b), "Motorola patch round trip");
+-	CHECK(p25_tsbk_parse(del, &m) && m.kind == P25_TSBK_PATCH && m.u.patch.supergroup == 300, "Motorola patch delete");
+-	CHECK(p25_tsbk_parse(grant, &m) && m.kind == P25_TSBK_GRANT && m.u.grant.has_svc &&
+-	      m.u.grant.svc == 4 && m.u.grant.ch == 0x100A && m.u.grant.tg == 300 && m.u.grant.src == 0x123456,
+-	      "Motorola patch grant");
+-	p25_tsbk_make(&m, b);
+-	CHECK(!memcmp(b, grant, sizeof b), "Motorola patch grant round trip");
+-	CHECK(p25_tsbk_parse(update, &m) && m.kind == P25_TSBK_GRANT && !m.u.grant.has_svc &&
+-	      m.u.grant.tg == 301 && m.u.grant.ch2 == 0x100A && m.u.grant.tg2 == 300, "Motorola patch grant update");
+-	p25_tsbk_make(&m, b);
+-	CHECK(!memcmp(b, update, sizeof b), "Motorola patch grant update round trip");
+-
+-	ntunes = 0;
+-	now_ms = 1000;
+-	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
+-	retune(&f);
+-	mk_net(b, WACN, SYSID);
+-	p25_follow_tsbk(&f, b, NAC, now_ms);
+-	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
+-	p25_follow_tsbk(&f, b, NAC, now_ms);
+-	p25_follow_tsbk(&f, grant, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "unknown patch is outside the group filter");
+-	memcpy(b, add, sizeof b);
+-	b[0] |= P25_TSBK_P;
+-	p25_tsbk_seal(b);
+-	p25_follow_tsbk(&f, b, NAC, now_ms);
+-	p25_follow_tsbk(&f, grant, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "protected patch announcement does not change the filter");
+-	memcpy(b, add, sizeof b);
+-	b[5] = b[7] = b[9] = 100;
+-	p25_tsbk_seal(b);
+-	p25_follow_tsbk(&f, b, NAC, now_ms);
+-	p25_follow_tsbk(&f, grant, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "a patch linking only the separate TX contact is filtered out");
+-	p25_follow_tsbk(&f, add, NAC, now_ms);
+-	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 300, 0x123456);
+-	p25_follow_tsbk(&f, b, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "ordinary grant to the same TG is not a patch");
+-	p25_follow_tsbk(&f, update, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).tg == 300 && tunes[ntunes - 1].id == 300 &&
+-	      tunes[ntunes - 1].hz == HZ_VA, "second patch update pair tunes to the supergroup");
+-	retune(&f);
+-	unit_duid(&f, P25_DUID_LDU1);
+-	unit_duid(&f, P25_DUID_TDU);
+-	retune(&f);
+-	p25_follow_tsbk(&f, del, NAC, now_ms);
+-	p25_follow_tsbk(&f, grant, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "deleted patch is outside the group filter");
+-	p25_follow_tsbk(&f, add, NAC, now_ms);
+-	now_ms += P25_FOLLOW_PATCH_MS;
+-	p25_follow_tsbk(&f, grant, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_CONTROL, "stale patch is outside the group filter");
+-	p25_follow_tsbk(&f, add, NAC, now_ms);
+-	memcpy(b, grant, sizeof b);
+-	b[2] = P25_SVC_PROTECTED;
+-	p25_tsbk_seal(b);
+-	p25_follow_tsbk(&f, b, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).enc_skip == 1, "protected patch grant skips encrypted voice");
+-	now_ms += P25_FOLLOW_REJOIN_MS;
+-	cfg.flags |= P25_FOLLOW_ALL_GROUPS;
+-	p25_follow_tsbk(&f, del, NAC, now_ms);
+-	p25_follow_tsbk(&f, grant, NAC, now_ms);
+-	CHECK(view(&f).state == P25_FOLLOW_VOICE && view(&f).src == 0x123456,
+-	      "follow every group hears a patch grant without a member announcement");
+-	p25_follow_end(&f);
+-}
+-
+ static void testFollowHand(void)
+ {
+ 	static const uint16_t groups[] = { 200 };
+@@ -843,7 +754,7 @@ static void testFollowHand(void)
+ 	CHECK(view(&f).state == P25_FOLLOW_OFF, "off");
+ }
+ 
+-// The channel's talk group and its RX group list are both followed, and so is a group patched with the talk group
++// The channel's talk group and its RX group list are both followed, and so is a patched supergroup
+ static void testFollowRxList(void)
+ {
+ 	static const uint16_t groups[] = { 200, 300 };
+@@ -870,7 +781,7 @@ static void testFollowRxList(void)
+ 		CHECK(view(&f).state == P25_FOLLOW_CONTROL, "control channel held");
+ 		mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, want[i].tg, 5555);
+ 		if (want[i].tg == 258) {
+-			b[0] = 2;	// P25_MOT_PATCH_GRANT: the fork's patch grant (upstream follows plain supergroup grants)
++			b[0] = 2;	// MFID 90 implicit regroup grant to the supergroup
+ 			b[1] = 0x90;
+ 		}
+ 		p25_follow_tsbk(&f, b, NAC, now_ms);
+@@ -1165,8 +1076,8 @@ static void testAccess(void)
+ 	p25_follow_tsbk(&f, b, NAC, now_ms);
+ 	CHECK(ntunes == n && view(&f).state == P25_FOLLOW_CONTROL, "another unit's grant: not followed while we ask");
+ 	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, OUR_UNIT);
+-	b[0] = P25_TSBK_LB | P25_MOT_PATCH_GRANT;
+-	b[1] = P25_MFID_MOTOROLA;
++	b[0] = P25_TSBK_LB | 2;	// MFID 90 regroup grant cannot authorize a transmit request
++	b[1] = 0x90;
+ 	p25_tsbk_seal(b);
+ 	p25_follow_tsbk(&f, b, NAC, now_ms);
+ 	CHECK(ntunes == n && view(&f).req == P25_REQ_WAIT && view(&f).req_grant == 0,
+@@ -2034,6 +1945,103 @@ static void testAirLoss(void)
+ 	rig_end();
+ }
+ 
++static void testRegroup(void)
++{
++	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
++	p25_follow_cfg_t cfg = { .wacn = WACN, .sysid = SYSID, .nac = NAC, .talk_group = 100,
++				 .flags = P25_FOLLOW_SKIP_ENC, .ncc = 1, .cc = cc };
++	p25_follow_t *f = &rig.fol;
++	uint8_t b[P25_TSBK_BYTES], add[P25_TSBK_BYTES] = { 0, 0x90, 1, 2, 0, 99, 0, 98, 0, 100 };
++	uint8_t cmd[P25_TSBK_BYTES] = { 0x30, 0xA4, 0xE1, 1, 2, 0, 0, 0, 0, 100 };
++	uint8_t update[P25_TSBK_BYTES] = { 3, 0x90, 0x10, 9, 0, 99, 0x10, 10, 1, 2 };
++	uint8_t air[P25_LDU_SYMS], raw[9] = { 0, 0x90, 0, 0, 1, 2, 0, 0, 9 };
++	p25_rx_unit_t u = { .duid = P25_DUID_LDU1, .nac = NAC, .nsyms = P25_LDU_SYMS, .air = air };
++
++	rig_begin(&cfg, 0);
++	mk_net(b, WACN, SYSID);
++	p25_follow_tsbk(f, b, NAC, now_ms);
++	mk_iden(b, P25_OP_IDEN_UP, 1, 0, 851006250, 50);
++	p25_follow_tsbk(f, b, NAC, now_ms);
++	add[0] = P25_TSBK_P;
++	p25_follow_tsbk(f, add, NAC, now_ms);
++	add[0] = 0;
++	p25_follow_tsbk(f, add, NAC + 1, now_ms);
++	p25_follow_tsbk(f, update, NAC, now_ms);
++	CHECK(!f->supergroup && view(f).state == P25_FOLLOW_CONTROL, "protected and foreign regroup ignored");
++	p25_follow_tsbk(f, add, NAC, now_ms);
++	add[0] = 1;
++	p25_follow_tsbk(f, add, NAC, now_ms);
++	CHECK(!f->supergroup, "member deleted");
++	add[0] = 0;
++	p25_follow_tsbk(f, add, NAC, now_ms);
++	add[9] = 101;
++	p25_follow_tsbk(f, add, NAC, now_ms + 19000);
++	now_ms += 20000;
++	p25_follow_tsbk(f, update, NAC, now_ms);
++	CHECK(!f->supergroup && view(f).state == P25_FOLLOW_CONTROL, "other member does not renew timer");
++	add[9] = 100;
++	p25_follow_tsbk(f, add, NAC, now_ms);
++	mk_grant(b, P25_OP_GRP_V_GRANT, P25_SVC_PROTECTED, 0x1009, 258, 42);
++	b[0] = 2;
++	b[1] = 0x90;
++	p25_follow_tsbk(f, b, NAC, now_ms);
++	CHECK(view(f).enc_skip == 1, "protected supergroup grant skipped");
++	p25_follow_tsbk(f, update, NAC, now_ms);
++	CHECK(view(f).state == P25_FOLLOW_VOICE && view(f).tg == 258 && view(f).voice_hz == HZ_VA,
++	      "second regroup update grant followed");
++	retune(f);
++	unit_duid(f, P25_DUID_LDU1);	// voice heard: the fork ignores a stale terminator before any voice
++	unit_duid(f, P25_DUID_TDU);
++	retune(f);
++	cmd[2] = 0x61;
++	p25_follow_tsbk(f, cmd, NAC, now_ms);
++	cmd[2] = 2;
++	p25_follow_tsbk(f, cmd, NAC, now_ms);
++	CHECK(f->supergroup == 258, "stale cancellation ignored");
++	cmd[2] = 1;
++	p25_follow_tsbk(f, cmd, NAC, now_ms);
++	CHECK(!f->supergroup, "matching sequence removed");
++	cmd[2] = 0x61;
++	p25_follow_tsbk(f, cmd, NAC, now_ms);
++	mk_grant(b, P25_OP_GRP_V_GRANT, 0, 0x100A, 100, 42);
++	p25_follow_tsbk(f, b, NAC, now_ms);
++	CHECK(!f->supergroup && view(f).tg == 100, "member grant cancels patch");
++	retune(f);
++	unit_duid(f, P25_DUID_LDU1);	// voice heard: the fork ignores a stale terminator before any voice
++	unit_duid(f, P25_DUID_TDU);
++	retune(f);
++	cmd[2] = 0xE1;
++	p25_follow_tsbk(f, cmd, NAC, now_ms);
++	p25_follow_tsbk(f, b, NAC, now_ms);
++	CHECK(view(f).tg == 100 && p25_follow_alias(f) == 258, "simulselect survives member grant");
++	// Monitor encrypted calls without skipping to check the engine itself mutes them.
++	cfg.flags = 0;
++	rig.ecfg.rx_tgid = 100;
++	rig.ecfg.rx_alias = p25_follow_alias(f);
++	p25_engine_set(&rig.eng, &rig.ecfg);
++	p25_engine_retuned(&rig.eng);
++	retune(f);
++	p25_unit_begin(air, u.nsyms, NAC, u.duid, P25_SS_UNKNOWN);
++	for (unsigned i = 0; i < 3; i++) {
++		raw[2] = i == 0 ? 0x40 : 0;
++		raw[5] = i == 2 ? 3 : 2;
++		p25_ldu_lc_put(air, raw);
++		rig.eng.rx.rx.unit(&u, rig.eng.rx.rx.ctx);
++		if (i == 0)
++			CHECK(!rig.frames && !rig.starts, "protected late entry muted");
++		if (i == 1)
++			CHECK(rig.frames == 9 && rig.last_tg == 258 && rig.last_src == 9 && !view(f).wrong_call,
++			      "supergroup link control opens selective squelch");
++	}
++	CHECK(rig.frames == 9 && view(f).wrong_call == 1, "unrelated group closes squelch");
++	retune(f);
++	p25_follow_tsbk(f, b, NAC, now_ms);
++	CHECK(view(f).state == P25_FOLLOW_CONTROL, "immediate repeat of wrong grant suppressed");
++	p25_follow_tsbk(f, b, NAC, now_ms + P25_FOLLOW_REJOIN_MS);
++	CHECK(view(f).state == P25_FOLLOW_VOICE, "wrong grant suppression expires");
++	rig_end();
++}
++
+ int main(void)
+ {
+ 	pulse_init();
+@@ -2041,8 +2049,8 @@ int main(void)
+ 	testInbound();
+ 	testBlocks();
+ 	testChannels();
+-	testMotorolaPatch();
+ 	testFollowHand();
++	testRegroup();
+ 	testFollowRxList();
+ 	testGrantRecovery();
+ 	testFollowZeroAny();
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index fb4256c..bf3c286 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -9024,6 +9024,11 @@ static void site_answer(const p25_tsbk_t *m)
+ 	p25_tsbk_make(m, site.out);
+ 	site.out_reps = 3;
+ }
++static void site_answer_raw(const uint8_t *blk)
++{
++	memcpy(site.out, blk, P25_TSBK_BYTES);
++	site.out_reps = 3;
++}
+ static void site_inbound(const uint8_t *syms, uint16_t n, bool last)
+ {
+ 	for (uint16_t i = 0; i < n && site.in_n < P25_UNIT_SYMS_MAX; i++) {
+@@ -9304,21 +9309,22 @@ static void test_p25_trunk(void)
+ 	p25t_view_text(buf, sizeof buf);
+ 	CHECK(strstr(buf, "p25t.follows=1\n") != NULL);
+ 
+-	// A Motorola patch links the channel's talk group to a different group on the voice channel.
++	// An MFID 90 supergroup add and implicit grant bring the channel's talk group to a supergroup on the voice channel.
+ 	site.grant_tg = 0;
+-	p25_tsbk_t patch = { .kind = P25_TSBK_PATCH, .mfid = P25_MFID_MOTOROLA, .opcode = P25_MOT_PATCH_ADD,
+-			     .u.patch = { .supergroup = 300, .members = { 201, 201, 201 } } };
+-	site_answer(&patch);
+-	run(250);
+-	p25VoiceResetStats();
+-	far_begin(TS_NAC, 1001, false, 300);
+-	CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
+-	far_tx = true;
+-	p25_tsbk_t patch_grant = { .kind = P25_TSBK_GRANT, .mfid = P25_MFID_MOTOROLA, .opcode = P25_MOT_PATCH_GRANT,
+-				   .u.grant = { .ch = 0x100A, .tg = 300, .src = 1001 } };
+-	site_answer(&patch_grant);
+-	run(800);
+-	CHECK(hw.rx_hz == TS_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 300 && v->src == 1001);
++	{
++		static const uint8_t add[P25_TSBK_BYTES] = { 0, 0x90, 0x01, 0x2C, 0, 201, 0, 201, 0, 201 };
++		static const uint8_t grant[P25_TSBK_BYTES] = { 2, 0x90, 0x00, 0x10, 0x0A, 0x01, 0x2C, 0, 0x03, 0xE9 };
++
++		site_answer_raw(add);
++		run(250);
++		p25VoiceResetStats();
++		far_begin(TS_NAC, 1001, false, 300);
++		CHECK(p25_engine_tx_prepare(&far_eng) && p25_engine_tx_go(&far_eng));
++		far_tx = true;
++		site_answer_raw(grant);
++		run(800);
++		CHECK(hw.rx_hz == TS_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 300 && v->src == 1001);
++	}
+ 	p25_engine_tx_stop(&far_eng);
+ 	site.out_reps = 0;
+ 	run(600);
