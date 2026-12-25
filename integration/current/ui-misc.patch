@@ -1,0 +1,239 @@
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index e67f369..91a4171 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -1720,9 +1720,9 @@ static bool air_quick_save(bool *ok, bool *missing)
+ }
+ #endif
+ 
+-// Power, bandwidth, tones, mode, color code and timeslot go into the channel; the squelch is radio-wide (the default
+-// squelch preference). The radio core re-reads the channel (codeplug_serial), and the clear makes the remaining
+-// flags follow the new values
++// Power, bandwidth, tones, mode, color code and timeslot go into the channel; an FM channel's squelch too, on the
++// codeplug's 1-21 scale (open as CODEPLUG_SQUELCH_OPEN). A digital channel's squelch is the radio default. The radio
++// core re-reads the channel (codeplug_serial), and the clear makes the remaining flags follow the new values
+ static void save_channel_job(void *ctx)
+ {
+ 	(void)ctx;
+@@ -1744,6 +1744,11 @@ static void save_channel_job(void *ctx)
+ 		job_ch.color_code = job.now.color_code;
+ 	if (job.temp & RADIO_TEMP_TS)
+ 		job_ch.timeslot = job.now.timeslot;
++	if (job.temp & RADIO_TEMP_SQUELCH && job_ch.mode == RADIO_MODE_FM) {
++		// The channel keeps its own squelch: the quick menu's level on the codeplug's 1-21 scale (qdmr's 1-10
++		// doubled), 0 always open as CODEPLUG_SQUELCH_OPEN
++		job_ch.squelch = job.squelch == 0 ? CODEPLUG_SQUELCH_OPEN : (uint8_t)(job.squelch * 2u - 1u);
++	}
+ 	bool ok = false, missing = false;
+ 	bool done = false;
+ #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+@@ -1757,7 +1762,7 @@ static void save_channel_job(void *ctx)
+ 			TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
+ 		return;
+ 	}
+-	if (job.temp & RADIO_TEMP_SQUELCH) {
++	if (job.temp & RADIO_TEMP_SQUELCH && job_ch.mode != RADIO_MODE_FM) {
+ 		settings_t *st = settings_begin();
+ 		st->squelch = job.squelch;
+ 		settings_end(hal_millis());
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+index 8af6841..08d386f 100644
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -372,7 +372,10 @@ rather than show "VOX on" for a VOX that never keys.
+ An FM channel's byte 0x37 selects its squelch: 0 follows the radio default, 1-21 maps to the radio's 1-9 control
+ (the codeplug scale is qdmr's 1-10 doubled), and RadioFoundry's 22 selects level 0, always open. Other values above
+ 21 read as 10, as before. A channel load, Clear changes and a restart restore this stored value; a temporary change
+-that returns to it clears the temporary flag. Digital channels and the VFO continue to use the radio default. An
++that returns to it clears the temporary flag. A quick-menu squelch save on an FM channel writes this stored byte
++(level n as 2n−1, level 0 as 22, always open), so the channel keeps that setting after Clear changes, a restart and
++a switch away; the radio default is unchanged. Digital channels and the VFO continue to use the radio default, and
++a save there writes the default squelch. An
+ always-open channel does not make a scan stop on noise alone: the scan still needs a carrier.
+ 
+ No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 673f59b..543950f 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -100,8 +100,9 @@ restart or boot stub entry (a change still in its save delay would otherwise be
+ **Who writes what**:
+ 
+ - The radio core (`radio_sm.c` `persist()`): VFO or channel mode, the zone, the channel number and its position,
+-  the VFO's frequency and settings, the privacy key in use, and `squelch` when it was changed in the VFO (squelch is
+-  radio-wide, so a VFO change is the default; a saved channel writes it the same way).
++  the VFO's frequency and settings, the privacy key in use, and `squelch` when it was changed in the VFO or saved on
++  a digital channel (squelch is radio-wide for those, so it is the default; a save on an FM channel writes the
++  channel's own byte instead, [radio-features.md](radio-features.md) 3.5).
+ - The radio core, for `radio_set_settings()`: the `rs_*` fields (TOT, busy channel lockout, scan, beeps, VOX,
+   battery saving, backlight times; `radio-features.md` 1). `rs_stored` 0 means the radio core's defaults.
+ - The radio core's data tick, for the DMR data service (`dmr-data.md`; the ARS server and IP gateway follow the
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index f7f175e..d1ea86e 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -638,7 +638,7 @@ link time. `ui_svc_features()` ORs the bits each package reports.
+ | Calls | Owner | State in this branch |
+ |---|---|---|
+ | `ui_svc_talk_to` temporary / default | dmr-voice (radio core) | `ui_svc_radio.c`: `radio_req_dmr_target`, `radio_req_dmr_target_clear` |
+-| `ui_svc_talk_to` permanent (`ui_svc_save_talk_target`), `ui_svc_save_channel`, `ui_svc_setting_get/set`, `ui_svc_feat_storage` | storage-cps | `ui_svc_storage.c`: the channel is rewritten with `codeplug_set_channel` (power, bandwidth, tones; a temporary squelch goes to the default squelch preference); settings are read from where they are kept: the radio core's settings (`radio_get_settings`, saved by the radio core), `settings_t` (brightness, default squelch, hotspot allowed), the data service's answers (`dmr_data_get_settings`); the reply window, mic gain, the reference trim (`ref_trim_ppb`), mic AGC and mic noise reduction (`accent` bits 6-7), auto lock, long press and repeat times, the GPS options, theme, Up/Down on Home, talkgroup name first (`updown_home` bit 7), low battery level, auto power off and the `ui_flags` bits (large text, hint row, message tone, talker alias, PTT when locked, hear all by default, vibrate as an off bit) have `settings_t` fields (appended, settings-store.md); the talk permit and scan stop tones are the radio core's (`radio_settings_t.talk_permit`, `scan_beep`), the emergency tone the emergency service's (`rx_tone`); the call end, TOT warning, battery and TX denied tones are the radio core's (`radio_settings_t.tones_off`), each with a key of the codeplug's settings area that holds over it (`radio_tone_rows`, [codeplug-settings.md](codeplug-settings.md) 3); a set follows the keyed-setting rule (5.2) as a storage job, like the data service's IDs; the privacy key type and key (Settings > Privacy) are key slot 1 of the key store (`privacy_type[0]`, `privacy_key[0]`, `privacy_active`), and a change while privacy is on goes to the radio core at once (`radio_req_dmr_privacy`); only the ones without a field stay in RAM (voice prompts). Both saves run as a storage job on the housekeeping task (`storage_job_post`), not on the UI task: the change takes effect for now at once, the temporary mark goes when the write lands, and a failed write raises `UI_EV_SAVE_FAILED` ("Couldn't save: still for now only"). Save to channel also writes the temporary mode, color code and timeslot |
++| `ui_svc_talk_to` permanent (`ui_svc_save_talk_target`), `ui_svc_save_channel`, `ui_svc_setting_get/set`, `ui_svc_feat_storage` | storage-cps | `ui_svc_storage.c`: the channel is rewritten with `codeplug_set_channel` (power, bandwidth, tones; a temporary squelch goes into an FM channel's stored byte on the codeplug's 1-21 scale, level 0 as always open, and to the default squelch preference on a digital channel); settings are read from where they are kept: the radio core's settings (`radio_get_settings`, saved by the radio core), `settings_t` (brightness, default squelch, hotspot allowed), the data service's answers (`dmr_data_get_settings`); the reply window, mic gain, the reference trim (`ref_trim_ppb`), mic AGC and mic noise reduction (`accent` bits 6-7), auto lock, long press and repeat times, the GPS options, theme, Up/Down on Home, talkgroup name first (`updown_home` bit 7), low battery level, auto power off and the `ui_flags` bits (large text, hint row, message tone, talker alias, PTT when locked, hear all by default, vibrate as an off bit) have `settings_t` fields (appended, settings-store.md); the talk permit and scan stop tones are the radio core's (`radio_settings_t.talk_permit`, `scan_beep`), the emergency tone the emergency service's (`rx_tone`); the call end, TOT warning, battery and TX denied tones are the radio core's (`radio_settings_t.tones_off`), each with a key of the codeplug's settings area that holds over it (`radio_tone_rows`, [codeplug-settings.md](codeplug-settings.md) 3); a set follows the keyed-setting rule (5.2) as a storage job, like the data service's IDs; the privacy key type and key (Settings > Privacy) are key slot 1 of the key store (`privacy_type[0]`, `privacy_key[0]`, `privacy_active`), and a change while privacy is on goes to the radio core at once (`radio_req_dmr_privacy`); only the ones without a field stay in RAM (voice prompts). Both saves run as a storage job on the housekeeping task (`storage_job_post`), not on the UI task: the change takes effect for now at once, the temporary mark goes when the write lands, and a failed write raises `UI_EV_SAVE_FAILED` ("Couldn't save: still for now only"). Save to channel also writes the temporary mode, color code and timeslot |
+ | `ui_svc_factory_reset` | storage-cps | `ui_svc_storage.c`, as a storage job: `settings_t` back to its defaults and saved, then `storage_native_erase` (the native area, only when it carries the native magic or is already blank; never the open-firmware codeplug, calibration or a foreign region), then a restart (`board.system->reboot`), or a radio core reload where the board can't restart |
+ | `ui_svc_focus_target` (one-shot PTT to the focused row), `ui_svc_dmr_timeslot`, `ui_svc_dmr_color_code`, `ui_svc_mode`, `ui_svc_hear_all` | dmr-voice / radio core | `ui_svc_radio.c` on the new requests `radio_req_dmr_focus`, `radio_req_dmr_timeslot`, `radio_req_dmr_color_code`, `radio_req_mode`, `radio_req_dmr_hear_all` (radio-features.md, dmr-voice.md). Timeslot, color code and mode are temporary changes (temp bits 0x20, 0x40, 0x80) that BACK on Home undoes and Save to channel keeps; the hear-all latch ends with the channel, a mode change or BACK on Home (not with the call) |
+ | `ui_svc_privacy`, `ui_svc_monitor`, `ui_svc_vox` | radio core | `ui_svc_radio.c`: `radio_req_dmr_privacy` on the active privacy slot (else the first set one), `radio_req_monitor` as a latch, the `vox` setting (all / off) with `radio_view_t.vox_on` for the tile |
+diff --git a/docs/user/05-keys-and-navigation.md b/docs/user/05-keys-and-navigation.md
+index 940c0e8..03fca06 100644
+--- a/docs/user/05-keys-and-navigation.md
++++ b/docs/user/05-keys-and-navigation.md
+@@ -111,9 +111,9 @@ Settings also answer to other names. For example, "promiscuous" finds Digital mo
+ Changes you make while operating (power, squelch, tone, timeslot, color code, mode, talk target) are temporary. They
+ last until you change the channel or press **Back** on Home. Home marks the changed fields. To keep a change in the
+ channel, hold **OK** on Home or in quick settings. The radio shows "Saved to channel".
+-In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". Squelch is one
+-setting for the whole radio, so squelch set in the VFO becomes the default squelch on every channel too (the same as
+-holding **OK** to save it on a channel). If another
++In the VFO, changes are kept automatically, so a hold says "VFO settings save automatically". Squelch set in the
++VFO becomes the radio's default squelch on every channel that inherits it. On an FM channel, holding **OK** saves
++the squelch on that channel instead: the channel keeps it, and other channels are as they were. If another
+ write is in progress, it says "Save busy: try again"; wait a moment and hold **OK** again.
+ 
+ **Back** on Home clears one thing per press, in this order:
+diff --git a/docs/user/07-channels-zones-vfo.md b/docs/user/07-channels-zones-vfo.md
+index e4f8f37..34c112d 100644
+--- a/docs/user/07-channels-zones-vfo.md
++++ b/docs/user/07-channels-zones-vfo.md
+@@ -197,9 +197,10 @@ zone's list ([Editing a zone](#editing-a-zone)), or use **Copy here** there to m
+ ## Saving changes to a channel
+ 
+ Change power, squelch, tone, bandwidth, timeslot, color code or mode with quick settings. Then hold **OK** on Home or
+-in quick settings. The radio writes the channel in the background and shows "Saved to channel". A quick-settings
+-squelch change is saved as the radio's default squelch, not in the channel. To store a squelch level or always-open
+-squelch on one channel, use the codeplug editor's channel **Squelch** field.
++in quick settings. The radio writes the channel in the background and shows "Saved to channel". On an FM channel
++the squelch is saved on that channel, including always open (level 0); the codeplug editor then shows that level,
++and other channels are as they were. Squelch set in the VFO becomes the radio's default squelch; a digital channel
++has no squelch of its own.
+ 
+ A save that fails shows "Couldn't save: ..." and the change stays for now only.
+ 
+diff --git a/docs/user/08-fm.md b/docs/user/08-fm.md
+index d055af1..f38a04d 100644
+--- a/docs/user/08-fm.md
++++ b/docs/user/08-fm.md
+@@ -47,8 +47,10 @@ check the channel bandwidth.
+ 
+ The codeplug editor can also set an FM channel's squelch once: **Radio Default**, a numbered level, or **0 — always
+ open**. The last choice keeps that channel's squelch open even with no signal, so continuous noise is expected. A
+-quick-settings change is still temporary; **Clear changes**, another channel selection, or a restart returns to the
+-channel's stored setting. Channels set to **Radio Default** keep following the radio-wide setting.
++quick-settings change is temporary until you hold **OK** to save it on the channel; the channel then keeps that
++level (level 0 as always open), and other channels are as they were. **Clear changes**, another channel selection,
++or a restart returns to the channel's stored setting. Channels set to **Radio Default** keep following the
++radio-wide setting.
+ 
+ <img src="../ux/screens/160x120i5/quick_fm_squelch.png" width="200" alt="Editing the squelch">
+ 
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 8f31f0a..383d14e 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -3068,6 +3068,82 @@ static void test_dmr_list_talk_target(void)
+ 
+ // The VFO keeps quick-settings changes (#486, #525): power is the VFO's own, squelch the radio's default (as a
+ // channel save writes it); neither is left temporary, so Home offers no save and leaving the VFO doesn't undo them
++// Saving a quick squelch on a stored FM channel keeps it on that channel: the channel's own stored level, not the
++// radio default, so another channel and the VFO are as they were. A channel that had a fixed squelch keeps it, and
++// level 0 is saved as always open
++static void test_channel_squelch_save(void)
++{
++	settings_t sv;
++
++	setup_codeplug();
++	start();
++	ui_svc_setting_set(UI_SET_SQUELCH, 2);	// the radio default, which default channels follow
++	run(100);
++	CHECK(sm.view.channel_number == 1 && sm.view.squelch == 2 && !sm.view.temporary);
++	req(RREQ_SQUELCH, 2);			// quick menu: level 4
++	run(20);
++	CHECK(sm.view.squelch == 4 && (sm.view.temp & RADIO_TEMP_SQUELCH));
++	CHECK(ui_svc_save_channel());
++	storage_job_poll();
++	run(100);
++	settings_read(&sv);
++	CHECK(chans[1].squelch == 7 && sv.squelch == 2);	// codeplug level 7: qdmr level 4
++	CHECK(sm.view.squelch == 4 && !(sm.view.temp & RADIO_TEMP_SQUELCH) && !sm.view.temporary);
++	req(RREQ_ZONE_POS, 1);			// the next channel still follows the radio default
++	run(20);
++	CHECK(sm.view.channel_number == 2 && sm.view.squelch == 2 && !sm.view.temporary);
++	chans[2].squelch = 10;			// level 5, the default's own level by chance: a fixed setting
++	req(RREQ_ZONE_POS, 0);
++	req(RREQ_ZONE_POS, 1);
++	run(20);
++	CHECK(sm.view.squelch == 5 && !sm.view.temporary);
++	req(RREQ_SQUELCH, 1);			// level 6
++	run(20);
++	CHECK(sm.view.squelch == 6 && (sm.view.temp & RADIO_TEMP_SQUELCH));
++	CHECK(ui_svc_save_channel());
++	storage_job_poll();
++	run(100);
++	settings_read(&sv);
++	CHECK(chans[2].squelch == 11 && sv.squelch == 2 && chans[1].squelch == 7);
++	req(RREQ_ZONE_POS, 0);			// back to the first channel: its own saved value
++	run(20);
++	CHECK(sm.view.channel_number == 1 && sm.view.squelch == 4 && !sm.view.temporary);
++	req(RREQ_SQUELCH, -4);			// level 0: always open
++	run(20);
++	CHECK(sm.view.squelch == 0 && (sm.view.temp & RADIO_TEMP_SQUELCH));
++	CHECK(ui_svc_save_channel());
++	storage_job_poll();
++	run(100);
++	settings_read(&sv);
++	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_OPEN && sv.squelch == 2 && chans[2].squelch == 11);
++	CHECK(sm.view.squelch == 0 && !sm.view.temporary);
++	// A digital channel's squelch is the radio default, not its own byte: saving there writes the default
++	req(RREQ_ZONE_POS, 3);			// channel 4, DMR
++	run(20);
++	CHECK(sm.view.ch.mode == RADIO_MODE_DMR && sm.view.channel_number == 4);
++	uint8_t old = chans[4].squelch;
++	req(RREQ_SQUELCH, 1);
++	run(20);
++	CHECK(sm.view.temp & RADIO_TEMP_SQUELCH);
++	CHECK(ui_svc_save_channel());
++	storage_job_poll();
++	run(100);
++	settings_read(&sv);
++	CHECK(sv.squelch == sm.view.squelch && sm.view.squelch == 3 && chans[4].squelch == old);
++	// The VFO still changes the radio default and no channel
++	req(RREQ_VFO, 1);
++	run(50);
++	req(RREQ_SQUELCH, 1);
++	run(100);
++	settings_read(&sv);
++	CHECK(sm.view.vfo && sm.view.squelch == 4 && sv.squelch == 4);
++	CHECK(chans[1].squelch == CODEPLUG_SQUELCH_OPEN && chans[2].squelch == 11);
++	req(RREQ_VFO, 0);
++	settings_defaults(settings_begin());
++	settings_end(now);
++	setup_codeplug();
++}
++
+ static void test_vfo_quick_settings_kept(void)
+ {
+ 	setup_codeplug();
+@@ -6601,7 +6677,7 @@ static void test_ui_settings(void)
+ 	CHECK(n_ev == 1 && strcmp(tr_en(last_ev.why), "Codeplug not written: for now only") == 0);
+ 	cp_write_fails = false;
+ 	CHECK(cp_writes == w);
+-	// The squelch saved with the channel goes to the default squelch preference
++	// A digital channel's squelch saved with it is the radio default (an FM channel keeps its own: above)
+ 	ui_svc_setting_set(UI_SET_SQUELCH, 2);
+ 	req(RREQ_SQUELCH, 1);
+ 	run(20);
+@@ -15821,6 +15897,7 @@ int main(int argc, char **argv)
+ 	test_dm32_fm_squelch();
+ 	test_fm_squelch_noise_spikes();
+ 	test_channel_squelch();
++	test_channel_squelch_save();
+ 	test_parked_kind();
+ 	test_tx();
+ #if CONFIG_POCSAG

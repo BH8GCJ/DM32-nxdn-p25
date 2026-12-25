@@ -1,0 +1,33 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 5c5fa5d..dedd91c 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -883,8 +883,12 @@ static void outputs(radio_sm_t *sm)
+ 	}
+ #endif
+ #if CONFIG_NXDN
++	// The green LED is reserved for a played NXDN voice call (#546): a control channel burst (or any reception the
++	// engine did not mark as played) must not light it. RADIO_NXDN_PLAYED is only set from the engine's rx_played,
++	// which needs a readable voice call; requiring RX as well keeps a stale flag from ever showing a reception that
++	// the poll no longer reports.
+ 	if (sm->view.ch.mode == RADIO_MODE_NXDN && !tx && sm->view.state == RS_RX &&
+-	    (sm->view.nxdn.flags & RADIO_NXDN_PLAYED) != 0) {
++	    (sm->view.nxdn.flags & (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) == (RADIO_NXDN_RX | RADIO_NXDN_PLAYED)) {
+ 		green = true;
+ 	}
+ #endif
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 383d14e..ac979ee 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -11664,6 +11664,10 @@ static void test_nxdn_trunk_rx_only(void)
+ 	debuglink_view_nxdn_trunk(&sm.view, &t);
+ 	CHECK(strstr(buf, "nxdn.trunk.cac_ok=3\n") && strstr(buf, "nxdn.trunk.cac_fail=0\n"));
+ 	CHECK(strstr(buf, "nxdn.trunk.site_known=1\n") && strstr(buf, "nxdn.trunk.location=123456\n"));
++	// A control channel burst alone is not a voice call (#546): nothing is played, and the green LED — reserved for a
++	// played call — stays dark (the played-call side is in test_nxdn_rx)
++	CHECK((sm.view.nxdn.flags & RADIO_NXDN_PLAYED) == 0);
++	CHECK(!hw.led[LED_GREEN]);
+ 	CHECK(strstr(buf, "nxdn.trunk.control_hz=851000000\n") && strstr(buf, "nxdn.trunk.listen_hz=851000000\n"));
+ 	CHECK(strstr(buf, "nxdn.trunk.tx_enabled=0\n") != NULL);
+ 	nxdn_defaults();

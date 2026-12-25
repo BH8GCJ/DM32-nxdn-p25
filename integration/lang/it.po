@@ -442,11 +442,6 @@ msgctxt "QUICK_TOAST_KEY_SAVED"
 msgid "Key saved: OK uses it"
 msgstr ""
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "WHY_NOT_IN_BUILD"
-msgid "Not in this build"
-msgstr "Non incluso in questa versione"
-
 #: core/ui/ui_app.c
 msgctxt "WHY_COLOR_CODE_NOT_IN_BUILD"
 msgid "Color code: not in this build"
@@ -486,6 +481,21 @@ msgstr "Solo FM: questo è NXDN"
 msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
 msgid "FM only: this is YSF"
 msgstr "Solo FM: questo è YSF"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "WHY_NOT_IN_BUILD"
+msgid "Not in this build"
+msgstr "Non incluso in questa versione"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_VOICE_VFO_ONLY"
+msgid "Voice: VFO only"
+msgstr "Voce: solo VFO"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_GPS_NOT_IN_BUILD"
+msgid "YSF GPS: not in this build"
+msgstr "GPS YSF: non incluso"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_PRIVACY_NOT_IN_BUILD"
@@ -601,6 +611,16 @@ msgstr "Privacy off"
 msgctxt "QUICK_WHY_NO_PRIVACY_KEY"
 msgid "No privacy key: set one in Settings > Privacy"
 msgstr "Nessuna chiave: impostala in Impostazioni > Privacy"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "YSF GPS off"
+msgstr "GPS YSF disattivato"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "YSF GPS on"
+msgstr "GPS YSF attivato"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_POWER"
@@ -1577,6 +1597,11 @@ msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "Nessun'altra zona"
 
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "Zona vuota"
+
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
@@ -1662,7 +1687,7 @@ msgctxt "DUAL_TITLE"
 msgid "Dual Watch"
 msgstr "Doppio ascolto"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "HINT_1_5_PICK_BACK"
 msgid "1-5 pick  Back"
 msgstr "1-5 scegli  Indietro"
@@ -2568,11 +2593,6 @@ msgid "OK go  0-9 find  Back"
 msgstr "OK vai  0-9 cerca  Indietro"
 
 #: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "Zona vuota"
-
-#: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
 msgstr "Non ne entrano di più"
@@ -2641,6 +2661,11 @@ msgstr "2 123"
 msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
 msgid "2 abc"
 msgstr "2 abc"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "Cerca"
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_PINYIN_NONE"
@@ -3338,6 +3363,11 @@ msgid "Delete zone"
 msgstr "Elimina zona"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_EDIT_MEMBERS"
+msgid "Edit members"
+msgstr "Modifica membri"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_RENAMED"
 msgid "Renamed"
 msgstr "Rinominata"
@@ -3373,11 +3403,6 @@ msgid "1-4 pick  Back"
 msgstr "1-4 scegli  Indietro"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_1_3_PICK_BACK"
-msgid "1-3 pick  Back"
-msgstr "1-3 scegli  Indietro"
-
-#: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_KEEP"
 msgid "No, keep it"
 msgstr "No, tienila"
@@ -3406,6 +3431,46 @@ msgstr "? I canali restano."
 msgctxt "ZONE_TITLE_DELETE"
 msgid "Delete Zone"
 msgstr "Elimina zona"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_SELECT"
+msgid "Select zone"
+msgstr "Scegli zona"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_EDIT"
+msgid "Edit zone"
+msgstr "Modifica zona"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_2_PICK_BACK"
+msgid "1-2 pick  Back"
+msgstr "1-2 scegli  Indietro"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_VALUE_ADDED"
+msgid "Added"
+msgstr "Aggiunto"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_VALUE_REMOVED"
+msgid "Removed"
+msgstr "Rimosso"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_TITLE_MEMBERS"
+msgid "Members"
+msgstr "Membri"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_HINT_MEMBERS"
+msgid "{OK in/out  hold OK range  0-9 find  Back|OK in/out  hold OK range  Back}"
+msgstr "{OK dentro/fuori  tieni OK intervallo  0-9 cerca  Indietro|OK dentro/fuori  tieni OK intervallo  Indietro}"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ASK_SAVE_MEMBERS"
+msgid "Save the changes to this zone?"
+msgstr "Salvare le modifiche a questa zona?"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_P25_TG_RANGE"
@@ -4353,11 +4418,6 @@ msgid "All modes"
 msgstr "Tutti i modi"
 
 #: core/ui/ui_menus.c
-msgctxt "MSCAN_SKIP_UNKNOWN"
-msgid "Skip unknown"
-msgstr "Salta sconosciuti"
-
-#: core/ui/ui_menus.c
 msgctxt "MSCAN_RESTORE_FAULT"
 msgid "Restore failed. TX locked."
 msgstr "Ripristino fallito. TX bloccata."
@@ -4406,6 +4466,11 @@ msgstr "Passo"
 msgctxt "MSCAN_THRESHOLD"
 msgid "RSSI threshold"
 msgstr "Soglia RSSI"
+
+#: core/ui/ui_menus.c
+msgctxt "MSCAN_SKIP_UNKNOWN"
+msgid "Skip unknown"
+msgstr "Salta sconosciuti"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_RX_BANDS"
@@ -4601,6 +4666,11 @@ msgstr "Invio Morse non riuscito"
 msgctxt "SIGNAL_TOOLS_TITLE"
 msgid "Signal tools"
 msgstr "Segnali"
+#: core/ui/ui_menus.c
+msgctxt "SIGNAL_TOOLS_IMET"
+msgid "iMet sonde"
+msgstr "Sonda iMet"
+
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_CTCSS"
@@ -5858,6 +5928,36 @@ msgid "Sending pages isn't available in this build"
 msgstr "L'invio dei messaggi non è disponibile in questa build"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ"
+msgid "Frequency"
+msgstr "Frequenza"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CUSTOM"
+msgid "Custom"
+msgstr "Personal."
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CHANNEL"
+msgid "Channel"
+msgstr "Canale"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CUSTOM_FREQ"
+msgid "Custom freq"
+msgstr "Freq. propria"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD"
+msgid "Baud"
+msgstr "Velocità"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_ALERT"
+msgid "Alert"
+msgstr "Avviso"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
 msgid "ID"
 msgstr "ID"
@@ -5868,59 +5968,14 @@ msgid "Body"
 msgstr "Corpo"
 
 #: core/ui/ui_menus.c
+msgctxt "TEXT_EMPTY"
+msgid "(empty)"
+msgstr "(vuoto)"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_LISTEN_PAGES"
 msgid "Pages"
 msgstr "Pagine"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_WORDS"
-msgid "Words"
-msgstr "Parole"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SYNC"
-msgid "Syncs"
-msgstr "Sinc."
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_RATE"
-msgid "Rate"
-msgstr "Velocità"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_PREAMBLE"
-msgid "Preamble"
-msgstr "Preambolo"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SYNC_STATE"
-msgid "Sync"
-msgstr "Sincro"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_LEVEL"
-msgid "Level"
-msgstr "Livello"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_GAP"
-msgid "Gap"
-msgstr "Interruzioni"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_PEAK"
-msgid "Peak"
-msgstr "Picco"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_CLIP"
-msgid "Clip"
-msgstr "Clipping"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SAMPLES"
-msgid "Samples"
-msgstr "Campioni"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_LISTEN_TAP"
@@ -5928,19 +5983,29 @@ msgid "No baseband"
 msgstr "Banda base assente"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_HINT"
-msgid "OK stop"
-msgstr "OK ferma"
+msgctxt "POCSAG_RX_FREQ_REQUIRED"
+msgid "Set frequency first"
+msgstr "Imposta la frequenza"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_LOCKED"
-msgid "Locked"
-msgstr "Agganciato"
+msgctxt "POCSAG_RX_NOT_READY"
+msgid "Can't receive here"
+msgstr "Ricezione non disponibile"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_INVERTED"
-msgid "inverted"
-msgstr "invertito"
+msgctxt "POCSAG_RX_LISTEN"
+msgid "Listening"
+msgstr "In ascolto"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_OFF"
+msgid "Select Custom first"
+msgstr "Scegli Personal. prima"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_BAD"
+msgid "Can't receive on this frequency"
+msgstr "Impossibile ricevere su questa frequenza"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_CANCEL"
@@ -5978,39 +6043,9 @@ msgid "Text"
 msgstr "Testo"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_BAUD"
-msgid "Baud"
-msgstr "Velocità"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_INVERT"
 msgid "Invert"
 msgstr "Inverti"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ"
-msgid "Frequency"
-msgstr "Frequenza"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ_CUSTOM"
-msgid "Custom"
-msgstr "Personal."
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ_CHANNEL"
-msgid "Channel"
-msgstr "Canale"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_CUSTOM_FREQ"
-msgid "Custom freq"
-msgstr "Freq. propria"
-
-#: core/ui/ui_menus.c
-msgctxt "TEXT_EMPTY"
-msgid "(empty)"
-msgstr "(vuoto)"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_REVIEW"
@@ -6051,11 +6086,6 @@ msgstr "È già in corso l'invio di un messaggio"
 msgctxt "POCSAG_TX_QUEUED"
 msgid "Page queued"
 msgstr "Messaggio in coda"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ_OFF"
-msgid "Select Custom first"
-msgstr "Scegli Personal. prima"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_FREQ_BAD"
@@ -6228,6 +6258,11 @@ msgid "Old codeplug"
 msgstr "Codeplug precedente"
 
 #: core/ui/ui_menus.c
+msgctxt "YSF_WX_REFUSED"
+msgid "TX refused"
+msgstr "TX rifiutata"
+
+#: core/ui/ui_menus.c
 msgctxt "YSF_WX_FIND"
 msgid "Find node"
 msgstr "Cerca nodo"
@@ -6256,6 +6291,21 @@ msgstr "Nodo"
 msgctxt "YSF_WX_ROOM"
 msgid "Room"
 msgstr "Stanza"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "Stanze"
+
+#: core/ui/ui_menus.c
+msgctxt "YSF_WX_DESTINATION"
+msgid "Destination"
+msgstr "Destinazione"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_DMON"
+msgid "{Digital monitor|DMon}"
+msgstr "{Monitor dig.|DMon}"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_READY"
@@ -6293,14 +6343,54 @@ msgid "No reply"
 msgstr "Nessuna risposta"
 
 #: core/ui/ui_menus.c
-msgctxt "YSF_WX_REFUSED"
-msgid "TX refused"
-msgstr "TX rifiutata"
-
-#: core/ui/ui_menus.c
 msgctxt "YSF_WX_ENTER_ID"
 msgid "Enter a 5-digit ID"
 msgstr "Inserisci ID di 5 cifre"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_RETRY"
+msgid "Retry"
+msgstr "Riprova"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "Pagina seguente"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "Attesa del nodo..."
+
+#: core/ui/ui_menus.c
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "Nessuna risposta"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "Nessun risultato"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "Elenco non disponibile"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " di "
+
+#: core/ui/ui_menus.c
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "Stanze"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK connetti  Indietro"
 
 #: core/ui/ui_pin.c
 msgctxt "PIN_FOUR_HINT"
@@ -7298,11 +7388,6 @@ msgid "Color"
 msgstr "Colore"
 
 #: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_DMON"
-msgid "{Digital monitor|DMon}"
-msgstr "{Monitor dig.|DMon}"
-
-#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_PRIVACY"
 msgid "{Privacy|Priv}"
 msgstr "{Privacy|Priv}"
@@ -7328,11 +7413,6 @@ msgid "Code"
 msgstr ""
 
 #: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_DEST"
-msgid "{Destination|Dest}"
-msgstr ""
-
-#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TALKAROUND"
 msgid "{Talkaround|TalkAr}"
 msgstr "{Modo diretto|Dir.}"
@@ -7341,6 +7421,31 @@ msgstr "{Modo diretto|Dir.}"
 msgctxt "QUICK_LABEL_TRUNK"
 msgid "Trunk"
 msgstr "Trunk"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_RX_DGID"
+msgid "RX DG"
+msgstr "DG RX"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_TX_DGID"
+msgid "TX DG"
+msgstr "DG TX"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_GPS"
+msgid "{Send GPS|GPS}"
+msgstr "{Invia GPS|GPS}"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_ROOMS"
+msgid "Rooms"
+msgstr "Stanze"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_VOICE"
+msgid "Voice"
+msgstr "Voce"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_NXDN_RATE"
@@ -7511,67 +7616,3 @@ msgstr "Zona non leggibile qui"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "L'offerta non c'è più"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_FREQ_REQUIRED"
-msgid "Set frequency first"
-msgstr "Imposta la frequenza"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_NOT_READY"
-msgid "Can't receive here"
-msgstr "Ricezione non disponibile"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_LISTEN"
-msgid "Listening"
-msgstr "In ascolto"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_FREQ_BAD"
-msgid "Can't receive on this frequency"
-msgstr "Impossibile ricevere su questa frequenza"
-
-msgctxt "WX_ROW_RETRY"
-msgid "Retry"
-msgstr "Riprova"
-
-msgctxt "WX_ROW_ROOMS"
-msgid "Rooms"
-msgstr "Stanze"
-
-msgctxt "WX_ROW_SEARCH"
-msgid "Search"
-msgstr "Cerca"
-
-msgctxt "WX_VALUE_NO_ANSWER"
-msgid "No answer"
-msgstr "Nessuna risposta"
-
-msgctxt "WX_ROW_NEXT_PAGE"
-msgid "Next page"
-msgstr "Pagina seguente"
-
-msgctxt "WX_BODY_WAITING"
-msgid "Waiting for the node..."
-msgstr "Attesa del nodo..."
-
-msgctxt "WX_BODY_NOTHING_FOUND"
-msgid "Nothing found"
-msgstr "Nessun risultato"
-
-msgctxt "WX_BODY_NO_LIST"
-msgid "No list yet"
-msgstr "Elenco non disponibile"
-
-msgctxt "WX_BODY_OF"
-msgid " of "
-msgstr " di "
-
-msgctxt "WX_TITLE_ROOMS"
-msgid "Rooms"
-msgstr "Stanze"
-
-msgctxt "HINT_OK_CONNECT_BACK"
-msgid "OK connect  Back"
-msgstr "OK connetti  Indietro"

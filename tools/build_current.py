@@ -738,6 +738,39 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'ysf-rooms-sync.patch')
 	# Keep the fixed replay window in bounds and the full-mode radio stack above its checked chain.
 	git_apply(tree, 'scan-wx-memory-budget.patch')
+	# The startup preview shows the same picture startup draws, the full-panel image straight to the panel when the
+	# radio has one: the frame doesn't go through the frame buffer, so the UI loop ends it with gfx_frame_direct
+	# instead of a flush, and a preview-return frame repaints every row.
+	gnu_patch(tree, 'splash-preview-full.patch')
+	# YSF: independent RX/TX DG-ID tiles and the existing Rooms/local controls in one menu.
+	git_apply(tree, 'ysf-quick-sync.patch')
+	# FM start tone on a board whose speaker cannot sound while transmitting FM: play it before keying (#974).
+	git_apply(tree, 'fm-prekey-start-tone.patch')
+	# The mic gate: a beep's echo kept off the air until the speaker has dropped for 60 ms (#561, #2057).
+	git_apply(tree, 'beep-mic-echo-gate.patch')
+	# DMR emergency: a failed alarm repeat still reports when the sequence ends, and received emergency calls are
+	# published every poll, with a 30 s window for each of the eight most recently active sources (#1549, #2191).
+	git_apply(tree, 'dmr-emergency-alerts.patch')
+	# FM tones: save on OK or *, discard on BACK (#2095).
+	git_apply(tree, 'fm-tone-docs.patch')
+	# RTC: the strip reads the chip once a minute, just after the minute ticks, and at once after a write.
+	git_apply(tree, 'rtc-minute-read.patch')
+	# Host tests: the radio-core link has no UI task, so it stubs the clock's next-read reset.
+	git_apply(tree, 'rtc-host-link.patch')
+	# POCSAG: receive rate selector, accepted-page alert, and APRS settings lifetime; keep the existing TX/RX paths.
+	git_apply(tree, 'pocsag-aprs.patch')
+	# FM quick-squelch save on OK or * (#2095-style save/discard), docs and a host test.
+	git_apply(tree, 'ui-misc.patch')
+	# Zone members: long-press a zone to edit its channel list in bulk, one atomic write (#zone bulk edit).
+	git_apply(tree, 'zone-bulk.patch')
+	# NXDN: a green LED only for a played call, never for a control-channel burst (#546).
+	git_apply(tree, 'ui-nxdn.patch')
+	# YSF on the Factory Classic Home: the zone title row carries its position (upstream 3772f937, #582, #597).
+	git_apply(tree, 'ui-home.patch')
+	# Signal tools: the iMet sonde shortcut reuses the existing sonde screen (upstream iMet shortcut, #546).
+	git_apply(tree, 'ui-imet.patch')
+	# AUTO/monitor-scan: protocol mapping for DMR/P25/NXDN only, and a DTMF queue instead of dropping a key.
+	git_apply(tree, 'auto-dtmf.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))

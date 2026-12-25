@@ -1,0 +1,864 @@
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 7b94c35..9e39359 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -106,17 +106,20 @@ static uint8_t path_from_codeplug(const codeplug_aprs_t *cp)
+ }
+ 
+ // A path or SSID in the codeplug we haven't taken yet (a CPS wrote it) replaces ours: they live in both places and the
+-// last one changed wins (aprs.md 11). Outside the lock. noinline: inlined, its frame sits under the codeplug read in
+-// aprs_ax25_identity, the start-up task's deepest path
+-static void __attribute__((noinline)) take_codeplug(const settings_t *st, const codeplug_aprs_t *cp)
++// last one changed wins (aprs.md 11). Outside the lock. noinline: its settings copy is read here, after
++// aprs_ax25_identity's codeplug read, not in that function's frame while the read is on the stack (the start-up task's
++// deepest path, docs/dev/stack-check.md)
++static void __attribute__((noinline)) take_codeplug(const codeplug_aprs_t *cp)
+ {
++	settings_t st;
++	settings_read(&st);
+ 	uint8_t path = path_from_codeplug(cp);
+-	bool new_path = path < APRS_PATH_COUNT && settings_aprs_cp_path(st) != path + 1u;
+-	bool new_ssid = cp->ssid <= 15 && settings_aprs_cp_ssid(st) != cp->ssid + 1u;
++	bool new_path = path < APRS_PATH_COUNT && settings_aprs_cp_path(&st) != path + 1u;
++	bool new_ssid = cp->ssid <= 15 && settings_aprs_cp_ssid(&st) != cp->ssid + 1u;
+ 	// None taken yet (a record from before the marker) and the codeplug says 0: most likely a byte no CPS user ever set,
+ 	// and taking it would drop our SSID from every packet. Mark it taken and keep ours; a later CPS write of another
+ 	// SSID is taken as usual, and 0 can still be set on the radio
+-	bool keep_ssid = new_ssid && cp->ssid == 0 && settings_aprs_cp_ssid(st) == 0;
++	bool keep_ssid = new_ssid && cp->ssid == 0 && settings_aprs_cp_ssid(&st) == 0;
+ 	if (!new_path && !new_ssid) {
+ 		return;
+ 	}
+@@ -237,25 +240,32 @@ bool aprs_set_comment(const char *text)
+ 	return true;
+ }
+ 
++// The settings' radio name, in its own frame: the 472-byte settings copy must not be live across the codeplug reads
++// in aprs_ax25_identity (the start-up task's deepest path, docs/dev/stack-check.md)
++static void __attribute__((noinline)) identity_settings_name(char name[CODEPLUG_NAME_LEN + 1])
++{
++	settings_t st;
++	settings_read(&st);
++	memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
++	name[SETTINGS_NAME_LEN] = '\0';
++}
++
+ // Who we are: the debug link's test call, the settings' radio name, the codeplug's callsign; its first word, upper
+ // case, without an SSID (ours comes from the configuration). Reads storage: outside the lock
+ void aprs_ax25_identity(void)
+ {
+ 	char name[CODEPLUG_NAME_LEN + 1];
+-	settings_t st;
+ 	codeplug_aprs_t cp;
+-	settings_read(&st);
+-	bool have_cp = codeplug_aprs(1, &cp);
+ 	LOCK();
+ 	memcpy(name, aprs_s.test_call, sizeof(aprs_s.test_call));
+ 	UNLOCK();
+ 	if (name[0] == '\0') {
+-		memcpy(name, st.radio_name, SETTINGS_NAME_LEN);
+-		name[SETTINGS_NAME_LEN] = '\0';
++		identity_settings_name(name);
+ 	}
+ 	if (name[0] == '\0') {
+ 		codeplug_radio_name(name);
+ 	}
++	bool have_cp = codeplug_aprs(1, &cp);
+ 	char call[AX25_CALL_LEN + 1];
+ 	size_t n = 0;
+ 	const char *p = name;
+@@ -285,7 +295,7 @@ void aprs_ax25_identity(void)
+ 	aprs_s.cp_serial = codeplug_serial();
+ 	aprs_s.ident_ms = aprs_s.now;
+ 	if (have_cp) {
+-		take_codeplug(&st, &cp);
++		take_codeplug(&cp);
+ 	}
+ }
+ 
+diff --git a/core/pocsag/pocsag_rx.c b/core/pocsag/pocsag_rx.c
+index bc15c18..ff3f145 100644
+--- a/core/pocsag/pocsag_rx.c
++++ b/core/pocsag/pocsag_rx.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// Three NRZ clocks share one baseband tap and one batch decoder.
++// The NRZ clock of the selected POCSAG rate and one batch decoder share one baseband tap.
+ #include "config.h"
+ 
+ #if CONFIG_POCSAG
+@@ -32,6 +32,7 @@ typedef struct {
+ 	int32_t level;				// ... and their average magnitude, which sets the hysteresis
+ 	bool sliced;				// the level the last sample sliced to
+ 	timing_t clocks[N_CLOCKS];
++	int rate;			// the clock in use: an index into rates, from paging_rx_baud
+ 	int selected;
+ 	uint32_t ticks;
+ 	uint32_t code_shift;			// codeword bits after correcting for input polarity
+@@ -42,15 +43,30 @@ typedef struct {
+ 	uint8_t bits;				// bits of the codeword in hand
+ 	pocsag_decoder_t decoder;		// an addressed page can continue through the next batch sync
+ 	pocsag_rx_stats_t st;
++	// The page the alert last sounded for and when: a copy of the same one within POCSAG_RX_ALERT_REPEAT_MS is a
++	// retransmission, shown and counted, but not alerted again
++	bool alert_have;
++	uint32_t alert_ms, alert_ric;
++	uint8_t alert_func, alert_len;
++	uint8_t alert_text[POCSAG_MAX_TEXT_CHARS];
+ } rx_t;
+ 
+ static rx_t rx;
+ volatile bool paging_wanted, paging_failed;
+ volatile bool paging_rx_custom;
+ volatile uint32_t paging_rx_hz;
++volatile uint16_t paging_rx_baud = 1200;
++static bool alert_on = true;
+ static bool timed;
+ static uint32_t next_us;
+ 
++// The clock for the rate asked for: 1200 baud for 0 or anything else
++static int rate_index(void)
++{
++	uint16_t baud = paging_rx_baud;
++	return baud == 512u ? 1 : baud == 2400u ? 2 : 0;
++}
++
+ bool pocsag_bb_available(void)
+ {
+ 	const hal_baseband_t *h = board.baseband;
+@@ -80,6 +96,38 @@ static void start_batch(void)
+ 	rx.code_shift = 0;
+ }
+ 
++// A page is shown and counted: the last page, and whether the alert sounds for it. A retransmitted copy of the page
++// before it, in the repeat window, is shown and counted but not announced again
++static void page_accepted(const pocsag_page_t *p, uint32_t now_ms)
++{
++	uint16_t len = p->len;
++	if (len > POCSAG_MAX_TEXT_CHARS)
++		len = POCSAG_MAX_TEXT_CHARS;
++	rx.st.batches++;
++	rx.st.last_ric = p->ric;
++	rx.st.last_func = p->func;
++	rx.st.last_ms = now_ms;
++	memcpy(rx.st.last_text, p->text, len);
++	rx.st.last_text[len] = 0;
++	rx.st.last_len = (uint8_t)len;
++	// The last new page is tracked with the alert off too, so turning it on doesn't announce a copy
++	bool repeat = rx.alert_have && (uint32_t)(now_ms - rx.alert_ms) < POCSAG_RX_ALERT_REPEAT_MS &&
++		      rx.alert_ric == p->ric && rx.alert_func == p->func && rx.alert_len == len &&
++		      memcmp(rx.alert_text, p->text, len) == 0;
++	if (repeat) {
++		return;
++	}
++	rx.alert_have = true;
++	rx.alert_ric = p->ric;
++	rx.alert_func = p->func;
++	rx.alert_len = (uint8_t)len;
++	memcpy(rx.alert_text, p->text, len);
++	rx.alert_ms = now_ms;
++	if (alert_on) {
++		rx.st.alerts++;
++	}
++}
++
+ static void finish_batch(uint32_t now_ms)
+ {
+ 	// Count the codewords' health first: a batch that is mostly rejected was no sync at all
+@@ -98,16 +146,7 @@ static void finish_batch(uint32_t now_ms)
+ 	for (uint8_t i = POCSAG_SYNC_WORDS; i < BATCH_WORDS; i++) {
+ 		if (!pocsag_decoder_word(&rx.decoder, rx.codes[i], (uint8_t)(i - POCSAG_SYNC_WORDS), &page_out))
+ 			continue;
+-		rx.st.batches++;
+-		rx.st.last_ric = page_out.ric;
+-		rx.st.last_func = page_out.func;
+-		rx.st.last_ms = now_ms;
+-		uint16_t len = page_out.len;
+-		if (len > POCSAG_MAX_TEXT_CHARS)
+-			len = POCSAG_MAX_TEXT_CHARS;
+-		memcpy(rx.st.last_text, page_out.text, len);
+-		rx.st.last_text[len] = 0;
+-		rx.st.last_len = (uint8_t)len;
++		page_accepted(&page_out, now_ms);
+ 	}
+ 	rx.framing = false;
+ 	rx.have = 0;
+@@ -174,6 +213,8 @@ static void take_sample(int16_t s, uint32_t now_ms)
+ 	rx.sliced = sliced;
+ 	rx.ticks++;
+ 	for (int i = 0; i < N_CLOCKS; i++) {
++		if (i != rx.rate)
++			continue;
+ 		timing_t *t = &rx.clocks[i];
+ 		int nominal = rates[i];
+ 		if (edge) {
+@@ -233,17 +274,18 @@ void pocsag_rx_reset(void)
+ 	memset(&rx, 0, sizeof(rx));
+ 	rx.st.on = on;
+ 	rx.st.errors = 32;
++	rx.rate = rate_index();
+ 	pocsag_decoder_reset(&rx.decoder);
+ }
+ 
+-// A lost sample breaks timing and the current codeword, but not the counters or last page shown to the user.
+-static void reset_stream(void)
++// The slicer's timing and the current codeword are lost: the level trend, the clocks, the decoder in hand. The
++// counters and the last page shown to the user stay
++static void clear_signal(void)
+ {
+ 	rx.high = rx.low = rx.offset = 0;
+ 	rx.level = 0;
+ 	rx.sliced = false;
+ 	memset(rx.clocks, 0, sizeof rx.clocks);
+-	rx.st.gaps++;
+ 	rx.st.baud = rx.st.preamble = 0;
+ 	rx.st.errors = 32;
+ 	rx.code_shift = 0;
+@@ -254,6 +296,13 @@ static void reset_stream(void)
+ 	pocsag_decoder_reset(&rx.decoder);
+ }
+ 
++// A lost sample breaks timing and the current codeword, but not the counters or last page shown to the user.
++static void reset_stream(void)
++{
++	clear_signal();
++	rx.st.gaps++;
++}
++
+ void pocsag_rx_stop(void)
+ {
+ 	if (!rx.st.on)
+@@ -266,6 +315,12 @@ void pocsag_rx_service(uint32_t now_ms)
+ {
+ 	if (!rx.st.on)
+ 		return;
++	// A new rate: the old clock and the page in hand no longer fit. Not a gap in the samples
++	int rate = rate_index();
++	if (rate != rx.rate) {
++		rx.rate = rate;
++		clear_signal();
++	}
+ 	const hal_baseband_t *h = board.baseband;
+ 	for (unsigned round = 0; round < 8u; round++) {
+ 		uint32_t stamp = h->rx_time_us();
+@@ -298,4 +353,14 @@ void pocsag_rx_stats(pocsag_rx_stats_t *out)
+ 	out->locked = rx.framing;
+ }
+ 
++uint32_t pocsag_rx_alerts(void)
++{
++	return rx.st.alerts;
++}
++
++void pocsag_rx_alert_set(bool on)
++{
++	alert_on = on;
++}
++
+ #endif
+diff --git a/core/pocsag/pocsag_rx.h b/core/pocsag/pocsag_rx.h
+index cc1bf69..6e4b1e2 100644
+--- a/core/pocsag/pocsag_rx.h
++++ b/core/pocsag/pocsag_rx.h
+@@ -1,8 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// The receive half of the air layer: 512/1200/2400 baud NRZ off the board's baseband tap (hal_baseband.h), the
+-// batch sync word, then a batch's codewords through pocsag.h. Nothing transmits yet, so a receiver built on
+-// it checks what a real pager transmitted (docs/spec/pocsag.md).
++// The receive half of the air layer: 512, 1200 or 2400 baud NRZ off the board's baseband tap (hal_baseband.h), the
++// selected rate at a time, then the batch sync word and a batch's codewords through pocsag.h (docs/spec/pocsag.md 6).
+ #ifndef RFOUNDRY_POCSAG_RX_H
+ #define RFOUNDRY_POCSAG_RX_H
+ 
+@@ -13,6 +12,7 @@
+ 
+ #define POCSAG_RX_RATE_HZ	8000u	// what the slicer's clock is built for: the board's rate (hal_baseband.h)
+ #define POCSAG_RX_SYNC_ERRS	2u	// sync bits still taken as one; the batch's own BCH confirms it
++#define POCSAG_RX_ALERT_REPEAT_MS 10000u	// a copy of the page before within this is a retransmission: shown, not alerted
+ 
+ // What the receiver has heard since the tap was taken (a page, and the words behind it)
+ typedef struct {
+@@ -24,6 +24,7 @@ typedef struct {
+ 	bool inverted, locked;
+ 	uint32_t syncs;			// sync words taken
+ 	uint32_t batches;		// batches that held a page
++	uint32_t alerts;		// accepted pages the page alert sounds for: not retransmitted copies (POCSAG_RX_ALERT_REPEAT_MS)
+ 	uint32_t words_ok;		// codewords whose BCH needed no repair
+ 	uint32_t words_fixed;		// ... repaired
+ 	uint32_t words_bad;		// ... rejected
+@@ -43,6 +44,7 @@ void pocsag_rx_stop(void);
+ extern volatile bool paging_wanted, paging_failed;
+ extern volatile bool paging_rx_custom;
+ extern volatile uint32_t paging_rx_hz;	// used only when paging_rx_custom is true
++extern volatile uint16_t paging_rx_baud;	// 512, 1200 or 2400; anything else reads as 1200
+ 
+ // Read what the board holds and decode it. Call from the radio task, once a tick, while the path is ours
+ void pocsag_rx_service(uint32_t now_ms);
+@@ -53,4 +55,10 @@ void pocsag_rx_reset(void);
+ // A copy of the counters, safe to read from any task
+ void pocsag_rx_stats(pocsag_rx_stats_t *out);
+ 
++// The accepted-page alert count alone (pocsag_rx_stats_t.alerts): what the UI's page alert watches
++uint32_t pocsag_rx_alerts(void);
++
++// The page alert on or off (the UI reads the settings and publishes it, as it does the rate)
++void pocsag_rx_alert_set(bool on);
++
+ #endif
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index e2ccdee..e955be1 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -227,8 +227,10 @@ typedef struct {
+ 	// Zone share: the zones imported last, so the same zone sent again updates its import instead of adding a copy
+ 	// (docs/spec/zone-share.md 5.4); key 0 = unused, the oldest replaced first
+ 	settings_zs_import_t zs_import[SETTINGS_ZS_IMPORTS];
+-	// Sound options (appended; was knob_flags, bit 0 only): SETTINGS_KNOB_LOCK, then the Settings > Sound tones off
+-	// in bits 4..7 (settings_tones_off). 0 = the knob works and every tone is on, as an older record reads
++	// Sound and paging options (appended; was knob_flags, bit 0 only): SETTINGS_KNOB_LOCK, the POCSAG receive rate and
++	// page alert in bits 1..3 (settings_paging_baud, settings_paging_alert), then the Settings > Sound tones off in
++	// bits 4..7 (settings_tones_off). 0 = the knob works, 1200 baud, the page alert on and every tone on, as an older
++	// record reads
+ 	uint8_t sound_flags;
+ 	// The VFOs' SFR role (docs/spec/sfr.md 4): byte A of a codeplug channel's SFR bytes (core/dmr/sfr.h), role bits 0 =
+ 	// none (was reserved9[0..1]: an older record reads none). The VFO's outbound color code is its own (no byte B)
+@@ -422,11 +424,39 @@ static inline void settings_set_crash_contact(settings_t *s, uint16_t num)
+ 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
+ }
+ 
+-// settings_t.sound_flags (bits 1..3 reserved, 0)
++// settings_t.sound_flags (bit 0: SETTINGS_KNOB_LOCK; bits 1..3: the POCSAG receive; bits 4..7: tones off)
+ #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
++#define SETTINGS_PAGING_BAUD_SHIFT	1	// the POCSAG receive rate: 0 1200 baud, 1 512, 2 2400 (3 reads as 1200)
++#define SETTINGS_PAGING_BAUD_MASK	0x06u
++#define SETTINGS_PAGING_BAUD_512	1u
++#define SETTINGS_PAGING_BAUD_2400	2u
++#define SETTINGS_PAGING_ALERT_OFF	0x08u	// the page alert beep off (0 = on, as an older record reads)
+ #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
+ #define SETTINGS_TONES_OFF_MASK		0xF0u
+ 
++// The POCSAG receive (docs/spec/pocsag.md 6), packed into bits that were free so the record stays 472 bytes and an
++// older record reads 1200 baud with the page alert on
++static inline uint16_t settings_paging_baud(const settings_t *s)
++{
++	uint8_t v = (uint8_t)((s->sound_flags & SETTINGS_PAGING_BAUD_MASK) >> SETTINGS_PAGING_BAUD_SHIFT);
++	return v == SETTINGS_PAGING_BAUD_512 ? 512u : v == SETTINGS_PAGING_BAUD_2400 ? 2400u : 1200u;
++}
++static inline void settings_set_paging_baud(settings_t *s, uint16_t baud)
++{
++	uint8_t v = baud == 512u ? SETTINGS_PAGING_BAUD_512 : baud == 2400u ? SETTINGS_PAGING_BAUD_2400 : 0u;
++	s->sound_flags = (uint8_t)((s->sound_flags & ~SETTINGS_PAGING_BAUD_MASK) |
++				   ((v << SETTINGS_PAGING_BAUD_SHIFT) & SETTINGS_PAGING_BAUD_MASK));
++}
++static inline bool settings_paging_alert(const settings_t *s)
++{
++	return (s->sound_flags & SETTINGS_PAGING_ALERT_OFF) == 0;
++}
++static inline void settings_set_paging_alert(settings_t *s, bool on)
++{
++	s->sound_flags = (uint8_t)(on ? s->sound_flags & ~SETTINGS_PAGING_ALERT_OFF
++				      : s->sound_flags | SETTINGS_PAGING_ALERT_OFF);
++}
++
+ // The tones off bits (bit n = radio_tone_rows[n] off). Firmware from before them only tests and changes bit 0, so
+ // they survive it.
+ static inline uint8_t settings_tones_off(const settings_t *s)
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index ea902be..2fa7039 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -11116,21 +11116,24 @@ static const ui_scr_def_t paging_screen = {
+ 	.hint = TRN(HINT_BACK, "Back"), .count = poc_count, .item = poc_item, .select = poc_select,
+ };
+ 
+-enum { POC_RX_FREQ, POC_RX_CUSTOM_FREQ, POC_RX_ID, POC_RX_BODY, POC_RX_PAGES };
++enum { POC_RX_FREQ, POC_RX_CUSTOM_FREQ, POC_RX_BAUD, POC_RX_ALERT, POC_RX_ID, POC_RX_BODY, POC_RX_PAGES };
+ static bool poc_rx_freq_custom, poc_rx_freq_edit;
+ static uint32_t poc_rx_freq_hz;
+ static char poc_rx_freq_digits[UI_ENTRY_MAX + 1];
+ static uint8_t poc_rx_freq_len;
++static uint32_t poc_alerted;		// pages the page alert has already sounded for
+ 
+ static void poc_rx_apply(void)
+ {
++	paging_rx_baud = (uint16_t)ui_svc_setting_get(UI_SET_PAGING_BAUD);
++	pocsag_rx_alert_set(ui_svc_setting_get(UI_SET_PAGING_ALERT) != 0);
+ 	paging_rx_custom = poc_rx_freq_custom;
+ 	paging_rx_hz = poc_rx_freq_hz;
+ 	paging_failed = false;
+ 	paging_wanted = poc_listen && !poc_tap_failed && (!poc_rx_freq_custom || poc_rx_freq_hz != 0u);
+ }
+ 
+-static uint16_t poc_rx_count(void) { return 5; }
++static uint16_t poc_rx_count(void) { return 7; }
+ 
+ static void poc_rx_item(uint16_t i, ui_item_t *it)
+ {
+@@ -11162,6 +11165,14 @@ static void poc_rx_item(uint16_t i, ui_item_t *it)
+ 			sb_str(&v, "--");
+ 		}
+ 		break;
++	case POC_RX_BAUD:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_TX_BAUD, "Baud"));
++		sb_u32(&v, (uint32_t)ui_svc_setting_get(UI_SET_PAGING_BAUD), 1);
++		break;
++	case POC_RX_ALERT:
++		str_copy(it->label, sizeof it->label, TR(POCSAG_RX_ALERT, "Alert"));
++		sb_str(&v, ui_svc_setting_get(UI_SET_PAGING_ALERT) ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		break;
+ 	// Read-only rows stay focusable so small displays can scroll to them.
+ 	case POC_RX_ID:
+ 		str_copy(it->label, sizeof it->label, TR(POCSAG_ID, "ID"));
+@@ -11217,6 +11228,7 @@ static void poc_enter(void)
+ 	poc_rx_freq_edit = false;
+ 	poc_listen = true;
+ 	poc_last_s = 0;
++	poc_alerted = pocsag_rx_alerts();	// pages taken before this listening session are not ours to announce
+ 	poc_rx_apply();
+ }
+ 
+@@ -11233,6 +11245,12 @@ static void poc_tx_tick(void);
+ 
+ void ui_pocsag_tick(uint32_t now_ms)
+ {
++	uint32_t alerts = pocsag_rx_alerts();
++	if (poc_listen && alerts != poc_alerted) {
++		if (alerts > poc_alerted)
++			ui_svc_beep(UI_BEEP_MESSAGE);	// a new accepted page: short alert, not for its retransmissions
++		poc_alerted = alerts;
++	}
+ 	if (poc_listen && now_ms / 1000u != poc_last_s) {
+ 		poc_last_s = now_ms / 1000u;
+ 		ui_dirty();
+@@ -11257,6 +11275,13 @@ static void poc_rx_select(uint16_t i, bool hold)
+ 		poc_rx_freq_edit = true;
+ 		poc_rx_freq_len = 0;
+ 		poc_rx_freq_digits[0] = '\0';
++	} else if (i == POC_RX_BAUD) {
++		int32_t baud = ui_svc_setting_get(UI_SET_PAGING_BAUD);
++		ui_svc_setting_set(UI_SET_PAGING_BAUD, baud == 512 ? 1200 : baud == 1200 ? 2400 : 512);
++		poc_rx_apply();
++	} else if (i == POC_RX_ALERT) {
++		ui_svc_setting_set(UI_SET_PAGING_ALERT, !ui_svc_setting_get(UI_SET_PAGING_ALERT));
++		poc_rx_apply();
+ 	}
+ }
+ 
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index b4362c8..41717a7 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -549,6 +549,8 @@ typedef enum {
+ 	// position_cfg_t.fix_alt_m). Satellite passes need it
+ 	UI_SET_POS_FIXED_ALT,
+ 	UI_SET_POS_POPUP_DMR, UI_SET_POS_POPUP_YSF, UI_SET_POS_POPUP_DSTAR,
++	// The POCSAG receive: the rate (512, 1200 or 2400, settings_paging_baud) and the page alert (settings_paging_alert)
++	UI_SET_PAGING_BAUD, UI_SET_PAGING_ALERT,
+ 	UI_SET_COUNT
+ } ui_setting_t;
+ 
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index e67f369..1d2588d 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -237,6 +237,12 @@ int32_t ui_svc_setting_get(uint8_t id)
+ 	case UI_SET_KNOB_WHEN_LOCKED:
+ 		settings_read(&st);
+ 		return (st.sound_flags & SETTINGS_KNOB_LOCK) == 0;	// stored as the lock, shown as the knob working
++	case UI_SET_PAGING_BAUD:
++		settings_read(&st);
++		return settings_paging_baud(&st);
++	case UI_SET_PAGING_ALERT:
++		settings_read(&st);
++		return settings_paging_alert(&st);
+ 	case UI_SET_POS_POPUP_DMR:
+ 	case UI_SET_POS_POPUP_YSF:
+ 	case UI_SET_POS_POPUP_DSTAR: {
+@@ -855,6 +861,18 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 							st->sound_flags & ~SETTINGS_KNOB_LOCK);
+ 		settings_end(hal_millis());
+ 		return true;
++	case UI_SET_PAGING_BAUD:
++		if (value != 512 && value != 1200 && value != 2400)
++			return false;
++		st = settings_begin();
++		settings_set_paging_baud(st, (uint16_t)value);
++		settings_end(hal_millis());
++		return true;	// the receive menu applies it (poc_rx_apply)
++	case UI_SET_PAGING_ALERT:
++		st = settings_begin();
++		settings_set_paging_alert(st, value != 0);
++		settings_end(hal_millis());
++		return true;
+ 	case UI_SET_POS_POPUP_DMR:
+ 	case UI_SET_POS_POPUP_YSF:
+ 	case UI_SET_POS_POPUP_DSTAR: {
+diff --git a/docs/spec/pocsag.md b/docs/spec/pocsag.md
+index 88115fc..be0b4b5 100644
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -143,24 +143,36 @@ Each completed batch's 16 codewords are checked and fed in air order to a statef
+ address opens a page; each following message word contributes all 20 bits. Idle/address or two
+ consecutive uncorrectable words closes it. Decoder state survives the batch sync, so text can continue
+ across batches. An uncorrectable word taints the rest of that page rather than shifting later bits into
+-a false character boundary. No RIC is filtered: the screen reports any valid address.
+-
+-The 512, 1200 and 2400 baud clocks search in parallel. Alternating bits speed up phase tracking.
+-Receiver statistics retain the candidate speed, longest alternating run since the last gap, last
+-accepted sync distance and polarity, batch lock, sample levels and discontinuity counters. These are
+-diagnostic data, not rows on the receive page.
++a false character boundary. No RIC is filtered: the screen reports any valid address, and every accepted
++page raises the alert below.
++
++An accepted page sounds the message tone (`UI_BEEP_MESSAGE`) once while the receive page is open,
++unless its Alert row is Off. A retransmitted copy (same RIC, function, length and text) within
++`POCSAG_RX_ALERT_REPEAT_MS` (10 s) of the last new page updates the page rows and count without a beep;
++a copy after that is a new page again. The comparison runs with Alert off too, so turning Alert On
++doesn't beep for a page already shown. `pocsag_rx_stats().alerts` counts the alerts raised.
++
++The receive rate is the screen's Baud row: 512, 1200 or 2400 baud. Only the selected clock runs; an
++older record selects 1200. A rate change resets the bit clock, partial codeword and current page, as a
++gap does; counters and the last page stay. Alternating bits speed up phase tracking. Receiver statistics
++retain the speed, longest alternating run since the last gap, last accepted sync distance and polarity,
++batch lock, sample levels and discontinuity counters. These are diagnostic data, not rows on the
++receive page.
+ 
+ If a block timestamp differs from the expected sample time by more than 1 ms, the receiver resets the
+ bit clock, partial codeword and current page. Counters and the last completed page remain visible.
+ Sync search starts over rather than joining data across the gap.
+ 
+ Select **Tools > Paging > Receive pages** to listen. The numbered form shows Frequency, Custom freq,
+-ID, Body and Pages. Frequency switches between Channel and Custom. Custom freq opens the shared MHz
+-digits editor; Back removes a digit or closes an empty editor, and OK validates and stores the value.
+-The last three rows show the last page's address, a preview of its text and the completed-page count.
++Baud, Alert, ID, Body and Pages. Frequency switches between Channel and Custom. Custom freq opens the
++shared MHz digits editor; Back removes a digit or closes an empty editor, and OK validates and stores
++the value. OK on Baud cycles 512, 1200 and 2400 baud; OK on Alert switches it On and Off. Baud and
++Alert are saved settings (`settings-store.md`), applied when the screen opens and when changed. The
++last three rows show the last page's address, a preview of its text and the completed-page count.
+ The footer reports listening, a missing tap, an unset custom frequency or a refused start. Back leaves
+-the page and stops listening; going Home also clears the request. OK changes the selected frequency
+-field rather than leaving the page. Custom frequency is session-local, not a saved channel setting.
++the page and stops listening; going Home also clears the request. OK changes the selected field or
++toggles the selected row rather than leaving the page. Custom frequency is session-local, not a saved
++channel setting.
+ When transmit is enabled in the build, choose **Send pages** to review a page. Confirming sends
+ at 1200 or 2400 baud; 512 baud transmit is unavailable. The form also selects the TX frequency:
+ Channel uses the channel's transmit frequency, and Custom uses the frequency typed in the Custom
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 673f59b..4f49fba 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -163,7 +163,8 @@ callsign. The own DMR ID is always the codeplug's.
+ | receive past the band table | Page 1: `cp_flags` bit 1 (`SETTINGS_CP_RX_EXT`), [radio-features.md](radio-features.md) 6.2. Cleared by a factory reset. |
+ | codeplug acceptance | Page 1, after `lang` (was reserved): `cp_flags` bit 0 (`SETTINGS_CP_ACCEPTED`), the user chose Use anyway for another firmware's codeplug ([codeplug-native.md](codeplug-native.md) 2). Cleared when a CPS or TFTP write of the codeplug commits and by a factory reset. 0 (an older record) = not accepted |
+ | zone sharing | Page 1: `zs_offers` (zone shares accepted: 0 the default and what an older record reads as, On; 1 On, as the old Ask; 2 Off. A record from before On became the default reads On whatever it stored), then `ref_trim_ppb` (an int16, the reference trim in ppb, -10000..+10000, `radio-features.md` 6.1; in the old `reserved8`, so an older record reads 0, no trim) and `ds_ip_gateway` (DMR data settings). `zs_import[4]` (appended, after the zone journal): the last four zone imports, newest first, each a key (an FNV-1a hash of the sender's ID and the zone ID; 0 unused), the 16-byte name the zone got (not terminated at 16), `sig` (the XOR of the written channels' hashes) and `count` (how many it wrote), then three reserved bytes. Settings > Connections > Zone offers ([zone-share.md](zone-share.md) 5.1, 5.4) |
+-| volume knob | Page 1, appended after `zs_import`: `sound_flags` (was `knob_flags`) bit 0 (`SETTINGS_KNOB_LOCK`) ignores the knob while the keys are locked, bits 1..3 reserved (0), bits 4..7 the Settings > Sound tones (below); then the VFO SFR bytes, `power_levels`, `t3_stun` and `t3_kill`. 0 (an older record) = the knob works. Settings > Key lock > Knob when locked, shown inverted (On = bit clear), on a radio whose MCU reads the knob |
++| volume knob | Page 1, appended after `zs_import`: `sound_flags` (was `knob_flags`) bit 0 (`SETTINGS_KNOB_LOCK`) ignores the knob while the keys are locked, bits 1..3 the POCSAG receive settings (below), bits 4..7 the Settings > Sound tones (below); then the VFO SFR bytes, `power_levels`, `t3_stun` and `t3_kill`. 0 (an older record) = the knob works. Settings > Key lock > Knob when locked, shown inverted (On = bit clear), on a radio whose MCU reads the knob |
++| POCSAG receive | Page 1, `sound_flags` bits 1..3: bits 1-2 (`SETTINGS_PAGING_BAUD_*`) the Tools > Paging > Receive pages rate (0 = 1200, 1 = 512, 2 = 2400; 3 reads as 1200), bit 3 (`SETTINGS_PAGING_ALERT_OFF`) the page alert off ([pocsag.md](pocsag.md) 6). 0 (an older record) = 1200 baud with the alert on. Firmware from before them changes only bit 0, so it keeps them. The record size does not change |
+ | Settings > Sound tones | Page 1, `sound_flags` bits 4..7 (`settings_tones_off`): `radio_settings_t.tones_off`, the radio's own copy of the tone keys of the codeplug's settings area ([codeplug-settings.md](codeplug-settings.md) 3, 5.2). Bit 4 call end, 5 TOT warning, 6 battery, 7 TX denied: set = the tone is off. 0 (an older record) = every tone on. Firmware from before them changes only bit 0, so it keeps them |
+ | VFO SFR role | Page 1, after `sound_flags` in the old `reserved9[0..1]`: `vfo_sfr` (the first VFO) and `vfo2_sfr` (the second), each byte A of a codeplug channel's SFR bytes ([sfr.md](sfr.md) 4: role, framing, inbound slot, hang); role bits 0-2 0 = none, as an older record reads. No byte B: the VFO's outbound color code is its own. Written with the VFO, set by RREQ_VFO_SFR and Copy to VFO; then `power_levels` |
+ | power level count | Page 1, after `vfo2_sfr` (was `reserved9`): `power_levels`, the board's power level count (`board_t.power_count`) that `vfo_power`, `vfo2_power`, `master_power` and `aprs_power` count against. A level is an index into the board's levels, so when a board's levels change the same index names another power, possibly a higher one. A record whose count isn't the board's, an older record's 0 included, loads with those four back to their defaults (not set, and `aprs_power` 0, the current level) and the board's count; the next save stores it |
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index f7f175e..11a9208 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -455,12 +455,15 @@ shown as it is. The tables are built by `tools/i18n.py` from the marks and `core
+ 
+ With `CONFIG_POCSAG`, Tools > Paging (`paging`) offers Receive pages and Send pages.
+ Receive pages (`paging-rx`) requests the [baseband receiver](pocsag.md) on entry. It uses the same
+-numbered-list layout as the send form, with two frequency fields and three read-only page summaries.
+-OK changes Frequency between Channel and Custom or opens the Custom freq digits editor. Channel
+-requires an FM channel; Custom uses the entered receive frequency regardless of the selected channel
+-mode. An unset custom frequency does not start reception. The footer shows Listening, Set frequency
+-first, No baseband or Can't receive here. Back returns to Paging and stops listening; going Home also
+-clears the request. Back inside the digits editor removes a digit or closes the empty editor.
++numbered-list layout as the send form, with two frequency fields, a Baud row, an Alert toggle and
++three read-only page summaries. OK changes Frequency between Channel and Custom, cycles Baud through
++512, 1200 and 2400, toggles Alert On and Off, or opens the Custom freq digits editor. Baud and Alert
++apply when the screen opens and when changed, and are saved settings. Channel requires an FM channel;
++Custom uses the entered receive frequency regardless of the selected channel mode. An unset custom
++frequency does not start reception. A new accepted page sounds the message beep once unless Alert is
++Off. The footer shows Listening, Set frequency first, No baseband or Can't receive here. Back returns
++to Paging and stops listening; going Home also clears the request. Back inside the digits editor
++removes a digit or closes the empty editor.
+ Send pages (`paging-tx`) opens an editable numbered list when transmit is enabled in this build. The
+ user selects a RIC, function (F0 to F3), text type, rate, inversion and frequency, edits the message
+ and explicitly confirms on a separate screen before the radio can transmit. The Frequency row switches
+diff --git a/docs/user/10-messages-and-signaling.md b/docs/user/10-messages-and-signaling.md
+index 5f91f8a..b31cdea 100644
+--- a/docs/user/10-messages-and-signaling.md
++++ b/docs/user/10-messages-and-signaling.md
+@@ -12,16 +12,20 @@ needs a valid callsign in **Settings > My radio**, an amateur APRS frequency and
+ ## Paging
+ 
+ Select **Tools > Paging > Receive pages** to listen through the baseband input. The numbered list
+-shows **Frequency**, **Custom freq**, **ID**, **Body** and **Pages**, without receiver diagnostic counters.
+-Set **Frequency** to **Channel** to use an FM channel's receive frequency, or **Custom** to use a
+-separate frequency regardless of the selected channel mode. Select **Custom freq**, type the MHz
+-value and press OK to store it. Back removes a digit or closes the empty editor. The custom frequency
+-is kept until the radio restarts; it does not change the saved channel.
++shows **Frequency**, **Custom freq**, **Baud**, **Alert**, **ID**, **Body** and **Pages**, without
++receiver diagnostic counters. Set **Frequency** to **Channel** to use an FM channel's receive
++frequency, or **Custom** to use a separate frequency regardless of the selected channel mode. Select
++**Custom freq**, type the MHz value and press OK to store it. Back removes a digit or closes the empty
++editor. The custom frequency is kept until the radio restarts; it does not change the saved channel.
++Set **Baud** to 512, 1200 or 2400 to match the pager's rate; 1200 is used until you change it. Set
++**Alert** to **On** or **Off**. Both are saved.
+ 
+ The footer shows **Listening** when reception is requested, **Set frequency first** for an unset custom
+ frequency, **No baseband** for an unavailable input, or **Can't receive here** when reception cannot
+ start. **ID** and **Body** show the last page's address and text preview; **Pages** counts completed
+-pages. Press Back outside the editor to stop and return to Paging. Going Home also stops reception.
++pages. A new page sounds a short beep while the receive page is open, unless **Alert** is **Off**; a
++retransmitted copy of the same page within 10 seconds does not beep again. Press Back outside the
++editor to stop and return to Paging. Going Home also stops reception.
+ When transmit is enabled in the build, **Send pages** supports 1200 and 2400 baud. Review each
+ page and confirm the send. Numbered rows match APRS; select **Function** to choose F0 through F3. The
+ **Frequency** row sends on the channel's frequency or on a custom frequency you enter in **Custom
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 3174b01..1f69d03 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1900,6 +1900,46 @@ static void test_codeplug_ssid_first_zero(void)
+ 	CHECK(c.ssid == 9);
+ }
+ 
++// Who we are: the debug link's test call, then the settings' radio name, then the codeplug's callsign; its first word,
++// upper case, without an SSID. The settings copy is read in its own frame so it is released before the codeplug read
++// (aprs_ax25_identity)
++static void test_identity_name(void)
++{
++	aprs_view_t v;
++	reset();
++	strcpy(cp_name, "Q1CPG");
++	settings_t *s = settings_begin();
++	strcpy(s->radio_name, "q2set something");
++	settings_end(now);
++	aprs_reload();
++	run(200);
++	aprs_get_view(&v);
++	CHECK(strcmp(v.call, "Q2SET-7") == 0 && v.block == APRS_OK);
++	// The debug link's test call wins over both
++	aprs_set_test_call("Q3TST");
++	aprs_reload();
++	run(200);
++	aprs_get_view(&v);
++	CHECK(strcmp(v.call, "Q3TST-7") == 0);
++	// No test call and no radio name: the codeplug's
++	aprs_set_test_call("");
++	s = settings_begin();
++	s->radio_name[0] = '\0';
++	settings_end(now);
++	aprs_reload();
++	run(200);
++	aprs_get_view(&v);
++	CHECK(strcmp(v.call, "Q1CPG-7") == 0);
++	// A first word too long is no callsign
++	s = settings_begin();
++	strcpy(s->radio_name, "TOOLONGNAME");
++	settings_end(now);
++	aprs_reload();
++	run(200);
++	aprs_get_view(&v);
++	CHECK(v.block == APRS_NO_CALL);
++}
++
+ // The transmission's failures: the transmitter won't key, the AFSK won't start, the AFSK never finishes. Each time
+ // the radio goes back to its channel unkeyed, and the frame is tried again later, then given up
+ static void test_rf_failures(void)
+@@ -2839,6 +2879,7 @@ int main(void)
+ 	test_codeplug_path();
+ 	test_codeplug_ssid();
+ 	test_codeplug_ssid_first_zero();
++	test_identity_name();
+ 	test_rf_failures();
+ #if CONFIG_APRS_RX
+ 	test_stations_digi_igate();
+diff --git a/tests/host/pocsagRxTest.c b/tests/host/pocsagRxTest.c
+index 7d59e46..440ca2f 100644
+--- a/tests/host/pocsagRxTest.c
++++ b/tests/host/pocsagRxTest.c
+@@ -22,6 +22,7 @@ static uint32_t baud, time_offset;
+ static int32_t dc, filtered;
+ static bool lowpass;
+ static uint16_t read_limit = 32;
++static uint32_t feed_ms = 1000;
+ 
+ static bool fake_start(void)
+ {
+@@ -57,6 +58,9 @@ static void begin(uint32_t rate, bool reverse, int32_t offset, unsigned phase, b
+ 	lowpass = filter;
+ 	time_offset = 0;
+ 	read_limit = 32;
++	feed_ms = 1000;
++	// The receive rate selected in the settings, as the UI publishes it
++	paging_rx_baud = rate < 850u ? 512u : rate < 1800u ? 1200u : 2400u;
+ 	check(pocsag_bb_start(), "start baseband");
+ }
+ static void bit(bool value)
+@@ -86,7 +90,7 @@ static void feed(void)
+ 	for (unsigned i = 0; i < 32; i++) tap[tap_len++] = (int16_t)(filtered + dc);
+ 	while (tap_at < tap_len) {
+ 		uint32_t before = tap_at;
+-		pocsag_rx_service(1000);
++		pocsag_rx_service(feed_ms);
+ 		if (before == tap_at) break;
+ 	}
+ }
+@@ -233,10 +237,69 @@ static void test_busy_and_noise(void)
+ 	check(s.batches == 0, "noise publishes no pages");
+ 	pocsag_rx_stop(); check(!tap_on, "stop gives baseband back");
+ }
++// The selected rate runs one clock: a page at another rate is not taken, and changing the selection takes the next
++// page at the new rate without restarting the tap
++static void test_rate_selection(void)
++{
++	begin(2400, false, 700, 0, false);
++	paging_rx_baud = 512;
++	preamble(); short_page(4242, "wrong rate"); feed();
++	pocsag_rx_stats_t s; pocsag_rx_stats(&s);
++	check(s.batches == 0, "no page on a clock that is not selected");
++	begin(2400, false, 700, 0, false);
++	preamble(); short_page(4242, "right rate"); feed();
++	check_page(4242, "right rate");
++	// 512 baud, then the selection changes to 2400 baud mid-listen
++	begin(512, false, 700, 0, false);
++	preamble(); short_page(4242, "at 512"); feed();
++	check_page(4242, "at 512");
++	baud = 2400; paging_rx_baud = 2400;
++	preamble(); short_page(4243, "at 2400"); feed();
++	check_page(4243, "at 2400");
++}
++
++// The page alert: one per new accepted page, not for retransmitted copies (POCSAG_RX_ALERT_REPEAT_MS), and none
++// with the alert off while the page is still shown
++static void test_page_alert(void)
++{
++	pocsag_rx_stats_t s;
++	begin(1200, false, 700, 0, false);
++	preamble(); short_page(4242, "alert me"); feed();
++	pocsag_rx_stats(&s);
++	check(s.batches == 1 && s.alerts == 1 && pocsag_rx_alerts() == 1, "an accepted page alerts once");
++	// A retransmitted copy in the window: shown and counted, not alerted again
++	preamble(); short_page(4242, "alert me"); feed();
++	pocsag_rx_stats(&s);
++	check(s.batches == 2 && s.alerts == 1, "a retransmitted copy is shown, not alerted");
++	// The same page again after the window: a new alert
++	feed_ms = 1000 + POCSAG_RX_ALERT_REPEAT_MS;
++	preamble(); short_page(4242, "alert me"); feed();
++	pocsag_rx_stats(&s);
++	check(s.batches == 3 && s.alerts == 2, "the same page after the window alerts again");
++	// A different page: alerted at once, even in the window
++	preamble(); short_page(4243, "another page"); feed();
++	pocsag_rx_stats(&s);
++	check(s.batches == 4 && s.alerts == 3, "a different page alerts");
++	// Alert off: the page is shown and counted, not alerted
++	pocsag_rx_alert_set(false);
++	preamble(); short_page(4244, "quiet"); feed();
++	pocsag_rx_stats(&s);
++	check(s.batches == 5 && s.last_ric == 4244 && s.alerts == 3, "alert off shows the page without an alert");
++	// ... and switching it back on doesn't announce a copy of that page
++	pocsag_rx_alert_set(true);
++	preamble(); short_page(4244, "quiet"); feed();
++	pocsag_rx_stats(&s);
++	check(s.batches == 6 && s.alerts == 3, "a copy of the page shown with the alert off stays quiet");
++	// The next new page alerts
++	preamble(); short_page(4245, "loud"); feed();
++	pocsag_rx_stats(&s);
++	check(s.batches == 7 && s.alerts == 4, "the next new page alerts");
++}
++
+ int main(void)
+ {
+ 	test_phases(); test_without_preamble(); test_clock_and_filter(); test_cross_batch(); test_multiple_pages();
+-	test_gap(); test_busy_and_noise();
++	test_gap(); test_busy_and_noise(); test_rate_selection(); test_page_alert();
+ 	begin(1200, false, 0, 0, false);
+ 	check(!pocsag_bb_start(), "cannot acquire baseband twice");
+ 	read_limit = 7;
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 862de58..87f18d5 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -816,6 +816,37 @@ static void test_sound_flags(void)
+ 	CHECK(settings_tones_off(&s) == 0 && s.sound_flags == SETTINGS_KNOB_LOCK);
+ }
+ 
++// The POCSAG receive rate and page alert share sound_flags with the knob lock and the tones: an older record (0)
++// reads 1200 baud with the alert on, and changing one keeps the others
++static void test_paging_flags(void)
++{
++	settings_t s;
++	memset(&s, 0, sizeof s);
++	CHECK(settings_paging_baud(&s) == 1200 && settings_paging_alert(&s));	// an older record: the defaults
++	static const uint16_t bauds[3] = { 512, 1200, 2400 };
++	for (unsigned i = 0; i < 3; i++) {
++		settings_set_paging_baud(&s, bauds[i]);
++		CHECK(settings_paging_baud(&s) == bauds[i]);
++	}
++	settings_set_paging_baud(&s, 2400);
++	settings_set_paging_alert(&s, false);
++	settings_set_tones_off(&s, 0x05);
++	s.sound_flags |= SETTINGS_KNOB_LOCK;
++	CHECK(settings_paging_baud(&s) == 2400 && !settings_paging_alert(&s));
++	CHECK(settings_tones_off(&s) == 0x05 && (s.sound_flags & SETTINGS_KNOB_LOCK));
++	// The rate is two bits: a value that is none of the three reads as 1200 and is stored as 1200
++	settings_set_paging_baud(&s, 1000);
++	CHECK(settings_paging_baud(&s) == 1200 && (s.sound_flags & SETTINGS_PAGING_BAUD_MASK) == 0);
++	s.sound_flags = (uint8_t)((s.sound_flags & ~SETTINGS_PAGING_BAUD_MASK) | (3u << SETTINGS_PAGING_BAUD_SHIFT));
++	CHECK(settings_paging_baud(&s) == 1200);
++	settings_set_paging_alert(&s, true);
++	CHECK(settings_paging_alert(&s) && (s.sound_flags & SETTINGS_PAGING_ALERT_OFF) == 0);
++	// A knob lock or tones change from elsewhere leaves the paging bits alone
++	settings_set_paging_baud(&s, 512);
++	s.sound_flags = (uint8_t)((s.sound_flags | SETTINGS_KNOB_LOCK) & (uint8_t)~SETTINGS_TONES_OFF_MASK);
++	CHECK(settings_paging_baud(&s) == 512 && settings_paging_alert(&s));
++}
++
+ // The last dual watch B in beeps bits 1-7 and mic_gain bits 4-7: every code reads back, beeps and the mic gain stay
+ // Two pages: both load; a save of page 0 alone (an older firmware's) keeps page 1 from before; a page 1 newer than
+ // page 0 (its save cut before page 0) isn't the set's; a set without page 1 loads page 1's defaults
+@@ -1423,6 +1454,7 @@ int main(void)
+ 	test_crash_bits();
+ 	test_theme_p1();
+ 	test_sound_flags();
++	test_paging_flags();
+ 	test_map_end();
+ 	test_settings_pages();
+ 	test_settings_gateway_upgrade();
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index fe0973a..2c2eafc 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -3327,6 +3327,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ 	n_edits = 0;
+ 	n_ct_edits = 0;
+ 	sim_late[UI_SET_POS_FIXED_ALT - UI_SET_RAM_COUNT] = POSITION_ALT_NONE;	// no altitude, as a radio starts
++	sim_late[UI_SET_PAGING_BAUD - UI_SET_RAM_COUNT] = 1200;	// the POCSAG receive's defaults, as a radio starts
++	sim_late[UI_SET_PAGING_ALERT - UI_SET_RAM_COUNT] = 1;
+ 	sim_names_reset();
+ 	sim_cp_serial = 0;
+ 	sim_cp_insert = false;
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index b4ec5bd..f8dd004 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -637,8 +637,13 @@ static const flow_t flows[] = {
+ 	{ "Paging receive starts directly without a tap", "paging", "ok", "screen=paging-rx shows=No_baseband", 1, false },
+ 	{ "Paging receive uses numbered frequency rows", "paging ok", "1 1",
+ 	  "screen=paging-rx shows=Frequency shows=Channel hides=Words hides=Preamble", 2, false },
+-	{ "Paging receive scrolls to the read-only page rows", "paging ok", "down down down down",
+-	  "screen=paging-rx shows=Pages hides=Words", 4, false },
++	{ "Paging receive shows the baud and alert rows", "paging ok", "down down",
++	  "screen=paging-rx shows=Baud shows=1200 shows=Alert shows=On", 2, false },
++	{ "Paging receive cycles 512, 1200 and 2400 baud", "paging ok", "down down ok", "screen=paging-rx shows=2400", 3, false },
++	{ "Paging receive cycles on through 512 baud", "paging ok", "down down ok ok", "screen=paging-rx shows=512", 4, false },
++	{ "Paging receive toggles the page alert", "paging ok", "down down down ok", "screen=paging-rx shows=Alert shows=Off", 4, false },
++	{ "Paging receive scrolls to the read-only page rows", "paging ok", "down down down down down down",
++	  "screen=paging-rx shows=Pages hides=Words", 6, false },
+ 	{ "Paging receive exits with Back", "paging ok", "back", "screen=paging", 1, false },
+ #if CONFIG_POCSAG_TX
+ 	{ "Paging send opens the editable form", "paging", "down ok", "screen=paging-tx", 2, false },

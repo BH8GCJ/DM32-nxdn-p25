@@ -4438,6 +4438,11 @@ msgstr "無法傳送 Morse"
 msgctxt "SIGNAL_TOOLS_TITLE"
 msgid "Signal tools"
 msgstr "訊號工具"
+#: core/ui/ui_menus.c
+msgctxt "SIGNAL_TOOLS_IMET"
+msgid "iMet sonde"
+msgstr "iMet 探空儀"
+
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_CTCSS"
@@ -7047,3 +7052,53 @@ msgstr "房間目錄"
 msgctxt "HINT_OK_CONNECT_BACK"
 msgid "OK connect  Back"
 msgstr "OK 連線  返回"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_RX_DGID"
+msgid "RX DG"
+msgstr "接收組"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_TX_DGID"
+msgid "TX DG"
+msgstr "發射組"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_GPS"
+msgid "{Send GPS|GPS}"
+msgstr "{傳送定位|定位}"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_ROOMS"
+msgid "Rooms"
+msgstr "房間"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_VOICE"
+msgid "Voice"
+msgstr "語音"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_VOICE_VFO_ONLY"
+msgid "Voice: VFO only"
+msgstr "語音：僅 VFO"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_GPS_NOT_IN_BUILD"
+msgid "YSF GPS: not in this build"
+msgstr "YSF 定位：未編入"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "YSF GPS off"
+msgstr "YSF 定位關"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "YSF GPS on"
+msgstr "YSF 定位開"
+
+#: core/ui/ui_menus.c
+msgctxt "YSF_WX_DESTINATION"
+msgid "Destination"
+msgstr "目的地"

@@ -444,11 +444,6 @@ msgctxt "QUICK_TOAST_KEY_SAVED"
 msgid "Key saved: OK uses it"
 msgstr "密钥已保存：OK 使用"
 
-#: core/ui/ui_app.c core/ui/ui_menus.c
-msgctxt "WHY_NOT_IN_BUILD"
-msgid "Not in this build"
-msgstr "本版本无"
-
 #: core/ui/ui_app.c
 msgctxt "WHY_COLOR_CODE_NOT_IN_BUILD"
 msgid "Color code: not in this build"
@@ -488,6 +483,21 @@ msgstr "仅 FM：这是 NXDN"
 msgctxt "QUICK_WHY_FM_ONLY_YSF_CHANNEL"
 msgid "FM only: this is YSF"
 msgstr "仅 FM：这是 YSF"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "WHY_NOT_IN_BUILD"
+msgid "Not in this build"
+msgstr "本版本无"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_VOICE_VFO_ONLY"
+msgid "Voice: VFO only"
+msgstr "语音：仅 VFO"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_WHY_YSF_GPS_NOT_IN_BUILD"
+msgid "YSF GPS: not in this build"
+msgstr "YSF 定位：未编入"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c
 msgctxt "WHY_PRIVACY_NOT_IN_BUILD"
@@ -603,6 +613,16 @@ msgstr "加密关"
 msgctxt "QUICK_WHY_NO_PRIVACY_KEY"
 msgid "No privacy key: set one in Settings > Privacy"
 msgstr "无密钥：在设置 > 加密 中设置"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_OFF"
+msgid "YSF GPS off"
+msgstr "YSF 定位关"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_YSF_GPS_ON"
+msgid "YSF GPS on"
+msgstr "YSF 定位开"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_POWER"
@@ -1579,6 +1599,11 @@ msgctxt "DUAL_TOAST_NO_OTHER_ZONE"
 msgid "No other zone"
 msgstr "无其他区域"
 
+#: core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "ZONE_EMPTY_NO_CHANNELS"
+msgid "Empty zone"
+msgstr "空区域"
+
 #: core/ui/ui_dual.c
 msgctxt "DUAL_TOAST_NO_OTHER_CHANNEL"
 msgid "{No other channel to watch|No other channel}"
@@ -1664,7 +1689,7 @@ msgctxt "DUAL_TITLE"
 msgid "Dual Watch"
 msgstr "双守候"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_menus.c
 msgctxt "HINT_1_5_PICK_BACK"
 msgid "1-5 pick  Back"
 msgstr "1-5 选  返回"
@@ -2570,11 +2595,6 @@ msgid "OK go  0-9 find  Back"
 msgstr "OK 进入  0-9 查找  返回"
 
 #: core/ui/ui_menus.c
-msgctxt "ZONE_EMPTY_NO_CHANNELS"
-msgid "Empty zone"
-msgstr "空区域"
-
-#: core/ui/ui_menus.c
 msgctxt "TEXT_TOAST_FULL"
 msgid "That's the most it can hold"
 msgstr "已达上限"
@@ -2643,6 +2663,11 @@ msgstr "2 123"
 msgctxt "SATELLITE_TLE_TITLE_LINE2_LOWER"
 msgid "2 abc"
 msgstr "2 abc"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_SEARCH"
+msgid "Search"
+msgstr "搜索"
 
 #: core/ui/ui_menus.c
 msgctxt "TEXT_PINYIN_NONE"
@@ -3340,6 +3365,11 @@ msgid "Delete zone"
 msgstr "删除区域"
 
 #: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_EDIT_MEMBERS"
+msgid "Edit members"
+msgstr "编辑成员"
+
+#: core/ui/ui_menus.c
 msgctxt "ZONE_TOAST_RENAMED"
 msgid "Renamed"
 msgstr "已重命名"
@@ -3375,11 +3405,6 @@ msgid "1-4 pick  Back"
 msgstr "1-4 选  返回"
 
 #: core/ui/ui_menus.c
-msgctxt "HINT_1_3_PICK_BACK"
-msgid "1-3 pick  Back"
-msgstr "1-3 选  返回"
-
-#: core/ui/ui_menus.c
 msgctxt "ZONE_ROW_KEEP"
 msgid "No, keep it"
 msgstr "否，保留"
@@ -3408,6 +3433,46 @@ msgstr "？信道保留。"
 msgctxt "ZONE_TITLE_DELETE"
 msgid "Delete Zone"
 msgstr "删除区域"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_SELECT"
+msgid "Select zone"
+msgstr "选择区域"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ROW_EDIT"
+msgid "Edit zone"
+msgstr "编辑区域"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_1_2_PICK_BACK"
+msgid "1-2 pick  Back"
+msgstr "1-2 选  返回"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_VALUE_ADDED"
+msgid "Added"
+msgstr "已添加"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_VALUE_REMOVED"
+msgid "Removed"
+msgstr "已移除"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_TITLE_MEMBERS"
+msgid "Members"
+msgstr "成员"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_HINT_MEMBERS"
+msgid "{OK in/out  hold OK range  0-9 find  Back|OK in/out  hold OK range  Back}"
+msgstr "{OK 加入/移出  长按 OK 范围  0-9 查找  返回|OK 加入/移出  长按 OK 范围  返回}"
+
+#: core/ui/ui_menus.c
+msgctxt "ZONE_ASK_SAVE_MEMBERS"
+msgid "Save the changes to this zone?"
+msgstr "保存对此区域的更改？"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_TOAST_P25_TG_RANGE"
@@ -4355,11 +4420,6 @@ msgid "All modes"
 msgstr "所有模式"
 
 #: core/ui/ui_menus.c
-msgctxt "MSCAN_SKIP_UNKNOWN"
-msgid "Skip unknown"
-msgstr "跳过未知"
-
-#: core/ui/ui_menus.c
 msgctxt "MSCAN_RESTORE_FAULT"
 msgid "Restore failed. TX locked."
 msgstr "恢复失败，发射锁定"
@@ -4408,6 +4468,11 @@ msgstr "频率步进"
 msgctxt "MSCAN_THRESHOLD"
 msgid "RSSI threshold"
 msgstr "RSSI 门限"
+
+#: core/ui/ui_menus.c
+msgctxt "MSCAN_SKIP_UNKNOWN"
+msgid "Skip unknown"
+msgstr "跳过未知"
 
 #: core/ui/ui_menus.c
 msgctxt "MSCAN_RX_BANDS"
@@ -4603,6 +4668,11 @@ msgstr "无法发送 Morse"
 msgctxt "SIGNAL_TOOLS_TITLE"
 msgid "Signal tools"
 msgstr "信号工具"
+#: core/ui/ui_menus.c
+msgctxt "SIGNAL_TOOLS_IMET"
+msgid "iMet sonde"
+msgstr "iMet 探空仪"
+
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_CTCSS"
@@ -5860,6 +5930,36 @@ msgid "Sending pages isn't available in this build"
 msgstr "此版本不支持发送寻呼"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ"
+msgid "Frequency"
+msgstr "频率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CUSTOM"
+msgid "Custom"
+msgstr "自定义"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_CHANNEL"
+msgid "Channel"
+msgstr "信道"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_CUSTOM_FREQ"
+msgid "Custom freq"
+msgstr "自定义频率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD"
+msgid "Baud"
+msgstr "波特率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_ALERT"
+msgid "Alert"
+msgstr "提醒"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
 msgid "ID"
 msgstr "编号"
@@ -5870,59 +5970,14 @@ msgid "Body"
 msgstr "正文"
 
 #: core/ui/ui_menus.c
+msgctxt "TEXT_EMPTY"
+msgid "(empty)"
+msgstr "（空）"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_LISTEN_PAGES"
 msgid "Pages"
 msgstr "页数"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_WORDS"
-msgid "Words"
-msgstr "码字"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SYNC"
-msgid "Syncs"
-msgstr "同步数"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_RATE"
-msgid "Rate"
-msgstr "速率"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_PREAMBLE"
-msgid "Preamble"
-msgstr "前导"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SYNC_STATE"
-msgid "Sync"
-msgstr "同步"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_LEVEL"
-msgid "Level"
-msgstr "电平"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_GAP"
-msgid "Gap"
-msgstr "间隙"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_PEAK"
-msgid "Peak"
-msgstr "峰值"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_CLIP"
-msgid "Clip"
-msgstr "削顶"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_SAMPLES"
-msgid "Samples"
-msgstr "采样"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_LISTEN_TAP"
@@ -5930,19 +5985,29 @@ msgid "No baseband"
 msgstr "无基带"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_HINT"
-msgid "OK stop"
-msgstr "OK 停止"
+msgctxt "POCSAG_RX_FREQ_REQUIRED"
+msgid "Set frequency first"
+msgstr "请先设置频率"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_LOCKED"
-msgid "Locked"
-msgstr "锁定"
+msgctxt "POCSAG_RX_NOT_READY"
+msgid "Can't receive here"
+msgstr "无法在此接收"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_LISTEN_INVERTED"
-msgid "inverted"
-msgstr "反相"
+msgctxt "POCSAG_RX_LISTEN"
+msgid "Listening"
+msgstr "接收中"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FREQ_OFF"
+msgid "Select Custom first"
+msgstr "请先选择自定义"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_FREQ_BAD"
+msgid "Can't receive on this frequency"
+msgstr "此频率无法接收"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_CANCEL"
@@ -5980,39 +6045,9 @@ msgid "Text"
 msgstr "文本"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_BAUD"
-msgid "Baud"
-msgstr "波特率"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_INVERT"
 msgid "Invert"
 msgstr "反相"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ"
-msgid "Frequency"
-msgstr "频率"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ_CUSTOM"
-msgid "Custom"
-msgstr "自定义"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ_CHANNEL"
-msgid "Channel"
-msgstr "信道"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_CUSTOM_FREQ"
-msgid "Custom freq"
-msgstr "自定义频率"
-
-#: core/ui/ui_menus.c
-msgctxt "TEXT_EMPTY"
-msgid "(empty)"
-msgstr "（空）"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_REVIEW"
@@ -6053,11 +6088,6 @@ msgstr "已有寻呼正在发送"
 msgctxt "POCSAG_TX_QUEUED"
 msgid "Page queued"
 msgstr "寻呼已排队"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FREQ_OFF"
-msgid "Select Custom first"
-msgstr "请先选择自定义"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_FREQ_BAD"
@@ -6230,6 +6260,11 @@ msgid "Old codeplug"
 msgstr "旧配置"
 
 #: core/ui/ui_menus.c
+msgctxt "YSF_WX_REFUSED"
+msgid "TX refused"
+msgstr "发射被拒绝"
+
+#: core/ui/ui_menus.c
 msgctxt "YSF_WX_FIND"
 msgid "Find node"
 msgstr "查找节点"
@@ -6258,6 +6293,21 @@ msgstr "节点"
 msgctxt "YSF_WX_ROOM"
 msgid "Room"
 msgstr "房间"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_ROOMS"
+msgid "Rooms"
+msgstr "房间目录"
+
+#: core/ui/ui_menus.c
+msgctxt "YSF_WX_DESTINATION"
+msgid "Destination"
+msgstr "目的地"
+
+#: core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_DMON"
+msgid "{Digital monitor|DMon}"
+msgstr "{数字监听|数监}"
 
 #: core/ui/ui_menus.c
 msgctxt "YSF_WX_READY"
@@ -6295,14 +6345,54 @@ msgid "No reply"
 msgstr "无响应"
 
 #: core/ui/ui_menus.c
-msgctxt "YSF_WX_REFUSED"
-msgid "TX refused"
-msgstr "发射被拒绝"
-
-#: core/ui/ui_menus.c
 msgctxt "YSF_WX_ENTER_ID"
 msgid "Enter a 5-digit ID"
 msgstr "输入 5 位 ID"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_RETRY"
+msgid "Retry"
+msgstr "重试"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_ROW_NEXT_PAGE"
+msgid "Next page"
+msgstr "下一页"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_WAITING"
+msgid "Waiting for the node..."
+msgstr "等待节点响应..."
+
+#: core/ui/ui_menus.c
+msgctxt "WX_VALUE_NO_ANSWER"
+msgid "No answer"
+msgstr "无响应"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_NOTHING_FOUND"
+msgid "Nothing found"
+msgstr "未找到结果"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_NO_LIST"
+msgid "No list yet"
+msgstr "尚无目录"
+
+#: core/ui/ui_menus.c
+msgctxt "WX_BODY_OF"
+msgid " of "
+msgstr " / "
+
+#: core/ui/ui_menus.c
+msgctxt "WX_TITLE_ROOMS"
+msgid "Rooms"
+msgstr "房间目录"
+
+#: core/ui/ui_menus.c
+msgctxt "HINT_OK_CONNECT_BACK"
+msgid "OK connect  Back"
+msgstr "OK 连接  返回"
 
 #: core/ui/ui_pin.c
 msgctxt "PIN_FOUR_HINT"
@@ -7300,11 +7390,6 @@ msgid "Color"
 msgstr "色码"
 
 #: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_DMON"
-msgid "{Digital monitor|DMon}"
-msgstr "{数字监听|数监}"
-
-#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_PRIVACY"
 msgid "{Privacy|Priv}"
 msgstr "{加密|加密}"
@@ -7330,11 +7415,6 @@ msgid "Code"
 msgstr "代码"
 
 #: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_DEST"
-msgid "{Destination|Dest}"
-msgstr "{目标|目标}"
-
-#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TALKAROUND"
 msgid "{Talkaround|TalkAr}"
 msgstr "{直通模式|直通}"
@@ -7343,6 +7423,31 @@ msgstr "{直通模式|直通}"
 msgctxt "QUICK_LABEL_TRUNK"
 msgid "Trunk"
 msgstr "集群"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_RX_DGID"
+msgid "RX DG"
+msgstr "接收组"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_TX_DGID"
+msgid "TX DG"
+msgstr "发射组"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_GPS"
+msgid "{Send GPS|GPS}"
+msgstr "{发送定位|定位}"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_ROOMS"
+msgid "Rooms"
+msgstr "房间"
+
+#: core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_VOICE"
+msgid "Voice"
+msgstr "语音"
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_NXDN_RATE"
@@ -7513,67 +7618,3 @@ msgstr "本机无法识别该区域"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "该邀请已失效"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_FREQ_REQUIRED"
-msgid "Set frequency first"
-msgstr "请先设置频率"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_NOT_READY"
-msgid "Can't receive here"
-msgstr "无法在此接收"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_LISTEN"
-msgid "Listening"
-msgstr "接收中"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_FREQ_BAD"
-msgid "Can't receive on this frequency"
-msgstr "此频率无法接收"
-
-msgctxt "WX_ROW_RETRY"
-msgid "Retry"
-msgstr "重试"
-
-msgctxt "WX_ROW_ROOMS"
-msgid "Rooms"
-msgstr "房间目录"
-
-msgctxt "WX_ROW_SEARCH"
-msgid "Search"
-msgstr "搜索"
-
-msgctxt "WX_VALUE_NO_ANSWER"
-msgid "No answer"
-msgstr "无响应"
-
-msgctxt "WX_ROW_NEXT_PAGE"
-msgid "Next page"
-msgstr "下一页"
-
-msgctxt "WX_BODY_WAITING"
-msgid "Waiting for the node..."
-msgstr "等待节点响应..."
-
-msgctxt "WX_BODY_NOTHING_FOUND"
-msgid "Nothing found"
-msgstr "未找到结果"
-
-msgctxt "WX_BODY_NO_LIST"
-msgid "No list yet"
-msgstr "尚无目录"
-
-msgctxt "WX_BODY_OF"
-msgid " of "
-msgstr " / "
-
-msgctxt "WX_TITLE_ROOMS"
-msgid "Rooms"
-msgstr "房间目录"
-
-msgctxt "HINT_OK_CONNECT_BACK"
-msgid "OK connect  Back"
-msgstr "OK 连接  返回"

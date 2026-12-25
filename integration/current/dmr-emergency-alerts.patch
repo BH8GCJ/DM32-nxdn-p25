@@ -1,0 +1,459 @@
+diff --git a/core/dmr/dmr_emergency.c b/core/dmr/dmr_emergency.c
+--- a/core/dmr/dmr_emergency.c
++++ b/core/dmr/dmr_emergency.c
+@@ -36,7 +36,11 @@
+ static bool target_private;
+ static uint32_t cfg_serial;
+ static bool tone_due;
+-static uint32_t last_call_src, last_call_at;	// the last emergency call reported (src, its start)
++#define RECENT_SOURCES 8
++static struct {
++	uint32_t src, at_ms;
++} recent[RECENT_SOURCES];
++static uint8_t recent_count;
+ static dmr_emergency_stats_t stats;
+ 
+ // Shared with the API (under the lock)
+@@ -93,6 +97,7 @@
+ 	shown_state = state;
+ 	hot_mic = false;
+ 	tone_due = false;
++	recent_count = 0;
+ 	cfg_serial++;
+ 	lock();
+ 	memset(&mbox, 0, sizeof(mbox));
+@@ -248,22 +253,32 @@
+ 	if (kind != DMR_EMERGENCY_ALERT_ALARM && kind != DMR_EMERGENCY_ALERT_CALL) {
+ 		return;
+ 	}
+-	// The same call reported again (the radio core publishes every change of a call)
+-	if (kind == DMR_EMERGENCY_ALERT_CALL && src == last_call_src && now_ms == last_call_at) {
+-		return;
++	unsigned i, oldest = 0;
++	for (i = 0; i < recent_count; i++) {
++		if (recent[i].src == src) {
++			break;
++		}
++		if (now_ms - recent[i].at_ms > now_ms - recent[oldest].at_ms) {
++			oldest = i;
++		}
+ 	}
+-	if (kind == DMR_EMERGENCY_ALERT_CALL) {
+-		last_call_src = src;
+-		last_call_at = now_ms;
++	bool same = i < recent_count && now_ms - recent[i].at_ms < DMR_EMERGENCY_REALERT_MS;
++	// shortcut: more than eight active sources can evict a live entry, grow if that overlap is common
++	if (i == RECENT_SOURCES) {
++		i = oldest;
++	} else if (i == recent_count) {
++		recent_count++;
+ 	}
++	recent[i].src = src;
++	recent[i].at_ms = now_ms;
++
+ 	lock();
+-	// The same radio's emergency again within DMR_EMERGENCY_REALERT_MS of the last (an alarm repeated, the call that
+-	// follows it, the next over): no new alert, dismissed or not; its activity keeps the window open
+-	bool same = alert.kind != DMR_EMERGENCY_ALERT_NONE && alert.src == src && (now_ms - alert.at_ms) < DMR_EMERGENCY_REALERT_MS;
+ 	if (same) {
+-		alert.at_ms = now_ms;
+-		if (kind == DMR_EMERGENCY_ALERT_CALL) {
+-			alert.kind = kind;	// the voice is what the user hears now
++		if (alert.src == src) {
++			alert.at_ms = now_ms;
++			if (kind == DMR_EMERGENCY_ALERT_CALL) {
++				alert.kind = kind;	// the voice is what the user hears now
++			}
+ 		}
+ 		unlock();
+ 		return;
+diff --git a/core/dmr/dmr_emergency.h b/core/dmr/dmr_emergency.h
+--- a/core/dmr/dmr_emergency.h
++++ b/core/dmr/dmr_emergency.h
+@@ -118,7 +118,8 @@
+ bool dmr_emergency_hot_mic(void);
+ // An emergency tone is due (true once per alert, with rx_tone set)
+ bool dmr_emergency_take_tone(void);
+-// Heard: from the data service (alarms) and the radio core (calls with the emergency service option)
++// Heard: from the data service (alarms) and the radio core (calls with the emergency service option, every poll while
++// one is received)
+ void dmr_emergency_heard(uint8_t kind, uint32_t src, uint32_t dst, bool group, uint32_t now_ms);
+ // The settings in effect (the radio core saves them when settings_serial moves)
+ void dmr_emergency_get_settings_now(dmr_emergency_settings_t *out);
+diff --git a/core/dmr/dmrDataService.c b/core/dmr/dmrDataService.c
+--- a/core/dmr/dmrDataService.c
++++ b/core/dmr/dmrDataService.c
+@@ -195,6 +195,7 @@
+ static struct
+ {
+ 	bool active;
++	bool failed;
+ 	uint32_t dst;
+ 	bool group;
+ 	uint8_t fid;
+@@ -1408,6 +1409,7 @@
+ 	emg.tries = tries;
+ 	emg.waiting = false;
+ 	emg.due = now;
++	emg.failed = false;
+ 	emg.active = true;
+ 	if (!canTransmit())
+ 	{
+@@ -1456,13 +1458,14 @@
+ 		return;
+ 	}
+ 	emg.waiting = false;
++	emg.failed |= !ok;
+ 	if (emg.tries > 0)
+ 	{
+ 		emg.tries--;
+ 	}
+ 	if (emg.tries == 0)
+ 	{
+-		emergencyFinish(ok);
++		emergencyFinish(!emg.failed);
+ 		return;
+ 	}
+ 	emg.due = now + DMR_DATA_EMERGENCY_GAP_MS;
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -2900,6 +2900,17 @@
+ {
+ 	const dmr_call_view_t *cv = dmr_call_view();
+ 	radio_dmr_view_t *d = &sm->view.dmr;
++#if CONFIG_DMR_EMERGENCY
++	bool emergency = cv->caller.emergency;
++#if CONFIG_DMR_TRUNK
++	// Trunked: the grant's Emergency flag too (table 7.11), should a site's voice LC lose its option bit
++	emergency |= sm->t3_on && t3m.state == T3_FOLLOW && t3m.call.emergency && !t3m.call.ours;
++#endif
++	// Every poll of the call, not only when its view changes: the re-alert window runs from the call's end
++	if (cv->phase == DMR_CALL_PHASE_RX_VOICE && emergency) {
++		dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, cv->caller.src, cv->caller.dst, cv->caller.group, now_ms);
++	}
++#endif
+ 	if (cv->serial == sm->dmr_serial) {
+ 		return;
+ 	}
+@@ -2930,16 +2941,6 @@
+ 	d->reply_active = cv->reply_active;
+ 	d->reply_s = cv->reply_s;
+ 	d->one_shot = sm->one_shot;
+-#if CONFIG_DMR_EMERGENCY
+-	bool emergency = cv->caller.emergency;
+-#if CONFIG_DMR_TRUNK
+-	// Trunked: the grant's Emergency flag too (table 7.11), should a site's voice LC lose its option bit
+-	emergency |= sm->t3_on && t3m.state == T3_FOLLOW && t3m.call.emergency && !t3m.call.ours;
+-#endif
+-	if (d->state == RDMR_RX && emergency) {
+-		dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, cv->caller.src, cv->caller.dst, cv->caller.group, cv->call_start_ms);
+-	}
+-#endif
+ 	if (d->state != RDMR_IDLE) {
+ 		copy_call(sm, &cv->caller, &d->call, now_ms);
+ 		d->late_entry = cv->caller.late_entry;
+diff --git a/tests/host/dmrDataServiceTest.c b/tests/host/dmrDataServiceTest.c
+--- a/tests/host/dmrDataServiceTest.c
++++ b/tests/host/dmrDataServiceTest.c
+@@ -3,8 +3,8 @@
+ /*
+  * Host unit test for the DMR data service (core/dmr/dmrDataService.c): the reply queue and retried message handling,
+  * CSBK signaling both ways, our SMS with its ACK, ARS registration, LRRP answers with and without a position, the
+- * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built twice: as
+- * the firmware has it, and with CONFIG_DMR_TMS=0 (dmrDataServiceTestNoTms: TMS heard but neither kept nor ACKed).
++ * 400 ms block window, and the dmr_data_api.h mailbox; ETSI IP text, the control station passthrough. Built with the
++ * firmware defaults, CONFIG_DMR_TMS=0, and CONFIG_DMR_EMERGENCY=0.
+  *
+  *   make -C tests/host
+  *
+@@ -792,6 +792,91 @@
+ 	CHECK(events[DMR_DATA_EV_CALL_ALERT_ACKED] == 1);
+ }
+ 
++#if CONFIG_DMR_EMERGENCY
++static void testEmergencyAlarmResult(void)
++{
++	const dmr_emergency_settings_t emSettings = { .mode = DMR_EMERGENCY_MODE_ALARM, .alarm_tries = 3 };
++	const dmr_emergency_channel_t emChannel = { .can_transmit = true, .talk_id = 91 };
++
++	reset();
++	dmr_emergency_init(&emSettings);
++	CHECK(dmr_emergency_start());
++	dmr_emergency_tick(millis, &emChannel);
++	// The first alarm times out waiting for a clear channel. The remaining two go out.
++	channelClear = false;
++	runMainTask(START_TIMEOUT_MS + 20);
++	CHECK(sentCount == 0 && dmrDataServiceEmergencyAlarmBusy());
++	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
++	channelClear = true;
++	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
++	dmr_emergency_tick(millis, &emChannel);
++	int alarms = countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id);
++	bool active = dmr_emergency_state() == DMR_EMERGENCY_ACTIVE;
++	if (alarms != 2 || !active || events[DMR_DATA_EV_EMERGENCY_SENT] != 0 || events[DMR_DATA_EV_EMERGENCY_FAILED] != 1)
++	{
++		printf("SuppSvc emergency: TX=%d/3 SENT=%d FAILED=%d active=%d\n", alarms,
++			   events[DMR_DATA_EV_EMERGENCY_SENT], events[DMR_DATA_EV_EMERGENCY_FAILED], active);
++	}
++	CHECK(alarms == 2 && active);
++	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 0 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 1);
++
++	// A new alarm starts with a clean result.
++	dmr_emergency_cancel();
++	dmr_emergency_tick(millis, &emChannel);
++	reset();
++	CHECK(dmr_emergency_start());
++	dmr_emergency_tick(millis, &emChannel);
++	runMainTask(2 * DMR_DATA_EMERGENCY_GAP_MS + 100);
++	CHECK(countCsbk(DMR_CSBKO_EMERGENCY_ALARM, emChannel.talk_id) == 3);
++	CHECK(events[DMR_DATA_EV_EMERGENCY_SENT] == 1 && events[DMR_DATA_EV_EMERGENCY_FAILED] == 0);
++	dmr_emergency_cancel();
++	dmr_emergency_tick(millis, &emChannel);
++}
++#endif
++
++#if CONFIG_DMR_EMERGENCY
++static void testEmergencyHeard(void)
++{
++	dmr_emergency_alert_t alert;
++	const dmr_emergency_channel_t emergencyChannel = { 0 };
++
++	reset();
++	dmr_emergency_init(NULL);
++	int txBefore = txLists;
++	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
++	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
++	CHECK(dmr_emergency_take_tone());
++	runMainTask(1000);
++	// The radio core reports a played emergency call at its start time.
++	dmr_emergency_heard(DMR_EMERGENCY_ALERT_CALL, RADIO_B, ch.talkGroup, true, millis);
++	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_B && alert.pending == 2);
++	CHECK(dmr_emergency_take_tone());
++	runMainTask(1000);
++	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
++	runMainTask(500);
++	bool active = dmr_emergency_alert(&alert);
++	bool toneAgain = dmr_emergency_take_tone();
++	if (alert.pending != 2 || toneAgain || txLists != txBefore)
++	{
++		printf("SuppSvc heard: A alarm, B voice, A repeat, pending=%u A tone again=%d TX=%d\n",
++			   (unsigned)alert.pending, toneAgain, txLists - txBefore);
++	}
++	CHECK(active && alert.src == RADIO_B && alert.pending == 2);
++	CHECK(!toneAgain && txLists == txBefore);
++
++	// The suppressed repeat extended A's window, even after the user dismisses the banner.
++	dmr_emergency_dismiss();
++	dmr_emergency_tick(millis, &emergencyChannel);
++	runMainTask(28500);
++	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
++	CHECK(!dmr_emergency_alert(&alert) && !dmr_emergency_take_tone());
++	runMainTask(29940);
++	receiveCSBK(DMR_CSBKO_EMERGENCY_ALARM, DMR_FID_MOTOROLA, 0, ch.talkGroup, RADIO_A);
++	CHECK(dmr_emergency_alert(&alert) && alert.src == RADIO_A && alert.pending == 1);
++	CHECK(dmr_emergency_take_tone());
++}
++#endif
++
+ static void ipSettings(uint8_t compress, uint8_t mode, uint8_t tries, uint32_t rule0, uint32_t rule1);
+ static void respond(uint32_t from, uint8_t sap, uint8_t response, const uint8_t *flags);
+ static const dmrBurst_t *txHeader(void);
+@@ -2586,6 +2671,9 @@
+ 	testLocationQuery();
+ #endif
+ 	testSignaling();
++#if CONFIG_DMR_EMERGENCY
++	testEmergencyHeard();
++#endif
+ #if CONFIG_DMR_TMS
+ 	ipSettings(DMR_UDPC_AUTO, DMR_IPC_OFF, 0, 0, 0);
+ 	testOurSms();
+@@ -2616,6 +2704,9 @@
+ #if !CONFIG_DMR_TMS
+ 	testTmsOff();
+ #endif
++#if CONFIG_DMR_EMERGENCY
++	testEmergencyAlarmResult();
++#endif
+ 
+ 	printf(failures ? "# FAILED (%d failures)\n" : "# PASSED (%d failures)\n", failures);
+ 	return failures ? 1 : 0;
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -4486,7 +4486,7 @@
+ // ---- DMR emergency in the radio core (docs/spec/dmr-emergency.md): the hot mic keys a call with the emergency service
+ // option to the target, PTT takes it over, cancel ends the option; a heard emergency call raises one alert ----
+ 
+-static void hear_emergency_call(uint32_t dst, uint32_t src)
++static void hear_emergency_over(uint32_t dst, uint32_t src, int superframes)
+ {
+ 	uint8_t lc[9];
+ 	dmr_lc_t l = { .flco = DMR_FLCO_GROUP_VOICE, .svc = DMR_SVC_EMERGENCY, .dst = dst, .src = src };
+@@ -4495,14 +4495,16 @@
+ 		burst_lc(lc, 2, false);
+ 		run(60);
+ 	}
+-	for (int i = 0; i < 6; i++) {
+-		burst_voice((uint8_t)i, 2, i == 5 ? lc : NULL);
++	for (int i = 0; i < 6 * superframes; i++) {
++		burst_voice((uint8_t)(i % 6), 2, i % 6 == 5 ? lc : NULL);
+ 		run(60);
+ 	}
+ 	burst_lc(lc, 2, true);
+ 	run(100);
+ }
+ 
++static void hear_emergency_call(uint32_t dst, uint32_t src) { hear_emergency_over(dst, src, 1); }
++
+ static ui_event_t last_ev;	// the UI glue fakes below (ui_notify)
+ static int n_ev;
+ 
+@@ -4842,6 +4844,9 @@
+ 	CHECK(dmr_emergency_alert(&a) && a.kind == DMR_EMERGENCY_ALERT_CALL && a.src == 9991234 && a.dst == 201 && a.group);
+ 	run(500);
+ 	hear_emergency_call(201, 9991234);	// the next over: the same alert
++	hear_emergency_over(201, 9991234, DMR_EMERGENCY_REALERT_MS / 360 + 3);
++	run(5000);
++	hear_emergency_call(201, 9991234);
+ 	dmr_emergency_get_stats(&s1);
+ 	CHECK(s1.alerts == s0.alerts + 1 && s1.alerts_call == s0.alerts_call + 1 && s1.tones == s0.tones + 1);
+ 	n_ev = 0;
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -102,6 +102,11 @@
+ dmrDataServiceTestNoTms: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
+ 	$(CC) $(CFLAGS) -DCONFIG_DMR_TMS=0 -o $@ $(SVC) -lm
+ 
++# The same with emergency support disabled: its alarm tests must compile out with the feature.
++TESTS   += dmrDataServiceTestNoEmergency
++dmrDataServiceTestNoEmergency: $(SVC) $(CORE)/dmr/dmrDataService.c $(CORE)/dmr/dmrDataService.h $(CORE)/dmr/dmr_data_api.h
++	$(CC) $(CFLAGS) -DCONFIG_DMR_EMERGENCY=0 -o $@ $(SVC) -lm
++
+ # LRRP on its own: request decoding (malformed and mutated too), the answers' bounds, the distance
+ TESTS   += lrrpTest
+ lrrpTest: lrrpTest.c fuzz.h $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmrLrrp.h $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c
+@@ -331,6 +336,7 @@
+ 	./dmrDataTestZh > dmrDataTest.out; status=$$?; grep -E "^(FAIL|# (PASSED|FAILED))" dmrDataTest.out; exit $$status
+ 	./dmrDataServiceTest
+ 	./dmrDataServiceTestNoTms
++	./dmrDataServiceTestNoEmergency
+ 	./hotspotDataTest
+ 	./hotspotUplinkTest
+ 	./dmrPrivacyTest
+diff --git a/docs/spec/dmr-emergency.md b/docs/spec/dmr-emergency.md
+--- a/docs/spec/dmr-emergency.md
++++ b/docs/spec/dmr-emergency.md
+@@ -31,8 +31,10 @@
+ 
+ - Ours: sent `alarm_tries` times (default 3), at least `DMR_DATA_EMERGENCY_GAP_MS` (1 s) apart, each after the data
+   service's usual channel-clear check (dmr-data.md 8). No acknowledgement is defined for the
+-  conventional alarm that we could verify, so none is waited for: event `EMERGENCY_SENT` when all tries have gone,
+-  `EMERGENCY_FAILED` when one couldn't be sent.
++  conventional alarm that we could verify, so none is waited for. `EMERGENCY_SENT` means every attempt was sent
++  locally, not that another radio received the alarm. If any attempt fails, including a timeout waiting for a clear
++  channel, the service still tries the remaining repeats if it can transmit and reports `EMERGENCY_FAILED` when
++  the sequence ends. That result does not cancel emergency mode or skip the configured call.
+ - Heard: an alarm to us, to all call (0xFFFFFF), or to a talkgroup we listen to (the channel's talk target, the
+   listen list) posts the event `EMERGENCY_ALARM` and raises an alert (section 4). One to another
+   group is only counted (`emergencyAlarmsHeard`). Our own alarm repeated back is ignored. Both FIDs are accepted.
+@@ -75,9 +77,12 @@
+ raises an alert: `dmr_emergency_alert()` gives the newest (kind alarm / call, source, destination, group, the
+ number not yet dismissed), and with `rx_tone` on the radio core plays `BEEP_EMERGENCY` (a 1500 / 900 Hz warble,
+ about 1 s). The UI gets `UI_EV_EMERGENCY` (from `ui_svc_poll`), opens the emergency screen and, on a radio
+-with a vibration motor, vibrates (`radio-features.md` 4.1). The same radio's
+-emergency again within `DMR_EMERGENCY_REALERT_MS` (30 s) of its last activity (the repeated alarms, the call that
+-follows, the next over) adds no alert, dismissed or not. `dmr_emergency_dismiss()` clears the banner.
++with a vibration motor, vibrates (`radio-features.md` 4.1). The same radio's emergency again within
++`DMR_EMERGENCY_REALERT_MS` (30 s) of its last activity (a repeated alarm, the call that follows, the next over)
++extends that source's window without adding an alert or tone. An alert from another source does not reset that
++window. A call counts as activity until it ends, however long it is. The radio tracks eight sources and replaces the
++least recently active one when the table is full.
++`dmr_emergency_dismiss()` clears the banner without clearing the activity history.
+ 
+ ## 5. Settings
+ 
+@@ -109,6 +114,8 @@
+   access.
+ - `dmrDataChainTest`: alarms in (alert once for repeats, another group only counted, our own ignored, nothing sent)
+   and out (3 CSBKs, opcode, FID, IDs, at least 1 s apart, `EMERGENCY_SENT`, state active, cancel).
++- `dmrDataServiceTest`: a first alarm that times out and two successful repeats report `EMERGENCY_FAILED` while
++  emergency mode stays active. A new sequence with all attempts sent reports `EMERGENCY_SENT`.
+ - `radioCoreTest` `test_dmr_emergency`: the hot mic keys a call with the option to the talk target, released after
+   the hot mic, the user's own calls keep the option until canceled, PTT takes the hot mic over, a set target, an
+   emergency call heard raises one alert and one tone, `UI_EV_EMERGENCY`, the UI's key.
+diff --git a/docs/user/11-emergency.md b/docs/user/11-emergency.md
+--- a/docs/user/11-emergency.md
++++ b/docs/user/11-emergency.md
+@@ -20,7 +20,8 @@
+ | **Back** | Hides the screen |
+ 
+ The same radio's emergency again within 30 s of its last activity (repeated alarms, the call that follows) doesn't
+-raise a second alert.
++raise a second alert, even if another station raised an alert in between. The radio remembers the eight most
++recently active emergency sources.
+ 
+ ## Declaring an emergency
+ 
+@@ -34,6 +35,9 @@
+ changes the power level. Letting go before 1.5 s never starts an emergency. Where it can't start (see below) the
+ radio says "Emergency needs a DMR channel and ID".
+ 
++The "EMERGENCY sent" message is feedback for the start request. It does not confirm that all the alarm repeats went
++out or that another radio received them.
++
+ Only radios with a **Power level** key can declare an emergency from the keys. The [Radio
+ reference](23-radios.md#key-roles) says which radios have one.
+ 
+diff --git a/tests/hil/test_dmr_emergency.py b/tests/hil/test_dmr_emergency.py
+--- a/tests/hil/test_dmr_emergency.py
++++ b/tests/hil/test_dmr_emergency.py
+@@ -112,6 +112,34 @@
+ 
+ 
+ @pytest.mark.feature("dmr_emergency")
++@pytest.mark.rf
++@pytest.mark.bench_service
++@pytest.mark.bench_modem
++def test_emergency_alarm_repeat_after_other_call(radio, sdr_bench, pytestconfig, em_settings):
++    """A's repeat within 30 s must not raise a third alert after B's emergency voice call."""
++    freq, cc, own, tg, feats = _emergency_setup(radio, pytestconfig)
++    radio.link.emergency("dismiss")
++    radio.wait_for(lambda x: x.get("em.alert") == "0", sections=("dmr_ext",), what="emergency banner dismissed")
++    src_a, src_b = BENCH_SRC + 8, BENCH_SRC + 9
++    before = _ext(radio)
++    with sdr_bench.lease():
++        sdr_bench.csbk(freq, cc, tg, opcode=CSBK_EMERGENCY_ALARM, fid=FID_MOTOROLA, src=src_a)
++        radio.wait_for(lambda x: x.get("em.alert_src") == str(src_a) and x.get("em.alert_pending") == "1",
++                       sections=("dmr_ext",), what="A's emergency alarm alerted")
++        sdr_bench.voice_call(freq, cc, tg, src=src_b, emergency=True)
++        radio.wait_for(lambda x: x.get("em.alert_src") == str(src_b) and x.get("em.alert_pending") == "2",
++                       sections=("dmr_ext",), what="B's emergency call alerted")
++        tones = _ext(radio)["em.tones"]
++        received = _ext(radio)["data.emergency_alarms_received"]
++        sdr_bench.csbk(freq, cc, tg, opcode=CSBK_EMERGENCY_ALARM, fid=FID_MOTOROLA, src=src_a)
++    radio.wait_for(lambda x: int(x["data.emergency_alarms_received"]) > received,
++                   sections=("dmr_ext",), what="A's repeat received")
++    after = _ext(radio)
++    assert after["em.alerts"] - before["em.alerts"] == 2, after
++    assert after["em.alert_pending"] == 2 and after["em.alert_src"] == src_b and after["em.tones"] == tones, after
++
++
++@pytest.mark.feature("dmr_emergency")
+ @pytest.mark.radio_tx
+ @pytest.mark.bench_service
+ @pytest.mark.bench_modem
+diff --git a/docs/feature-matrix.md b/docs/feature-matrix.md
+--- a/docs/feature-matrix.md
++++ b/docs/feature-matrix.md
+@@ -61,7 +61,7 @@
+ | `dmr_privacy` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | partial, needs re-run |
+ | `dmr_talker_alias` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
+ | `dmr_gps` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | off |
+-| `dmr_emergency` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass | pass |
++| `dmr_emergency` | not recorded | pass (seed) | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
+ | `dmr_roaming` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | pass, needs re-run | pass, needs re-run |
+ | `dmr_trunk` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |
+ | `dmr_trunk_tx` | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded | not recorded |

@@ -1,0 +1,396 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# FM start tone on a board whose speaker cannot sound while transmitting FM: play it before keying (#974).
+
+diff --git a/boards/db25d/board.c b/boards/db25d/board.c
+--- a/boards/db25d/board.c
++++ b/boards/db25d/board.c
+@@ -81,7 +81,7 @@
+ 
+ const board_t board = {
+ 	.name = "DB25-D",
+-	.caps = CAP_ENCODER | CAP_NO_BATTERY | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0),
++	.caps = CAP_ENCODER | CAP_NO_BATTERY | CAP_BEEP_NOT_IN_FM_TX | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0),
+ 	.bands = bands,
+ 	.band_count = sizeof(bands) / sizeof(bands[0]),
+ #if CONFIG_RX_EXT
+diff --git a/boards/dm1801pro/board.c b/boards/dm1801pro/board.c
+--- a/boards/dm1801pro/board.c
++++ b/boards/dm1801pro/board.c
+@@ -82,7 +82,7 @@
+ 
+ const board_t board = {
+ 	.name = "DM-1801 Pro",
+-	.caps = CAP_KEYPAD | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0) |
++	.caps = CAP_KEYPAD | CAP_BEEP_NOT_IN_FM_TX | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0) |
+ 		(CONFIG_AM_RX ? CAP_AM_RX : 0),
+ 	.bands = bands,
+ 	.band_count = sizeof(bands) / sizeof(bands[0]),
+diff --git a/boards/dm32/board.c b/boards/dm32/board.c
+--- a/boards/dm32/board.c
++++ b/boards/dm32/board.c
+@@ -108,7 +108,7 @@
+ 	.name = "DM-32UV",
+ 	// CAP_DTMF_SIDE_ON_AIR: a digit takes the microphone off the analog FM path, and then what the codec plays goes on
+ 	// air too (radio_dm32.c, tx_tone_side; hardware-dm32.md 9)
+-	.caps = CAP_KEYPAD | CAP_ENCODER | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
++	.caps = CAP_KEYPAD | CAP_ENCODER | CAP_BEEP_NOT_IN_FM_TX | (CONFIG_GPS ? CAP_GPS : 0) | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0) |
+ 		(CONFIG_AM_RX ? CAP_AM_RX : 0) | (CONFIG_BCAST_FM ? CAP_BCAST_FM : 0) | CAP_DTMF_SIDE_ON_AIR,
+ 	.bands = bands,
+ 	.band_count = sizeof(bands) / sizeof(bands[0]),
+diff --git a/boards/rt10/board.c b/boards/rt10/board.c
+--- a/boards/rt10/board.c
++++ b/boards/rt10/board.c
+@@ -37,7 +37,7 @@
+ 
+ const board_t board = {
+ 	.name = "RT10",
+-	.caps = CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0,
++	.caps = CAP_BEEP_NOT_IN_FM_TX | (CONFIG_DMR ? CAP_DMR | CAP_BEEP_NOT_ON_AIR : 0),
+ 	.bands = bands,
+ 	.band_count = sizeof(bands) / sizeof(bands[0]),
+ 	.power_count = sizeof(power_names) / sizeof(power_names[0]),
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -278,10 +278,9 @@
+ #endif
+ }
+ 
+-#if CONFIG_DMR || (CONFIG_FM && CONFIG_BEEP)
+-// The talk permit before keying (CAP_BEEP_NOT_ON_AIR): the hold's minimum covers the beep's start (beep_busy is true
+-// from beep_play on); the hold lasts while the beep plays or its audio is still in the board's buffers, so none of it
+-// is left to reach the modulator
++#if CONFIG_DMR || CONFIG_SIG_TONES || (CONFIG_FM && CONFIG_BEEP)
++// A beep is playing or its audio is still in the board's buffers: a hold before keying (the DMR talk permit, the FM
++// start tone) waits for it, so none of it is left to reach the modulator
+ #define PERMIT_HOLD_MIN_MS	40u
+ #define PERMIT_HOLD_MAX_MS	600u
+ 
+@@ -7600,6 +7599,45 @@
+ }
+ #endif
+ 
++#if CONFIG_SIG_TONES
++// The longest the keying waits for the FM start tone to play out: the longest chain (900 ms) and some margin
++#define FM_PREKEY_MAX_MS	1200u
++// ... and the shortest: the tone's first block is only queued by then (as PERMIT_HOLD_MIN_MS)
++#define FM_PREKEY_MIN_MS	40u
++
++// Whether the FM start tone's speaker copy plays before the transmitter keys. A board with CAP_BEEP_NOT_IN_FM_TX can't
++// play the speaker while it transmits FM: its modem mixes the speaker PCM into the modulator, so the codec doesn't play
++// it then, or its speaker amplifier is off. So the copy plays in a short receive-only hold, as the DMR talk permit does
++// (permit_before_key), and the carrier follows. Not when the modem's sidetone plays it with the
++// on-air copy (lead_side), nor with the host's audio, which has no start tone
++static bool fm_start_before_key(const radio_sm_t *sm)
++{
++	if ((board.caps & CAP_BEEP_NOT_IN_FM_TX) == 0 || sm->host_audio || !sig_local_on(sm, SIG_EV_BEGIN)) {
++		return false;
++	}
++#if CONFIG_FM_TX_TONES
++	if (board.radio->tx_tone != NULL && lead_side(sm)) {
++		return false;
++	}
++#endif
++	return true;
++}
++
++// The hold's end: the tone has played out, and the keying goes on in ptt_down's second pass, which checks the channel again
++static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
++{
++	uint32_t held = now_ms - sm->fm_pre_ms;
++	if (held < FM_PREKEY_MIN_MS || (held < FM_PREKEY_MAX_MS && permit_busy())) {
++		return;
++	}
++	sm->fm_pre_ms = 0;
++	sm->ptt = false;
++	sm->fm_pre_go = 1;
++	ptt_down(sm, now_ms);
++	sm->fm_pre_go = 0;
++}
++#endif
++
+ #if CONFIG_P25
+ // --- P25 conventional: radio_p25.c runs the engine and the voice; the transmitter is the air modes' (below) ---
+ 
+@@ -8307,7 +8345,7 @@
+ }
+ #endif
+ 
+-static void fm_key(radio_sm_t *sm, uint32_t now_ms)
++static void fm_key(radio_sm_t *sm, uint32_t now_ms, bool prekeyed)
+ {
+ #if CONFIG_NET_USRP
+ 	// The host's audio replaces the microphone: never key without a way to send it
+@@ -8347,11 +8385,20 @@
+ #if CONFIG_MDC1200
+ 	sm->mdc_phase = mdc_tx_id(sm, CODEPLUG_ANI_PRE) != 0 ? MDC_PRE_WAIT : MDC_OFF;	// mdc_poll sends it
+ #endif
++	// The start of transmission tone on the speaker, now that it is keyed. On a board with CAP_BEEP_NOT_IN_FM_TX it already
++	// played before keying (above): none of them plays the speaker while it transmits FM
+ 	bool side = false;
+ #if CONFIG_FM_TX_TONES && CONFIG_SIG_TONES
+ 	fm_lead_start(sm, now_ms);
+ 	side = sm->roger_lead && lead_side(sm);
+ #endif
++#if CONFIG_SIG_TONES
++	if (prekeyed) {
++		side = true;	// played before keying
++	}
++#else
++	(void)prekeyed;
++#endif
+ 	if (!sm->host_audio && !side && sig_local_on(sm, SIG_EV_BEGIN)) {
+ 		sig_local(sm, SIG_EV_BEGIN);
+ 	}
+@@ -8370,7 +8417,7 @@
+ 		return;
+ 	uint8_t reason = tx_check(sm);
+ 	if (reason == TXDENY_NONE)
+-		fm_key(sm, now_ms);
++		fm_key(sm, now_ms, false);
+ 	else
+ 		deny(sm, reason);
+ }
+@@ -8530,6 +8577,17 @@
+ 		return;
+ 	}
+ #endif
++#if CONFIG_SIG_TONES
++	// The start tone on the speaker plays first on a board that can't play it while it transmits FM (fm_start_before_key)
++	uint8_t pre = sm->fm_pre_go;
++	sm->fm_pre_go = 0;
++	if (pre == 0 && fm_start_before_key(sm)) {
++		sm->fm_pre_ms = now_ms != 0 ? now_ms : 1;	// fm_prekey_poll keys once it has played
++		sig_local(sm, SIG_EV_BEGIN);
++		changed(sm);
++		return;
++	}
++#endif
+ #if CONFIG_FM && CONFIG_BEEP
+ 	if (!sm->host_audio && sm->set.talk_permit && !sm->view.ch.no_beep &&
+ 	    sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT && sm->set.permit_style != RADIO_PERMIT_DEFAULT) {
+@@ -8538,7 +8596,11 @@
+ 		return;
+ 	}
+ #endif
+-	fm_key(sm, now_ms);
++#if CONFIG_SIG_TONES
++	fm_key(sm, now_ms, pre == 1);
++#else
++	fm_key(sm, now_ms, false);
++#endif
+ }
+ 
+ // PTT is up and nothing else is on the air: the roger beep (roger, and the setting), then the tail and the carrier
+@@ -8569,8 +8631,14 @@
+ 		return;
+ 	}
+ 	subtone_t normal_tone = sm->view.ch.tx_tone;
++#if CONFIG_SIG_TONES
++	sm->fm_pre_go = 2;	// it needs the carrier at once
++#endif
+ 	sm->view.ch.tx_tone = (subtone_t){ TONE_CTCSS, 744u };
+ 	ptt_down(sm, now_ms);
++#if CONFIG_SIG_TONES
++	sm->fm_pre_go = 0;
++#endif
+ 	sm->view.ch.tx_tone = normal_tone;
+ 	if (sm->view.state != RS_TX || !sm->ptt) {
+ 		ptt_release(sm, false, now_ms);
+@@ -8596,6 +8664,13 @@
+ 	sm->vox_release_ms = now_ms ? now_ms : 1;
+ #endif
+ 	activity(sm, now_ms);
++#if CONFIG_SIG_TONES
++	if (sm->fm_pre_ms != 0) {
++		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
++		changed(sm);
++		return;
++	}
++#endif
+ #if CONFIG_FM && CONFIG_BEEP
+ 	if (sm->fm_permit_ms != 0) {
+ 		sm->fm_permit_ms = 0;
+@@ -13095,6 +13170,15 @@
+ #if CONFIG_FM && CONFIG_BEEP
+ 	fm_permit_poll(sm, now_ms);
+ #endif
++#if CONFIG_SIG_TONES
++	if (sm->fm_pre_ms != 0) {
++		fm_prekey_poll(sm, now_ms);
++		if (sm->fm_pre_ms != 0) {
++			outputs(sm);
++			return;		// still playing the start tone
++		}
++	}
++#endif
+ 	// The reference trim changed (RREQ_RETUNE): one tune once it has held still, so stepping it drops a reception once,
+ 	// not at every step. It waits for an APRS job; while transmitting or a hotspot, for the end of it
+ 	if (sm->retune_due && (int32_t)(now_ms - sm->retune_due_ms) >= 0) {
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -491,6 +491,8 @@
+ 	radio_settings_t set;
+ #if CONFIG_SIG_TONES
+ 	sig_rec_t signaling[SIG_EV_COUNT];
++	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
++	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
+ #endif		// the settings in effect
+ 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
+ #if CONFIG_AIR
+diff --git a/docs/dev/adding-a-radio.md b/docs/dev/adding-a-radio.md
+--- a/docs/dev/adding-a-radio.md
++++ b/docs/dev/adding-a-radio.md
+@@ -63,7 +63,7 @@
+ | Field | Fill with |
+ |---|---|
+ | `name` | The model as shown in About and the hotspot's description |
+-| `caps` | `CAP_KEYPAD`, `CAP_ENCODER`, `CAP_GPS`, `CAP_DMR`, `CAP_VOLUME_POT`, `CAP_AM_RX`, `CAP_BCAST_FM`, `CAP_BEEP_NOT_ON_AIR` (beeps can't sound while DMR transmits), `CAP_NO_BATTERY` (a mobile on a fixed supply: no battery UI, no battery monitor; leave `battery_mv` and `battery_pct` NULL, and set `hal_power_t.supply_mv` if the radio measures its DC input: [radio-features.md](../spec/radio-features.md), battery) |
++| `caps` | `CAP_KEYPAD`, `CAP_ENCODER`, `CAP_GPS`, `CAP_DMR`, `CAP_VOLUME_POT`, `CAP_AM_RX`, `CAP_BCAST_FM`, `CAP_BEEP_NOT_ON_AIR` (beeps can't sound while DMR transmits), `CAP_BEEP_NOT_IN_FM_TX` (nor while FM transmits: an FM start tone set to the speaker plays before keying), `CAP_NO_BATTERY` (a mobile on a fixed supply: no battery UI, no battery monitor; leave `battery_mv` and `battery_pct` NULL, and set `hal_power_t.supply_mv` if the radio measures its DC input: [radio-features.md](../spec/radio-features.md), battery) |
+ | `bands`, `band_count` | Receive ranges, each with `tx` true where transmit is allowed |
+ | `power_count`, `power_names`, `power_default` | Power levels as short labels, lowest first, and the default index |
+ | `power_bands`, `power_band_count` | Optional: the labels per band, where a level gives a different power on each band (a top level of 45 W on one band, 50 W on the other). Same `power_count` on every band; a frequency in no entry uses `power_names` |
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -591,6 +591,17 @@
+ | system back | 1000 Hz, 1400 Hz, 60 ms each | a trunked system found again from its fallback channel ([dmr-trunking.md](dmr-trunking.md) 12.5) |
+ | sweep | 400 ms silence, then 150 Hz to 3.8 kHz over 4 s, phase continuous | the speaker test, from the debug link only (op 22, which can delay it); `test_speaker_sweep` measures the speaker's response and whether the audio path plays it whole |
+ 
++On the speaker the start tone follows the board. A board with `CAP_BEEP_NOT_ON_AIR` plays the DMR start tone before
++keying, in the talk permit's hold (`permit_before_key`). A board with `CAP_BEEP_NOT_IN_FM_TX` plays the FM start tone on
++the speaker before keying (`fm_start_before_key`): it can't play the speaker while it transmits FM (it gates the codec's
++speaker PCM because the ring playback mixes into the modulator, or it switches the speaker amplifier off). The two flags
++are independent: a radio can play beeps in one mode's transmission and not the other's, and the flag is set whether or
++not DMR is built in. The radio stays on the receive frequency while the tone plays, for at most `FM_PREKEY_MAX_MS`
++(1200 ms), and the carrier follows. The squelch handling doesn't run during the wait, so a signal that arrives then isn't
++heard. A PTT let go meanwhile never keys, and the channel is checked again before it does. A board with
++`hal_radio_t.tx_tone_side` (the modem's sidetone) hears an FM start tone set to speaker + air from the tone sent on air:
++the core turns the sidetone on with the tone and off when it ends, and plays no separate beep.
++
+ The four tones with a settings area key (`radio_tone_rows` in `core/radio/radio_keys.h`,
+ [codeplug-settings.md](codeplug-settings.md) 3) are silenced in `beep()` by `radio_settings_t.tones_off`, saved with
+ the radio core's settings (`sound_flags` bits 4..7). A key that is present holds over it: the radio core applies the keys at
+diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
+--- a/docs/user/17-settings.md
++++ b/docs/user/17-settings.md
+@@ -55,6 +55,11 @@
+ | Message / alert tones | On, Off | On | A chime for incoming text messages and a double ring for DMR call alerts | Works |
+ | Vibrate | On, Off | On | The radio vibrates for a text message, a call alert, a private call to you and an emergency it hears. Only on radios with a vibration motor ([Radio reference](23-radios.md)) | Works |
+ 
++On a radio that cannot beep while it transmits, the start tone on the speaker plays just before the radio keys, in
++DMR and in FM: the radio stays on the receive frequency while it plays (at most about a second), the carrier follows,
++and a **PTT** let go meanwhile never keys. Where the radio has a tone sidetone, an FM start tone set to Speaker + air
++is the one that goes on air, heard as it goes, so it keys at once.
++
+ ### Display (key 2)
+ 
+ | Setting | Values | Default | What it does | Status |
+diff --git a/hal/board.h b/hal/board.h
+--- a/hal/board.h
++++ b/hal/board.h
+@@ -57,6 +57,10 @@
+ 	// transmitter on top of the digit's own tones. The core sends DTMF digits without the speaker copy
+ 	// (radio-features.md 3.7). The FM start tone keeps its sidetone
+ 	CAP_DTMF_SIDE_ON_AIR = 1u << 9,
++	// Beeps can't sound while the radio transmits FM (the speaker is off, or its audio path is held off the modulator).
++	// An FM start tone set to sound on the speaker then plays before keying: the transmitter keys once it has played
++	// out. Independent of CAP_BEEP_NOT_ON_AIR: a radio can play beeps in FM TX and not in DMR TX
++	CAP_BEEP_NOT_IN_FM_TX = 1u << 12,
+ };
+ 
+ // One band's power level names, where a board's levels give different powers per band (board_t.power_bands)
+diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -5554,18 +5554,84 @@
+ 	req(RREQ_PTT, 0);
+ 	run(300);
+ 	board.radio = &fake_radio;
+-	// ... and on a board whose DMR beeps can't sound on air too: that limit is the DMR engine's, FM keys no such gate
++	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, all four HR_C7000 radios:
++	// the codec's PCM is gated and the amplifier is off in FM TX): the tone plays first, receive-only, and the carrier
++	// follows once it has played out. Nothing more sounds once on air
+ 	uint32_t caps = board.caps;
+-	board.caps |= CAP_BEEP_NOT_ON_AIR;
++	board.caps |= CAP_BEEP_NOT_IN_FM_TX;
+ 	start();
+ 	signaling(set_sig_begin_local);
+ 	beep_get_stats(&b0);
++	hw.tx_calls = 0;
+ 	req(RREQ_PTT, 1);
+-	run(50);
++	run(10);
+ 	beep_get_stats(&b1);
+-	CHECK(sm.view.state == RS_TX && b1.played == b0.played + 1);
++	CHECK(sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && b1.played == b0.played + 1);	// the tone, not keyed yet
++	run(300);
++	beep_get_stats(&b1);
++	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played + 1);		// keyed after it, no second tone
+ 	req(RREQ_PTT, 0);
+ 	run(100);
++	// Let go during the tone: it never keys and nothing goes on air
++	start();
++	signaling(set_sig_begin_local);
++	hw.tx_calls = 0;
++	req(RREQ_PTT, 1);
++	run(10);
++	req(RREQ_PTT, 0);
++	run(400);
++	CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tx_off_calls == 0);
++	// Speaker + air without a sidetone: the tone first on the speaker, then the same chain on air
++	start();
++	signaling(set_sig_begin_both);
++	beep_get_stats(&b0);
++	hw.tx_calls = 0;
++	hw.tone_calls = 0;
++	req(RREQ_PTT, 1);
++	run(10);
++	CHECK(sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tone_calls == 0);
++	run(300);
++	beep_get_stats(&b1);
++	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && hw.tone_calls > 0 && b1.played == b0.played + 1);
++	req(RREQ_PTT, 0);
++	run(200);
++	// Air only: nothing to play on the speaker, so it keys at once
++	start();
++	signaling(set_sig_begin_air);
++	hw.tx_calls = 0;
++	req(RREQ_PTT, 1);
++	run(10);
++	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1);
++	req(RREQ_PTT, 0);
++	run(300);
++	// With a sidetone the on-air copy is the speaker's too: keyed at once, no separate beep
++	hal_radio_t radio_sidetone = fake_radio;
++	radio_sidetone.tx_tone_side = r_tx_tone_side;
++	board.radio = &radio_sidetone;
++	start();
++	signaling(set_sig_begin_both);
++	beep_get_stats(&b0);
++	hw.tx_calls = 0;
++	req(RREQ_PTT, 1);
++	run(10);
++	beep_get_stats(&b1);
++	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played);
++	req(RREQ_PTT, 0);
++	run(300);
++	board.radio = &fake_radio;
++	// A radio whose beeps sound in FM TX but not in DMR TX (CAP_BEEP_NOT_ON_AIR alone): no hold, it keys at once and
++	// the tone plays on the speaker as before
++	board.caps = (caps & ~CAP_BEEP_NOT_IN_FM_TX) | CAP_BEEP_NOT_ON_AIR;
++	start();
++	signaling(set_sig_begin_local);
++	beep_get_stats(&b0);
++	hw.tx_calls = 0;
++	req(RREQ_PTT, 1);
++	run(10);
++	beep_get_stats(&b1);
++	CHECK(sm.view.state == RS_TX && hw.tx_calls == 1 && b1.played == b0.played + 1);
++	req(RREQ_PTT, 0);
++	run(300);
+ 	board.caps = caps;
+ 	// ... and not on a no-beep channel
+ 	start();

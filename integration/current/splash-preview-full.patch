@@ -1,0 +1,346 @@
+diff --git a/core/ui/gfx.c b/core/ui/gfx.c
+--- a/core/ui/gfx.c
++++ b/core/ui/gfx.c
+@@ -985,6 +985,12 @@
+ 	frames_begun++;
+ }
+ 
++void gfx_frame_direct(void)
++{
++	all_dirty = true;		// the buffer doesn't hold what the panel shows: the next flush sends every row
++	frames_done = frames_begun;
++}
++
+ bool gfx_frame_idle(uint32_t *frames)
+ {
+ 	uint32_t b = frames_begun;
+diff --git a/core/ui/gfx.h b/core/ui/gfx.h
+--- a/core/ui/gfx.h
++++ b/core/ui/gfx.h
+@@ -61,6 +61,9 @@
+ // each frame's start, gfx_flush its end. gfx_frame_idle gives the frame count and whether no frame is being drawn; the
+ // same count, idle, before and after a read says the read was whole
+ void gfx_frame_begin(void);
++// The frame was drawn straight to the panel, past the frame buffer (the full-panel startup image): the caller does no
++// gfx_flush for it. The next flush sends every row, since the buffer doesn't hold what the panel shows
++void gfx_frame_direct(void);
+ bool gfx_frame_idle(uint32_t *frames);
+ #if CONFIG_NET_WEBCTL
+ // A copy of the screen kept elsewhere (the web control page, core/net/webctl.c), sent the rows that change: gfx_flush
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -763,6 +763,7 @@
+ // it. Either way the title is centered. Returns the y where content starts.
+ uint32_t ui_strip_draws;
+ uint32_t ui_hint_draws;
++uint32_t ui_direct_draws;
+ 
+ // A word after the mode, with a space either side, where the strip has room for it: measured, since a translation may
+ // be longer than the English
+@@ -1547,6 +1548,9 @@
+ 		return false;
+ 	uint32_t crc = storage_crc32(0, full_splash_pal, sizeof(full_splash_pal));
+ 	uint32_t at = addr + 12u + sizeof(full_splash_pal);
++	// The bands go straight to the panel: whatever the frame buffer held must not be sent over them if the image
++	// turns out bad after some rows went out
++	gfx_invalidate();
+ 	for (unsigned y = 0; y < h; y += FULL_SPLASH_BAND) {
+ 		unsigned rows = h - y < FULL_SPLASH_BAND ? h - y : FULL_SPLASH_BAND;
+ 		unsigned n = rows * w;
+@@ -1615,8 +1619,10 @@
+ 		storage_lock();
+ 		bool full = draw_full_splash(map->openfw_flash + FULL_SPLASH_ADDR);
+ 		storage_unlock();
+-		if (full)
++		if (full) {
++			ui_direct_draws++;
+ 			return true;
++		}
+ 	}
+ #endif
+ 	ui_draw_user_splash(board_name, version, line1, line2);
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -250,6 +250,8 @@
+ extern uint32_t ui_strip_draws;
+ // Hint rows drawn (keys or a toast): a frame that drew one left the row free of the screen's own content
+ extern uint32_t ui_hint_draws;
++// Frames whose picture went straight to the panel (the full-panel startup image), not into the frame buffer
++extern uint32_t ui_direct_draws;
+ int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name);
+ void ui_draw_title(const font_t *f, int x, int y, int max_w, const char *prefix, const char *name, color_t c);
+ void ui_draw_hint(const char *text, bool toast);
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -3806,14 +3806,15 @@
+ 
+ static void draw_screen(void);
+ 
+-void ui_app_draw(void)
++bool ui_app_draw(void)
+ {
+ 	uint32_t before = ui_strip_draws;
++	uint32_t direct = ui_direct_draws;
+ 	dirty = false;
+ 	draws++;
+ 	if (soft_off) {
+ 		gfx_clear(RGB565(0, 0, 0));	// asleep: black, the backlight stays off (ui.c backlight_target)
+-		return;
++		return false;
+ 	}
+ #if CONFIG_VOLUME_BAR
+ 	uint32_t hints = ui_hint_draws;
+@@ -3829,6 +3830,7 @@
+ 		ui_draw_volume_bar(&ui_st, volbar_top);
+ #endif
+ 	strip_ok = ui_strip_draws != before;
++	return ui_direct_draws != direct;
+ }
+ 
+ static void draw_screen(void)
+diff --git a/core/ui/ui_app.h b/core/ui/ui_app.h
+--- a/core/ui/ui_app.h
++++ b/core/ui/ui_app.h
+@@ -17,8 +17,9 @@
+ void ui_app_key(const input_event_t *ev);
+ // Time passes and the radio view may have changed: timeouts, banners, Recent. True if the screen should be redrawn
+ bool ui_app_tick(const radio_view_t *v, uint32_t now_ms);
+-// Draw the current screen into the frame buffer (no flush)
+-void ui_app_draw(void);
++// Draw the current screen into the frame buffer (no flush). True: the picture went straight to the panel instead (the
++// full-panel startup image on preview): the frame buffer doesn't hold it, so the caller must not flush (gfx_frame_direct)
++bool ui_app_draw(void);
+ // Backlight percent the user chose (Quick settings / Settings > Display); the dim and off times are the radio's
+ // settings (ui_svc_apply)
+ uint8_t ui_app_brightness(void);
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -128,10 +128,11 @@
+ 		// the release name when this is one (v26.11), else the commit
+ 		gfx_frame_begin();
+ 		// A full-panel startup image is drawn straight to the panel, past the frame buffer, so a flush would paint
+-		// over it
+-		if (!ui_draw_boot_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2)) {
++		// over it: the frame only ends (gfx_frame_direct)
++		if (!ui_draw_boot_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2))
+ 			gfx_flush();
+-		}
++		else
++			gfx_frame_direct();
+ 	}
+ 	ui_app_init();
+ 	set_backlight(ui_app_brightness());
+@@ -196,8 +197,10 @@
+ 			dirty = false;
+ 			last_draw = now;
+ 			gfx_frame_begin();
+-			ui_app_draw();
+-			gfx_flush();
++			if (!ui_app_draw())
++				gfx_flush();
++			else
++				gfx_frame_direct();	// straight to the panel: a flush would paint the buffer over it
+ 		} else if (!have_fb) {
+ 			dirty = false;
+ 		}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6818,7 +6818,8 @@
+ 	}
+ 	char line1[CODEPLUG_NAME_LEN + 1], line2[CODEPLUG_NAME_LEN + 1];
+ 	ui_svc_boot_text(line1, line2);
+-	ui_draw_user_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
++	// The same picture startup shows (the full-panel image straight to the panel when the radio has one)
++	ui_draw_boot_splash(board.name, RFOUNDRY_RELEASE[0] != '\0' ? RFOUNDRY_RELEASE : RFOUNDRY_GIT, line1, line2);
+ }
+ 
+ static const ui_scr_def_t splash_preview_screen = {
+diff --git a/tests/host/gfxTest.c b/tests/host/gfxTest.c
+--- a/tests/host/gfxTest.c
++++ b/tests/host/gfxTest.c
+@@ -41,15 +41,28 @@
+ #define COLOR_ADDR 0xB000u
+ static uint8_t legacy_image[1024];
+ static uint8_t color_image[12 + 32 + 128 * 128 / 2];
+-static const hal_flash_map_t splash_map = { .openfw_flash = 0x20000u };
++// The full-panel startup image at the open-firmware flash's 0x100000: a 240x320 picture of 256 colors
++#define FULL_OFFSET 0x100000u
++static uint8_t full_image[12 + 256 * 2 + 240 * 320];
++static uint16_t full_panel[240 * 320];
++static int full_writes;
++static const hal_flash_map_t splash_map = {
++	.openfw_flash = 0x20000u,
++	.openfw_end = 0x20000u + FULL_OFFSET + 12u + 256u * 2u + 320u * 320u,
++};
+ static bool splash_read(uint32_t addr, void *buf, uint32_t len)
+ {
++	uint32_t full = splash_map.openfw_flash + FULL_OFFSET;
++	if (addr >= full && addr - full <= sizeof(full_image) && len <= sizeof(full_image) - (addr - full)) {
++		memcpy(buf, full_image + (addr - full), len);
++		return true;
++	}
+ 	if (addr < COLOR_ADDR || addr - COLOR_ADDR + len > sizeof(color_image))
+ 		return false;
+ 	memcpy(buf, color_image + addr - COLOR_ADDR, len);
+ 	return true;
+ }
+-static const hal_flash_t splash_flash = { .size = 0x100000u, .map = &splash_map, .read = splash_read };
++static const hal_flash_t splash_flash = { .size = 0x200000u, .map = &splash_map, .read = splash_read };
+ const hal_flash_map_t *storage_map(void) { return &splash_map; }
+ void storage_lock(void) {}
+ void storage_unlock(void) {}
+@@ -658,6 +671,78 @@
+ 	CHECK(gfx_get_pixel(239, 279) == ui_col.bg);
+ 	legacy_image[0] = 0;
+ }
++
++static bool full_write(const uint16_t *rows, uint16_t y0, uint16_t y1)
++{
++	if (y0 >= y1 || y1 > 320)
++		return false;
++	memcpy(full_panel + (size_t)y0 * 240u, rows, (size_t)(y1 - y0) * 240u * sizeof(uint16_t));
++	full_writes++;
++	return true;
++}
++
++static uint16_t full_pixel(unsigned i)
++{
++	unsigned idx = full_image[12u + 256u * 2u + i];
++	return (uint16_t)(full_image[12u + 2u * idx] | ((uint16_t)full_image[13u + 2u * idx] << 8));
++}
++
++// The full-panel startup image (RFB2, 240x320 at 256 colors) goes straight to the panel, past the frame buffer:
++// ui_draw_boot_splash says so (true) and counts the direct frame. A bad image falls back into the frame buffer, and
++// the next flush sends every row: no half picture stays on the panel
++static void test_full_splash(void)
++{
++	memcpy(full_image, "RFB2", 4);
++	full_image[4] = 240; full_image[5] = 0;
++	full_image[6] = (uint8_t)(320 & 0xFF); full_image[7] = (uint8_t)(320 >> 8);
++	for (unsigned i = 0; i < 256; i++) {
++		uint16_t c = (uint16_t)(i * 7u + (i << 8));
++		full_image[12 + 2 * i] = (uint8_t)c;
++		full_image[13 + 2 * i] = (uint8_t)(c >> 8);
++	}
++	for (unsigned i = 0; i < 240u * 320u; i++)
++		full_image[12 + 512 + i] = (uint8_t)((i / 240u + i % 240u) & 0xFF);
++	put_splash_crc(full_image + 8, (uint32_t)crc32(0, full_image + 12, 512 + 240u * 320u));
++
++	disp.width = 240; disp.height = 320; disp.bpp = 4;
++	disp.flush_indexed = d_flush_indexed;
++	disp.write_rgb565 = full_write;
++	CHECK(gfx_init(&disp));
++	ui_layout_init();
++
++	uint32_t direct = ui_direct_draws;
++	full_writes = 0;
++	memset(full_panel, 0, sizeof full_panel);
++	CHECK(ui_draw_boot_splash("", "", "", ""));
++	CHECK(ui_direct_draws == direct + 1);
++	CHECK(full_writes == 160);	// two-row bands, the whole panel
++	static const unsigned at[] = { 0, 240u * 123u + 17u, 240u * 319u + 239u };
++	for (unsigned i = 0; i < 3; i++)
++		CHECK(full_panel[at[i]] == full_pixel(at[i]));
++
++	// A bad CRC: the bands went out, so no direct frame; the flush after the fallback sends every row
++	full_image[sizeof full_image - 1] ^= 1;
++	direct = ui_direct_draws;
++	full_writes = 0;
++	flushes = flushed_rows = 0;
++	CHECK(!ui_draw_boot_splash("", "", "", ""));
++	CHECK(ui_direct_draws == direct);
++	CHECK(full_writes == 160);
++	gfx_flush();
++	CHECK(flushes == 1 && flushed_rows == 320);
++	full_image[sizeof full_image - 1] ^= 1;
++
++	// No record (the magic doesn't match): nothing goes to the panel; the frame buffer shows the boot splash
++	full_image[0] = 'X';
++	direct = ui_direct_draws;
++	full_writes = 0;
++	CHECK(!ui_draw_boot_splash("", "", "", ""));
++	CHECK(ui_direct_draws == direct && full_writes == 0);
++	full_image[0] = 'R';
++	disp.write_rgb565 = NULL;
++	gfx_init(&disp);
++	ui_layout_init();
++}
+ #endif
+ 
+ // The splash footer (board and version) stays on a 128 px display with an 11-character board name and the longest
+@@ -927,6 +1012,15 @@
+ 	CHECK(gfx_row_next(0) == 0 && gfx_row_next(119) == 119);
+ 	gfx_rows_take(0, 119);
+ 	CHECK(gfx_row_next(0) < 0);
++	// A frame drawn straight to the panel (the full-panel startup image): no flush for it. The next flush sends
++	// every row, since the frame buffer doesn't hold what the panel shows
++	flushes = flushed_rows = 0;
++	gfx_frame_begin();
++	CHECK(!gfx_frame_idle(&seq));
++	gfx_frame_direct();
++	CHECK(gfx_frame_idle(&seq) && flushes == 0);
++	gfx_flush();
++	CHECK(flushes == 1 && flushed_rows == 120);
+ #endif
+ 	// The state pill changes color with the state (and says the word)
+ 	color_t idle = gfx_get_pixel(2, 3);
+@@ -986,6 +1080,7 @@
+ 	test_black_orange();
+ #if CONFIG_SPLASH_IMAGE
+ 	test_color_splash();
++	test_full_splash();
+ #endif
+ 
+ 	printf(fails ? "# FAILED gfxTest: %d\n" : "# PASSED gfxTest\n", fails);
+diff --git a/docs/spec/codeplug-settings.md b/docs/spec/codeplug-settings.md
+--- a/docs/spec/codeplug-settings.md
++++ b/docs/spec/codeplug-settings.md
+@@ -381,6 +381,7 @@
+ with the higher nibble first. The first palette entry fills the letterbox.
+ The radio uses the legacy image if either CRC fails, including after a partial
+ write or a legacy CPS change. The CPS transfers the color record only when the
++radio advertises `SPLASH_COLOR`. Full CPS file exports include both records.
+ 
+ The same radios carry a full-panel splash for the whole display: 240 × 320 at
+ 8 bits a pixel, past the codeplug's span in the open-firmware flash image, at
+@@ -394,7 +395,7 @@
+ own width and height, and the CRC all match, and otherwise falls back to the
+ `RFB1` record and then to the legacy image. The CPS sends this record only to a
+ radio that advertises `SPLASH_COLOR`, and a file keeps it when it carries one.
+-radio advertises `SPLASH_COLOR`. Full CPS file exports include both records.
++Startup and Settings > My radio > Preview splash draw it the same way.
+ 
+ ### AUTO receive channel mappings (0x2300 through 0x23FF)
+ 
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -206,7 +206,7 @@
+ | Roaming | `roaming` | Tools > Roaming: roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
+ | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim (radio-features.md 6.1): the trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at 440 MHz and at 144 MHz, in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
+ (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
+-| My Radio | `dmr-id` | Settings > My radio > DMR ID, name, splash: the radio model above the rows DMR ID (`CONFIG_DMR`), Radio name, Boot 1 and Boot 2, from the codeplug. Each boot line holds up to 16 characters. Preview splash shows the saved boot screen. BACK returns to My Radio. On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
++| My Radio | `dmr-id` | Settings > My radio > DMR ID, name, splash: the radio model above the rows DMR ID (`CONFIG_DMR`), Radio name, Boot 1 and Boot 2, from the codeplug. Each boot line holds up to 16 characters. Preview splash shows the saved boot screen, as at startup: the full-panel image when one is stored, else the smaller startup image, else the coded screen. BACK returns to My Radio. On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
+ | Data Services | `data-services` | Settings > Connections > Data services (`CONFIG_DMR_ARS` or `CONFIG_DMR_IP_GATEWAY`): the rows ARS server and IP gateway, each a DMR ID or Off, and above them "Saved in the codeplug" and the ARS state (Off, Registering, Registered, Refused, No answer). Digits type an ID as My Radio's DMR ID; 0 is Off. OK sets it as a storage job, "Saved": the key goes into the codeplug's settings area when the area can be written, and the setting is saved as the radio's own ([codeplug-settings.md](codeplug-settings.md) 5.2). It isn't a codeplug write that asks about another firmware's codeplug. Only a key that is present and can't be updated refuses it: "Couldn't write the codeplug: not saved" |
+ | Language | `language` | Settings > Display > Language (the last row; its value is the language in use): every language the firmware has a catalog for, each in its own name ("English", "Español"), the one in use marked "In use". OK switches at once and goes back; a language this image was built without is dimmed and OK says "Not in this build" (2.5) |
+ | About | `about` | Settings > My radio > About, and Settings > Advanced > About: a text page (`ui_draw_text_page`) in the smallest font, word-wrapped and never shortened, Up / Down / the knob scroll a line. `SF_NO_STRIP`: no status strip while the radio is idle (the owner's request); RX or TX draws it again, so the TX / RX pill still shows (P2) |
+diff --git a/docs/user/02-installing.md b/docs/user/02-installing.md
+--- a/docs/user/02-installing.md
++++ b/docs/user/02-installing.md
+@@ -414,8 +414,8 @@
+ 
+ On a build with startup image support, choose **Change Startup Image** in the web installer to open the Codeplug
+ Editor at the **Radio** tab. Read from the radio, select a PNG, JPEG, or WebP in **Startup image**, and write the codeplug.
+-Current DM-32UV firmware displays a 128 × 128 image with up to 16 colors. Older
+-firmware with custom startup images displays the four-shade version using
+-the current theme. **Settings
++A radio that supports the full-panel startup image displays a 240 × 320 image with up to 256 colors; a radio with
++the smaller color startup image displays a 128 × 128 image with up to 16 colors. Older firmware displays the
++four-shade version using the current theme. **Settings
+ → My radio → Preview splash** shows what will appear at startup. Restore the
+ built-in screen in the same editor field.

@@ -1,0 +1,241 @@
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 4043ffc..3367ca1 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2433,7 +2433,7 @@ bool ui_quick_key(const input_event_t *ev)
+ 	}
+ 	switch (ev->action) {
+ 	case ACT_CONTEXT:
+-#if CONFIG_MONITOR_SCAN || CONFIG_CW
++#if CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX
+ 		if (press && view->vfo && !ui_st.quick_edit) {
+ 			ui_push(SCR_SIGNAL_TOOLS, 0);
+ 			return true;
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index ea902be..aed74a2 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9475,40 +9475,69 @@ static const ui_scr_def_t morse_screen = {
+ };
+ #endif
+ 
+-#if CONFIG_MONITOR_SCAN || CONFIG_CW
++#if CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX
++// Rows in build order: Frequency Scan, Morse, iMet sonde; each only when its tool is built in. The sonde row
++// reuses the iMet decoder's telemetry screen (the sonde receiver listens on an RX-only FM memory in 400.15-406
++// MHz); Signal Tools is just its shortcut, the decoder and conversion live in the APRS sonde receiver.
+ static uint16_t signal_tools_count(void)
+ {
+-#if CONFIG_MONITOR_SCAN && CONFIG_CW
+-	return 2;
+-#else
+-	return 1;
++	return (uint16_t)(0
++#if CONFIG_MONITOR_SCAN
++		+ 1
++#endif
++#if CONFIG_CW
++		+ 1
+ #endif
++#if CONFIG_APRS_RX
++		+ 1
++#endif
++		);
+ }
+ 
+ static void signal_tools_item(uint16_t i, ui_item_t *it)
+ {
++	uint16_t row = 0;
+ #if CONFIG_MONITOR_SCAN
+-	if (i == 0) {
++	if (i == row) {
+ 		str_copy(it->label, sizeof it->label, TR(MSCAN_TITLE, "Frequency Scan"));
+ 		return;
+ 	}
++	row++;
+ #endif
+ #if CONFIG_CW
+-	str_copy(it->label, sizeof it->label, TR(MORSE_TOOL_TITLE, "Morse"));
++	if (i == row) {
++		str_copy(it->label, sizeof it->label, TR(MORSE_TOOL_TITLE, "Morse"));
++		return;
++	}
++	row++;
++#endif
++#if CONFIG_APRS_RX
++	if (i == row)
++		str_copy(it->label, sizeof it->label, TR(SIGNAL_TOOLS_IMET, "iMet sonde"));
+ #endif
+ }
+ 
+ static void signal_tools_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
++	uint16_t row = 0;
+ #if CONFIG_MONITOR_SCAN
+-	if (i == 0) {
++	if (i == row) {
+ 		ui_push(SCR_MONITOR_SCAN, 0);
+ 		return;
+ 	}
++	row++;
+ #endif
+ #if CONFIG_CW
+-	ui_push(SCR_MORSE, 0);
++	if (i == row) {
++		ui_push(SCR_MORSE, 0);
++		return;
++	}
++	row++;
++#endif
++#if CONFIG_APRS_RX
++	if (i == row)
++		ui_push(SCR_APRS_SONDE, 0);
+ #endif
+ }
+ 
+@@ -12623,7 +12652,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ #if CONFIG_CW
+ 	[SCR_MORSE] = &morse_screen,
+ #endif
+-#if CONFIG_MONITOR_SCAN || CONFIG_CW
++#if CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX
+ 	[SCR_SIGNAL_TOOLS] = &signal_tools_screen,
+ #endif
+ #endif
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 01664e3..acade7d 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -74,7 +74,7 @@ typedef enum {
+ #if CONFIG_CW
+ 	SCR_MORSE,
+ #endif
+-#if CONFIG_MONITOR_SCAN || CONFIG_CW
++#if CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX
+ 	SCR_SIGNAL_TOOLS,
+ #endif
+ 	SCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE,
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 922d6df..860409c 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -6799,7 +6799,7 @@ static const char *quick_split_hint(const radio_view_t *v, const ui_state_t *s,
+ 
+ static bool quick_signal_hint(const radio_view_t *v, const ui_state_t *s)
+ {
+-#if CONFIG_MONITOR_SCAN || CONFIG_CW
++#if CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX
+ 	return v->vfo && !s->quick_edit;
+ #else
+ 	(void)v;
+@@ -6821,7 +6821,7 @@ static void __attribute__((noinline)) draw_quick_list(const radio_view_t *v, con
+ 	ui_list_t l = { TR(QUICK_TITLE, "Quick"), v->vfo ? "VFO" : v->ch.name, NULL, NULL, UI_QUICK_TILES,
+ 		quick_list_focus, &top,
+ 			quick_list_item, NULL, split_hint != NULL ? split_hint :
+-#if CONFIG_MONITOR_SCAN || CONFIG_CW
++#if CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX
+ 				quick_signal_hint(v, s) ? TR(SIGNAL_TOOLS_HINT, "# Signal tools") :
+ #endif
+ 				TR(QUICK_HINT, "1-9 change  Hold OK save"), false };
+@@ -6920,7 +6920,7 @@ static void __attribute__((noinline)) draw_quick_tiles(const radio_view_t *v, co
+ 		ui_draw_hint(s->toast, true);
+ 	else if (split_hint != NULL)
+ 		ui_draw_hint(quick_split_hint(v, s, label, sizeof label), false);	// the tiles used label
+-#if CONFIG_MONITOR_SCAN || CONFIG_CW
++#if CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX
+ 	else if (quick_signal_hint(v, s))
+ 		ui_draw_hint(TR(SIGNAL_TOOLS_HINT, "# Signal tools"), false);
+ #endif
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+index 08d386f..cc3d9d9 100644
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -153,6 +153,18 @@ visits to each channel. The tool is reachable from Tools, the quick-menu Signals
+ search by Frequency Scan, monitor, nearby or sweep. Morse has its own Tools, Signals and T9 entries when enabled.
+ Both modules remain independently removable at build time; board defaults determine their normal inclusion.
+ 
++### Signal tools and the iMet sonde (CONFIG_MONITOR_SCAN || CONFIG_CW || CONFIG_APRS_RX)
++
++The quick-menu Signals page (**#** on a VFO) lists the tools as rows in build order: Frequency Scan, Morse and,
++on builds with the APRS receive scanner, **iMet sonde**. The sonde row opens the weather sonde screen and adds
++no decoder of its own: the iMet-1/iMet-4 Bell 202 decoders live in the APRS receiver and run only on an RX-only
++FM memory between 400.15 and 406 MHz (`radio_view_t::sonde_rx`), so the screen explains that setting when no sonde
++is active. The screen converts `imet_view_t` into the telemetry rows (packet time, GPS, pressure, temperature,
++humidity, ascent); a reading older than 10 s shows `--`.
++
++The page and its rows follow their features: a build without any of the three has no `SCR_SIGNAL_TOOLS` and the
++key does nothing, and each row is compiled out with its tool.
++
+ ### Morse receive (CONFIG_CW)
+ 
+ **Tools > Morse** has two explicit receive sources. **FM audio** is the default and decodes keyed tones on a
+diff --git a/docs/user/12-scan.md b/docs/user/12-scan.md
+index 33e7867..45ec116 100644
+--- a/docs/user/12-scan.md
++++ b/docs/user/12-scan.md
+@@ -265,6 +265,11 @@ hear its analog audio. Release the key to return to the same frequency and scann
+ Frequency Scan and **Tools > Morse** are also in **Quick > Signals**. The home screen's T9 search recognizes
+ Frequency Scan, monitor, nearby, sweep, Morse, CW and practice when those tools are built in.
+ 
++On builds with APRS receive, **Quick > Signals** also holds **iMet sonde**. Select an RX-only FM memory between
++400.15 and 406 MHz; the receiver decodes iMet-1 and iMet-4 weather-sonde telemetry and the screen shows the
++latitude, longitude, altitude, ascent, satellites, UTC, temperature, humidity, pressure and battery of the last
++packet. Fields read `--` until a packet arrives, and nothing transmits from this screen.
++
+ ### Receive Morse
+ 
+ 1. Select the receiving frequency on an FM channel or VFO, with narrow or wide FM bandwidth.
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index b4ec5bd..c685d0a 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -133,6 +133,12 @@ static const flow_t flows[] = {
+ 	{ "1 next channel", "", "up", "pos=4", 1, false },
+ 	{ "1 channel 12 by number", "", "1 2 ok", "pos=12 screen=home", 3, false },
+ 	// A P25 channel (the debug link's mode): named P25 in the strip; FM's tiles say why they are off
++#if CONFIG_APRS_RX
++	// Signal Tools holds the iMet weather sonde shortcut; the sonde page shows the decoded telemetry (none in the
++	// host build, so the fields read "--"). The iMet row is the last one, so three downs reach it on any build.
++	{ "Signal Tools: iMet sonde", "", "vfokey quick ctx expect:screen=signal-tools down down down ok expect:screen=aprs-sonde",
++	  "screen=aprs-sonde shows=Weather_sonde shows=Latitude", 8, false },
++#endif
+ 	{ "P25 channel shows its mode", "dlmode:p25", "", "mode=p25 screen=home shows=P25 hides=No_tone hides=12.5k hides=25k hides=SQ5", 0, false },
+ #if CONFIG_NXDN
+ 	// NXDN the same way: the power, the RAN sent and the rate in the chips, the group PTT calls on the talk line
+diff --git a/tests/host/uiSignalToolsTest.c b/tests/host/uiSignalToolsTest.c
+index 42b9c07..9c5a954 100644
+--- a/tests/host/uiSignalToolsTest.c
++++ b/tests/host/uiSignalToolsTest.c
+@@ -269,6 +269,31 @@ static void signal_tools_access_test(const sim_geom_t *screen)
+ 		have_morse |= strcmp(item.label, "Morse") == 0;
+ 	}
+ 	CHECK(have_scan && have_morse);
++
++#if CONFIG_APRS_RX
++	// Signal Tools keeps the iMet weather sonde as its last row (the decoder and its conversion live in the APRS
++	// receiver; the row opens the existing sonde screen).
++	sim_reset(screen, SIM_MAP_K);
++	const ui_scr_def_t *st = ui_scr[SCR_SIGNAL_TOOLS];
++	CHECK(st != NULL);
++	CHECK(st->count() == 3);	// Frequency Scan, Morse, iMet sonde
++	ui_item_t imet = {0};
++	st->item(2, &imet);
++	CHECK(strcmp(imet.label, "iMet sonde") == 0);
++	if (!run("vfokey quick ctx expect:screen=signal-tools"))
++		return;
++	st->select(2, false);
++	const ui_scr_def_t *sonde = ui_scr[SCR_APRS_SONDE];
++	CHECK(sonde != NULL && sonde->count() == 10);
++	if (!run("expect:screen=aprs-sonde"))
++		return;
++	ui_item_t lat = {0};
++	sonde->item(0, &lat);
++	CHECK(strcmp(lat.label, "Latitude") == 0);
++	CHECK(strcmp(lat.value, "--") == 0);	// no sonde packet reaches the host build
++	// The title and row labels the screen draws are checked by the uiFlowTest flow "Signal Tools: iMet sonde".
++	CHECK(sim_rec.tx_count == 0);
++#endif
+ }
+ 
+ int main(void)

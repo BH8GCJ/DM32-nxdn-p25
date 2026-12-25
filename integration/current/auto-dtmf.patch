@@ -1,0 +1,384 @@
+diff --git a/core/radio/auto_channels.h b/core/radio/auto_channels.h
+index 3ba706c..aa08fc1 100644
+--- a/core/radio/auto_channels.h
++++ b/core/radio/auto_channels.h
+@@ -44,7 +44,7 @@ static inline uint32_t auto_map_find(const auto_channel_cache_t *cache, uint8_t
+ {
+ 	for (uint8_t i = 0; i < cache->count; ++i) {
+ 		const auto_channel_t *e = &cache->site.entries[i];
+-		if (e->protocol == protocol && e->channel == channel && !e->reserved)
++		if (e->protocol == protocol && e->channel == channel && e->hz && !e->reserved)
+ 			return e->hz;
+ 	}
+ 	return 0;
+@@ -52,7 +52,8 @@ static inline uint32_t auto_map_find(const auto_channel_cache_t *cache, uint8_t
+ 
+ static inline bool auto_map_write(auto_site_t *record, uint32_t control, uint8_t protocol, uint16_t channel, uint32_t hz)
+ {
+-	if (!control || !hz || protocol < AUTO_MAP_DMR || protocol > AUTO_MAP_NXDN)
++	// A channel number 0 is "no channel" in the codeplug, so a mapping that names one would point at nothing
++	if (!control || !hz || !channel || protocol < AUTO_MAP_DMR || protocol > AUTO_MAP_NXDN)
+ 		return false;
+ 	uint16_t key;
+ 	int n = auto_site_read(control, record, &key);
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+index 1137075..568a4d2 100644
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -195,6 +195,7 @@ typedef enum { RADIO_BATT_OK, RADIO_BATT_LOW, RADIO_BATT_CRITICAL } radio_batt_t
+ #define RADIO_DTMF_MIN_MS	100	// shortest tone: a quick tap still decodes
+ #define RADIO_DTMF_GAP_MS	60	// shortest pause between two digits: the same digit twice decodes as two
+ #define RADIO_DTMF_SHOWN	8	// digits of this transmission the view keeps (the TX screen shows them)
++#define RADIO_DTMF_QUEUE	8	// taps waiting to sound, in key order (radio_sm.c dtmf_q)
+ 
+ #if CONFIG_DMR
+ #define RADIO_ALIAS_MAX		31	// talker alias characters (DMR_TA_TEXT_MAX)
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 5c5fa5d..2bab7da 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -7102,13 +7102,21 @@ static void dtmf_cancel(radio_sm_t *sm, uint32_t now_ms)
+ 	if (sm->view.dtmf != 0) {
+ 		dtmf_end(sm, now_ms);
+ 	}
+-	sm->dtmf_next = 0;
++	sm->dtmf_q_head = 0;
++	sm->dtmf_q_count = 0;
++	sm->dtmf_q_held = 0;
+ 	if (sm->view.dtmf_ready) {
+ 		sm->view.dtmf_ready = false;
+ 		changed(sm);
+ 	}
+ }
+ 
++// A waiting tap by its place in the queue (0 = the next to sound)
++static char dtmf_q_at(const radio_sm_t *sm, uint8_t i)
++{
++	return sm->dtmf_q[(sm->dtmf_q_head + i) % RADIO_DTMF_QUEUE];
++}
++
+ // Every poll while transmitting: the tone sounding ends once its key is up and it has had its shortest length; a
+ // waiting digit starts after the gap
+ static void dtmf_poll(radio_sm_t *sm, uint32_t now_ms)
+@@ -7124,11 +7132,14 @@ static void dtmf_poll(radio_sm_t *sm, uint32_t now_ms)
+ 	if (sm->view.dtmf != 0 && !sm->dtmf_held && now_ms - sm->dtmf_on_ms >= RADIO_DTMF_MIN_MS) {
+ 		dtmf_end(sm, now_ms);
+ 	}
+-	if (sm->view.dtmf == 0 && sm->dtmf_next != 0 &&
++	if (sm->view.dtmf == 0 && sm->dtmf_q_count != 0 &&
+ 			(sm->dtmf_off_ms == 0 || now_ms - sm->dtmf_off_ms >= RADIO_DTMF_GAP_MS)) {
+-		char d = sm->dtmf_next;
+-		sm->dtmf_next = 0;
+-		dtmf_start(sm, d, sm->dtmf_next_held, now_ms);
++		char d = dtmf_q_at(sm, 0);
++		bool held = (sm->dtmf_q_held & 1u) != 0;
++		sm->dtmf_q_head = (uint8_t)((sm->dtmf_q_head + 1u) % RADIO_DTMF_QUEUE);
++		sm->dtmf_q_count--;
++		sm->dtmf_q_held >>= 1;
++		dtmf_start(sm, d, held, now_ms);
+ 	}
+ }
+ 
+@@ -7136,11 +7147,18 @@ static void dtmf_poll(radio_sm_t *sm, uint32_t now_ms)
+ static void dtmf_key(radio_sm_t *sm, char digit, bool down, uint32_t now_ms)
+ {
+ 	if (!down) {
+-		if (sm->view.dtmf == digit) {
++		if (sm->view.dtmf == digit && sm->dtmf_held) {
+ 			sm->dtmf_held = false;
+-		}
+-		if (sm->dtmf_next == digit) {
+-			sm->dtmf_next_held = false;
++		} else {
++			// A key released before its tap sounds: clear the oldest waiting tap of that digit still held. A key
++			// of the digit already sounding releases only itself, so it neither ends a held queued tap nor
++			// clears the held state of a tap that is still down
++			for (uint8_t i = 0; i < sm->dtmf_q_count; ++i) {
++				if ((sm->dtmf_q_held & (1u << i)) != 0 && dtmf_q_at(sm, i) == digit) {
++					sm->dtmf_q_held &= (uint8_t)~(1u << i);
++					break;
++				}
++			}
+ 		}
+ 		if (sm->view.state == RS_TX) {
+ 			dtmf_poll(sm, now_ms);
+@@ -7150,18 +7168,19 @@ static void dtmf_key(radio_sm_t *sm, char digit, bool down, uint32_t now_ms)
+ 	if (!dtmf_valid(digit) || !dtmf_allowed(sm)) {
+ 		return;
+ 	}
+-	activity(sm, now_ms);
+-	if (sm->view.dtmf == digit && sm->dtmf_held) {
+-		return;		// the same key again (a repeated edge)
++	if (sm->dtmf_q_count >= RADIO_DTMF_QUEUE) {
++		return;		// the queue is full: the newest tap is dropped, the ones waiting stay in order
+ 	}
+-	if (sm->dtmf_next != 0) {
+-		return;		// one digit waits already: a third key in the rollover is dropped
+-	}
+-	// Another key down (rollover) ends the digit sounding once it has had its shortest length; this one waits for
+-	// that and the gap
+-	sm->dtmf_held = false;
+-	sm->dtmf_next = digit;
+-	sm->dtmf_next_held = true;
++	// Another key of the digit already sounding: the held tone keeps its own key and this key waits its turn as
++	// a plain tap, so a second key neither cuts a held digit short nor is lost
++	bool same = sm->view.dtmf == digit && sm->dtmf_held;
++	activity(sm, now_ms);
++	// Another key down (rollover) ends the digit sounding once it has had its shortest length; this one waits its
++	// turn in key order, behind the taps already queued
++	if (!same) sm->dtmf_held = false;
++	sm->dtmf_q[(sm->dtmf_q_head + sm->dtmf_q_count) % RADIO_DTMF_QUEUE] = digit;
++	if (!same) sm->dtmf_q_held |= (uint8_t)(1u << sm->dtmf_q_count);
++	sm->dtmf_q_count++;
+ 	dtmf_poll(sm, now_ms);
+ }
+ #else
+@@ -11826,6 +11845,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 		paging_release(sm, now_ms);
+ 	}
+ #endif
++	// A beep or a vibration is an alert, not the user doing something; the volume changes nothing on air or on the
++	// channel, so it neither gives way to nor cancels anything either
++	bool alert = req->type == RREQ_BEEP || req->type == RREQ_VIBRATE || req->type == RREQ_VOLUME ||
++		     req->type == RREQ_VOLUME_OVERRIDE || req->type == RREQ_VOLUME_HOLD;
+ #if CONFIG_MONITOR_SCAN
+ 	if (req->type == RREQ_MONITOR_SCAN) {
+ 		monitor_command(sm, req->arg, now_ms);
+@@ -11837,10 +11860,10 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 			return;
+ 		}
+ 		bool navigate = sm->view.monitor_scan.auto_digital && radio_auto_navigation(req->type);
+-		if (!navigate && req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY)
++		if (!navigate && !alert && req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY)
+ 			return; // discard retunes and every pending TX producer under RX ownership
+-		if (!monitor_stop(sm, now_ms))
+-			return;
++		if (!alert && !monitor_stop(sm, now_ms))
++			return;	// alerts keep the receiver: they sound over the monitored call
+ 	}
+ #endif
+ 	sm->led_now = now_ms;
+@@ -11856,10 +11879,6 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 		ambeVoiceReplayCancel();
+ 	}
+ #endif
+-	// A beep or a vibration is an alert, not the user doing something; the volume changes nothing on air or on the
+-	// channel, so it neither gives way to nor cancels anything either
+-	bool alert = req->type == RREQ_BEEP || req->type == RREQ_VIBRATE || req->type == RREQ_VOLUME ||
+-		     req->type == RREQ_VOLUME_OVERRIDE || req->type == RREQ_VOLUME_HOLD;
+ #if CONFIG_CW
+ 	if (req->type == RREQ_CW_TOOL) {
+ 		cw_tool_request(sm, (uint32_t)req->arg, now_ms);
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index 558b7a0..9db0e40 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -558,8 +558,10 @@ typedef struct {
+ #endif
+ #if CONFIG_DTMF
+ 	bool dtmf_held;			// the key of the digit sounding (view.dtmf) is still down
+-	char dtmf_next;			// a digit waiting for the one sounding (or the gap) to end, 0 = none
+-	bool dtmf_next_held;		// ... its key is still down
++	char dtmf_q[RADIO_DTMF_QUEUE];	// taps waiting for the one sounding (or the gap) to end, oldest at dtmf_q_head
++	uint8_t dtmf_q_held;		// bit i: the waiting tap at i in the queue (from its head) is still down
++	uint8_t dtmf_q_head;		// first waiting tap in dtmf_q
++	uint8_t dtmf_q_count;		// waiting taps (0..RADIO_DTMF_QUEUE)
+ 	uint32_t dtmf_on_ms;		// the digit sounding started
+ 	uint32_t dtmf_off_ms;		// the last digit ended
+ #endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index ea902be..ce20c6d 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9100,12 +9100,27 @@ static void monitor_save(void)
+ #if CONFIG_MONITOR_SCAN
+ #define AUTO_MAP_RESELECT() radio_req_monitor_scan(RADIO_MONITOR_SKIP)
+ #include "ui/auto_site.inc"
++// Which protocol owns the mapping the details page may write: only the one the call was heard in. An unknown or
++// unserved mode gets none, so the page shows it is still searching and the map row stays shut.
++static uint8_t auto_site_protocol(enum mc_mode mode)
++{
++	switch (mode) {
++	case MC_DMR:
++		return AUTO_MAP_DMR;
++	case MC_P25:
++		return AUTO_MAP_P25;
++	case MC_NXDN48:
++	case MC_NXDN96:
++		return AUTO_MAP_NXDN;
++	default:
++		return 0;
++	}
++}
+ static void auto_site_open(const radio_monitor_view_t *m)
+ {
+ 	auto_editing = false;
+ 	auto_details = (auto_details_t){ .control = m->hz, .voice = m->voice_hz, .group = m->tg,
+-		.source = m->source_id, .missing = m->missing, .protocol = m->mode == MC_DMR ? AUTO_MAP_DMR :
+-		m->mode == MC_P25 ? AUTO_MAP_P25 : AUTO_MAP_NXDN };
++		.source = m->source_id, .missing = m->missing, .protocol = auto_site_protocol(m->mode) };
+ 	ui_push(SCR_AUTO_SITE, 0);
+ }
+ #endif
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index e67f369..2624c81 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -1179,7 +1179,7 @@ static bool job_busy(void)
+ bool ui_svc_auto_map_store(uint32_t control, uint8_t protocol, uint16_t channel, uint32_t hz)
+ {
+ 	// Only the UI submits work. Preserve any pending write, including a held foreign-codeplug decision.
+-	if (job_busy() || !board_in_band(hz, false)) return false;
++	if (job_busy() || codeplug_foreign() || !board_in_band(hz, false)) return false;
+ 	bool saved = auto_map_write(&job.auto_map_work, control, protocol, channel, hz);
+ 	memset(&job, 0, sizeof job);
+ 	return saved;
+diff --git a/docs/spec/codeplug-settings.md b/docs/spec/codeplug-settings.md
+index 0c8a010..7f516ef 100644
+--- a/docs/spec/codeplug-settings.md
++++ b/docs/spec/codeplug-settings.md
+@@ -400,3 +400,5 @@ Startup and Settings > My radio > Preview splash draw it the same way.
+ ### AUTO receive channel mappings (0x2300 through 0x23FF)
+ 
+ An optional site record starts with its control frequency in little-endian Hz, followed by up to eight eight-byte entries. An entry contains the receive frequency (u32), grant channel (u16), protocol (1 DMR, 2 P25 FDMA, 3 NXDN) and a zero reserved byte. The radio checks the full control frequency before using a record. Entries never configure transmit parameters.
++
++A mapping is one protocol on one channel: a DMR and a P25 mapping may share a channel number, and writing one leaves the other protocols' entries alone. A mapping with no channel number (0), no protocol or no frequency is refused, as is a new channel for a record that already has eight; the existing entries stay. An entry with no frequency is never used. The AUTO details page writes a mapping only for the protocol the call was heard in, so an unserved mode shows the page without offering the mapping; while another firmware's codeplug is present and undecided, the mapping is refused rather than written.
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+index 8af6841..9c3087a 100644
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -451,7 +451,8 @@ turn-off tail (3.3a) start, so a digit never sounds over either; PTT is up durin
+ |---|---|---|
+ | Shortest tone | `RADIO_DTMF_MIN_MS` 100 ms | a quick tap still decodes (decoders want 40 ms or more) |
+ | Shortest gap between two digits | `RADIO_DTMF_GAP_MS` 60 ms | the same digit twice decodes as two (decoders want a 40 ms pause) |
+-| A key pressed while a tone sounds or within the gap | waits (one digit); the sounding tone ends once it has had its shortest length, the next starts after the gap | rollover from a fast thumb |
++| A key pressed while a tone sounds or within the gap | waits its turn in key order, up to `RADIO_DTMF_QUEUE` 8 waiting; the sounding tone ends once it has had its shortest length, each next one starts after the gap. A key released before it sounds only clears its own hold | rollover from a fast thumb, overlapping taps |
++| A second key of the digit already sounding | waits as a plain tap (the shortest tone): it neither cuts a held tone short nor ends it on release | two keys of one digit (a keypad digit and a side key mapped to it) |
+ | PTT released, time-out, any end of TX | the tone stops with the transmitter | no tone outlives the transmission |
+ 
+ The microphone is muted while a tone sounds and comes back between digits. Boards with `tx_tone_side` also play
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 8f31f0a..20686ba 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -14994,6 +14994,30 @@ static void test_auto_maps(void)
+ 	auto_map_bind(&cache, control);
+ 	CHECK(auto_map_find(&cache, AUTO_MAP_DMR, 19) == other);
+ 	CHECK(!auto_map_write(&scratch, 0, AUTO_MAP_DMR, 19, voice));
++	// A mapping for another protocol on the same channel leaves the first protocol's mapping alone
++	CHECK(auto_map_write(&scratch, control, AUTO_MAP_NXDN, 19, control + 25000u));
++	auto_map_bind(&cache, control);
++	CHECK(auto_map_find(&cache, AUTO_MAP_DMR, 19) == other && auto_map_find(&cache, AUTO_MAP_P25, 19) == other &&
++	      auto_map_find(&cache, AUTO_MAP_NXDN, 19) == control + 25000u);
++	// A mapping that names no channel or no protocol would point at nothing: refused, and the record stays
++	CHECK(!auto_map_write(&scratch, control, AUTO_MAP_DMR, 0, voice));
++	CHECK(!auto_map_write(&scratch, control, 0, 19, voice));
++	auto_map_bind(&cache, control);
++	CHECK(auto_map_find(&cache, AUTO_MAP_DMR, 19) == other);
++	// A full record keeps its mappings: the ninth channel is refused and the first stays, an overwrite still works
++	const uint32_t full = control + 25000u;
++	for (uint16_t ch = 1; ch <= AUTO_MAP_CAPACITY; ++ch)
++		CHECK(auto_map_write(&scratch, full, AUTO_MAP_DMR, ch, voice + ch));
++	CHECK(!auto_map_write(&scratch, full, AUTO_MAP_DMR, AUTO_MAP_CAPACITY + 1, voice));
++	auto_map_bind(&cache, full);
++	CHECK(auto_map_find(&cache, AUTO_MAP_DMR, 1) == voice + 1 &&
++	      auto_map_find(&cache, AUTO_MAP_DMR, AUTO_MAP_CAPACITY) == voice + AUTO_MAP_CAPACITY);
++	CHECK(auto_map_write(&scratch, full, AUTO_MAP_DMR, 4, other));
++	auto_map_bind(&cache, full);
++	CHECK(auto_map_find(&cache, AUTO_MAP_DMR, 4) == other && auto_map_find(&cache, AUTO_MAP_DMR, 1) == voice + 1);
++	// The other control's record was not touched by the full one
++	auto_map_bind(&cache, control);
++	CHECK(auto_map_find(&cache, AUTO_MAP_DMR, 19) == other && auto_map_find(&cache, AUTO_MAP_NXDN, 19) == control + 25000u);
+ }
+ static void test_saved_auto_grant(void)
+ {
+diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+index ef5bd16..d449560 100644
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -6158,7 +6158,8 @@ static void test_dtmf(void)
+ 	CHECK(hw.side);
+ 	run(200);
+ 	CHECK(hw.dtmf == 0);
+-	// Rollover: a second key ends the first (after its shortest length) and follows after the gap; a third is dropped
++	// Rollover: a second key ends the first (after its shortest length) and follows after the gap; a third key waits
++	// its turn behind it, in key order
+ 	dtmf('3', true);
+ 	run(150);
+ 	dtmf('4', true);
+@@ -6172,12 +6173,56 @@ static void test_dtmf(void)
+ 	CHECK(hw.dtmf == '4');
+ 	dtmf('4', false);
+ 	CHECK(hw.dtmf == 0 && strcmp(sm.view.dtmf_digits, "51134") == 0 && sm.view.dtmf_sent == 5);
++	// The third key was kept, and its key went up before it sounded: a tap after the gap
++	run(RADIO_DTMF_GAP_MS + RADIO_POLL_MS);
++	CHECK(hw.dtmf == '6' && sm.view.dtmf_sent == 6);
++	run(RADIO_DTMF_MIN_MS + RADIO_POLL_MS);
++	CHECK(hw.dtmf == 0 && strcmp(sm.view.dtmf_digits, "511346") == 0);
++	// Overlapping taps: four keys pressed before the first is released all sound, in key order, each for its shortest
++	// length and with the gap between them
++	run(RADIO_DTMF_GAP_MS + RADIO_POLL_MS);
++	int base_n = hw.dtmf_n;
++	dtmf('1', true);
++	CHECK(hw.dtmf == '1');
++	run(40);
++	dtmf('2', true);
++	dtmf('3', true);
++	dtmf('4', true);
++	dtmf('1', false);
++	dtmf('2', false);
++	dtmf('3', false);
++	dtmf('4', false);
++	run(4 * (RADIO_DTMF_MIN_MS + RADIO_DTMF_GAP_MS) + 2 * RADIO_POLL_MS);
++	CHECK(hw.dtmf == 0 && hw.dtmf_n == base_n + 4 && sm.view.dtmf_sent == 10);
++	CHECK(hw.dtmf_log[base_n] == '1' && hw.dtmf_log[base_n + 1] == '2' &&
++	      hw.dtmf_log[base_n + 2] == '3' && hw.dtmf_log[base_n + 3] == '4');
++	for (int i = 0; i < 4; i++) {
++		CHECK(hw.dtmf_off[base_n + i] - hw.dtmf_on[base_n + i] >= RADIO_DTMF_MIN_MS);
++		if (i != 0)
++			CHECK(hw.dtmf_on[base_n + i] - hw.dtmf_off[base_n + i - 1] >= RADIO_DTMF_GAP_MS);
++	}
++	// Same digit twice: a second key of the digit already sounding waits as a plain tap. It neither cuts the held
++	// tone short, nor is its release taken for the sounding key's
++	base_n = hw.dtmf_n;
++	dtmf('7', true);
++	CHECK(hw.dtmf == '7');
++	run(RADIO_DTMF_MIN_MS + 40);
++	dtmf('7', true);
++	run(40);
++	CHECK(hw.dtmf == '7' && sm.view.dtmf == '7');	// still the first key, still held
++	dtmf('7', false);
++	dtmf('7', false);
++	run(RADIO_DTMF_GAP_MS + 2 * RADIO_POLL_MS);
++	CHECK(hw.dtmf == '7' && hw.dtmf_n == base_n + 2 && hw.dtmf_log[base_n] == '7' &&
++	      hw.dtmf_log[base_n + 1] == '7');
++	run(RADIO_DTMF_MIN_MS + RADIO_POLL_MS);
++	CHECK(hw.dtmf == 0 && sm.view.dtmf_sent == 12);
+ 	// Not digits: nothing
+ 	run(100);
+ 	dtmf('E', true);
+ 	dtmf('x', true);
+ 	run(100);
+-	CHECK(hw.dtmf == 0 && sm.view.dtmf_sent == 5);
++	CHECK(hw.dtmf == 0 && sm.view.dtmf_sent == 12);
+ 	// The view keeps the newest RADIO_DTMF_SHOWN
+ 	const char *seq = "*#ABCD07";
+ 	for (int i = 0; seq[i] != 0; i++) {
+@@ -6185,7 +6230,7 @@ static void test_dtmf(void)
+ 		dtmf(seq[i], false);
+ 		run(RADIO_DTMF_MIN_MS + RADIO_DTMF_GAP_MS + RADIO_POLL_MS);
+ 	}
+-	CHECK(strcmp(sm.view.dtmf_digits, "*#ABCD07") == 0 && sm.view.dtmf_sent == 13);
++	CHECK(strcmp(sm.view.dtmf_digits, "*#ABCD07") == 0 && sm.view.dtmf_sent == 20);
+ 	// PTT released with a key held: the tone stops with the transmission, the digits go
+ 	dtmf('9', true);
+ 	CHECK(hw.dtmf == '9' && hw.side);
+@@ -6207,7 +6252,7 @@ static void test_dtmf(void)
+ 	dtmf('2', false);
+ 	dtmf('3', true);
+ 	run(50);
+-	CHECK(hw.dtmf == 0 && hw.dtmf_n == 15);
++	CHECK(hw.dtmf == 0 && hw.dtmf_n == 22);
+ 	dtmf('3', false);
+ 	req(RREQ_TONE_BURST, 0);
+ 	run(50);

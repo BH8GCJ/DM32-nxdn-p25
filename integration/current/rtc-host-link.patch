@@ -1,0 +1,24 @@
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -277,5 +277,8 @@
+ 	return true;
+ }
+ 
++#if CONFIG_RTC
++WEAK void ui_clock_reset(void) {}
++#endif
+ WEAK int32_t ui_svc_setting_get(uint8_t id) { return ui_svc_ram_get(id); }
+ WEAK bool ui_svc_setting_set(uint8_t id, int32_t value) { return ui_svc_ram_set(id, value); }
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -5281,6 +5281,10 @@
+ static int32_t ram[UI_SET_COUNT];
+ int32_t ui_svc_ram_get(uint8_t id) { return id < UI_SET_COUNT ? ram[id] : 0; }
+ bool ui_svc_ram_set(uint8_t id, int32_t v) { if (id >= UI_SET_RAM_COUNT) return false; ram[id] = v; return true; }
++#if CONFIG_RTC
++// The real one is in ui_app.c (the clock's next read); this test has no UI task
++void ui_clock_reset(void) {}
++#endif
+ static ui_event_t last_ev;
+ static int n_ev;
+ bool ui_notify(const ui_event_t *ev) { last_ev = *ev; n_ev++; return true; }

@@ -1,0 +1,868 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Adapt the upstream quick-menu UX to the existing fork services.
+
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1910,7 +1910,7 @@
+ #endif
+ #if CONFIG_YSF
+ 	if (view->ch.mode == RADIO_MODE_YSF)
+-		return view->ysf.rx_dgid;
++		return ui_quick_kind(ui_st.quick_focus, view) == QT_YSF_TX_DGID ? view->ysf.tx_dgid : view->ysf.rx_dgid;
+ #endif
+ 	return 0;
+ }
+@@ -1926,15 +1926,6 @@
+ 		return view->nxdn.talk;
+ #endif
+ 	return 1;
+-}
+-#endif
+-
+-#if CONFIG_YSF && CONFIG_CHANNEL_EDIT
+-static void quick_dest_kept(void)
+-{
+-	if (!ui_svc_ysf_destination(ui_st.air_dest))
+-		ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));
+-	dirty = true;
+ }
+ #endif
+ 
+@@ -1967,6 +1958,10 @@
+ 		break;
+ 	}
+ #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
++#if CONFIG_YSF
++	case QT_YSF_RX_DGID:
++	case QT_YSF_TX_DGID:
++#endif
+ 	case QT_AIR_CODE:
+ #if CONFIG_P25
+ 		if (view->ch.mode == RADIO_MODE_P25) {
+@@ -2036,6 +2031,11 @@
+ 		if (!ui_svc_air_code(ui_st.air_edit))
+ 			quick_unavailable(kind);
+ 	}
++#if CONFIG_YSF
++	if ((kind == QT_YSF_RX_DGID || kind == QT_YSF_TX_DGID) && ui_st.quick_edit &&
++	    !ui_svc_ysf_dgid(kind == QT_YSF_TX_DGID, (uint8_t)ui_st.air_edit))
++		quick_unavailable(kind);
++#endif
+ 	if (kind == QT_AIR_TG && ui_st.quick_edit && !ui_svc_air_target(ui_st.air_edit))
+ 		quick_unavailable(kind);
+ #endif
+@@ -2072,6 +2072,10 @@
+ 			view->ch.mode == RADIO_MODE_YSF ? TR(QUICK_WHY_FM_ONLY_YSF_CHANNEL, "FM only: this is YSF") :
+ 			TR(WHY_NOT_IN_BUILD, "Not in this build"));
+ 		break;
++#if CONFIG_YSF
++	case QT_YSF_DT: ui_toast(TR(QUICK_WHY_YSF_VOICE_VFO_ONLY, "Voice: VFO only")); break;
++	case QT_YSF_GPS: ui_toast(TR(QUICK_WHY_YSF_GPS_NOT_IN_BUILD, "YSF GPS: not in this build")); break;
++#endif
+ 	case QT_PRIVACY: ui_toast(TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build")); break;
+ 	case QT_SCAN: ui_toast(TR(WHY_SCAN_NOT_IN_BUILD, "Scan: not in this build")); break;
+ 	case QT_MODE: ui_toast(TR(WHY_VFO_ONE_MODE_IN_BUILD, "VFO: one mode in this build")); break;
+@@ -2263,6 +2267,10 @@
+ 		break;
+ #endif
+ #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
++#if CONFIG_YSF
++	case QT_YSF_RX_DGID:
++	case QT_YSF_TX_DGID:
++#endif
+ 	case QT_AIR_CODE:
+ 		entry_cancel();
+ 		ui_st.air_edit = quick_air_code_current();
+@@ -2274,6 +2282,21 @@
+ 		ui_st.quick_edit = true;
+ 		break;
+ #if CONFIG_YSF
++	case QT_YSF_GPS:
++#if CONFIG_POSITION
++	{
++		bool on = ui_svc_setting_get(UI_SET_POS_YSF_CALLS) != 0;
++		if (ui_svc_setting_set(UI_SET_POS_YSF_CALLS, !on))
++			ui_toast(on ? TR(QUICK_TOAST_YSF_GPS_OFF, "YSF GPS off") :
++				TR(QUICK_TOAST_YSF_GPS_ON, "YSF GPS on"));
++		else
++			quick_unavailable(kind);
++		break;
++	}
++#else
++		quick_unavailable(kind);
++		break;
++#endif
+ 	case QT_YSF_WX:
+ 		ui_push(SCR_YSF_WX, 0);
+ 		break;
+@@ -2286,14 +2309,7 @@
+ 		break;
+ 	}
+ #endif
+-	case QT_YSF_DEST:
+-#endif
+-#if CONFIG_YSF && CONFIG_CHANNEL_EDIT
+-		strncpy(ui_st.air_dest, view->ysf.talk, YSF_CALLSIGN_LEN);
+-		ui_st.air_dest[YSF_CALLSIGN_LEN] = 0;
+-		ui_menu_text_open(ui_st.air_dest, YSF_CALLSIGN_LEN, quick_dest_kept);
+-#endif
+-		break;
++#endif
+ #if CONFIG_DSTAR
+ 	case QT_DSTAR_RX:
+ 		ui_push(SCR_DSTAR_RX, 0);
+@@ -2379,7 +2395,11 @@
+ 			quick_nac_typed_value();
+ #endif
+ #if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF
+-		} else if (ui_st.quick_edit && (kind == QT_AIR_CODE || kind == QT_AIR_TG)) {
++		} else if (ui_st.quick_edit && (kind == QT_AIR_CODE || kind == QT_AIR_TG
++#if CONFIG_YSF
++					       || kind == QT_YSF_RX_DGID || kind == QT_YSF_TX_DGID
++#endif
++					       )) {
+ 			uint32_t hi = kind == QT_AIR_TG ? 0xFFFFu : quick_air_code_max();
+ 			uint32_t v = ui_st.entry_len == 0 ? (uint32_t)d : ui_st.air_edit * 10u + (uint32_t)d;
+ 			if (v > hi) {
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -12194,9 +12194,9 @@
+ #if CONFIG_YSF
+ enum { WX_FIND, WX_LINK, WX_UNLINK, WX_STATUS, WX_NODE, WX_ROOM, WX_ROOMS,
+ #if CONFIG_CHANNEL_EDIT
+-	WX_SEARCH,
+-#endif
+-	WX_ROWS };
++	WX_SEARCH, WX_DEST,
++#endif
++	WX_DMON, WX_ROWS };
+ 
+ static bool wx_searching, wx_connecting;
+ static uint16_t wx_requested_first;
+@@ -12227,6 +12227,12 @@
+ }
+ 
+ #if CONFIG_CHANNEL_EDIT
++static void wx_dest_kept(void)
++{
++	if (!ui_svc_ysf_destination(ui_st.air_dest))
++		ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));
++}
++
+ static void wx_search_kept(void)
+ {
+ 	if (wx_search_text[0] && wx_send_page(1))
+@@ -12244,6 +12250,13 @@
+ }
+ 
+ static uint16_t wx_count(void) { return WX_ROWS; }
++
++static bool wx_can_command(void)
++{
++	const radio_view_t *v = ui_view();
++	return !v->hotspot && (v->ysf.flags & RADIO_YSF_ON) &&
++		(v->ysf.fit & (AIR_FIT_RX | AIR_FIT_TX)) == (AIR_FIT_RX | AIR_FIT_TX);
++}
+ 
+ static void wx_item(uint16_t i, ui_item_t *it)
+ {
+@@ -12252,8 +12265,9 @@
+ 		TRN(YSF_WX_DISCONNECT, "Disconnect"), TRN(YSF_WX_STATUS, "Status"),
+ 		TRN(YSF_WX_NODE, "Node"), TRN(YSF_WX_ROOM, "Room"), TRN(WX_ROW_ROOMS, "Rooms"),
+ #if CONFIG_CHANNEL_EDIT
+-		TRN(WX_ROW_SEARCH, "Search"),
+-#endif
++		TRN(WX_ROW_SEARCH, "Search"), TRN(YSF_WX_DESTINATION, "Destination"),
++#endif
++		TRN(QUICK_LABEL_DMON, TEXT_ALT_OPEN "Digital monitor" TEXT_ALT_NEXT "DMon" TEXT_ALT_CLOSE),
+ 	};
+ 	static const tr_id_t statuses[] = {
+ 		[RADIO_WX_IDLE] = TRN(YSF_WX_READY, "Ready"),
+@@ -12286,7 +12300,21 @@
+ 			sb_str(&b, i == WX_NODE ? info.node : info.name);
+ 		}
+ 	}
+-	if ((i >= WX_STATUS && i <= WX_ROOM) || state == RADIO_WX_WAITING)
++#if CONFIG_CHANNEL_EDIT
++	if (i == WX_DEST)
++		sb_str(&b, ui_view()->ysf.talk);
++#endif
++	if (i == WX_DMON) {
++		sb_str(&b, ui_st.hear_all ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		if (!(ui_svc_features() & UI_FEAT_HEAR_ALL))
++			it->flags |= UI_ITEM_DIM;
++	}
++	bool local = i == WX_DMON;
++#if CONFIG_CHANNEL_EDIT
++	local = local || i == WX_DEST;
++#endif
++	if ((i >= WX_STATUS && i <= WX_ROOM) ||
++	    (!local && (state == RADIO_WX_WAITING || !wx_can_command())))
+ 		it->flags |= UI_ITEM_DIM;
+ 	if (i == WX_LINK && wx_edit)
+ 		it->flags |= UI_ITEM_EDIT;
+@@ -12294,8 +12322,29 @@
+ 
+ static void wx_select(uint16_t i, bool hold)
+ {
+-	if (hold || ui_view()->ysf.wx_state == RADIO_WX_WAITING)
+-		return;
++	if (hold)
++		return;
++	// Local controls stay reachable on RX-only YSF and while a node reply is pending.
++	if (i == WX_DMON) {
++		if (ui_svc_hear_all(!ui_st.hear_all))
++			ui_st.hear_all = !ui_st.hear_all;
++		else
++			ui_toast(TR(WHY_NOT_IN_BUILD, "Not in this build"));
++		return;
++	}
++#if CONFIG_CHANNEL_EDIT
++	if (i == WX_DEST) {
++		str_copy(ui_st.air_dest, sizeof ui_st.air_dest, ui_view()->ysf.talk);
++		ui_menu_text_open(ui_st.air_dest, YSF_CALLSIGN_LEN, wx_dest_kept);
++		return;
++	}
++#endif
++	if (ui_view()->ysf.wx_state == RADIO_WX_WAITING)
++		return;
++	if (!wx_can_command()) {
++		ui_toast(TR(YSF_WX_REFUSED, "TX refused"));
++		return;
++	}
+ 	if (i == WX_ROOMS) {
+ 		wx_searching = false;
+ 		if (wx_send_page(1))
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -6415,16 +6415,15 @@
+ 	bool air_mode = v->ch.mode == RADIO_MODE_P25 || v->ch.mode == RADIO_MODE_NXDN || v->ch.mode == RADIO_MODE_YSF ||
+ 			v->ch.mode == RADIO_MODE_M17;
+ 	uint8_t kind = v->ch.mode == RADIO_MODE_DMR ? dmr[pos] : air_mode ? air[pos] : fm[pos];
++#if CONFIG_YSF
+ 	if (v->ch.mode == RADIO_MODE_YSF) {
+-#if CONFIG_YSF
+-		if (pos == 8)
+-			return QT_YSF_WX;
+-#endif
+-		if (pos == 7)
+-			return QT_YSF_DEST;
+-		if (v->vfo && pos == 2)
+-			return QT_YSF_DT;
+-	}
++		static const uint8_t ysf[UI_QUICK_TILES] = {
++			QT_POWER, QT_YSF_RX_DGID, QT_YSF_WX, QT_MODE, QT_YSF_GPS,
++			QT_YSF_DT, QT_SCAN, QT_YSF_TX_DGID, QT_BRIGHTNESS,
++		};
++		return v->vfo && pos == 4 ? QT_SPLIT : ysf[pos];
++	}
++#endif
+ #if CONFIG_DSTAR
+ 	if (v->ch.mode == RADIO_MODE_DSTAR && pos == 8)
+ 		return QT_DSTAR_RX;
+@@ -6472,11 +6471,15 @@
+ 		[QT_SPLIT] = TRN(QUICK_LABEL_TX_FREQ, TEXT_ALT_OPEN "TX freq" TEXT_ALT_NEXT "TXFreq" TEXT_ALT_CLOSE),
+ 		[QT_AIR_CODE] = TRN(QUICK_LABEL_CODE, "Code"),
+ 		[QT_AIR_TG] = TRX(QUICK_LABEL_TG, "TG"),
+-		[QT_YSF_DEST] = TRN(QUICK_LABEL_DEST, TEXT_ALT_OPEN "Destination" TEXT_ALT_NEXT "Dest" TEXT_ALT_CLOSE),
+ 		[QT_TALKAROUND] = TRN(QUICK_LABEL_TALKAROUND, TEXT_ALT_OPEN "Talkaround" TEXT_ALT_NEXT "TalkAr" TEXT_ALT_CLOSE),
+ 		[QT_NXDN_TRUNK] = TRN(QUICK_LABEL_TRUNK, "Trunk"),
+-		[QT_YSF_WX] = TRX(QUICK_LABEL_YSF_WX, "WX"),
+-		[QT_YSF_DT] = TRX(QUICK_LABEL_YSF_DT, "DT"),
++#if CONFIG_YSF
++		[QT_YSF_RX_DGID] = TRN(QUICK_LABEL_YSF_RX_DGID, "RX DG"),
++		[QT_YSF_TX_DGID] = TRN(QUICK_LABEL_YSF_TX_DGID, "TX DG"),
++		[QT_YSF_GPS] = TRN(QUICK_LABEL_YSF_GPS, TEXT_ALT_OPEN "Send GPS" TEXT_ALT_NEXT "GPS" TEXT_ALT_CLOSE),
++		[QT_YSF_WX] = TRN(QUICK_LABEL_YSF_ROOMS, "Rooms"),
++		[QT_YSF_DT] = TRN(QUICK_LABEL_YSF_VOICE, "Voice"),
++#endif
+ #if CONFIG_DSTAR
+ 		[QT_DSTAR_RX] = TRX(QUICK_LABEL_DSTAR_RX, "RX"),
+ #endif
+@@ -6699,27 +6702,30 @@
+ 		return true;
+ #endif
+ #if CONFIG_YSF
++	case QT_YSF_RX_DGID:
++	case QT_YSF_TX_DGID:
++		if (!editing && (v->temp & RADIO_TEMP_AIR))
++			sb_str(&b, GLYPH_DOT);
++		sb_u32(&b, editing ? s->air_edit : kind == QT_YSF_TX_DGID ? v->ysf.tx_dgid : v->ysf.rx_dgid, 2);
++		return !v->hotspot;
++	case QT_YSF_GPS:
++#if CONFIG_POSITION
++		sb_str(&b, ui_svc_setting_get(UI_SET_POS_YSF_CALLS) ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
++		return true;
++#else
++		return false;
++#endif
+ 	case QT_YSF_WX:
+ 		sb_str(&b, "WIRES-X");
+-		return !v->hotspot && (v->ysf.flags & RADIO_YSF_ON) &&
+-		       (v->ysf.fit & (AIR_FIT_RX | AIR_FIT_TX)) == (AIR_FIT_RX | AIR_FIT_TX);
++		return !v->hotspot;	// the menu also holds local Destination and Digital monitor controls
+ 	case QT_YSF_DT:
+ 		sb_str(&b, ysf_dt_name(v->ysf.tx_dt));
+-		return !v->hotspot;
++		return v->vfo && !v->hotspot;	// no stored-channel temporary DT contract in this fork
+ #endif
+ 	case QT_DSTAR_RX:
+ #if CONFIG_DSTAR
+ 		sb_str(&b, TR(DSTAR_RX_TITLE, "D-STAR RX"));
+ 		return true;
+-#else
+-		return false;
+-#endif
+-	case QT_YSF_DEST:
+-#if CONFIG_YSF
+-		if (v->temp & RADIO_TEMP_AIR)
+-			sb_str(&b, GLYPH_DOT);
+-		sb_str(&b, v->ysf.talk);
+-		return CONFIG_CHANNEL_EDIT != 0;
+ #else
+ 		return false;
+ #endif
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -183,9 +183,11 @@
+ 	QT_SPLIT,		// in the VFO, in place of QT_MONITOR (FM) / QT_PRIVACY (DMR): the TX frequency or offset
+ 	QT_AIR_CODE,		// P25 NAC, NXDN RAN or YSF DG-ID (tile 2 on those modes)
+ 	QT_AIR_TG,		// the talk group PTT calls (P25/NXDN, tile 8)
+-	QT_YSF_DEST,		// the YSF destination PTT calls (tile 8)
+-	QT_YSF_WX,		// WIRES-X on YSF (tile 9)
+-	QT_YSF_DT,		// the YSF VFO voice data type (tile 3)
++	QT_YSF_RX_DGID,		// YSF receive filter; zero accepts every DG-ID (tile 2)
++	QT_YSF_TX_DGID,		// YSF transmitted DG-ID, independent of receive (tile 8)
++	QT_YSF_GPS,		// include position in YSF calls (channel tile 5)
++	QT_YSF_WX,		// the existing WIRES-X menu and Rooms directory (tile 3)
++	QT_YSF_DT,		// the YSF voice data type; editable in the VFO only (tile 6)
+ 	QT_DSTAR_RX,		// received text and position on D-STAR (tile 9)
+ 	QT_TALKAROUND,
+ 	QT_NXDN_TRUNK,		// the NXDN VFO's Type-C trunking: off, our group, every group (tile 9, nxdn-trunking.md)
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -111,6 +111,9 @@
+ bool ui_svc_air_target(uint32_t id);
+ // The NXDN VFO's trunking (RADIO_NXDN_TRUNK_*); false: not an NXDN VFO, or not in this build
+ bool ui_svc_nxdn_trunk(uint8_t mode);
++// Change one DG-ID only, preserving the other side and all other in-force YSF settings.
++// Stored channels use the existing temporary air-setting lifetime; VFO changes stay in RAM.
++bool ui_svc_ysf_dgid(bool tx, uint8_t dgid);
+ bool ui_svc_ysf_destination(const char *dest);
+ bool ui_svc_ysf_dt(uint8_t dt);
+ #if CONFIG_YSF
+diff --git a/core/ui/ui_svc_radio.c b/core/ui/ui_svc_radio.c
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -278,6 +278,34 @@
+ #endif
+ }
+ 
++bool ui_svc_ysf_dgid(bool tx, uint8_t dgid)
++{
++#if CONFIG_YSF
++	if (dgid > RADIO_YSF_DGID_USER_MAX)
++		return false;
++	radio_get_view(&ui_svc_view);
++	if (ui_svc_view.hotspot || ui_svc_view.ch.mode != RADIO_MODE_YSF)
++		return false;
++	radio_ysf_settings_t s;
++	if (!radio_ysf_in_force(&s)) {
++		if (ui_svc_view.ch.kind != CODEPLUG_KIND_NONE)
++			return false;
++		radio_ysf_settings(&s);
++	}
++	// The existing request updates the pair; do not overwrite the side not being edited.
++	if (tx)
++		s.tx_dgid = dgid;
++	else
++		s.rx_dgid = dgid;
++	radio_req_ysf_quick(&s, RADIO_YSF_QUICK_DGID);
++	return true;
++#else
++	(void)tx;
++	(void)dgid;
++	return false;
++#endif
++}
++
+ bool ui_svc_ysf_destination(const char *dest)
+ {
+ #if CONFIG_YSF
+diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -52,6 +52,7 @@
+ WEAK bool ui_svc_air_code(uint32_t code) { (void)code; return false; }
+ WEAK bool ui_svc_air_target(uint32_t id) { (void)id; return false; }
+ WEAK bool ui_svc_nxdn_trunk(uint8_t mode) { (void)mode; return false; }
++WEAK bool ui_svc_ysf_dgid(bool tx, uint8_t dgid) { (void)tx; (void)dgid; return false; }
+ WEAK bool ui_svc_ysf_destination(const char *dest) { (void)dest; return false; }
+ #if CONFIG_YSF
+ WEAK void ui_svc_ysf_wx_info(radio_ysf_wx_view_t *out) { *out = (radio_ysf_wx_view_t){0}; }
+diff --git a/docs/spec/ysf.md b/docs/spec/ysf.md
+--- a/docs/spec/ysf.md
++++ b/docs/spec/ysf.md
+@@ -195,7 +195,7 @@
+ ## 8. The channel kind
+ 
+ The VFO defaults to DN (V/D mode 2). Quick's Mode tile offers one YSF entry;
+-its DT tile cycles V/D-1, DN and VW (with full-rate voice in the build). These formats share the normal C4FM deviation (outer symbols ±2700 Hz), a 12.5 kHz channel and FICH Dev 0. The VFO holds the selected format in RAM. Memories keep their own data type, including Data FR. A memory with Low deviation enabled uses ±1350 Hz and FICH Dev 1.
++its Voice tile (6) cycles V/D-1, DN and VW (with full-rate voice in the build). These formats share the normal C4FM deviation (outer symbols ±2700 Hz), a 12.5 kHz channel and FICH Dev 0. The VFO holds the selected format in RAM. Memories keep their own data type, including Data FR. A memory with Low deviation enabled uses ±1350 Hz and FICH Dev 1.
+ 
+ The radio glue is written: `RADIO_MODE_YSF`, `CODEPLUG_KIND_YSF` (kind 6),
+ `core/radio/radio_ysf.c`, the channel editor rows, the mode row, dual watch,
+@@ -297,3 +297,63 @@
+ selects an entry, retries an unanswered page, and cancels on leaving. It includes
+ small-screen layouts and Factory Classic paths. There has been no hardware,
+ service, or RF access for this port.
++
++
++## 11. YSF Quick settings
++
++The UI adapts the menu arrangement from the MIT RadioFoundry YSF integration,
++commit `96232b7283b8d14f3c0a7182805e0d25b8d87929`. It reuses this fork's
++existing service requests and Rooms screens, not the newer upstream radio
++settings model. `CONFIG_YSF=n` removes the YSF menu behavior.
++
++| Key | Channel | VFO |
++|---|---|---|
++| 1 | Power | Power |
++| 2 | RX DG-ID | RX DG-ID |
++| 3 | Rooms (existing WIRES-X menu) | Rooms (existing WIRES-X menu) |
++| 4 | Copy to VFO | Mode |
++| 5 | Send GPS preference | TX frequency |
++| 6 | Voice format, read-only | Voice format |
++| 7 | Dual watch, or Scan without `CONFIG_DUAL_WATCH` | Same |
++| 8 | TX DG-ID | TX DG-ID |
++| 9 | Brightness | Brightness |
++
++The grid remains three by three; a narrow display uses the existing numbered
++list with the same keys. Arrow/encoder focus and OK reach the same controls as
++the digits. Disabled controls remain visible and explain refusal on selection.
++
++RX and TX DG-ID editors accept 00--99. Each updates only its selected side,
++preserving the other side, destination, data type and deviation. RX 00 accepts
++all DG-IDs without clearing the transmitted DG-ID. The UI service reads the
++in-force settings and submits the existing DG-ID request mask. Stored-channel
++changes retain the existing temporary air-setting lifetime; VFO changes remain
++in RAM. This is not a codeplug format change. The channel editor's existing
++DG-ID control is unchanged and can still set both sides together.
++
++The Voice control deliberately does **not** implement upstream's temporary
++stored-channel DN/VW override: this fork has no established UI service contract
++for that lifetime. On a stored channel it shows the active format, is disabled,
++and reports "Voice: VFO only". The existing channel editor still edits and saves
++the channel's Data type. In the VFO the existing cycle remains V/D-1, DN, VW;
++VW is skipped unless both `CONFIG_P25` and `CONFIG_IMBE` are enabled. Data FR
++remains a channel-editor option, not a Quick voice selection.
++
++Send GPS changes the existing radio-wide `UI_SET_POS_YSF_CALLS` preference; it is
++not a per-channel GPS flag, does not acquire a position and does not transmit a
++command by itself. The position service and existing YSF transmit path still
++determine when a position can be carried. Enabling the preference without a
++position does not synthesize one or change VW to DN. The tile is disabled with
++`CONFIG_POSITION=n`. In the VFO tile 5 remains the TX-frequency editor and does
++not change this preference. The preference also remains in Settings > Location.
++
++Rooms keeps the existing node, connect, disconnect, status, directory and
++optional Search rows in their original order. Destination and Digital monitor
++are appended at the end: Destination uses the existing text editor and is
++absent with `CONFIG_CHANNEL_EDIT=n`; Digital monitor uses the same hear-all
++service as the old YSF DMon tile. Moving the tile does not change DMon semantics. The menu and local controls
++remain reachable on RX-only YSF and while awaiting a node reply; node-command
++rows still require RX/TX capability and the existing transmit guards.
++Directory memory, reply ownership, transmit guards and cancellation are unchanged.
++No additional UI-state or directory buffer is allocated by the menu adaptation.
++Host navigation and rendered-layout checks are required; no on-air validation
++is claimed.
+diff --git a/docs/user/07-channels-zones-vfo.md b/docs/user/07-channels-zones-vfo.md
+--- a/docs/user/07-channels-zones-vfo.md
++++ b/docs/user/07-channels-zones-vfo.md
+@@ -425,7 +425,7 @@
+ - By default, PTT sends DN voice to ALL with DG-ID 0 and normal deviation, using the configured source call sign.
+ - Home and **Quick → 4 Mode** show a single **YSF** mode. Home also shows what PTT calls and the DG-ID and data type.
+   During a call it shows who calls and where, or why the call isn't played.
+-- **Quick → 3 DT** cycles **V/D-1**, **DN** and **VW**. VW is offered when full-rate voice is built in.
++- **Quick → 6 Voice** cycles **V/D-1**, **DN** and **VW**. VW is offered when full-rate voice is built in.
+   All three use a 12.5 kHz channel and ±2700 Hz outer-symbol deviation, matching MMDVM with LowDeviation=0.
+   The selection stays in RAM until the radio is switched off.
+ - Some radios only transmit YSF or only receive it ([feature matrix](../feature-matrix.md)). One that only receives
+@@ -437,8 +437,52 @@
+ 
+ - Home and the channel editor show **YSF**. Select the **Data type** for the desired voice or data format. Match **Low deviation** to the hotspot. Leave it **Off** for MMDVMHost <code>LowDeviation=0</code>, or turn it **On** for <code>LowDeviation=1</code> and save the channel. Older memories default to Off. Changing from DN to VW preserves this setting.
+ - Saving the channel as FM or DMR removes its YSF settings: the radio asks first ("Save as FM?").
+-- **DG-ID** (0-127), **Data type** (V/D-1, Data FR, DN, VW) and **Destination** (up to 10 characters) are in the channel's settings. DG-ID 0 receives every DG-ID. Setting 00 in Quick settings or in the radio's channel editor also sets the transmitted DG-ID to 00. The call signs the radio sends (source, downlink, uplink) are set only from a computer for now (`rfoundry_debug.py radio ysf`).
++- **DG-ID** (0-127), **Data type** (V/D-1, Data FR, DN, VW) and **Destination** (up to 10 characters) are in the channel's settings. DG-ID 0 receives every DG-ID. Quick settings changes RX and TX separately; setting **2 RX DG** to 00 leaves **8 TX DG** unchanged. The channel editor's combined DG-ID control still sets both sides together, including 00. The call signs the radio sends (source, downlink, uplink) are set only from a computer for now (`rfoundry_debug.py radio ysf`).
+ - Scan stops on YSF channels and holds on a call you would hear there, at a deviation the radio can receive. Dual watch takes one as A or B.
++
++### YSF Quick settings
++
++Press **Quick** on a YSF channel or VFO. The numbered tiles keep the same keys
++on a small screen's list. You can also move with the arrows or encoder and
++press **OK**.
++
++| Key | Channel | VFO |
++|---|---|---|
++| 1 | Power | Power |
++| 2 | RX DG (receive DG-ID) | RX DG |
++| 3 | Rooms / WIRES-X | Rooms / WIRES-X |
++| 4 | Copy to VFO | Mode |
++| 5 | Send GPS | TX frequency |
++| 6 | Voice (read-only) | Voice |
++| 7 | Dual watch (Scan when dual watch is not built) | Same |
++| 8 | TX DG (transmit DG-ID) | TX DG |
++| 9 | Brightness | Brightness |
++
++- **2 RX DG** and **8 TX DG** accept 00--99 independently. Type two digits and
++  press **OK**, or step with **Up/Down**. RX 00 hears all DG-IDs and leaves your
++  TX DG-ID alone. Changes on a stored channel use the existing temporary
++  settings; they do not silently rewrite the saved channel. VFO changes stay
++  in RAM.
++- **3 Rooms** opens the existing WIRES-X controls, including the Rooms directory
++  and Search when available. These commands use the node on the current RF
++  channel, not an Internet directory. **Destination** is near the end of this
++  menu, followed by **Digital monitor**. Digital monitor is the original DMon
++  control in a new location; it does not change either DG-ID. Local controls stay
++  reachable on receive-only YSF; commands that need TX are disabled there.
++- **5 Send GPS** on a channel toggles the radio-wide **Send in YSF calls**
++  preference from **Settings > Location**. It is not a saved per-channel option.
++  It does not get a fix or send a command by itself: a valid position and a
++  position-capable call are still required. It does not force VW to DN.
++  Without position support the control is disabled. In the VFO, **5** continues
++  to edit TX frequency instead.
++- **6 Voice** on a stored channel shows the current data type but is disabled
++  ("Voice: VFO only"). To change that saved format, use the channel editor's
++  **Data type**. Temporary channel DN/VW switching is not implemented by this
++  adaptation. In the VFO, **6** retains V/D-1, DN and, where built, VW.
++- A disabled control remains visible. Selecting it gives the reason. Dual watch,
++  brightness, TX frequency and Copy to VFO retain their existing behavior.
++
++This menu adaptation is host-tested only; no on-air compatibility is claimed.
+ 
+ ### Leaving the VFO
+ 
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -38,6 +38,7 @@
+ //                       no name: none stored)
+ //   ysfrx:<call> / ysfrxend   start / end a YSF reception with a decoded source call sign
+ //   ysfdt:<dt>         configure the TX data type of the simulated YSF view
++//   ysffit:rx|tx|both  set YSF provider capabilities (local menu controls need no TX)
+ //   chkind:<n>,p25|nxdn|ysf|dstar|m17 sets the kind of stored channel n (as enabled in the build)
+ //   p25t:<state>[,<tg>[,<cc>[,<voice>[,<p2>]]]]  the channel on view is a trunked P25 one (CONFIG_P25_TRUNK builds),
+ //                       its follower in state
+@@ -2598,7 +2599,9 @@
+ {
+ #if CONFIG_YSF
+ 	to_selected();
+-	if (!view.vfo || view.ch.mode != RADIO_MODE_YSF)
++	if (!view.vfo || view.hotspot || view.ch.mode != RADIO_MODE_YSF ||
++	    (dt != YSF_DT_VD_MODE1 && dt != YSF_DT_VD_MODE2 &&
++	     !(CONFIG_P25 && CONFIG_IMBE && dt == YSF_DT_VOICE_FR)))
+ 		return false;
+ 	view.ysf.tx_dt = dt;
+ 	view.ch.vfo_digital &= (uint8_t)~VFO_DIG_YSF_MASK;
+@@ -2606,6 +2609,25 @@
+ 	return true;
+ #else
+ 	(void)dt;
++	return false;
++#endif
++}
++
++bool ui_svc_ysf_dgid(bool tx, uint8_t dgid)
++{
++#if CONFIG_YSF
++	to_selected();
++	if (view.hotspot || view.ch.mode != RADIO_MODE_YSF || dgid > RADIO_YSF_DGID_USER_MAX)
++		return false;
++	if (tx)
++		view.ysf.tx_dgid = dgid;
++	else
++		view.ysf.rx_dgid = dgid;
++	air_quick_changed();
++	return true;
++#else
++	(void)tx;
++	(void)dgid;
+ 	return false;
+ #endif
+ }
+@@ -2651,6 +2673,14 @@
+ 		view.nxdn.flags |= RADIO_NXDN_ON;
+ 	else
+ 		view.nxdn.flags &= (uint8_t)~RADIO_NXDN_ON;
++#endif
++#if CONFIG_YSF
++	if (mode == RADIO_MODE_YSF) {
++		view.ysf.flags |= RADIO_YSF_ON;
++		view.ysf.fit = AIR_FIT_RX | AIR_FIT_TX;
++	} else {
++		view.ysf.flags &= (uint8_t)~RADIO_YSF_ON;
++	}
+ #endif
+ 	if (view.vfo) {
+ 		vfo_mode = mode;
+@@ -3368,6 +3398,7 @@
+ 	ui_svc_setting_set(UI_SET_HINTS, 1);
+ 	ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
+ 	ui_svc_setting_set(UI_SET_GPS, 0);	// gps:on lasts one script
++	ui_svc_setting_set(UI_SET_POS_YSF_CALLS, 0);
+ #if CONFIG_UI_KAWAII
+ 	ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_PINK);
+ 	ui_svc_setting_set(UI_SET_HOME_NAME_FIRST, 0);
+@@ -3650,6 +3681,12 @@
+ #endif
+ 		snprintf(got, sizeof got, "%u", (unsigned)id);
+ 	}
++#if CONFIG_YSF
++	else if (strcmp(key, "ysfrxdg") == 0) snprintf(got, sizeof got, "%u", view.ysf.rx_dgid);
++	else if (strcmp(key, "ysftxdg") == 0) snprintf(got, sizeof got, "%u", view.ysf.tx_dgid);
++	else if (strcmp(key, "ysfdt") == 0) snprintf(got, sizeof got, "%u", view.ysf.tx_dt);
++	else if (strcmp(key, "ysfgps") == 0) snprintf(got, sizeof got, "%u", ui_svc_setting_get(UI_SET_POS_YSF_CALLS) != 0);
++#endif
+ 	else if (strcmp(key, "airdest") == 0) {
+ #if CONFIG_YSF
+ 		snprintf(got, sizeof got, "%s", view.ysf.talk);
+@@ -4260,6 +4297,13 @@
+ 		advance(100);
+ 		return true;
+ 	}
++	if (strcmp(t, "ysffit") == 0 && arg != NULL) {
++		view.ysf.fit = strcmp(arg, "rx") == 0 ? AIR_FIT_RX :
++			strcmp(arg, "tx") == 0 ? AIR_FIT_TX : AIR_FIT_RX | AIR_FIT_TX;
++		changed();
++		advance(100);
++		return true;
++	}
+ 	if (strcmp(t, "ysfdt") == 0 && arg != NULL) {
+ 		view.ysf.tx_dt = (uint8_t)strtoul(arg, NULL, 10);
+ 		changed();
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -144,7 +144,7 @@
+ #if CONFIG_YSF
+ 	{ "YSF VFO is labeled on Home", "vfokey quick 4 4 back wait:4000", "",
+ 	  "mode=ysf vfo=1 screen=home shows=YSF hides=FM", 0, false },
+-	{ "YSF VFO DT change keeps the mode", "vfokey quick 4 4 3 back wait:4000", "",
++	{ "YSF VFO DT change keeps the mode", "vfokey quick 4 4 6 back wait:4000", "",
+ 	  "mode=ysf vfo=1 screen=home shows=YSF hides=FM", 0, false },
+ 	{ "YSF caller on Home", "dlmode:ysf ysfrx:K1ABC", "", "screen=home shows=K1ABC", 0, false },
+ 	{ "YSF call ended", "dlmode:ysf ysfrx:K1ABC", "ysfrxend", "screen=home", 0, false },
+@@ -155,38 +155,89 @@
+ 	{ "D-STAR call page: the caller and the text it carries", "dstar dlmode:dstar",
+ 	  "dstarmessage:HELLO_THERE", "screen=home shows=N0CALL shows=HELLO_THERE", 0, false },
+ #endif
+-	{ "YSF Quick: two-digit DG-ID 99", "dlmode:ysf", "quick 2 9 9 ok", "screen=quick shows=DG-ID aircode=99 temporary=1", 5, false },
++	{ "YSF Quick: two-digit DG-ID 99", "dlmode:ysf", "quick 2 9 9 ok", "screen=quick shows=RX_DG ysfrxdg=99 ysftxdg=42 temporary=1", 5, false },
+ 	{ "YSF Quick: reset DG-ID 99 to 00", "dlmode:ysf quick 2 9 9 ok", "2 0 0 ok",
+-	  "screen=quick shows=00 hides=00/99 aircode=0 temporary=1", 4, false },
+-	{ "YSF WIRES-X: enter a five-digit room ID", "vfokey quick 4 4 back wait:4000", "quick 9 down ok 0 0 0 1 4 ok",
++	  "screen=quick shows=00 ysfrxdg=0 ysftxdg=42 temporary=1", 4, false },
++	{ "YSF WIRES-X: enter a five-digit room ID", "vfokey quick 4 4 back wait:4000", "quick 3 down ok 0 0 0 1 4 ok",
+ 	  "screen=wiresx shows=00014 shows=Waiting_for_node", 10, false },
+ #if CONFIG_YSF
+ 	{ "YSF Rooms: directory drawn", "vfokey quick 4 4 back wait:4000",
+-	  "quick 9 down down down down down down ok wait:1700",
++	  "quick 3 down down down down down down ok wait:1700",
+ 	  "screen=room-list shows=TEST-ROOM-1 shows=00014 shows=Next_page", 15, false },
+ 	{ "YSF Rooms: select directory entry connects", "vfokey quick 4 4 back wait:4000",
+-	  "quick 9 down down down down down down ok wait:1700 ok",
++	  "quick 3 down down down down down down ok wait:1700 ok",
+ 	  "screen=wiresx shows=00014 shows=Waiting_for_node", 16, false },
+ 	{ "YSF Rooms: unanswered next page retries same page", "vfokey quick 4 4 back wait:4000",
+-	  "quick 9 down down down down down down ok wait:1700 down down ok wait:9700 ok wait:1700",
++	  "quick 3 down down down down down down ok wait:1700 down down ok wait:9700 ok wait:1700",
+ 	  "screen=room-list shows=TEST-ROOM-3 shows=00016", 20, false },
+ 	{ "YSF Rooms: leave cancels directory wait", "vfokey quick 4 4 back wait:4000",
+-	  "quick 9 down down down down down down ok back wait:9700",
++	  "quick 3 down down down down down down ok back wait:9700",
+ 	  "screen=wiresx shows=Ready", 17, false },
+ #if CONFIG_CHANNEL_EDIT
+ 	{ "YSF Rooms: search screen drawn", "vfokey quick 4 4 back wait:4000",
+-	  "quick 9 down down down down down down down ok", "screen=room-search", 15, false },
+-#endif
+-#endif
+-	{ "YSF Quick: destination", "dlmode:ysf", "quick 8 back back back back back back ok",
+-	  "screen=quick airdest=ALL temporary=1", 9, false },
++	  "quick 3 down down down down down down down ok", "screen=room-search", 15, false },
++#endif
++#endif
++#if CONFIG_CHANNEL_EDIT
++	{ "YSF Quick: destination remains in Rooms", "dlmode:ysf", "quick 3 up up ok back back back back back back ok",
++	  "screen=wiresx airdest=ALL temporary=1", 16, false },
++#endif
++	{ "YSF Quick: TX DG-ID preserves RX and voice", "dlmode:ysf quick 2 1 7 ok", "8 9 9 ok",
++	  "screen=quick ysfrxdg=17 ysftxdg=99 ysfdt=2 airdest=N0CALL temporary=1", 4, false },
++	{ "YSF Quick: RX zero keeps TX", "dlmode:ysf quick 8 5 6 ok", "2 0 0 ok",
++	  "screen=quick ysfrxdg=0 ysftxdg=56", 4, false },
++	{ "YSF Quick: two-digit overflow starts again", "dlmode:ysf", "quick 8 9 9 7 ok",
++	  "screen=quick ysfrxdg=0 ysftxdg=7", 6, false },
++	{ "YSF Quick: RX increment wraps 99 to 00", "dlmode:ysf", "quick 2 9 9 up ok",
++	  "screen=quick ysfrxdg=0 ysftxdg=42", 6, false },
++	{ "YSF Quick: stored Voice is read-only", "dlmode:ysf", "quick 6",
++	  "screen=quick ysfdt=2 toast=Voice:_VFO_only writes=0", 2, false },
++	{ "YSF Quick: DMon remains reachable without changing DG-IDs", "dlmode:ysf quick 2 1 7 ok", "3 up ok",
++	  "screen=wiresx hearall=1 ysfrxdg=17 ysftxdg=42", 3, false },
++	{ "YSF Quick: DMon can turn back off", "dlmode:ysf quick 3 up ok", "ok",
++	  "screen=wiresx hearall=0 ysfrxdg=0 ysftxdg=42", 1, false },
++	// On entry the list focuses its first enabled row, not the disabled Find node row.
++	{ "YSF Quick: RX-only DMon remains reachable", "dlmode:ysf ysffit:rx",
++#if CONFIG_CHANNEL_EDIT
++	  "quick 3 expect:focus=Destination down ok",
++#else
++	  "quick 3 ok", // Digital monitor is the only enabled row without the text editor
++#endif
++	  "screen=wiresx hearall=1 ysfrxdg=0 ysftxdg=42", 4, false },
++	{ "YSF Quick: RX-only node commands are refused", "dlmode:ysf ysffit:rx",
++#if CONFIG_CHANNEL_EDIT
++	  "quick 3 expect:focus=Destination up expect:focus=Search ok",
++#else
++	  "quick 3 up expect:focus=Rooms ok",
++#endif
++	  "screen=wiresx toast=TX_refused", 4, false },
++	{ "YSF Quick: DMon while awaiting the node", "dlmode:ysf quick 3 ok wait:1700", "up ok",
++	  "screen=wiresx hearall=1 ysfrxdg=0 ysftxdg=42", 2, false },
++#if CONFIG_POSITION
++	{ "YSF Quick: GPS preference without a fix", "dlmode:ysf", "quick 5",
++	  "screen=quick ysfgps=1 ysfrxdg=0 ysftxdg=42 writes=0", 2, false },
++	{ "YSF Quick: GPS preference can turn off", "dlmode:ysf quick 5", "5",
++	  "screen=quick ysfgps=0", 1, false },
++#else
++	{ "YSF Quick: missing position support is explicit", "dlmode:ysf", "quick 5",
++	  "screen=quick toast=YSF_GPS:_not_in_this_build", 2, false },
++#endif
++	{ "YSF VFO Quick: TX DG-ID stays in RAM", "vfokey dlmode:ysf", "quick 8 9 9 ok",
++	  "screen=quick ysfrxdg=0 ysftxdg=99 temporary=0 vfo=1", 5, false },
++	{ "YSF VFO Quick: tile 5 is TX frequency", "vfokey dlmode:ysf", "quick 5 1 4 6 5 2 0 ok",
++	  "screen=quick txfreq=146520000 ysfgps=0", 9, false },
+ #if CONFIG_P25 && CONFIG_IMBE
+-	{ "YSF VFO Quick: DN to VW", "vfokey dlmode:ysf ysfdt:2", "quick 3",
+-	  "screen=quick shows=DT shows=VW", 2, false },
+-	{ "YSF VFO Quick: VW to V/D-1", "vfokey dlmode:ysf ysfdt:2", "quick 3 3",
++	{ "YSF VFO Quick: DN to VW", "vfokey dlmode:ysf ysfdt:2", "quick 6",
++	  "screen=quick shows=Voice shows=VW ysfdt=3", 2, false },
++	{ "YSF VFO Quick: VW to V/D-1", "vfokey dlmode:ysf ysfdt:2", "quick 6 6",
+ 	  "screen=quick shows=V/D-1", 3, false },
+-	{ "YSF VFO Quick: V/D-1 to DN", "vfokey dlmode:ysf ysfdt:0", "quick 3",
++	{ "YSF VFO Quick: V/D-1 to DN", "vfokey dlmode:ysf ysfdt:0", "quick 6",
+ 	  "screen=quick shows=DN", 2, false },
++#else
++	{ "YSF VFO Quick: no full-rate codec skips VW", "vfokey dlmode:ysf ysfdt:2", "quick 6",
++	  "screen=quick ysfdt=0", 2, false },
++	{ "YSF VFO Quick: V/D-1 remains supported", "vfokey dlmode:ysf ysfdt:0", "quick 6",
++	  "screen=quick ysfdt=2", 2, false },
+ #endif
+ 	{ "YSF VFO Quick: DG-ID stays in RAM", "vfokey dlmode:ysf", "quick 2 9 9 ok",
+ 	  "screen=quick aircode=99 temporary=0 vfo=1", 5, false },
+@@ -3341,11 +3392,11 @@
+             printf("FAIL Classic WIRES-X setup %s: %s\n", sizes[i], err); fails++; continue;
+         }
+         const char *paths[] = {
+-            "quick 9 down down down down down down ok wait:1700 expect:screen=room-list expect:shows=TEST-ROOM-1 back back back",
++            "quick 3 down down down down down down ok wait:1700 expect:screen=room-list expect:shows=TEST-ROOM-1 back back back",
+ #if CONFIG_CHANNEL_EDIT
+-            "quick 9 down down down down down down down ok expect:screen=room-search back back back",
+-#endif
+-            "quick 9 expect:screen=wiresx back back", "quick 9 expect:screen=wiresx ok expect:shows=Waiting_for_node back back", "quick 9 expect:screen=wiresx down ok 0 0 0 1 4 ok expect:shows=Waiting_for_node back back"};
++            "quick 3 down down down down down down down ok expect:screen=room-search back back back",
++#endif
++            "quick 3 expect:screen=wiresx back back", "quick 3 expect:screen=wiresx ok expect:shows=Waiting_for_node back back", "quick 3 expect:screen=wiresx down ok 0 0 0 1 4 ok expect:shows=Waiting_for_node back back"};
+         for (unsigned j = 0; j < sizeof paths / sizeof paths[0]; ++j) {
+             if (!sim_run(paths[j], err, sizeof err) || !sim_run("expect:screen=home expect:shows=S0 expect:shows=DG-ID", err, sizeof err) ||
+                 ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != UI_STYLE_FACTORY || !classic_freq_check(sim_view()->state == RS_TX) || sim_layout_issues(issues, 1) ||
+@@ -3681,8 +3732,58 @@
+ }
+ #endif
+ 
++// A feature-focused entry avoids unrelated editor flows when CHANNEL_EDIT is off.
++// It also checks the identical tile contract on a color grid and a monochrome list.
++static void ysf_quick_checks(void)
++{
++#if CONFIG_YSF
++	static const struct { const char *geom; sim_map_t map; } runs[] = {
++		{ "160x120i5", SIM_MAP_K }, { "128x64", SIM_MAP_M },
++		{ "128x64", SIM_MAP_V }, { "240x320", SIM_MAP_K },
++	};
++	static const uint8_t channel_tiles[] = {
++		QT_POWER, QT_YSF_RX_DGID, QT_YSF_WX, QT_TO_VFO, QT_YSF_GPS,
++		QT_YSF_DT, QT_SCAN, QT_YSF_TX_DGID, QT_BRIGHTNESS,
++	};
++	for (size_t r = 0; r < sizeof runs / sizeof runs[0]; r++) {
++		const sim_geom_t *g = sim_geom_find(runs[r].geom);
++		for (size_t i = 0; i < sizeof flows / sizeof flows[0]; i++)
++			if (strncmp(flows[i].name, "YSF", 3) == 0)
++				run_flow(&flows[i], g, runs[r].map, runs[r].geom);
++		char err[256] = "", label[24], value[24];
++		sim_reset(g, runs[r].map);
++		if (!sim_run("dlmode:ysf quick", err, sizeof err)) {
++			printf("FAIL YSF Quick setup [%s]: %s\n", runs[r].geom, err);
++			fails++;
++			continue;
++		}
++		for (int t = 0; t < UI_QUICK_TILES; t++)
++			if (ui_quick_kind(t, sim_view()) != channel_tiles[t]) {
++				printf("FAIL YSF Quick channel tile %d [%s]\n", t + 1, runs[r].geom);
++				fails++;
++			}
++		if (ui_quick_tile(5, sim_view(), &ui_st, label, sizeof label, value, sizeof value) ||
++		    ui_svc_ysf_dt(YSF_DT_VOICE_FR) || ui_svc_ysf_dgid(false, 100)) {
++			printf("FAIL YSF Quick channel/format/range limits [%s]\n", runs[r].geom);
++			fails++;
++		}
++		if (!sim_run("down down ok expect:screen=wiresx", err, sizeof err)) {
++			printf("FAIL YSF Quick arrow-only Rooms [%s]: %s\n", runs[r].geom, err);
++			fails++;
++		}
++	}
++	printf("# YSF Quick contract checked on color and monochrome layouts\n");
++#else
++	printf("# YSF Quick not built (CONFIG_YSF=0)\n");
++#endif
++}
++
+ int main(int argc, char **argv)
+ {
++	if (argc > 1 && !strcmp(argv[1], "--ysf-quick")) {
++		ysf_quick_checks();
++		return fails != 0;
++	}
+     const char *only = argc > 1 && argv[1][0] != '-' ? argv[1] : NULL; (void)argc;
+ #if CONFIG_UI_COLOR
+     if (argc > 1 && !strcmp(argv[1], "--black-orange")) { black_orange_checks(); return fails != 0; }
+diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -60,10 +60,20 @@
+ 	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
+ 	{ "rx_db48", "rx:9995599,91,g" },
+ #if CONFIG_YSF
+-	{ "ysf_wiresx", "vfokey quick 4 4 back wait:4000 quick 9" },
+-	{ "ysf_rooms", "vfokey quick 4 4 back wait:4000 quick 9 down down down down down down ok wait:1700" },
++	{ "ysf_wiresx", "vfokey quick 4 4 back wait:4000 quick 3" },
++	{ "ysf_rooms", "vfokey quick 4 4 back wait:4000 quick 3 down down down down down down ok wait:1700" },
+ #if CONFIG_CHANNEL_EDIT
+-	{ "ysf_room_search", "vfokey quick 4 4 back wait:4000 quick 9 down down down down down down down ok" },
++	{ "ysf_room_search", "vfokey quick 4 4 back wait:4000 quick 3 down down down down down down down ok" },
++#endif
++	{ "quick_ysf", "dlmode:ysf quick" },
++	{ "quick_ysf_rx_dgid", "dlmode:ysf quick 2 1 7" },
++	{ "quick_ysf_tx_dgid", "dlmode:ysf quick 8 4 2" },
++	{ "quick_ysf_voice_disabled", "dlmode:ysf quick 6" },
++	{ "quick_vfo_ysf", "vfokey dlmode:ysf quick" },
++	{ "quick_vfo_ysf_tx_freq", "vfokey dlmode:ysf quick 5" },
++	{ "ysf_dmon", "dlmode:ysf quick 3 up ok" },
++#if CONFIG_CHANNEL_EDIT
++	{ "ysf_destination", "dlmode:ysf quick 3 up up ok" },
+ #endif
+ 	{ "ysf_portrait_idle", "dlmode:ysf" },
+ 	{ "ysf_portrait_rx", "dlmode:ysf ysfrx:EA5XYZ" },

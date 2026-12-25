@@ -1,0 +1,851 @@
+diff --git a/core/codeplug/zone_edit.c b/core/codeplug/zone_edit.c
+index f2a6f61..7254681 100644
+--- a/core/codeplug/zone_edit.c
++++ b/core/codeplug/zone_edit.c
+@@ -215,6 +215,38 @@ zone_edit_result_t zone_edit_move(uint16_t zone, uint16_t pos, int dir)
+ 	return r;
+ }
+ 
++// The zone's channels replaced in one write. The checks are a new zone's (create_locked): the whole list is valid or
++// the zone is left as it was, so a bulk add or remove can't half apply
++zone_edit_result_t zone_edit_members(uint16_t zone, const uint16_t *members, uint16_t count)
++{
++	storage_lock();
++	zone_edit_result_t r = load(zone);
++	if (r == ZONE_EDIT_OK && (count > codeplug_zone_capacity() || count > CODEPLUG_ZONE_MAX)) {
++		r = ZONE_EDIT_FULL;
++	}
++	for (uint16_t i = 0; r == ZONE_EDIT_OK && i < count; i++) {
++		if (!codeplug_channel(members[i], &probe)) {
++			r = ZONE_EDIT_NO_CHANNEL;
++			break;
++		}
++		for (uint16_t j = 0; j < i; j++) {
++			if (members[j] == members[i]) {
++				r = ZONE_EDIT_IN_ZONE;	// a zone holds a channel once
++				break;
++			}
++		}
++	}
++	if (r == ZONE_EDIT_OK) {
++		if (count != 0) {
++			memcpy(work.channels, members, (size_t)count * sizeof work.channels[0]);
++		}
++		work.count = count;
++		r = write_back(zone);
++	}
++	storage_unlock();
++	return r;
++}
++
+ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch)
+ {
+ 	storage_lock();
+@@ -346,6 +378,7 @@ static zone_edit_result_t run(const zone_op_t *op, uint16_t *index)
+ 	case ZONE_OP_RENAME: return zone_edit_rename(op->zone, op->name);
+ 	case ZONE_OP_DELETE: return zone_edit_delete(op->zone);
+ 	case ZONE_OP_NEW: return zone_edit_new(op->name, index);
++	case ZONE_OP_MEMBERS: return zone_edit_members(op->zone, op->members, op->member_count);
+ 	default: return ZONE_EDIT_FAILED;
+ 	}
+ }
+diff --git a/core/codeplug/zone_edit.h b/core/codeplug/zone_edit.h
+index c7ab78c..374f84c 100644
+--- a/core/codeplug/zone_edit.h
++++ b/core/codeplug/zone_edit.h
+@@ -46,6 +46,9 @@ zone_edit_result_t zone_edit_new(const char *name, uint16_t *index);
+ zone_edit_result_t zone_edit_insert(uint16_t zone, uint16_t pos, uint16_t channel);
+ zone_edit_result_t zone_edit_remove(uint16_t zone, uint16_t pos);
+ zone_edit_result_t zone_edit_move(uint16_t zone, uint16_t pos, int dir);
++// The zone's channels as members (they replace them all, in that order, in one write): the bulk add, remove and
++// reorder of the zone editor. Checked whole before the write, as a new zone is: a refusal leaves the zone as it was
++zone_edit_result_t zone_edit_members(uint16_t zone, const uint16_t *members, uint16_t count);
+ // Write ch at channel number (a free one, codeplug_free_channel) and insert it at pos in the zone. Checked before
+ // anything is written, so a refusal leaves no channel behind
+ zone_edit_result_t zone_edit_add_new(uint16_t zone, uint16_t pos, uint16_t number, const channel_t *ch);
+@@ -57,7 +60,7 @@ zone_edit_result_t zone_edit_delete(uint16_t zone);
+ // One of the calls above as data, for a caller that hands the work to another task (the storage job)
+ typedef enum {
+ 	ZONE_OP_INSERT, ZONE_OP_REMOVE, ZONE_OP_MOVE, ZONE_OP_ADD_NEW, ZONE_OP_COPY, ZONE_OP_RENAME, ZONE_OP_DELETE,
+-	ZONE_OP_NEW, ZONE_OP_PRIORITY,
++	ZONE_OP_NEW, ZONE_OP_PRIORITY, ZONE_OP_MEMBERS,
+ } zone_op_kind_t;
+ 
+ typedef struct {
+@@ -69,6 +72,8 @@ typedef struct {
+ 	char name[CODEPLUG_NAME_LEN + 1];	// RENAME, NEW
+ 	uint16_t from;		// ADD_NEW: the channel ch is a copy of (a channel of a kind takes its tag), 0 = none
+ 	channel_t ch;		// ADD_NEW
++	uint16_t members[CODEPLUG_ZONE_MAX];	// MEMBERS: the zone's channels, in order
++	uint8_t member_count;	// MEMBERS: how many of them
+ } zone_op_t;
+ 
+ // Run op. *index (may be NULL): COPY and NEW, the new zone's index; others, op->zone
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index ea902be..3a89a9d 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -1484,14 +1484,34 @@ static void chans_item(uint16_t i, ui_item_t *it)
+ 
+ static void chans_context(uint16_t i);
+ 
+-static void chans_select(uint16_t i, bool hold)
++// The zone made the one in use and the list closed (a VFO channel drops to its first channel)
++static void chans_activate(uint16_t zi)
+ {
+ 	static char msg[CODEPLUG_NAME_LEN + 8];
++	const radio_view_t *v = ui_view();
++#if CONFIG_DUAL_WATCH
++	if (ui_dual_zone_pick(zi))	// dual watch: the selected channel goes there, past the other one
++		return;
++#endif
++	if (v->vfo)
++		radio_req_vfo(false);
++	radio_req_zone(zi);
++	ui_go_home();
++	if (codeplug_zone(zi, &zone_scratch)) {
++		sbuf_t b;
++		sb_init(&b, msg, sizeof msg);
++		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
++		sb_str(&b, zone_scratch.name);
++		ui_toast(msg);
++	}
++}
++
++static void chans_select(uint16_t i, bool hold)
++{
+ 	if (hold && !ui_has_action(ACT_CONTEXT)) {
+ 		chans_context(i);	// few-key boards: long OK opens what CONTEXT would (information-architecture 7.5)
+ 		return;
+ 	}
+-	const radio_view_t *v = ui_view();
+ 	uint16_t raw = ui_filter_raw(i);
+ #if CONFIG_ZONE_EDIT
+ 	if (chans_is_new(raw)) {
+@@ -1500,29 +1520,20 @@ static void chans_select(uint16_t i, bool hold)
+ 	}
+ #endif
+ 	if (chans_is_vfo(raw)) {
+-		bool was = v->vfo;	// the view may change at once (the host simulator)
++		bool was = ui_view()->vfo;	// the view may change at once (the host simulator)
+ 		radio_req_vfo(!was);
+ 		ui_go_home();
+ 		ui_toast(was ? TR(VFO_TOAST_BACK_TO_CHANNELS, "Back to channels") :
+ 			TR(ZONE_TOAST_VFO_TYPE_FREQUENCY, "VFO: type a frequency"));
+ 		return;
+ 	}
+-	uint16_t zi = (uint16_t)(raw - CH_VFO);
+-#if CONFIG_DUAL_WATCH
+-	if (ui_dual_zone_pick(zi))	// dual watch: the selected channel goes there, past the other one
++#if CONFIG_ZONE_EDIT
++	if (hold) {	// keypad: long OK on a zone asks what to do with it: select it, or edit it
++		ui_push(SCR_ZONEACT, (uint16_t)(raw - CH_VFO));
+ 		return;
+-#endif
+-	if (v->vfo)
+-		radio_req_vfo(false);
+-	radio_req_zone(zi);
+-	ui_go_home();
+-	if (codeplug_zone(zi, &zone_scratch)) {
+-		sbuf_t b;
+-		sb_init(&b, msg, sizeof msg);
+-		sb_str(&b, TR(ZONE_TOAST_ZONE, "Zone: "));
+-		sb_str(&b, zone_scratch.name);
+-		ui_toast(msg);
+ 	}
++#endif
++	chans_activate((uint16_t)(raw - CH_VFO));
+ }
+ 
+ static void chans_context(uint16_t i)
+@@ -2362,9 +2373,14 @@ uint8_t ui_menus_zones_moved(ui_frame_t *stack, uint8_t sp, uint32_t from, uint3
+ 			f->arg = out;
+ 		}
+ #if CONFIG_ZONE_EDIT
+-		else if (f->scr == SCR_ZCHANNEL || f->scr == SCR_ZPICK || f->scr == SCR_ZONEEDIT || f->scr == SCR_ZONEDEL) {
++		else if (f->scr == SCR_ZCHANNEL || f->scr == SCR_ZPICK || f->scr == SCR_ZONEEDIT || f->scr == SCR_ZONEDEL ||
++			 f->scr == SCR_ZMEMBERS || f->scr == SCR_ZMSAVE) {
+ 			if (!ze_ok)
+ 				return (uint8_t)(i - 1u);
++		} else if (f->scr == SCR_ZONEACT) {
++			if (zone_edit_map(from, to, f->arg, &out) != ZONE_MAP_KEPT)
++				return (uint8_t)(i - 1u);
++			f->arg = out;
+ 		}
+ #endif
+ 	}
+@@ -6121,7 +6137,7 @@ enum { ZO_RENAME, ZO_COPY,
+ #if CONFIG_ZONE_SHARE
+ 	ZO_SEND,	// zone sharing (zone-share.md 7)
+ #endif
+-	ZO_DELETE, ZO_COUNT };
++	ZO_DELETE, ZO_MEMBERS, ZO_COUNT };
+ 
+ static uint16_t zopt_count(void) { return ZO_COUNT; }
+ 
+@@ -6132,7 +6148,8 @@ static void zopt_item(uint16_t i, ui_item_t *it)
+ #if CONFIG_ZONE_SHARE
+ 		[ZO_SEND] = TRN(SHARE_ROW_ZONE_TO, GLYPH_SHARE " Share zone to..."),
+ #endif
+-		[ZO_DELETE] = TRN(ZONE_ROW_DELETE, "Delete zone") };
++		[ZO_DELETE] = TRN(ZONE_ROW_DELETE, "Delete zone"),
++		[ZO_MEMBERS] = TRN(ZONE_ROW_EDIT_MEMBERS, "Edit members") };
+ 	str_copy(it->label, sizeof it->label, tr(names[i]));
+ 	item_num(it, (uint16_t)(i + 1u));
+ 	if (i == ZO_DELETE)
+@@ -6210,6 +6227,9 @@ static void zopt_select(uint16_t i, bool hold)
+ 		else
+ 			share_send_to(ze_zone, 0, false, ze_z.name);
+ #endif
++	} else if (i == ZO_MEMBERS) {
++		ui_pop();	// the zone's list sets it up for any zone
++		ui_push(SCR_ZMEMBERS, ze_zone);
+ 	} else if (!codeplug_zones_stored()) {
+ 		ui_toast(TR(ZONE_TOAST_HOLDS_EVERY_CHANNEL, "It holds every channel: it stays"));
+ 	} else {
+@@ -6219,8 +6239,8 @@ static void zopt_select(uint16_t i, bool hold)
+ 
+ static const ui_scr_def_t zopt_screen = {
+ 	.name = "zoneedit", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(WORD_ZONE, "Zone"),
+-	.hint = CONFIG_ZONE_SHARE ? TRN(HINT_1_4_PICK_BACK, "1-4 pick  Back") :
+-		TRN(HINT_1_3_PICK_BACK, "1-3 pick  Back"),
++	.hint = CONFIG_ZONE_SHARE ? TRN(HINT_1_5_PICK_BACK, "1-5 pick  Back") :
++		TRN(HINT_1_4_PICK_BACK, "1-4 pick  Back"),
+ 	.count = zopt_count, .item = zopt_item, .select = zopt_select, .title = ze_title, .enter = ze_read,
+ };
+ 
+@@ -6249,14 +6269,29 @@ static void zdel_select(uint16_t i, bool hold)
+ 	ze_toast(TR(ZONE_TOAST_DELETED, "Deleted "), ze_z.name);
+ }
+ 
++static void zmem_reset(void);	// Edit members: the staged member list back to the stored zone
++static void za_enter(void);
++
+ // The codeplug changed and nothing of ours is queued (our last change written, or refused, or a CPS write): the
+ // editor's screens show the zone as stored. Channel actions stay on their channel, found by number; it closes when
+ // the channel is no longer in the zone
+ void ui_menus_codeplug(void)
+ {
+ 	ui_frame_t *f = ui_frame();
+-	if (f->scr != SCR_ZCHANNEL && f->scr != SCR_ZPICK && f->scr != SCR_ZONEEDIT && f->scr != SCR_ZONEDEL)
++	if (f->scr != SCR_ZCHANNEL && f->scr != SCR_ZPICK && f->scr != SCR_ZONEEDIT && f->scr != SCR_ZONEDEL &&
++	    f->scr != SCR_ZMEMBERS && f->scr != SCR_ZMSAVE && f->scr != SCR_ZONEACT)
++		return;
++	if (f->scr == SCR_ZONEACT) {
++		za_enter();	// a renamed zone shows its new name
++		return;
++	}
++	if (f->scr == SCR_ZMEMBERS || f->scr == SCR_ZMSAVE) {
++		// Another writer's zone: the staged member edits go, and the question about them too
++		zmem_reset();
++		if (f->scr == SCR_ZMSAVE)
++			ui_pop();
+ 		return;
++	}
+ 	uint16_t num = f->scr == SCR_ZCHANNEL && f->arg < ze_z.count ? ze_z.channels[f->arg] : 0;
+ 	ze_read();
+ 	if (f->scr == SCR_ZCHANNEL) {
+@@ -6285,6 +6320,219 @@ static const ui_scr_def_t zdel_screen = {
+ 	.hint = TRN(HINT_OK_CHOOSE_BACK_CANCELS, "OK choose  Back cancel"),
+ 	.count = zdel_count, .item = zdel_item, .select = zdel_select, .body = zdel_body,
+ };
++
++// --- Zone actions (ui.md 2.2): what a long OK on a zone in Zones asks (keypad: select it, or edit it) ---
++enum { ZA_SELECT, ZA_EDIT, ZA_COUNT };
++static char za_name[CODEPLUG_NAME_LEN + 1];
++
++static uint16_t za_count(void) { return ZA_COUNT; }
++
++static void za_enter(void)
++{
++	if (!codeplug_zone(ui_frame()->arg, &zone_scratch))
++		memset(&zone_scratch, 0, sizeof zone_scratch);
++	str_copy(za_name, sizeof za_name, zone_scratch.name);
++}
++
++static const char *za_title(void) { return za_name; }
++
++static void za_item(uint16_t i, ui_item_t *it)
++{
++	str_copy(it->label, sizeof it->label, tr(i == ZA_SELECT ? TRN(ZONE_ROW_SELECT, "Select zone") :
++		TRN(ZONE_ROW_EDIT, "Edit zone")));
++	item_num(it, (uint16_t)(i + 1u));
++}
++
++static void za_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	uint16_t zi = ui_frame()->arg;
++	ui_pop();	// the actions
++	if (i == ZA_SELECT)
++		chans_activate(zi);
++	else
++		ui_push(SCR_ZONE, zi);
++}
++
++static const ui_scr_def_t zoneact_screen = {
++	.name = "zoneact", .flags = SF_LIST | SF_NUMBERED, .prefix = TRN(WORD_ZONE, "Zone"),
++	.hint = TRN(HINT_1_2_PICK_BACK, "1-2 pick  Back"),
++	.count = za_count, .item = za_item, .select = za_select, .title = za_title, .enter = za_enter,
++};
++
++// --- Edit members: every channel, OK puts it in the zone or takes it out, long OK does a range ---
++// The edits are staged in ze_mem and posted as one ZONE_OP_MEMBERS, so the zone in the codeplug changes once
++static zone_t ze_mem;		// the zone as the list has it (ze_z is the zone as stored)
++static uint16_t ze_mem_anchor;	// the row a long OK starts a range at (0xFFFF: none)
++
++static void zmem_reset(void)
++{
++	ze_read();
++	ze_mem = ze_z;
++	ze_mem_anchor = 0xFFFF;
++}
++
++static bool zmem_changed(void)
++{
++	if (ze_mem.count != ze_z.count)
++		return true;
++	for (uint16_t i = 0; i < ze_mem.count; i++) {
++		if (ze_mem.channels[i] != ze_z.channels[i])
++			return true;
++	}
++	return false;
++}
++
++static const char *zmem_title(void)
++{
++	static char buf[CODEPLUG_NAME_LEN + 3];
++	if (!zmem_changed())
++		return ze_z.name;
++	sbuf_t b;
++	sb_init(&b, buf, sizeof buf);
++	sb_str(&b, ze_z.name);
++	sb_str(&b, " *");	// unsaved changes (P7: the same mark on the hint line's group, kept in the title)
++	return buf;
++}
++
++static uint16_t zmem_raw_count(void) { return codeplug_channel_count(); }
++
++static bool zmem_raw_label(uint16_t raw, char *buf, uint8_t len)
++{
++	uint16_t num = (uint16_t)(raw + 1u);
++	char name[CODEPLUG_NAME_LEN + 1];
++	if (!codeplug_channel_name(num, name))
++		return false;
++	ch_label(num, name, buf, len);
++	return true;
++}
++
++static bool zmem_raw_used(uint16_t raw) { return codeplug_channel_used((uint16_t)(raw + 1u)); }
++
++static void zmem_raw_each(ui_raw_fn fn, void *ctx, bool labels) { ch_rows(0, NULL, fn, ctx, labels); }
++
++static void zmem_item(uint16_t i, ui_item_t *it)
++{
++	static channel_t ch;
++	uint16_t num = (uint16_t)(ui_filter_raw(i) + 1u);
++	if (!codeplug_channel(num, &ch))
++		return;
++	ch_label(num, ch.name, it->label, sizeof it->label);
++	bool in = zone_list_find(&ze_mem, num) >= 0;
++	bool was = zone_list_find(&ze_z, num) >= 0;
++	str_copy(it->value, sizeof it->value, in && was ? TR(ZONE_VALUE_IN, "In") :
++		in ? TR(ZONE_VALUE_ADDED, "Added") : was ? TR(ZONE_VALUE_REMOVED, "Removed") : "-");
++}
++
++// Put channel num in the staged zone (in) or take it out; false when the zone is full. A channel once, always
++static bool zmem_set(uint16_t num, bool in)
++{
++	int at = zone_list_find(&ze_mem, num);
++	if (in) {
++		if (at >= 0)
++			return true;
++		if (ze_mem.count >= codeplug_zone_capacity() || ze_mem.count >= CODEPLUG_ZONE_MAX)
++			return false;
++		return zone_list_insert(&ze_mem, ze_mem.count, num, codeplug_zone_capacity()) == ZONE_EDIT_OK;
++	}
++	if (at >= 0)
++		zone_list_remove(&ze_mem, (uint16_t)at);
++	return true;
++}
++
++static void zmem_select(uint16_t i, bool hold)
++{
++	uint16_t raw = ui_filter_raw(i);
++	uint16_t num = (uint16_t)(raw + 1u);
++	bool want = zone_list_find(&ze_mem, num) < 0;	// OK puts a channel in, or takes it out
++	bool full = false;
++	if (!hold || ze_mem_anchor == 0xFFFF) {
++		if (!zmem_set(num, want))
++			full = true;
++	} else {
++		// Long OK: every channel showing between the last row OK was pressed on and this one
++		uint16_t lo = ze_mem_anchor < raw ? ze_mem_anchor : raw;
++		uint16_t hi = ze_mem_anchor < raw ? raw : ze_mem_anchor;
++		for (uint16_t k = 0; k < ui_filter_count(); k++) {
++			uint16_t r = ui_filter_raw(k);
++			if (r < lo || r > hi)
++				continue;
++			uint16_t n = (uint16_t)(r + 1u);
++			if ((zone_list_find(&ze_mem, n) >= 0) == want)
++				continue;
++			if (!zmem_set(n, want))
++				full = true;
++		}
++	}
++	ze_mem_anchor = raw;
++	if (full)
++		ui_toast(TR(ZONE_TOAST_FULL, "Zone full"));
++}
++
++static bool zmem_key(const input_event_t *ev)
++{
++	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS && ui_filter_text()[0] == 0 &&
++	    zmem_changed()) {
++		ze_mem_anchor = 0xFFFF;
++		ui_push(SCR_ZMSAVE, 0);
++		return true;
++	}
++	return false;
++}
++
++static const ui_scr_def_t zmembers_screen = {
++	.name = "zmembers", .flags = SF_LIST | SF_FILTER, .prefix = TRN(ZONE_TITLE_MEMBERS, "Members"),
++	.hint = TRN(ZONE_HINT_MEMBERS, TEXT_ALT_OPEN "OK in/out  hold OK range  0-9 find  Back"
++		TEXT_ALT_NEXT "OK in/out  hold OK range  Back" TEXT_ALT_CLOSE),
++	.empty = TRN(CHAN_EMPTY_NO_CHANNELS, "No channels"),
++	.count = ui_filter_count, .item = zmem_item, .select = zmem_select, .key = zmem_key, .title = zmem_title,
++	.enter = zmem_reset,
++	.filter = &(const ui_filter_def_t){ .raw_count = zmem_raw_count, .raw_label = zmem_raw_label,
++		.raw_each = zmem_raw_each, .raw_used = zmem_raw_used },
++};
++
++// --- Unsaved changes in Edit members: the channel editor's question, for the staged member list; keep editing is the
++// default (P7) ---
++static uint16_t zmsave_count(void) { return 3; }
++
++static void zmsave_item(uint16_t i, ui_item_t *it)
++{
++	str_copy(it->label, sizeof it->label, i == 0 ? TR(DISCARD_ROW_KEEP_EDITING, "No, keep editing") :
++		i == 1 ? TR(DISCARD_ROW_SAVE, "Yes, save") : TR(DISCARD_ROW_DISCARD, "Yes, discard"));
++	if (i == 2)
++		it->flags |= UI_ITEM_WARN;
++}
++
++static void zmsave_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	ui_pop();	// the question
++	if (i == 0)
++		return;
++	if (i == 2) {	// discard: the member list goes, the zone stays as stored
++		ui_pop();
++		return;
++	}
++	zone_op_t *op = ze_op_new(ZONE_OP_MEMBERS, 0);
++	op->member_count = (uint8_t)ze_mem.count;
++	if (ze_mem.count != 0)
++		memcpy(op->members, ze_mem.channels, (size_t)ze_mem.count * sizeof op->members[0]);
++	if (!ze_post())
++		return;
++	ui_pop();	// the member list: the zone's list shows the zone as saved
++}
++
++static const char *zmsave_body(void)
++{
++	return TR(ZONE_ASK_SAVE_MEMBERS, "Save the changes to this zone?");
++}
++
++static const ui_scr_def_t zmsave_screen = {
++	.name = "zmsave", .flags = SF_LIST, .prefix = TRN(DISCARD_TITLE, "Unsaved Changes"),
++	.hint = TRN(DISCARD_HINT, TEXT_ALT_OPEN "OK choose  Back keep editing"
++		TEXT_ALT_NEXT "OK choose  Back" TEXT_ALT_CLOSE),
++	.count = zmsave_count, .item = zmsave_item, .select = zmsave_select, .body = zmsave_body,
++};
+ #endif
+ 
+ 
+@@ -12605,7 +12853,8 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ #endif
+ #if CONFIG_ZONE_EDIT
+ 	[SCR_ZCHANNEL] = &zchan_screen, [SCR_ZPICK] = &zpick_screen, [SCR_ZONEEDIT] = &zopt_screen,
+-	[SCR_ZONEDEL] = &zdel_screen, [SCR_CHZONES] = &chz_screen,
++	[SCR_ZONEDEL] = &zdel_screen, [SCR_ZONEACT] = &zoneact_screen, [SCR_ZMEMBERS] = &zmembers_screen,
++	[SCR_ZMSAVE] = &zmsave_screen, [SCR_CHZONES] = &chz_screen,
+ #endif
+ #if CONFIG_DMR
+ 	[SCR_CHPICK] = &chpick_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 01664e3..8595d48 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -35,6 +35,7 @@ typedef enum {
+ 	SCR_HWOPT,			// the board's hardware options (Settings > Advanced > Hardware; hal_hwopt.h)
+ 	SCR_ZCHANNEL, SCR_ZPICK, SCR_ZONEEDIT, SCR_ZONEDEL,	// the zone editor (ui.md 2.2): Channel actions, Add
+ 								// channel, Zone options, Delete zone
++	SCR_ZONEACT, SCR_ZMEMBERS, SCR_ZMSAVE,		// a zone's long OK actions, Edit members, its unsaved changes
+ 	SCR_CHZONES,			// the channel editor's Zones: in which zones the channel is (arg = its number)
+ 	SCR_DMR_ID,			// the radio's own DMR ID (Settings > My radio)
+ 	SCR_REF_TRIM,			// the reference trim (Settings > Advanced > Freq trim)
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index f7f175e..7cd820b 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -187,8 +187,11 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s
+ | Channel actions | `zchannel` | CONTEXT (long OK without CONTEXT) on a channel in a zone's list (2.2) |
+ | Add Channel | `zpick` | "Add channel" in a zone's list: the stored channels the zone doesn't hold, T9 filtered (2.2) |
+ | In Zones | `chzones` | the channel editor's Zones row (2.1, `CONFIG_ZONE_EDIT`): every zone, "In" where it holds the channel. OK puts the channel in (at the end) or takes it out, at once, as the zone editor's changes (2.2) |
+-| Zone options | `zoneedit` | "Zone options" in a zone's list: Rename, Copy as new zone, Share zone to... (with `CONFIG_ZONE_SHARE`), Delete zone (2.2) |
++| Zone actions | `zoneact` | long OK on a zone in Zones on a keypad (2.2, `CONFIG_ZONE_EDIT`): Select zone (as OK), Edit zone (the zone's list). On a radio without CONTEXT long OK is the zone's list |
++| Zone options | `zoneedit` | "Zone options" in a zone's list: Rename, Copy as new zone, Share zone to... (with `CONFIG_ZONE_SHARE`), Delete zone, Edit members (2.2) |
+ | Delete Zone | `zonedel` | Delete zone in Zone options: the confirmation, "No, keep it" first (P7) |
++| Edit members | `zmembers` | Edit members in Zone options (2.2): every stored channel with "In", "Added" or "Removed", OK in or out, long OK a range; titled "Members" and the zone's name, " *" while changes are staged |
++| Unsaved Changes | `zmsave` | BACK in Edit members with unsaved changes: "Save the changes to this zone?" with "No, keep editing" first (P7), "Yes, save" (one `ZONE_OP_MEMBERS` job, then the zone's list), "Yes, discard" (the zone's list, zone as stored) |
+ | Channels | `channels` | Hub 5: every codeplug channel as number and name, in number order, filtered by T9. The value (also in a zone's list): RX frequency and talkgroup, "438.250 TG3100", or FM; beside a long name "438.250 3100", then "TG3100" (the name is never cut for it). The first row is "New from current", New channel from current settings (2.1). OK opens the channel (`channel`), CONTEXT goes to it |
+ | Channel | `channel` | OK in Channels: the channel's settings, editable (2.1). The last rows go to it (in the zone in use if it holds the channel, else the first zone that does; in none, "Not in any zone"), share it (with `CONFIG_ZONE_SHARE`), save, and save as a new channel |
+ | Text entry | `text` | OK on a text row (a channel's name): keypad letters, 2.1 |
+@@ -324,6 +327,15 @@ written: a new zone with a missing or repeated channel is refused, and a Copy he
+ the channel it wrote. The lists read the codeplug again when `codeplug_serial()` changes and the queue is empty, so
+ they show the change within a fraction of a second.
+ 
++Edit members is the one staged editor of the zone: it changes a copy of the zone's channel list (in the order: a
++channel added goes at the end, the ones that stay keep their order) and shows " *" by the zone's name while the copy
++differs. BACK with changes asks (`zmsave`), "No, keep editing" focused (P7): "Yes, save" posts the whole list as one
++job (`ZONE_OP_MEMBERS`, one zone write; a channel that is gone or repeated refuses the write and leaves the zone as
++it was), "Yes, discard" drops the copy; both return to the zone's list. Edit members replaces Zone options on the
++stack, as Channel actions does its menu, so the deepest path (Home, Hub, Zones, the zone, Edit members, the save
++prompt) fits the six frames. A CPS write or an import while it has unsaved changes replaces them with the zone as
++stored and closes the prompt.
++
+ | Where | Row or key | Does |
+ |---|---|---|
+ | A zone's list | "Add channel" (first row) | opens Add channel (`zpick`): every stored channel the zone doesn't hold, number and name, T9 filtered. OK inserts it after the channel in use when this is the zone in use, else at the end |
+@@ -331,6 +343,7 @@ they show the change within a fraction of a second.
+ | | a channel, CONTEXT (long OK without CONTEXT) | opens Channel actions (`zchannel`) on it |
+ | | "Zone options" (last row) | opens Zone options (`zoneedit`) |
+ | Zones | "Create New Zone" (last row) | Text entry on the name; OK writes an empty zone with it (`ZONE_OP_NEW`, the lowest free slot, as Copy as new zone), "Added <name>", and Zones focuses it once written. An empty name makes none. Its list then starts with Add channel |
++| | a zone, long OK (keypad) | opens Zone actions (`zoneact`): 1 Select zone (as OK), 2 Edit zone (its list). On a radio without CONTEXT long OK is the zone's list (as CONTEXT) |
+ | Channel actions | 1 Move up, 2 Move down | swaps it with its neighbor. The menu stays open, so the digit again moves it on; the toast gives the position ("Position 4 of 16"), and "Already first" / "Already last" at the ends |
+ | | 3 Copy here | the channel editor (2.1) on an unsaved copy at the lowest free number, named with " 2" appended (a copy of the channel in use keeps its temporary changes). Save writes it and inserts it after its source in one job (`ZONE_OP_ADD_NEW`); BACK asks as for any unsaved channel. Refused first with "No free channel" or "Zone full" |
+ | | 4 Edit channel | the channel editor on the channel |
+@@ -340,6 +353,7 @@ they show the change within a fraction of a second.
+ | | 2 Copy as new zone | a new zone with the same channels, named with " 2" appended, then back to Zones |
+ | | 3 Share zone to... | with `CONFIG_ZONE_SHARE`: Share To (`zone_share_to`) for the whole zone (zone-share.md 7) |
+ | | 4 Delete zone (3 without zone sharing) | asks first (`zonedel`): "Delete <name>? Channels stay." with "No, keep it" focused (P7). Yes deletes it and returns to Zones |
++| | 5 Edit members (4 without zone sharing) | opens Edit members (`zmembers`): every stored channel, by number and name, T9 filtered; its value is "In" in the zone, "Added" (staged in) or "Removed" (staged out), else "-". OK puts it in (at the end) or takes it out; long OK puts every showing channel from the last row OK was pressed on to this one in or out; "Zone full" at the limit. The title is "Members" and the zone's name, " *" while changes are staged; BACK with changes asks (`zmsave`), as above |
+ 
+ - Channel actions and Edit channel replace their menu on the stack, so the deepest path (Home, Hub, Zones, the zone,
+   the channel editor, text entry) fits the six frames.
+@@ -366,7 +380,7 @@ they show the change within a fraction of a second.
+   | Dual watch's channels (radio core and `ui_dual.c`) | follow | the pane's channel is found by number in another zone; when no zone holds it the watch ends ("Dual watch off") |
+   | The last B and A kept while the watch is off | found again by channel number | found again by channel number |
+   | Roaming zone flags (settings `roam_zones`) | follow, saved again | the flag is cleared |
+-  | Open screens: Zones' focus, a zone's list, Zone options, Channel actions | follow | the zone's screens close, "That zone was deleted" |
++  | Open screens: Zones' focus, a zone's list, Zone actions, Zone options, Edit members, Channel actions | follow | the zone's screens close, "That zone was deleted" |
+ 
+ - Saved references by channel number (dual watch's B setting, scan lists) need no change.
+ - A zone scan ends when the zone in use's channel list changes under it (its skipped channels are kept by position); a
+@@ -686,7 +700,7 @@ A zone share offer's banner has no timer (`ui_banner_t.hold`): it stays over eve
+ | `CONFIG_FONT_XL` | n | the 16x32 font for 240 px and wider displays |
+ | `CONFIG_FONT_AA` | n | the bitmap fonts (Spleen) on color panels; on, the sizes from 6x12 up are anti-aliased (JetBrains Mono Bold, coverage 0..3 a pixel, blended with what is under them; `gfx.c`). Mono radios leave it off. On a 4 bpp panel (every color board) the edge grays share the 16 palette entries with the screen's own colors; a screen that already uses many colors loses some of them, and some font sizes or colors can then be slightly harder to read |
+ | `CONFIG_FONT_BIG` | n | on (needs `FONT_AA`), the 240 px class draws lists, labels, the status strip and hints in a 9x18 font instead of 8x16, and its small print in 8x16 instead of 6x12 |
+-| `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions or Zone options (2.2). Needs `CONFIG_CHANNEL_EDIT` |
++| `CONFIG_ZONE_EDIT` | = `CHANNEL_EDIT` | a zone's list only goes to its channels: no Add channel, Channel actions, Zone options or Zone actions (2.2), and long OK on a zone in Zones selects it. Needs `CONFIG_CHANNEL_EDIT` |
+ | `CONFIG_CONTACT_EDIT` | = `CHANNEL_EDIT` and `DMR` | no contact editor (2.4): Contacts has no New contact row, Find has no Create contact row and Save as contact stays dimmed. Needs `CONFIG_CHANNEL_EDIT` and `CONFIG_DMR` |
+ | `CONFIG_GPS_SKY` | = GPS and APRS | Tools > Position is a page of text instead of the GPS screen (2.3) and the satellite sentences aren't read (about 5.2 KB, 176 B of RAM) |
+ | `CONFIG_LANG_ES` | y | Spanish is listed dimmed in Settings > Display > Language (2.5); without any language the lookup and the fonts' Latin-1 glyphs are left out |
+diff --git a/docs/user/07-channels-zones-vfo.md b/docs/user/07-channels-zones-vfo.md
+index e4f8f37..c16933e 100644
+--- a/docs/user/07-channels-zones-vfo.md
++++ b/docs/user/07-channels-zones-vfo.md
+@@ -37,8 +37,10 @@ also put it in zones (**Zones** row, [Editing a channel](#editing-a-channel)).
+ 
+ ## Editing a zone
+ 
+-A zone's list (**OK**, **4**, focus the zone, **#**) also edits the zone. Each change is saved at once: there is
+-nothing to save or discard. On a radio without **#**, hold **OK** wherever this section says **#**.
++A zone's list (**OK**, **4**, focus the zone, **#**) also edits the zone. On a keypad radio, hold **OK** on a zone
++in the Zones list: **Select zone** goes to it, **Edit zone** opens its list. Each change is saved at once, except
++for **Edit members**, which keeps its changes until you leave: there is nothing to save or discard otherwise. On a
++radio without **#**, hold **OK** wherever this section says **#**.
+ 
+ <img src="../ux/screens/160x120i5/zone_actions.png" width="200" alt="Channel actions in a zone">
+ 
+@@ -63,9 +65,14 @@ nothing to save or discard. On a radio without **#**, hold **OK** wherever this
+   | 2 | Copy as new zone | makes a new zone with the same channels, named with " 2" added |
+   | 3 | Share zone to... | sends the zone to another radio or a talkgroup ([Sharing a zone](#sharing-a-zone)) |
+   | 4 | Delete zone | asks first, with "No, keep it" focused. The zone's channels stay in Channels |
++  | 5 | Edit members | every channel in the radio, marked **In** when the zone holds it, **Added** or **Removed** while you edit. **OK** puts a channel in (at the end of the zone) or takes it out; hold **OK** to do the same to the channels from the last one **OK** was pressed on to this one. **Back** with changes asks: **Yes, save** saves them all together, **Yes, discard** leaves the zone as it was. Unsaved changes show a `*` by the zone's name |
+ 
+ <img src="../ux/screens/160x120i5/zone_options.png" width="200" alt="Zone options">
+ 
++A zone edited in **Edit members** changes once, when you press **Yes, save**: the channels that stay keep their
++order, new ones go at the end, and a channel that is gone by then leaves the zone as it was. The zone's limit is
++"Zone full" while you edit. Without zone sharing, Edit members is **4**, not **5**.
++
+ Moving, adding and removing keep the radio on its channel. Removing the channel you are on moves the radio to the
+ next channel in the zone. A zone holds a channel once, and the radio refuses a channel past the zone's size ("Zone
+ full"). A radio whose codeplug has no zones shows one zone, "All channels"; the first change saves it as a real zone.
+diff --git a/docs/ux/information-architecture.md b/docs/ux/information-architecture.md
+index 2e5b066..6da63a2 100644
+--- a/docs/ux/information-architecture.md
++++ b/docs/ux/information-architecture.md
+@@ -111,7 +111,7 @@ Large-text mode (accessibility, or chosen by the user) shows only the status str
+ | 1 | **Contacts** | Search field on top. Tabs (or filter chips): Talkgroups, People, Listen lists. Item actions: Talk to, Private call, Message, Radio check, Call alert, Request position, Add to speed dial, Edit |
+ | 2 | **Messages** | Inbox (unread first), New message, Canned messages, Sent, Drafts |
+ | 3 | **Recent** | Everyone heard and every call made, newest first, filters: All / Calls to me / Missed / Talkgroups. Item actions are the same as Contacts, plus "Save as contact" and "Show position" |
+-| 4 | **Zones** | Zone picker, current zone's channels, VFO, Scan lists. A zone's list is also its editor: "Add channel" first, "Zone options" (Rename, Copy as new zone, Share zone to..., Delete zone) last, and Channel actions on a channel (Move up, Move down, Copy here, Edit channel, Share channel to..., Remove from zone; the Share rows with zone sharing) |
++| 4 | **Zones** | Zone picker, current zone's channels, VFO, Scan lists. Long **OK** on a zone (keypad) asks Select zone or Edit zone. A zone's list is also its editor: "Add channel" first, "Zone options" (Rename, Copy as new zone, Share zone to..., Delete zone, Edit members) last, and Channel actions on a channel (Move up, Move down, Copy here, Edit channel, Share channel to..., Remove from zone; the Share rows with zone sharing). Edit members stages every channel's in-or-out, long **OK** a range, and asks on **BACK** (Save, Discard, Keep editing) |
+ | 5 | **Channels** | Every channel by number; New channel from current settings (first row); a channel's settings, edited in place and saved (ui.md 2.1) |
+ | 6 | **Tools** | Scan, Position (GPS), Hotspot, USB network, Single frequency repeater, ID lookup, Signal meter, DTMF, APRS, Registration (ARS), Battery |
+ | 7 | **Settings** | Grouped by intent (below), with search |
+@@ -316,10 +316,13 @@ The layouts are the 128x64 ones of section 7.3. Which matrix position is which k
+ | Hub | `SELECT` | 1 |
+ | Contacts / Messages / Recent / Zones / Channels / Tools / Settings | Hub | 2 |
+ | Item actions (contact, message, channel) | from a list | 3 |
+-| A zone's list (channels, Add channel, Zone options) | `CONTEXT` in Zones | 3 |
++| Zone actions | long `SELECT` on a zone in Zones (keypad) | 3 |
++| A zone's list (channels, Add channel, Zone options) | `CONTEXT` in Zones, or Edit zone in Zone actions | 3 |
+ | Channel actions, Add channel picker, Zone options | a zone's list | 4 |
+ | Copy here (the channel editor), Edit channel | Channel actions (replaces it) | 4 |
+ | Rename (text entry), Delete zone (confirmation) | Zone options | 5 |
++| Edit members (replaces Zone options) | Zone options | 4 |
++| Its Save question | **BACK** in Edit members | 5 |
+ | Message composer | Contacts/Recent/Messages actions | 3 |
+ | Settings group / setting | Settings | 3 (setting editors are inline, not a fourth level) |
+ | Hotspot, Network, SFR status | Tools | 2, and shown on Home while active |
+diff --git a/docs/ux/task-flows.md b/docs/ux/task-flows.md
+index 8a80e58..eb29c2f 100644
+--- a/docs/ux/task-flows.md
++++ b/docs/ux/task-flows.md
+@@ -376,7 +376,8 @@ channels and rows quick settings don't have.
+ 
+ 1. `SELECT`, `4`, `CONTEXT`: the zone's list.
+ 2. The last row is "Zone options": `NAV_UP` from "Add channel" (the list wraps), `SELECT`. Numbered: 1 Rename,
+-   2 Copy as new zone, 3 Delete zone (with zone sharing: 3 Share zone to..., 4 Delete zone).
++   2 Copy as new zone, 3 Delete zone (with zone sharing: 3 Share zone to..., 4 Delete zone), then Edit members
++   (4, or 5 with zone sharing; flow 28).
+ 3. Rename opens text entry on the name; `SELECT` keeps it. Copy as new zone writes a zone with the same channels,
+    named with " 2" appended. Delete zone asks first, with "No, keep it" focused (P7); its channels stay in Channels.
+    Copy and Delete return to Zones.
+@@ -407,6 +408,25 @@ on a talkgroup: the name (`SELECT`, text entry, `SELECT`), `NAV_DOWN`, the ID (`
+ | Last caller, saved | 3 (`CONTEXT`, `7`, long `SELECT`) | 3 | 3 | 3+n | 3 |
+ | New contact in Contacts | 5+n (n: the name and the ID, each with its two `SELECT`s) | 5+n | 5+n | n/a (no keypad) | 5+n |
+ 
++## 28. Edit a zone's members in bulk
++
++1. `SELECT`, `4`, `CONTEXT`: the zone's list. `NAV_UP` to "Zone options" (the list wraps), `SELECT`: Zone options
++   (flow 26, step 2). On a keypad, long `SELECT` on the zone in Zones opens Zone actions too: Edit zone.
++2. Edit members (flow 26's number): every stored channel, "In" for the zone's channels. `SELECT` puts a channel in
++   at the end of the zone or takes it out; long `SELECT` does every channel from the last row `SELECT` was pressed on
++   to this one. The zone's name gets " *" while changes are staged; "Zone full" at the limit.
++3. `BACK` with changes asks: `SELECT` keeps editing ("No, keep editing", focused), `NAV_DOWN`, `SELECT` saves the
++   whole list in one write and returns to the zone's list; `NAV_DOWN` again, `SELECT` discards and returns there.
++
++| | K | M | V | F | Budget |
++|---|---|---|---|---|---|
++| Three channels out (a range) and saved | 16 (`SELECT`,`4`,`#`,`NAV_UP` x4,`SELECT`,`4`,`SELECT`,`NAV_DOWN` x2,long `SELECT`,`BACK`,`NAV_DOWN`,`SELECT`) | 16 | 16 | n/a (no range) | 16 |
++| One channel out, kept editing | 12 | 12 | 12 | n/a | 12 |
++| One channel out, discarded | 14 | 14 | 14 | n/a | 14 |
++
++Bulk edits are the one zone task past six presses: they are one operation however many channels they cover, and the
++zone is written once when they are saved.
++
+ ---
+ 
+ ## Summary
+@@ -440,7 +460,10 @@ on a talkgroup: the name (`SELECT`, text entry, `SELECT`), `NAV_DOWN`, the ID (`
+ | Copy here, saved unchanged | 6 | yes |
+ | Add a channel to a zone (typed number) | 8 | yes |
+ | Copy / delete a zone | 5+n / 7+n | yes |
++| Edit a zone's members (a range saved / one out kept editing / discarded) | 16 / 12 / 14 | yes |
+ | TS / CC | 3 / 4 | yes |
+ | Create a contact (typed ID / last caller / Contacts) | 11 / 3 / 5+n | yes |
+ 
+-Every task except typed entries (IDs, frequencies, free text) and deleting a zone (its confirmation, P7) completes in six presses or fewer, inside the NHTSA six-input guideline.
++Every task except typed entries (IDs, frequencies, free text), deleting a zone (its confirmation, P7) and a bulk
++member edit completes in six presses or fewer, inside the NHTSA six-input guideline; a bulk edit is one operation
++and one write.
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 8f31f0a..3c4e402 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -5979,6 +5979,41 @@ static void test_ui_glue(void)
+ 		req(RREQ_ZONE_POS, pos);
+ 		run(50);
+ 		CHECK(sm.view.zone_index == 0 && sm.view.channel_number == num);
++		// Edit members (ZONE_OP_MEMBERS): the whole member list written once by the job, the radio keeping its
++		// channel at its new position; a list with a channel twice is refused whole, the zone kept as it was
++		{
++			uint16_t mem[2] = { 6, num };
++			memset(&op, 0, sizeof op);
++			op.kind = ZONE_OP_MEMBERS;
++			op.zone = 0;
++			op.member_count = 2;
++			memcpy(op.members, mem, sizeof mem);
++			zw = zone_writes;
++			CHECK(ui_svc_zone_edit(&op) && zone_writes == zw && ui_svc_zone_pending());
++			storage_job_poll();
++			run(100);
++			CHECK(zone_writes == zw + 1 && zones[0].count == 2 && zones[0].channels[0] == 6 &&
++			      zones[0].channels[1] == num && !ui_svc_zone_pending());
++			CHECK(sm.view.zone_index == 0 && sm.view.channel_number == num && sm.view.zone_pos == 1);
++			mem[0] = mem[1] = num;
++			memcpy(op.members, mem, sizeof mem);
++			zw = zone_writes;
++			n_ev = 0;
++			CHECK(ui_svc_zone_edit(&op));
++			storage_job_poll();
++			run(100);
++			CHECK(zone_writes == zw && zones[0].count == 2 && sm.view.channel_number == num && sm.view.zone_pos == 1);
++			CHECK(n_ev == 1 && last_ev.kind == UI_EV_SAVE_FAILED);
++			memcpy(zones, keep, sizeof keep);
++			nzones = nkeep;
++			cp_serial++;
++			run(100);
++			req(RREQ_ZONE, 0);
++			run(50);
++			req(RREQ_ZONE_POS, pos);
++			run(50);
++			CHECK(sm.view.zone_index == 0 && sm.view.channel_number == num && sm.view.zone_pos == pos);
++		}
+ 	}
+ #endif
+ 
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index b4ec5bd..f27bf45 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1697,6 +1697,7 @@ static const flow_t flows[] = {
+ #if CONFIG_ZONE_SHARE
+ #define ZC_REMOVE_KEY	"6"
+ #define ZO_DELETE_KEY	"4"
++#define ZO_MEMBERS_KEY	"5"
+ 	{ "Z share channel to... from Channel actions", "ok 4 ctx ctx", "5", "shows=Share_To zs_sends=0", 1, false },
+ 	{ "Z the channel goes, back on the zone's list", "ok 4 ctx ctx 5", "ok",
+ 	  "screen=zone zs_sends=1 zs_one=1 zs_zone=0 zs_pos=2", 1, false },
+@@ -1705,6 +1706,7 @@ static const flow_t flows[] = {
+ #else
+ #define ZC_REMOVE_KEY	"5"
+ #define ZO_DELETE_KEY	"3"
++#define ZO_MEMBERS_KEY	"4"
+ #endif
+ 	{ "23 move the channel in use down", "", "ok 4 ctx ctx 2", "pos=4 writes=1 toast=Position_4_of_16 screen=zchannel",
+ 	  5, true },
+@@ -1748,6 +1750,31 @@ static const flow_t flows[] = {
+ 	  "screen=zones writes=1 toast=Added_A focus=A count=6", 8, true },
+ 	{ "26 new zone: an empty name makes none", "ok 4 down down down ok", "back", "screen=zones writes=0", 1, false },
+ 	{ "26 new zone: its list adds channels", "ok 4 down down down ok 2 ok", "ctx", "screen=zone shows=A count=2 focus=Add_channel", 1, false },
++	// Zone actions on the keypad (ui.md 2.2): long OK on a zone in Zones asks select it or edit it; the zone's
++	// member list (Zone options > Edit members) edits every channel, long OK a range, and posts the whole list once
++	{ "Z zone actions: long OK offers select or edit", "ok 4", "long:ok",
++	  "screen=zoneact focus=Select_zone shows=Edit_zone", 1, false },
++	{ "Z zone actions: Select goes to the zone", "ok 4 down", "long:ok 1", "screen=home zone=1", 2, false },
++	{ "Z zone actions: Edit opens its list", "ok 4 down", "long:ok 2", "screen=zone shows=Simplex", 2, false },
++	{ "Z zone actions: Back closes them", "ok 4 long:ok", "back", "screen=zones", 1, false },
++	{ "Z edit members: every channel, the zone's In", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY, "",
++	  "screen=zmembers count=40 shows=In", 0, false },
++	{ "Z edit members: OK takes a channel out, the mark and *", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY, "ok",
++	  "screen=zmembers shows=Removed shows=* writes=0", 1, false },
++	{ "Z edit members: OK on a channel not in adds it, *", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY, "up ok",
++	  "screen=zmembers shows=Added shows=* writes=0", 2, false },
++	{ "Z edit members: Back with changes asks, No focused", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY " ok", "back",
++	  "screen=zmsave focus=No,_keep_editing shows=Save_the writes=0", 1, false },
++	{ "Z edit members: Keep editing keeps the change", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY " ok back", "ok",
++	  "screen=zmembers shows=Removed shows=* writes=0", 1, false },
++	{ "Z edit members: Discard leaves the zone as stored", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY " ok back",
++	  "down down ok", "screen=zone count=18 writes=0 hides=Removed", 3, false },
++	{ "Z edit members: long OK ranges and Save writes once", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY,
++	  "ok down down long:ok back down ok", "screen=zone count=15 writes=1 hides=Base_repeater", 7, true },
++	{ "Z edit members: Save with an added channel", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY " up ok back",
++	  "down ok", "screen=zone count=19 writes=1", 2, true },
++	{ "Z edit members: Back with nothing changed leaves", "ok 4 ctx up up up up ok " ZO_MEMBERS_KEY, "back",
++	  "screen=zone count=18 writes=0", 1, false },
+ 	// Another task's zone delete (an import, through the same storage job) with a zone's screens open
+ 	{ "26 another task deletes the open zone: its screens close", "ok 4 down ctx", "zonejob:1",
+ 	  "screen=zones toast=That_zone_was_deleted", 0, true },
+diff --git a/tests/host/zoneEditTest.c b/tests/host/zoneEditTest.c
+index 02b6aba..87de71c 100644
+--- a/tests/host/zoneEditTest.c
++++ b/tests/host/zoneEditTest.c
+@@ -395,6 +395,72 @@ static void test_refusals(void)
+ 	sim_flash_bad_range(0, 0);
+ }
+ 
++// Edit members (zone_edit_members, ZONE_OP_MEMBERS): the whole member list in one write, in the order given, refused
++// whole before the write when a channel isn't stored or is in the list twice; member order kept, the priority cleared
++// when its channel leaves, the empty list keeps the zone
++static void test_members(void)
++{
++	fresh();
++	channel_t c = make("A", 145000000);
++	for (uint16_t n = 10; n <= 14; n++) {
++		CHECK(codeplug_set_channel(n, &c));
++	}
++	// No stored zone yet: the virtual "All channels" is the zone the members go into (it is stored with them)
++	uint16_t first[2] = { 12, 10 };
++	CHECK(zone_edit_members(0, first, 2) == ZONE_EDIT_OK && holds(0, first, 2) && named(0, "All channels"));
++	CHECK(codeplug_zones_stored());
++
++	zone_t z = zone_of("Local", (const uint16_t[]){ 10, 11, 12 }, 3);
++	CHECK(zone_edit_create(&z, NULL) == ZONE_EDIT_OK);
++	uint16_t local = (uint16_t)(codeplug_zone_count() - 1u);
++	CHECK(local == 1 && named(1, "Local"));
++	zone_op_t priority = { .kind = ZONE_OP_PRIORITY, .zone = local, .from = 11, .channel = 11 };
++	CHECK(zone_edit_apply(&priority, NULL) == ZONE_EDIT_OK);
++
++	// Removing a member and adding two in one write: 11 leaves, so the priority (11) does too; the order is the
++	// list's, not the zone's (14 before 10)
++	uint16_t mem[3] = { 12, 14, 10 };
++	CHECK(zone_edit_members(local, mem, 3) == ZONE_EDIT_OK && holds(local, mem, 3));
++	CHECK(codeplug_zone(local, &z) && z.priority == 0);
++	// A removal batch keeps the other members in order
++	uint16_t two[2] = { 14, 10 };
++	CHECK(zone_edit_members(local, two, 2) == ZONE_EDIT_OK && holds(local, two, 2));
++	uint16_t one[1] = { 13 };
++	CHECK(zone_edit_members(local, one, 1) == ZONE_EDIT_OK && holds(local, one, 1));
++
++	// Refused whole, before anything is written: nothing changes, no flash write
++	uint32_t serial = codeplug_serial();
++	uint32_t units = sim_flash_units();
++	uint16_t dup[3] = { 10, 11, 10 };
++	uint16_t bad[2] = { 10, 99 };
++	uint16_t over[2] = { 10, 11 };
++	CHECK(zone_edit_members(local, dup, 3) == ZONE_EDIT_IN_ZONE);
++	CHECK(zone_edit_members(local, bad, 2) == ZONE_EDIT_NO_CHANNEL);
++	CHECK(zone_edit_members(local, over, CODEPLUG_ZONE_MAX + 1u) == ZONE_EDIT_FULL);
++	CHECK(zone_edit_members(9, one, 1) == ZONE_EDIT_NO_ZONE);
++	CHECK(holds(local, one, 1) && codeplug_serial() == serial && sim_flash_units() == units);
++
++	// An empty list empties the zone; the zone stays
++	CHECK(zone_edit_members(local, NULL, 0) == ZONE_EDIT_OK && holds(local, NULL, 0) && named(local, "Local"));
++
++	// The op as data: MEMBERS through zone_edit_apply, *index the zone's (not a new one's)
++	zone_op_t op;
++	memset(&op, 0, sizeof op);
++	op.kind = ZONE_OP_MEMBERS;
++	op.zone = local;
++	op.member_count = 4;
++	op.members[0] = 14;
++	op.members[1] = 10;
++	op.members[2] = 11;
++	op.members[3] = 12;
++	uint16_t at = 99;
++	CHECK(zone_edit_apply(&op, &at) == ZONE_EDIT_OK && at == local && holds(local, op.members, 4));
++	// And the same after a reboot
++	CHECK(codeplug_init() == CODEPLUG_OPENFW);
++	CHECK(holds(local, op.members, 4) && holds(0, first, 2));
++	CHECK(sim_flash_violations() == 0);
++}
++
+ static int find_named(const char *name)
+ {
+ 	zone_t z;
+@@ -549,6 +615,7 @@ int main(void)
+ 	test_apply_follow();
+ 	test_log();
+ 	test_refusals();
++	test_members();
+ 	test_power_cut();
+ 	test_add_copy_tag();
+ 	if (failures) {

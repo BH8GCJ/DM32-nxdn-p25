@@ -1,0 +1,108 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 922d6df..54bd382 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1118,6 +1118,27 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ 	// Tall display: the title on its own row, underlined
+ 	int y = L->strip_h;
+ 	gfx_fill(0, y, w, f->h + 2, ui_col.bg);
++#if CONFIG_YSF
++	// A YSF channel's Home draws the zone as this row's title; it carries the zone's position on the right, as Home's
++	// own zone row does, and the name is fitted to the room left of it (#582)
++	if (!v->vfo && v->ch.mode == RADIO_MODE_YSF && name == v->zone_name && prefix == NULL && v->zone_size &&
++	    !centered_home()) {
++		char pos[16], fit[48];
++		sbuf_t pb;
++		sb_init(&pb, pos, sizeof pos);
++		sb_u32(&pb, v->zone_pos + 1u, 1);
++		sb_chr(&pb, '/');
++		sb_u32(&pb, v->zone_size, 1);
++		int right = w - gfx_text_width(f, pos);
++		if (right > f->w) {
++			gfx_text_fit(f, name, right - f->w, fit, sizeof fit);
++			gfx_text(f, 0, y + 1, fit, ui_col.fg);
++			gfx_text(f, right, y + 1, pos, ui_col.dim);
++			gfx_hline(0, y + f->h + 1, w, ui_col.line);
++			return y + f->h + 2;
++		}
++	}
++#endif
+ 	#if CONFIG_UI_KAWAII
+ 	if (kawaii()) {
+ 		kawaii_card(0, y, w, f->h + 2, ui_col.hint_bg);
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index d1ea86e..cb7cdbc 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -139,6 +139,9 @@ Centered Home uses the standard boot artwork and themes. On large color panels,
+ talk target where they fit, gives the status strip more height, and draws a thicker highlight divider. Its larger
+ battery and signal icons give way when unread or lock indicators need space. The Zone name on Home setting applies
+ independently of Large text. Pink Home can give the stored channel name priority over the frequency.
++The Factory Classic Home draws the zone on its own underlined title row above the channel. On a YSF channel that row
++also carries the zone's position, as the standard Home's zone row does: the position (1/11) sits at the right and the
++zone name is fitted into the room left of it. The VFO and Centered Home keep their own headings.
+ When Scan channel number is off, the standard, Centered and Pink Home layouts omit the channel number prefix
+ throughout a zone scan, including while held on a channel. The channel name can use the space the prefix occupied.
+ 
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index b4ec5bd..8850045 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3381,6 +3381,41 @@ static void factory_digital_checks(void)
+         }
+ }
+ 
++// #582: a YSF channel's Home draws the zone as its title row. That row keeps the zone's position (1/11) on the
++// right and fits the name into the room left of it, as the standard Home's zone row does; the VFO and the centered
++// layout keep their own headings.
++static void factory_ysf_zone_checks(void)
++{
++    static const char *const sizes[] = { "240x320", "240x320i10x5" };
++    for (unsigned i = 0; i < sizeof sizes / sizeof sizes[0]; i++) {
++        char err[240] = "";
++        sim_reset(sim_geom_find(sizes[i]), SIM_MAP_K);
++        if (!display_style_focus(err, sizeof err) || !sim_run("ok ok ok long:back wait:2000", err, sizeof err) ||
++            ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != UI_STYLE_FACTORY) {
++            printf("FAIL Classic YSF zone setup [%s]: %s\n", sizes[i], err);
++            fails++;
++            continue;
++        }
++        if (!sim_run("zonesize:0,11 dlmode:ysf battery:100", err, sizeof err)) {
++            printf("FAIL Classic YSF zone setup [%s]: %s\n", sizes[i], err);
++            fails++;
++            continue;
++        }
++        char want[64];
++        snprintf(want, sizeof want, "expect:shows=Local_repeaters expect:shows=%u/11",
++                 (unsigned)sim_view()->zone_pos + 1u);
++        if (!sim_run(want, err, sizeof err)) {
++            printf("FAIL Classic YSF zone position [%s]: %s\n", sizes[i], err);
++            fails++;
++        } else printf("# PASS Classic YSF zone position [%s]\n", sizes[i]);
++        // The VFO has no zone position: its heading keeps the plain prefix.
++        if (!sim_run("vfokey expect:shows=VFO", err, sizeof err)) {
++            printf("FAIL Classic YSF zone position on the VFO [%s]: %s\n", sizes[i], err);
++            fails++;
++        } else printf("# PASS Classic YSF VFO heading keeps its own form [%s]\n", sizes[i]);
++    }
++}
++
+ static void factory_wiresx_checks(void)
+ {
+ #if CONFIG_YSF
+@@ -3795,6 +3830,7 @@ int main(int argc, char **argv)
+ 	factory_classic_checks();
+ 	factory_menu_icon_checks();
+ 	factory_digital_checks();
++	factory_ysf_zone_checks();
+ 	factory_wiresx_checks();
+ 	factory_dual_zone_checks();
+ #if CONFIG_HOTSPOT_M17
+@@ -3831,6 +3867,7 @@ int main(int argc, char **argv)
+ 	home_name_layout_checks();
+ 	centered_home_checks();
+ 	factory_classic_checks();
++	factory_ysf_zone_checks();
+ 	factory_menu_icon_checks();
+ #if CONFIG_HOTSPOT_M17
+ 	hotspot_m17_style_checks();

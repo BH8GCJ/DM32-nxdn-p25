@@ -1,0 +1,974 @@
+diff --git a/boards/db25d/radio_db25d.c b/boards/db25d/radio_db25d.c
+--- a/boards/db25d/radio_db25d.c
++++ b/boards/db25d/radio_db25d.c
+@@ -207,13 +207,12 @@
+ 	hrc7000_power_on_init(&modem, db25d_cal_tx_center(), DB25D_MIC_GAIN_DB);
+ 	write_bias(BIAS_DEFAULT_HZ);
+ 
+-	supported = db25d_rf_init();
+-	if (!supported) {
+-		return;
+-	}
+ #if CONFIG_DMR
++	// Before the chip check: beeps (a key tone, the TX deny tone) play through the modem's PCM even on a radio whose
++	// RF chips weren't found. set_mode(), rx() and tx() still refuse DMR and RF there
+ 	db25d_dmr_init(&modem);
+ #endif
++	supported = db25d_rf_init();
+ }
+ 
+ static void volume_apply(void);
+diff --git a/core/debuglink/debuglink_view_dmr.c b/core/debuglink/debuglink_view_dmr.c
+--- a/core/debuglink/debuglink_view_dmr.c
++++ b/core/debuglink/debuglink_view_dmr.c
+@@ -74,6 +74,8 @@
+ 			ambeVoiceGetStats(&a);
+ 			dl_text(t, "voice.tx_mic_peak=%u\nvoice.tx_test=%u\n", (unsigned)a.tx_mic_peak,
+ 				ambeVoiceTestSignal() ? 1u : 0u);
++			// Blocks sent as silence while a beep played (the mic gate)
++			dl_text(t, "voice.tx_mic_muted=%u\n", (unsigned)a.tx_mic_muted);
+ 		}
+ 		// Encode options (VOCODER_OPT_*): in force and supported; the codec's own word when the board reports it
+ 		dl_text(t, "voice.enc_options=0x%X\nvoice.enc_supported=0x%X\n", (unsigned)ambeVoiceEncodeOptions(),
+diff --git a/core/debuglink/debuglink_view_p25.c b/core/debuglink/debuglink_view_p25.c
+--- a/core/debuglink/debuglink_view_p25.c
++++ b/core/debuglink/debuglink_view_p25.c
+@@ -67,8 +67,9 @@
+ 		(unsigned)vs.rx_bit_errors);
+ 	dl_text(t, "p25v.queue_max=%u\np25v.peak=%u\np25v.tx_frames=%u\n", (unsigned)vs.rx_queue_max,
+ 		(unsigned)vs.rx_peak, (unsigned)vs.tx_frames);
+-	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\n",
+-		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak);
++	dl_text(t, "p25v.tx_encoded=%u\np25v.tx_dropped=%u\np25v.tx_silent=%u\np25v.tx_mic_peak=%u\np25v.tx_mic_muted=%u\n",
++		(unsigned)vs.tx_encoded, (unsigned)vs.tx_dropped, (unsigned)vs.tx_silent, (unsigned)vs.tx_mic_peak,
++		(unsigned)vs.tx_mic_muted);
+ #else
+ 	dl_text(t, "p25v.built=0\n");
+ #endif
+diff --git a/core/dmr/ambe/ambeVoice.c b/core/dmr/ambe/ambeVoice.c
+--- a/core/dmr/ambe/ambeVoice.c
++++ b/core/dmr/ambe/ambeVoice.c
+@@ -61,6 +61,8 @@
+ 
+ static ambe_voice_stats_t stats;
+ static ambe_voice_mixer_t mixer;
++static ambe_voice_mic_gate_t mic_gate;
++static bool cb_gate_fresh;		// the gate is not asked yet in this transmission (audio callback)
+ static bool cb_mixing;
+ // Simplex: nothing is decoded while a transmission runs. A platform may keep the encoder's and the decoder's state in
+ // one block (hal_vocoder_t), so a decode then would cost the transmission its encoder. A call heard meanwhile plays as
+@@ -786,10 +788,12 @@
+ 		}
+ 		stats.tx_mic_peak = 0;
+ 		stats.tx_enc_peak = 0;
++		stats.tx_mic_muted = 0;
+ 		miclimit_reset(&cb_limit, LOAD(mic_gain_q8));
+ 		stats.tx_mic_low_q8 = cb_limit.low_q8;	// the new transmission starts the limiter at its set gain
+ 		tx_have_prev = false;
+ 		test_blocks = 0;
++		cb_gate_fresh = true;
+ #if CONFIG_SIG_TONES
+ 		tone_active = tone_mute = false;	// the request below may be for this transmission
+ #endif
+@@ -834,6 +838,22 @@
+ 	}
+ 	uint8_t bits[VOCODER_BITS];
+ 	static int16_t scaled[AUDIO_BLOCK_SAMPLES];	// the audio callback only (off its stack)
++	// A beep on the speaker is in the mic's samples too: the block goes out as silence. Not a block the test signal or
++	// a signaling tone replaces (below): that one isn't the mic's, so it isn't counted either
++	bool replaced = LOAD(test_signal);
++#if CONFIG_SIG_TONES
++	replaced = replaced || tone_active || tone_mute;
++#endif
++	ambe_voice_mic_gate_t gate = LOAD(mic_gate);
++	bool tx_start = cb_gate_fresh && !replaced;
++	if (tx_start) {
++		cb_gate_fresh = false;
++	}
++	if (!replaced && gate != NULL && gate(tx_start)) {
++		memset(scaled, 0, sizeof(scaled));
++		mic = scaled;
++		stats.tx_mic_muted++;
++	}
+ 	if (LOAD(test_signal)) {
+ 		test_block(scaled);
+ 		mic = scaled;
+@@ -1028,6 +1048,16 @@
+ 	STORE(mixer, m);
+ }
+ 
++void ambeVoiceSetMicGate(ambe_voice_mic_gate_t g)
++{
++	STORE(mic_gate, g);
++}
++
++ambe_voice_mic_gate_t ambeVoiceMicGate(void)
++{
++	return LOAD(mic_gate);
++}
++
+ #if CONFIG_SIG_TONES
+ void ambeVoiceTxTone(const beep_seg_t *steps, uint8_t n, bool final)
+ {
+diff --git a/core/dmr/ambe/ambeVoice.h b/core/dmr/ambe/ambeVoice.h
+--- a/core/dmr/ambe/ambeVoice.h
++++ b/core/dmr/ambe/ambeVoice.h
+@@ -67,6 +67,7 @@
+ 	uint32_t tx_mic_spread_db;	// that minus the 10th percentile block's level, dB
+ 	uint32_t tx_mic_zc;		// the median block's zero crossings (of 160): speech 5-40, white noise about 80
+ 	uint32_t tx_mic_blocks;		// blocks counted
++	uint32_t tx_mic_muted;		// blocks sent as silence in the latest transmission: the mic gate was on (a beep)
+ } ambe_voice_stats_t;
+ 
+ // audio and vocoder from the board; vocoder->present() false: frames are still queued and counted, but play silence
+@@ -108,6 +109,13 @@
+ // block, adds into it and returns true while it sounds (the speaker route is kept on for it). NULL = none
+ typedef bool (*ambe_voice_mixer_t)(int16_t *spk);
+ void ambeVoiceSetMixer(ambe_voice_mixer_t mixer);
++// While transmitting, asked before each mic block is encoded: true sends the block as silence. The speaker's sound
++// reaches the mic, so a beep the mixer plays during a transmission would go on air with the voice (issue 532); the
++// gate (radio/beep.h beep_mic_echo) covers the beep and its way back. The test signal and signaling tones go out as
++// they are. tx_start: the first ask of a transmission. NULL = none
++typedef bool (*ambe_voice_mic_gate_t)(bool tx_start);
++void ambeVoiceSetMicGate(ambe_voice_mic_gate_t gate);
++ambe_voice_mic_gate_t ambeVoiceMicGate(void);	// the gate set, for the host tests
+ // Microphone gain for DMR transmissions (Settings > Talk & listen > Mic gain): step 0..10, 2 dB a step, 5 = as the
+ // board delivers it (the samples are scaled, with saturation, before the vocoder). Any task. Set through
+ // radio_set_mic_gain (radio/mic_gain.h), which keeps it at 5 when the board applies the gain itself
+diff --git a/core/p25/p25Voice.c b/core/p25/p25Voice.c
+--- a/core/p25/p25Voice.c
++++ b/core/p25/p25Voice.c
+@@ -54,6 +54,7 @@
+ 
+ static p25_voice_stats_t stats;
+ static p25_voice_mixer_t mixer;
++static p25_voice_mic_gate_t mic_gate;
+ 
+ // --- hooks (provider's task) ---
+ 
+@@ -220,14 +221,17 @@
+ 	}
+ }
+ 
+-// One mic block into the transmission g: encoded and queued for the engine
++// One mic block into the transmission g: encoded and queued for the engine. mic NULL: a silent block (the mic gate)
+ static void tx_block(uint8_t g, const int16_t *mic)
+ {
+ 	int16_t scaled[AUDIO_BLOCK_SAMPLES];
+ 	uint32_t gain = P25_TX_PREAMP * LOAD(mic_gain_q8);
+ 	uint32_t peak = 0;
+ 
+-	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++	if (mic == NULL) {
++		memset(scaled, 0, sizeof scaled);
++	}
++	for (int i = 0; mic != NULL && i < AUDIO_BLOCK_SAMPLES; i++) {
+ 		int32_t v = ((int32_t)mic[i] * (int32_t)gain) / 256;
+ 
+ 		// Over the knee (a loud talker, a high mic-gain step: the calibration alone puts a strong vowel past
+@@ -275,12 +279,19 @@
+ 	}
+ 	uint8_t g = LOAD(tx_gen);
+ 	if ((g & 1u) != 0) {
+-		if (g != cb_tx_gen) {
++		bool tx_start = g != cb_tx_gen;
++		if (tx_start) {
+ 			cb_tx_gen = g;
+ 			stats.tx_mic_peak = 0;
++			stats.tx_mic_muted = 0;
+ 			speaker(false);
+ 			imbe_enc_init(&enc);
+ 		}
++		p25_voice_mic_gate_t gate = LOAD(mic_gate);
++		if (gate != NULL && gate(tx_start)) {
++			mic = NULL;	// a beep on the speaker is in the mic too: silence (tx_block)
++			stats.tx_mic_muted++;
++		}
+ 		tx_block(g, mic);
+ 		silence(spk);
+ 	} else {
+@@ -398,6 +409,16 @@
+ 	STORE(mixer, m);
+ }
+ 
++void p25VoiceSetMicGate(p25_voice_mic_gate_t g)
++{
++	STORE(mic_gate, g);
++}
++
++p25_voice_mic_gate_t p25VoiceMicGate(void)
++{
++	return LOAD(mic_gate);
++}
++
+ const p25_engine_hooks_t *p25VoiceHooks(void)
+ {
+ 	return &hooks;
+diff --git a/core/p25/p25Voice.h b/core/p25/p25Voice.h
+--- a/core/p25/p25Voice.h
++++ b/core/p25/p25Voice.h
+@@ -77,6 +77,7 @@
+ 	uint32_t tx_dropped;	// encoded frames dropped, queue full (the engine took none in time)
+ 	uint32_t tx_silent;	// of tx_encoded, the frames the encoder made silence frames (no signal at all)
+ 	uint32_t tx_mic_peak;	// largest mic sample (absolute, after the gain) in the latest transmission
++	uint32_t tx_mic_muted;	// blocks of it sent as silence: the mic gate was on (a beep, p25VoiceSetMicGate)
+ } p25_voice_stats_t;
+ 
+ // The board's PCM audio (NULL: frames are counted, nothing plays). Once, at start-up
+@@ -98,6 +99,11 @@
+ // Something else to hear while the stream runs (beeps), as ambeVoiceSetMixer
+ typedef bool (*p25_voice_mixer_t)(int16_t *spk);
+ void p25VoiceSetMixer(p25_voice_mixer_t mixer);
++// While transmitting, asked before each mic block is encoded: true sends the block as silence (a beep on the speaker
++// is in the mic too), as ambeVoiceSetMicGate; tx_start on the first ask of a transmission. NULL = none
++typedef bool (*p25_voice_mic_gate_t)(bool tx_start);
++void p25VoiceSetMicGate(p25_voice_mic_gate_t gate);
++p25_voice_mic_gate_t p25VoiceMicGate(void);	// the gate set, for the host tests
+ // The engine's hooks into this module (ctx unused)
+ const p25_engine_hooks_t *p25VoiceHooks(void);
+ void p25VoiceGetStats(p25_voice_stats_t *out);
+diff --git a/core/radio/beep.c b/core/radio/beep.c
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -139,6 +139,7 @@
+ static uint8_t stall_polls;
+ static uint8_t cb_lead;		// lead-in blocks played since the route turned on
+ static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
++static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
+ // The driver's count of blocks it skipped because the callback ran a whole block late: those blocks never reach
+ // this code, so the tone would play through them and stretch. Counted from the driver itself, not from any clock:
+ // the radio task's poll (25 ms) and the audio blocks (20 ms) are different clocks, and a tone measured against the
+@@ -330,6 +331,7 @@
+ 	cb_lead = 0;
+ 	lead_seq = LOAD(req_seq);
+ 	mix_lead = 0;
++	mix_echo = 0;
+ 	cb_active = false;
+ 	cb_seq = LOAD(req_seq);
+ 	if (!own_stream) {
+@@ -555,6 +557,17 @@
+ 	return true;
+ }
+ 
++// The mic's echo count after a block: a tone sets it, silence lets it run out. A silent lead-in is nothing for the
++// mic to hear
++static void echo_count(bool tone)
++{
++	if (tone) {
++		mix_echo = BEEP_ECHO_BLOCKS;
++	} else if (mix_echo != 0) {
++		mix_echo--;
++	}
++}
++
+ bool beep_mix(int16_t *spk)
+ {
+ 	// A pattern the amplifier isn't ready for (cold, or only just powered): its lead-in in silence with the speaker
+@@ -567,10 +580,18 @@
+ 		if (want > 1 && mix_lead < want) {
+ 			mix_lead++;
+ 			stats.leads++;
++			echo_count(false);
+ 			return true;
+ 		}
+ 	}
+-	return tone_mix(spk);
++	bool tone = tone_mix(spk);
++	echo_count(tone);
++	return tone;
++}
++
++bool beep_mic_echo(void)
++{
++	return mix_echo != 0;
+ }
+ 
+ void beep_audio_block(const int16_t *mic, int16_t *spk, void *ctx)
+@@ -589,14 +610,16 @@
+ 			cb_lead = 0;
+ 		}
+ 	}
+-	bool on;
++	bool on, tone = false;
+ 	if (cb_lead < lead_target && beep_busy()) {
+ 		cb_lead++;
+ 		stats.leads++;
+ 		on = true;	// silence: the route settles before the tone
+ 	} else {
+-		on = tone_mix(spk) || cb_idle < ROUTE_HOLD_BLOCKS;
++		tone = tone_mix(spk);
++		on = tone || cb_idle < ROUTE_HOLD_BLOCKS;
+ 	}
++	echo_count(tone);
+ 	if (!on) {
+ 		cb_lead = 0;
+ 	}
+diff --git a/core/radio/beep.h b/core/radio/beep.h
+--- a/core/radio/beep.h
++++ b/core/radio/beep.h
+@@ -110,6 +110,13 @@
+ bool beep_warm_on(void);
+ // From an audio block callback: add the beep to the block (saturating). True while the beep sounds
+ bool beep_mix(int16_t *spk);
++// The speaker's sound reaches the microphone (a handheld's speaker sits next to it): true from the block after the
++// beep first added a tone until BEEP_ECHO_BLOCKS after it last did, the stream's delay from the speaker block to the
++// mic block that hears it, plus one. A voice layer that transmits while beeps mix into its stream mutes the mic for
++// these blocks (its mic gate, ambeVoiceSetMicGate and p25VoiceSetMicGate), so a beep never goes on air with the voice.
++// The same audio task as beep_mix, before it in the block. The beep's own stream keeps the same count
++bool beep_mic_echo(void);
++#define BEEP_ECHO_BLOCKS	3	// 60 ms: the speaker's block is heard in the mic's two blocks later (I2S, on the radio)
+ // Whether a pattern is still playing (as last seen by the audio side)
+ bool beep_busy(void);
+ // Whether the beep's own stream still runs (radio task). A stream started after it would be stopped by beep_service
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -9886,6 +9886,59 @@
+ }
+ #endif
+ 
++#if CONFIG_BEEP && (CONFIG_DMR || (CONFIG_P25 && CONFIG_IMBE))
++// The board's audio path drops the speaker audio while the radio transmits (hal_audio_t.speaker_blocked, live for
++// every DMR and air transmission). After BEEP_ECHO_BLOCKS mic blocks of a transmission with it dropped in a row, what
++// the speaker played before is out of the mic too, so neither voice path's mic gate holds. Until then (an air mode's
++// encoder starts before the drop does; a key beep plays just before it) the gates hold as usual. The count starts
++// again with each transmission: the gates are asked only while one encodes. Audio task, once per mic block
++static uint8_t spk_dropped_blocks;
++static bool speaker_dropped_on_air(bool tx_start)
++{
++	const hal_audio_t *a = board.audio;
++	bool blocked = a != NULL && a->speaker_blocked != NULL && a->speaker_blocked();
++	if (tx_start || !blocked) {
++		spk_dropped_blocks = 0;
++	}
++	if (!blocked) {
++		return false;
++	}
++	if (spk_dropped_blocks < BEEP_ECHO_BLOCKS) {
++		spk_dropped_blocks++;
++		return false;
++	}
++	return true;
++}
++#endif
++
++#if CONFIG_DMR && CONFIG_BEEP
++// The mic gate of the AMBE voice path (ambeVoiceSetMicGate: DMR, NXDN and YSF DN): a beep's echo, unless a host
++// audio session's samples replace the mic (they never hear the speaker) or the speaker has been dropped on air long
++// enough. Audio task
++static bool dmr_mic_gate(bool tx_start)
++{
++	bool dropped = speaker_dropped_on_air(tx_start);	// first: it counts every block
++#if CONFIG_NET_USRP
++	if (audio_mux_host_mic()) {
++		return false;
++	}
++#endif
++	if (dropped) {
++		return false;
++	}
++	return beep_mic_echo();
++}
++#endif
++
++#if CONFIG_P25 && CONFIG_IMBE && CONFIG_BEEP
++// The mic gate of the full-rate voice path (p25VoiceSetMicGate: P25 and YSF VW): a beep's echo, unless the speaker
++// has been dropped on air long enough. Audio task
++static bool p25_mic_gate(bool tx_start)
++{
++	return !speaker_dropped_on_air(tx_start) && beep_mic_echo();
++}
++#endif
++
+ void radio_sm_init(radio_sm_t *sm, uint32_t now_ms)
+ {
+ 	settings_t st;
+@@ -9989,6 +10042,7 @@
+ #endif
+ #if CONFIG_BEEP
+ 	ambeVoiceSetMixer(beep_mix);	// beeps while the voice stream owns the PCM audio
++	ambeVoiceSetMicGate(dmr_mic_gate);	// ... and kept off the air: the mic hears the speaker
+ #endif
+ #if CONFIG_DMR_DATA_CORE
+ 	data_init(sm);
+@@ -10010,6 +10064,7 @@
+ 	radio_p25_init(pcm_audio());
+ #if CONFIG_IMBE && CONFIG_BEEP
+ 	p25VoiceSetMixer(beep_mix);
++	p25VoiceSetMicGate(p25_mic_gate);
+ #endif
+ #endif
+ 
+diff --git a/core/usbaudio/audio_mux.c b/core/usbaudio/audio_mux.c
+--- a/core/usbaudio/audio_mux.c
++++ b/core/usbaudio/audio_mux.c
+@@ -193,6 +193,11 @@
+ 	}
+ }
+ 
++bool audio_mux_host_mic(void)
++{
++	return host_tx_dmr;
++}
++
+ uint32_t audio_mux_host_pushes(void)
+ {
+ 	return st.tx_pushes;
+diff --git a/core/usbaudio/audio_mux.h b/core/usbaudio/audio_mux.h
+--- a/core/usbaudio/audio_mux.h
++++ b/core/usbaudio/audio_mux.h
+@@ -62,6 +62,8 @@
+ // The host transmits (true) or stopped (false): resets the jitter buffer at the start; dmr: replace the microphone in
+ // the stream's blocks while it lasts
+ void audio_mux_host_tx(bool on, bool dmr);
++// Whether the host's samples replace the microphone in DMR now (any task)
++bool audio_mux_host_mic(void);
+ uint32_t audio_mux_host_tx_fill(void);
+ // Host transmit pushes so far: the radio task unkeys a host transmission whose audio stopped coming
+ uint32_t audio_mux_host_pushes(void);
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -367,7 +367,7 @@
+ | 33 | `voice_cap` | the voice frames captured (RADIO op 41): `vcap.built vcap.want vcap.count` and `vcap.frames`, comma separated in order, each 18 hex digits as on air (ETSI TS 102 361-1 bit order) or `L` for a lost frame. Built without `CONFIG_VOICE_CAPTURE`: `vcap.built=0` |
+ | 34 | `t3_msg` | Tier III: the last status, short data, caller number and supplementary data heard (3.26) |
+ | 35 | `t3_ra` | Tier III: the last random access bursts and their answers, the TX to RX turnaround (3.26) |
+-| 36 | `p25` | P25 conventional on the channel ([p25.md](p25.md) 7.4): `p25.built` (0 without `CONFIG_P25`, and nothing else) `p25.on` (the engine runs on this channel), the call heard now or last `p25.rx played enc unit late nac src dst` (`src` 0: not known yet; `dst` a talk group, or a unit when `unit` is 1) `p25.tx` (`air_tx_state_t`: 0 idle, then priming, on, ending, done), `p25.rx_work_us rx_span_us` (while the engine runs, from a provider that counts its receive load, as `air.rx_work_us` in 3.28: work / span is the share of the CPU since P25 started), the settings `p25.rx_nac tx_nac rx_tgid talkaround unit_call tx_dst unit_id` (as op 39), while the engine runs the parameters it runs on `p25.run.rx_nac tx_nac rx_tgid talkaround unit_call tx_dst unit_id` (a stored P25 channel's own, else the settings; talkaround 1 on, 2 off), counters `p25.begins begin_fails mem_lent rx_calls tx_calls tx_filler units voice voice_bad voice_bits lc_fail es_fail rx_chunks tx_underruns tx_syms`; the voice path `p25v.built in frames bad concealed calls underruns underrun_at overflows bit_errors queue_max peak tx_frames tx_encoded tx_dropped tx_silent tx_mic_peak` (`p25v.built=0` without). RESET_COUNTERS zeroes the counters |
++| 36 | `p25` | P25 conventional on the channel ([p25.md](p25.md) 7.4): `p25.built` (0 without `CONFIG_P25`, and nothing else) `p25.on` (the engine runs on this channel), the call heard now or last `p25.rx played enc unit late nac src dst` (`src` 0: not known yet; `dst` a talk group, or a unit when `unit` is 1) `p25.tx` (`air_tx_state_t`: 0 idle, then priming, on, ending, done), `p25.rx_work_us rx_span_us` (while the engine runs, from a provider that counts its receive load, as `air.rx_work_us` in 3.28: work / span is the share of the CPU since P25 started), the settings `p25.rx_nac tx_nac rx_tgid talkaround unit_call tx_dst unit_id` (as op 39), while the engine runs the parameters it runs on `p25.run.rx_nac tx_nac rx_tgid talkaround unit_call tx_dst unit_id` (a stored P25 channel's own, else the settings; talkaround 1 on, 2 off), counters `p25.begins begin_fails mem_lent rx_calls tx_calls tx_filler units voice voice_bad voice_bits lc_fail es_fail rx_chunks tx_underruns tx_syms`; the voice path `p25v.built in frames bad concealed calls underruns underrun_at overflows bit_errors queue_max peak tx_frames tx_encoded tx_dropped tx_silent tx_mic_peak tx_mic_muted` (`p25v.built=0` without). RESET_COUNTERS zeroes the counters |
+ | 37 | `p25_trunk` | the P25 trunking follower on a trunked channel ([p25-trunking.md](p25-trunking.md) 7): `p25t.built` (0 without `CONFIG_P25_TRUNK`, and nothing else) `p25t.on` (a trunked channel runs), the follower's view `p25t.state` (`P25_FOLLOW_*`: 0 off, 1 hunting, 2 on a control channel, 3 on a voice channel) `cc cc_hz voice_hz nac wacn sysid rfss site` (the control channel tried or held and the system heard; `wacn` 4294967295, `sysid` 65535, `rfss`/`site` 255 until heard), the call followed now or last `tg src dst unit_call enc`, `idens learned refused refused_tg fallback`, counters `blocks crc_fail mfr mbt mbt_op pdu_other grants follows enc_skip tdma no_iden wrong_sys hunts cc_lost voice_lost wrong_call` (from the channel's start), and the radio core's `retunes untuned skips` (RESET_COUNTERS zeroes these three). The transmit side ([p25-trunking.md](p25-trunking.md) 5): `p25t.tx` (1: on), `reg` (`P25_REG_*`: 0 off, 1 idle, 2 waiting, 3 affiliating, 4 registered and affiliated, 5 denied, 6 retrying, 7 no inbound frequency), `req` (`P25_REQ_*`: 0 idle, 1 waiting, 2 queued, 3 talking on the grant, 4 denied, 5 no answer, 6 unusable channel), `aff_tg` (the group affiliated), `talk_hz` (where it last transmitted on a grant), `deny_svc deny_reason` (the last deny's request opcode and reason), counters `reg_tx reg_ok aff_tx aff_ok req_tx req_grant denials queued timeouts send_fail inb_busy` (8 bits, from the channel's start) and the radio core's `bursts burst_refused` (inbound bursts keyed, and refused by the transmit checks) |
+ | 38 | `nxdn` | NXDN conventional on the channel ([nxdn.md](nxdn.md) 6): `nxdn.built` (0 without `CONFIG_NXDN`, and nothing else) `nxdn.on` (the engine runs on this channel), the call heard now or last `nxdn.rx played enc unit late ran src dst emergency` (`src` 0: not known yet; `dst` a group, or a unit when `unit` is 1), `nxdn.tx` (`air_tx_state_t`: 0 idle, then priming, on, ending, done), `nxdn.deny` (`tx_deny_t` of the last refusal), the provider's fit (`AIR_FIT_*`, 3.28) at the rate in use and at each rate `nxdn.fit fit4800 fit9600`, the settings `nxdn.rate rx_ran tx_ran rx_gid unit_id unit_call tx_dst tx_emergency` (as op 40), while the engine runs the parameters it runs on `nxdn.run.rate rx_ran tx_ran rx_gid unit_id unit_call tx_dst` (a stored NXDN channel's own, [nxdn-codeplug.md](nxdn-codeplug.md), else the settings), counters `nxdn.begins begin_fails rx_calls tx_calls tx_filler frames lich_fail sacch_fail facch_fail voice voice_held fec_bits ran_rejects rx_chunks tx_underruns tx_syms`. The voice path is the DMR side's (`ambe.*` in `dmr_stats`). RESET_COUNTERS zeroes the counters |
+ | 40 | `nxdn_trunk` | NXDN Type-C control channel CRC, site, grants and receiver tuning ([nxdn-trunking.md](nxdn-trunking.md#6-diagnostics)). |
+diff --git a/docs/spec/hardware-db25d.md b/docs/spec/hardware-db25d.md
+--- a/docs/spec/hardware-db25d.md
++++ b/docs/spec/hardware-db25d.md
+@@ -200,6 +200,11 @@
+ | 0x4819 (BK4819) | 'B' | 'B' |
+ | other | soft reset and read again | same |
+ 
++A radio with a pair not driven here neither receives nor transmits: `db25d_rf_init` returns false, the radio refuses
++every key-up with the TX deny tone, and `set_mode()`, `rx()` and `tx()` stay off. With `CONFIG_DMR` (the default) the
++DMR glue is still attached before the chip check (`db25d_dmr_init`), so the radio still plays its beeps through the
++modem's PCM path.
++
+ ### 4.3 BK4819 registers (address: value, in order)
+ 
+ The register meanings are the BK4819's public ones; the values are what the vendor firmware writes.
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -617,7 +617,23 @@
+ volume percent last given to the board, capped at `beep_level` (`radio_beep_level`): volume 0 gives no beep. When the DMR voice stream runs, the beep is mixed into it (`ambeVoiceSetMixer`). A DMR call
+ leaves that stream running until the radio leaves DMR, so most beeps on a DMR channel are mixed. A mixed beep the
+ amplifier isn't ready for (more than one lead-in block, below) gets the same lead-in as silence mixed in with the speaker
+-routed; otherwise its tone starts in the first block. Without the voice stream the beep
++routed; otherwise its tone starts in the first block.
++
++The speaker's sound reaches the microphone on a handheld, so a beep that plays while a DMR or P25 transmission is being
++built must not go on air with the voice. The beep layer counts the blocks after a tone was last added (`beep_mic_echo`,
++from the output of `beep_mix` and `beep_audio_block`): `BEEP_ECHO_BLOCKS` (3, 60 ms, the audio stream's delay from the
++speaker block to the mic block that hears it, plus one). A voice layer's mic gate (`ambeVoiceSetMicGate`,
++`p25VoiceSetMicGate`) is asked once per block before encoding; while it returns true, the encoded microphone samples are
++silence and the transmission counts the block in `tx_mic_muted`. The gate is checked on the mixed voice stream and the
++beep's own stream, so a key-up just after a beep on the own stream still mutes the mic for the echo. It does not run
++while a test signal or signaling tone replaces the microphone (`CONFIG_SIG_TONES`). On a board whose audio path drops
++the speaker audio while transmitting (`hal_audio_t.speaker_blocked`), neither voice path holds the gate once the drop
++has lasted `BEEP_ECHO_BLOCKS` mic blocks of a transmission in a row: the speaker has played nothing the mic could hear.
++Until then (an air mode's encoder starts before the drop does, and a key beep plays just before it) the gates hold as
++usual; the count starts again with each transmission. A DMR transmission on a board without the drop gates unless the
++host audio path is on (`audio_mux_host_mic`). The mic gate is `CONFIG_BEEP` code, part of the DMR and P25 voice paths.
++
++Without the voice stream the beep
+ starts the board's PCM audio stream itself, routes the speaker for silent lead-in blocks before the tone (one 20 ms
+ block, or `hal_audio_t.speaker_lead_ms` rounded up to blocks, at most 200 ms, for an amplifier that unmutes slowly), holds
+ the route for four silent blocks after the pattern, and then stops the stream. A beep in that hold plays at once, with no
+diff --git a/docs/user/09-dmr.md b/docs/user/09-dmr.md
+--- a/docs/user/09-dmr.md
++++ b/docs/user/09-dmr.md
+@@ -264,8 +264,9 @@
+ The talk permit tone tells you the radio has the channel and you can talk. Turn it off for every channel in
+ **Settings > Sound > Talk permit tone**, or for one channel with the channel's **Talk permit beeps** field.
+ 
+-The tone is the MOTOTRBO-style chirp, four quick notes, as your voice goes on air. A radio whose beeps would be
+-transmitted plays it just before it transmits instead ([the radio's notes](23-radios.md)). P25 and NXDN channels play
++The tone is the MOTOTRBO-style chirp, four quick notes, as your voice goes on air. The radio mutes the microphone
++while the beeps play, so they are not transmitted with your voice. A radio whose beeps would be transmitted plays it
++just before it transmits instead ([the radio's notes](23-radios.md)). P25 and NXDN channels play
+ three short 910 Hz beeps (ASTRO 25 style) before they transmit; the same setting turns them off:
+ 
+ | Screen | What happens |
+diff --git a/hal/hal_audio.h b/hal/hal_audio.h
+--- a/hal/hal_audio.h
++++ b/hal/hal_audio.h
+@@ -40,8 +40,8 @@
+ 	// Optional: speaker audio other than silence is still queued or playing (a beep's tail in the driver's buffers).
+ 	// NULL: none is held past the block callback
+ 	bool (*spk_pending)(void);
+-	// Optional: the speaker audio queued now is thrown away (the DMR engine is on air and the audio path is gated).
+-	// A sound that must be heard whole waits until this is false. NULL: never
++	// Optional: the speaker audio queued now is thrown away: the audio path is gated while a DMR or air (P25, NXDN,
++	// YSF) transmission is on the air. A sound that must be heard whole waits until this is false. NULL: never
+ 	bool (*speaker_blocked)(void);
+ 	// Optional: the stream's timing (debug link view audio.*; beep.c's skipped blocks). NULL: not counted
+ 	void (*stream_stats)(audio_stream_stats_t *out);
+diff --git a/platform/hrc7000/audio_pcm.c b/platform/hrc7000/audio_pcm.c
+--- a/platform/hrc7000/audio_pcm.c
++++ b/platform/hrc7000/audio_pcm.c
+@@ -19,8 +19,9 @@
+ //
+ // Sample format: mic buffer 16-bit native words; prompt FIFO 16-bit samples, low byte first (bench).
+ //
+-// The prompt FIFO also feeds the TX modulator (modem-hrc7000.md 8.4), so while the DMR engine transmits (the gate,
+-// hrc_audio_pcm_tx_gate, from the DMR glue) ring play stays clear and nothing is pushed. Blocks queued meanwhile are
++// The prompt FIFO also feeds the TX modulator (modem-hrc7000.md 8.4), so while a DMR transmission or an air session
++// (P25, NXDN, YSF; hrc_audio_pcm_tx_gate, from the DMR glue) transmits ring play stays clear and nothing is pushed.
++// Blocks queued meanwhile are
+ // dropped when it ends: a beep still running plays on from where it is, not from where it was cut. The boards set
+ // ring play through hrc_audio_pcm_ring, which applies the gate.
+ //
+@@ -74,7 +75,7 @@
+ static volatile bool fifo_settling;	// a room observation is waiting for its write; lifecycle changes cancel it
+ static uint8_t fifo_gen;
+ static uint32_t fifo_ready_at, fifo_poll_at;	// timer context: earliest write, next space check
+-static volatile bool tx_gated;		// the DMR engine transmits: no ring play, no pushes
++static volatile bool tx_gated;		// a DMR or air transmission is on the air: no ring play, no pushes
+ static bool ring_want;			// the board's ring play (hrc_audio_pcm_ring), applied when not gated
+ static uint32_t gate_at;		// hrc_micros() at the last close
+ // Gate closings; of those, with loud audio still queued or playing; checks that found ring play on while gated
+@@ -304,9 +305,9 @@
+ 	return loud;
+ }
+ 
+-// Closed by the DMR glue as the engine starts to transmit; opened here once it has stopped (gate_check, from the
+-// audio task and every speaker_pcm call). GATE_MIN_US: the engine's TX start runs right after the close, and the gate
+-// must not open before it does
++// Closed by the DMR glue as a DMR or air transmission starts; opened here once it has stopped (gate_check, from the
++// audio task and every speaker_pcm call). GATE_MIN_US: the TX start runs right after the close, and the gate must not
++// open before it does
+ #define GATE_MIN_US	50000u
+ 
+ void hrc_audio_pcm_tx_gate(void)
+diff --git a/platform/hrc7000/audio_pcm.h b/platform/hrc7000/audio_pcm.h
+--- a/platform/hrc7000/audio_pcm.h
++++ b/platform/hrc7000/audio_pcm.h
+@@ -22,9 +22,9 @@
+ // The board's AUDIO_CONTROL b7 (ring play: speaker PCM, APRS AFSK), held clear while the gate is closed. Interrupts on
+ // or off
+ void hrc_audio_pcm_ring(hrc7000_t *modem, bool want);
+-// From the DMR glue as the engine starts to transmit. The prompt FIFO also feeds the modulator (modem-hrc7000.md 8.4):
+-// while the gate is closed, ring play is clear and nothing is pushed. It opens once the engine has stopped; on either
+-// edge the speaker queue is emptied. Task context
++// From the DMR glue as a DMR or air (P25, NXDN, YSF) transmission starts. The prompt FIFO also feeds the modulator
++// (modem-hrc7000.md 8.4): while the gate is closed, ring play is clear and nothing is pushed. It opens once the
++// transmission has stopped; on either edge the speaker queue is emptied. Task context
+ void hrc_audio_pcm_tx_gate(void);
+ // Speaker audio other than silence still queued or in the FIFO (hal_audio_t.spk_pending)
+ bool hrc_audio_pcm_spk_pending(void);
+diff --git a/tests/host/ambeVoiceTest.c b/tests/host/ambeVoiceTest.c
+--- a/tests/host/ambeVoiceTest.c
++++ b/tests/host/ambeVoiceTest.c
+@@ -856,6 +856,53 @@
+ ambeVoiceInit(&audio, &vocoder);
+ }
+ 
++// The mic gate (a beep on the speaker, which the mic hears): the gated block goes to the encoder as silence and is
++// counted; the mic's own figures still see the board's samples
++static bool gate;
++static int gateStarts;
++static bool gateOn(bool tx_start)
++{
++	gateStarts += tx_start;
++	return gate;
++}
++
++static void testMicGate(void)
++{
++	const dmr_voice_source_t *src = ambeVoiceSource();
++	uint8_t frame[9], bits[49];
++	ambe_voice_stats_t st;
++
++	ambeVoiceSetMicGate(gateOn);
++	gateStarts = 0;
++	src->begin(src->ctx);
++	for (int n = 0; n < 2; n++) {
++		gate = n == 0;
++		for (int i = 0; i < 160; i++)
++			mic[i] = (int16_t)(i & 1 ? 301 : 300);
++		block();
++		CHECK(src->next(frame, src->ctx) && ambeFecDecode(frame, bits, NULL) == 0, "frame %d", n);
++		int ones = 0;
++		for (int i = 0; i < 49; i++)
++			ones += bits[i];
++		CHECK(gate ? ones == 0 : ones == 24, "frame %d: %d bits set, gate %d", n, ones, gate);
++	}
++	ambeVoiceGetStats(&st);
++	CHECK(st.tx_mic_muted == 1 && st.tx_mic_peak == 301, "muted %u, mic peak %u", (unsigned)st.tx_mic_muted,
++	      (unsigned)st.tx_mic_peak);
++	src->end(src->ctx);
++	block();
++	CHECK(gateStarts == 1, "tx_start %d times in one transmission", gateStarts);
++	// A new transmission counts from 0, and the gate is told it started
++	src->begin(src->ctx);
++	block();
++	ambeVoiceGetStats(&st);
++	CHECK(st.tx_mic_muted == 0, "muted %u in a new transmission", (unsigned)st.tx_mic_muted);
++	CHECK(gateStarts == 2, "tx_start %d times in two transmissions", gateStarts);
++	src->end(src->ctx);
++	block();
++	ambeVoiceSetMicGate(NULL);
++}
++
+ static void testTxTone(void)
+ {
+ 	ambeVoiceInit(&audio, &cap_vocoder);
+@@ -982,6 +1029,7 @@
+ 	testRouteHandoff();
+ 	testTxMicGain();
+ 	testMicGainQ8();
++	testMicGate();
+ #if CONFIG_DMR_REPLAY
+ 	testReplay();
+ #endif
+diff --git a/tests/host/p25VoiceTest.c b/tests/host/p25VoiceTest.c
+--- a/tests/host/p25VoiceTest.c
++++ b/tests/host/p25VoiceTest.c
+@@ -259,6 +259,15 @@
+ 	}
+ }
+ 
++static int gate_asks, gate_starts;
++static bool gate_mute = true;
++static bool gate_on(bool tx_start)
++{
++	gate_asks++;
++	gate_starts += tx_start;
++	return gate_mute;
++}
++
+ // One block while transmitting: the speaker must stay silent
+ static uint32_t tx_blocks(int n, int amp)
+ {
+@@ -335,10 +344,28 @@
+ 	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "a zero block is not a silence frame");
+ 	p25VoiceGetStats(&s);
+ 	CHECK(s.tx_silent == 1, "silent frames %u", (unsigned)s.tx_silent);
+-	// The mic gain: 6 dB up (three steps) doubles what the encoder sees
++	// The mic gate on (a beep on the speaker): the mic's block goes out as a silence frame, and is counted
++	p25VoiceSetMicGate(gate_on);
++	tx_blocks(1, 6000);
++	p25VoiceSetMicGate(NULL);
++	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) == 0, "a gated block is not a silence frame");
++	p25VoiceGetStats(&s);
++	CHECK(s.tx_silent == 2 && s.tx_mic_muted == 1, "gated: silent %u, muted %u", (unsigned)s.tx_silent,
++	      (unsigned)s.tx_mic_muted);
++	tx_blocks(1, 6000);
++	CHECK(hk->tx_voice(f, NULL) && memcmp(f, imbe_silence, sizeof f) != 0, "the gate held after it went off");
++	CHECK(gate_asks == 1 && gate_starts == 0, "asked mid-transmission: %d asks, %d starts", gate_asks, gate_starts);
++	// The mic gain: 6 dB up (three steps) doubles what the encoder sees. The gate is told the first block of a
++	// transmission
+ 	p25VoiceTx(false);
+ 	p25VoiceTx(true);
+ 	mic_n = 0;
++	gate_asks = gate_starts = 0;
++	gate_mute = false;
++	p25VoiceSetMicGate(gate_on);
++	tx_blocks(2, 250);
++	p25VoiceSetMicGate(NULL);
++	CHECK(gate_asks == 2 && gate_starts == 1, "a new transmission: %d asks, %d starts", gate_asks, gate_starts);
+ 	uint32_t raw = tx_blocks(2, 250);
+ 	p25VoiceGetStats(&s);
+ 	uint32_t unity = s.tx_mic_peak;
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -8542,6 +8542,57 @@
+ 	far_stop();
+ }
+ 
++#if CONFIG_IMBE && CONFIG_BEEP
++// The full-rate voice path's mic gate: a beep's echo is muted, unless the board's audio path has dropped the speaker
++// audio for the echo's delay (speaker_blocked, live for every transmission, P25's too)
++static bool p25_mg_on;
++static bool p25_mg_blocked(void) { return p25_mg_on; }
++static void test_p25_mic_gate(void)
++{
++	static hal_audio_t gated;
++	const hal_audio_t *saved = board.audio;
++	setup_codeplug_p25();
++	start();
++	p25_defaults();
++	req(RREQ_ZONE_POS, 2);
++	run(100);
++	CHECK(radio_p25_running());
++	p25_voice_mic_gate_t gate = p25VoiceMicGate();
++	CHECK(gate != NULL);
++	if (gate == NULL) {
++		return;
++	}
++	int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
++	beep_play(BEEP_KEY, 50, true);
++	CHECK(beep_mix(blk));
++	CHECK(beep_mix(blk));
++	CHECK(beep_mic_echo() && gate(true));	// the beep's echo: muted
++	if (saved != NULL) {
++		gated = *saved;
++	}
++	gated.speaker_blocked = p25_mg_blocked;
++	p25_mg_on = false;
++	board.audio = &gated;
++	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
++	p25_mg_on = true;
++	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
++		CHECK(gate(false));		// dropped, but the mic still hears what played before
++	}
++	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
++	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
++	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
++		CHECK(gate(i == 0));
++	}
++	CHECK(!gate(false));
++	p25_mg_on = false;
++	CHECK(gate(false));
++	board.audio = saved;
++	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
++	}
++	CHECK(!beep_mic_echo());
++}
++#endif
++
+ #if CONFIG_BEEP
+ // The talk permit on a P25 channel (Motorola ASTRO 25: three 910 Hz beeps): PTT plays it with the channel still
+ // receiving and nothing keyed, then keys; let go during it, nothing is keyed at all
+@@ -10103,6 +10154,9 @@
+ #endif
+ #endif
+ 	test_p25_tx();
++#if CONFIG_IMBE && CONFIG_BEEP
++	test_p25_mic_gate();
++#endif
+ 	test_p25_denied();
+ 	test_p25_leave();
+ 	test_p25_vfo();
+@@ -10563,6 +10617,57 @@
+ 	nfar_stop();
+ }
+ 
++#if CONFIG_BEEP
++// NXDN shares the AMBE voice path and its mic gate: a beep's echo is muted, unless the board's audio path has dropped
++// the speaker audio for the echo's delay (speaker_blocked, live for every transmission, NXDN's too)
++static bool mg_on;
++static bool mg_blocked(void) { return mg_on; }
++static void test_nxdn_mic_gate(void)
++{
++	static hal_audio_t gated;
++	const hal_audio_t *saved = board.audio;
++	setup_codeplug_nxdn();
++	start();
++	nxdn_defaults();
++	req(RREQ_ZONE_POS, 2);
++	run(100);
++	CHECK(radio_nxdn_running());
++	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
++	CHECK(gate != NULL);
++	if (gate == NULL) {
++		return;
++	}
++	int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
++	beep_play(BEEP_KEY, 50, true);
++	CHECK(beep_mix(blk));
++	CHECK(beep_mix(blk));
++	CHECK(beep_mic_echo() && gate(true));	// the beep's echo: muted
++	if (saved != NULL) {
++		gated = *saved;
++	}
++	gated.speaker_blocked = mg_blocked;
++	mg_on = false;
++	board.audio = &gated;
++	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
++	mg_on = true;
++	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
++		CHECK(gate(false));		// dropped, but the mic still hears what played before
++	}
++	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
++	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
++	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
++		CHECK(gate(i == 0));
++	}
++	CHECK(!gate(false));
++	mg_on = false;
++	CHECK(gate(false));
++	board.audio = saved;
++	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
++	}
++	CHECK(!beep_mic_echo());
++}
++#endif
++
+ static void test_nxdn_mode(void)
+ {
+ 	settings_t set;
+@@ -11610,6 +11715,9 @@
+ 	test_nxdn_aes();
+ #endif
+ 	test_nxdn_tx();
++#if CONFIG_BEEP
++	test_nxdn_mic_gate();
++#endif
+ 	test_nxdn_mode();
+ 	test_nxdn_stored();
+ 	test_nxdn_quick_stored();
+diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -970,6 +970,34 @@
+ 
+ // The speaker test's sweep (BEEP_SWEEP): silence with the route up, then a rising tone with no jump between samples, from
+ // BEEP_SWEEP_LO_HZ to BEEP_SWEEP_HI_HZ, then silence again
++// A key beep on the beep's own stream: the mic gate's echo count follows the tone as it does on the voice stream
++static void test_beep_echo_own_stream(void)
++{
++	static const int16_t quiet[AUDIO_BLOCK_SAMPLES] = { 0 };
++	int16_t blk[AUDIO_BLOCK_SAMPLES];
++	beep_init(&fake_audio);
++	beep_play(BEEP_KEY, 100, false);
++	int last_tone = -1;
++	for (int i = 0; i < 30; i++) {
++		beep_audio_block(quiet, blk, NULL);
++		beep_service(false, 0);
++		bool tone = false;
++		for (int k = 0; k < AUDIO_BLOCK_SAMPLES; k++) {
++			tone |= blk[k] != 0;
++		}
++		if (tone) {
++			last_tone = i;
++			continue;
++		}
++		if (last_tone >= 0) {
++			int after = i - last_tone;
++			CHECK(beep_mic_echo() == (after <= BEEP_ECHO_BLOCKS - 1));
++		}
++	}
++	CHECK(last_tone >= 0 && !beep_mic_echo());
++	beep_init(&fake_audio);
++}
++
+ static void test_beep_sweep(void)
+ {
+ 	memset(&aud, 0, sizeof(aud));
+@@ -1203,6 +1231,12 @@
+ 		CHECK(beep_mix(blk));
+ 	}
+ 	CHECK(!beep_mix(blk));
++	// The mic hears it: from the block after the first until BEEP_ECHO_BLOCKS after the last
++	for (int i = 1; i < BEEP_ECHO_BLOCKS; i++) {
++		CHECK(beep_mic_echo());
++		CHECK(!beep_mix(blk));
++	}
++	CHECK(!beep_mic_echo());
+ 	// Saturation
+ 	beep_play(BEEP_ERROR, 100, true);
+ 	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+@@ -5181,13 +5215,36 @@
+ 	beep_get_stats(&b0);
+ 	CHECK(b0.played >= 1);
+ 	int starts = aud.starts;
+-	// PTT: talk permit once on air
++	// PTT: talk permit once on air. The mic hears the speaker (issue 532): the blocks the permit plays in and its
++	// echo after it go to the encoder as silence, the voice around them as it is
++	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++		mic[i] = (int16_t)(i & 1 ? 1000 : -1000);
++	}
++	v_enc_blocks = v_enc_tone = v_enc_first = v_enc_last = 0;
+ 	req(RREQ_PTT, 1);
+ 	run(600);
+ 	beep_get_stats(&b1);
+ 	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && aud.starts == starts);
++	ambe_voice_stats_t vs;
++	ambeVoiceGetStats(&vs);
++	// The permit is 4 x 40 ms = 8 blocks: muted from the block after the first to BEEP_ECHO_BLOCKS after the last
++	CHECK(vs.tx_mic_muted == 7 + BEEP_ECHO_BLOCKS);
++	CHECK(v_enc_blocks - v_enc_tone == vs.tx_mic_muted && v_enc_blocks > vs.tx_mic_muted + 10);
++	CHECK(v_enc_first == 1 && v_enc_last == v_enc_blocks);
+ 	req(RREQ_PTT, 0);
+ 	run(1000);
++	// A host audio session's samples in place of the mic never hear the speaker: nothing is muted
++	audio_mux_host_tx(true, true);
++	beep_get_stats(&b0);
++	req(RREQ_PTT, 1);
++	run(600);
++	beep_get_stats(&b1);
++	ambeVoiceGetStats(&vs);
++	CHECK(sm.view.dmr.state == RDMR_TX && b1.played == b0.played + 1 && vs.tx_mic_muted == 0);
++	req(RREQ_PTT, 0);
++	run(1000);
++	audio_mux_host_tx(false, false);
++	memset(mic, 0, sizeof mic);
+ 	// No-beep channel
+ 	chans[6].no_beep = true;
+ 	req(RREQ_ZONE_POS, 0);
+@@ -5782,6 +5839,50 @@
+ // gate (what is queued while it is closed is dropped when it opens, and the tone was heard half)
+ static bool gate_closed;
+ static bool a_blocked(void) { return gate_closed; }
++
++// The DMR mic gate holds a beep's echo off the air unless the board's audio path has dropped the speaker audio for the
++// echo's delay (speaker_blocked, live). CAP_BEEP_NOT_ON_AIR alone doesn't lift it: that board's speaker may only be
++// quiet in TX
++static void test_dmr_mic_gate_board(void)
++{
++	static const hal_audio_t gated = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_blocked = a_blocked };
++	const hal_audio_t *saved = board.audio;
++	uint32_t caps = board.caps;
++	start();
++	ambe_voice_mic_gate_t gate = ambeVoiceMicGate();
++	CHECK(gate != NULL);
++	if (gate == NULL) {
++		return;
++	}
++	int16_t blk[AUDIO_BLOCK_SAMPLES] = { 0 };
++	beep_play(BEEP_KEY, 50, true);
++	CHECK(beep_mix(blk));
++	CHECK(beep_mix(blk));
++	CHECK(beep_mic_echo());		// the beep's echo: muted
++	CHECK(gate(true));
++	board.caps |= CAP_BEEP_NOT_ON_AIR;
++	CHECK(gate(false));			// a speaker only quiet in DMR TX: still muted
++	gate_closed = false;
++	board.audio = &gated;
++	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
++	gate_closed = true;
++	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
++		CHECK(gate(false));		// dropped, but the mic still hears what played before
++	}
++	CHECK(!gate(false));			// the speaker audio is dropped on air: nothing to hear
++	// The next transmission, dropped from its first block (the key beep just before the drop): the hold starts again
++	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
++		CHECK(gate(i == 0));
++	}
++	CHECK(!gate(false));
++	gate_closed = false;
++	CHECK(gate(false));
++	board.audio = saved;
++	board.caps = caps;
++	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
++	}
++	CHECK(!beep_mic_echo());
++}
+ static void test_sig_dmr_end_gate(void)
+ {
+ 	static const hal_audio_t gated = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm, .speaker_blocked = a_blocked };
+@@ -6373,6 +6474,7 @@
+ 	test_scan_receive_bands();
+ 	test_battery_module();
+ 	test_beep_module();
++	test_beep_echo_own_stream();
+ 	test_beep_sweep();
+ 	test_beep_custom();
+ 	test_vibe_module();
+@@ -6455,6 +6557,7 @@
+ 	test_dmr_permit_before_key();
+ 	test_sig_fm();
+ 	test_sig_dmr();
++	test_dmr_mic_gate_board();
+ 	test_sig_dmr_end_gate();
+ 	test_sig_dmr_air();
+ 	test_tone_keys();
