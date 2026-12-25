@@ -49,7 +49,7 @@ class ReceiveToolTranslationsTest(unittest.TestCase):
         self.assertIn("MSCAN_SKIP_UNKNOWN", self.keys)
         self.assertIn("SCAN_ZONE_LIST", self.keys)
         self.assertIn("TONE_SCAN_TITLE", self.keys)
-        self.assertEqual(15, sum(key.startswith("YSF_WX_") for key in self.keys))
+        self.assertEqual(16, sum(key.startswith("YSF_WX_") for key in self.keys))
         for key in ("WX_ROW_ROOMS", "WX_ROW_SEARCH", "WX_ROW_NEXT_PAGE", "WX_ROW_RETRY",
                     "WX_BODY_NOTHING_FOUND", "HINT_OK_CONNECT_BACK"):
             self.assertIn(key, self.keys)
