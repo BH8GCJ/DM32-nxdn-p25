@@ -680,19 +680,29 @@ diff --git a/tests/host/p25VoiceTest.c b/tests/host/p25VoiceTest.c
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -8542,6 +8542,57 @@
+@@ -288,7 +288,12 @@
+ }
+ static void a_stop(void) { aud.started = false; aud.stops++; }
+ static void a_pcm(bool on) { aud.pcm = on; }
+-static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm };
++// The board's audio path drops the speaker audio on air (hal_audio_t.speaker_blocked): the fake audio has the hook
++// so a host test can say it is dropped, where a real board without one never drops it
++static bool fake_spk_blocked;
++static bool fake_speaker_blocked(void) { return fake_spk_blocked; }
++static const hal_audio_t fake_audio = { .start = a_start, .stop = a_stop, .speaker_pcm = a_pcm,
++					.speaker_blocked = fake_speaker_blocked };
+ 
+ static bool codec_present;
+ static bool v_present(void) { return codec_present; }
+@@ -8662,6 +8667,47 @@
  	far_stop();
  }
  
 +#if CONFIG_IMBE && CONFIG_BEEP
 +// The full-rate voice path's mic gate: a beep's echo is muted, unless the board's audio path has dropped the speaker
 +// audio for the echo's delay (speaker_blocked, live for every transmission, P25's too)
-+static bool p25_mg_on;
-+static bool p25_mg_blocked(void) { return p25_mg_on; }
 +static void test_p25_mic_gate(void)
 +{
-+	static hal_audio_t gated;
-+	const hal_audio_t *saved = board.audio;
 +	setup_codeplug_p25();
 +	start();
 +	p25_defaults();
@@ -709,14 +719,9 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +	CHECK(beep_mix(blk));
 +	CHECK(beep_mix(blk));
 +	CHECK(beep_mic_echo() && gate(true));	// the beep's echo: muted
-+	if (saved != NULL) {
-+		gated = *saved;
-+	}
-+	gated.speaker_blocked = p25_mg_blocked;
-+	p25_mg_on = false;
-+	board.audio = &gated;
++	fake_spk_blocked = false;
 +	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
-+	p25_mg_on = true;
++	fake_spk_blocked = true;
 +	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
 +		CHECK(gate(false));		// dropped, but the mic still hears what played before
 +	}
@@ -726,9 +731,8 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +		CHECK(gate(i == 0));
 +	}
 +	CHECK(!gate(false));
-+	p25_mg_on = false;
++	fake_spk_blocked = false;
 +	CHECK(gate(false));
-+	board.audio = saved;
 +	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
 +	}
 +	CHECK(!beep_mic_echo());
@@ -738,7 +742,7 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
  #if CONFIG_BEEP
  // The talk permit on a P25 channel (Motorola ASTRO 25: three 910 Hz beeps): PTT plays it with the channel still
  // receiving and nothing keyed, then keys; let go during it, nothing is keyed at all
-@@ -10103,6 +10154,9 @@
+@@ -10223,6 +10269,9 @@
  #endif
  #endif
  	test_p25_tx();
@@ -748,19 +752,16 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
  	test_p25_denied();
  	test_p25_leave();
  	test_p25_vfo();
-@@ -10563,6 +10617,57 @@
+@@ -10682,6 +10731,47 @@
+ 	CHECK(sm.view.state == RS_IDLE && v->tx == AIR_TX_IDLE && fair[0].keyed_violations == 0);
  	nfar_stop();
  }
- 
++
 +#if CONFIG_BEEP
 +// NXDN shares the AMBE voice path and its mic gate: a beep's echo is muted, unless the board's audio path has dropped
 +// the speaker audio for the echo's delay (speaker_blocked, live for every transmission, NXDN's too)
-+static bool mg_on;
-+static bool mg_blocked(void) { return mg_on; }
 +static void test_nxdn_mic_gate(void)
 +{
-+	static hal_audio_t gated;
-+	const hal_audio_t *saved = board.audio;
 +	setup_codeplug_nxdn();
 +	start();
 +	nxdn_defaults();
@@ -777,14 +778,9 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +	CHECK(beep_mix(blk));
 +	CHECK(beep_mix(blk));
 +	CHECK(beep_mic_echo() && gate(true));	// the beep's echo: muted
-+	if (saved != NULL) {
-+		gated = *saved;
-+	}
-+	gated.speaker_blocked = mg_blocked;
-+	mg_on = false;
-+	board.audio = &gated;
++	fake_spk_blocked = false;
 +	CHECK(gate(true));			// a transmission starts, not dropped yet (the encoder runs before the key-up): muted
-+	mg_on = true;
++	fake_spk_blocked = true;
 +	for (int i = 0; i < BEEP_ECHO_BLOCKS; i++) {
 +		CHECK(gate(false));		// dropped, but the mic still hears what played before
 +	}
@@ -794,19 +790,17 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +		CHECK(gate(i == 0));
 +	}
 +	CHECK(!gate(false));
-+	mg_on = false;
++	fake_spk_blocked = false;
 +	CHECK(gate(false));
-+	board.audio = saved;
 +	for (int i = 0; i < 50 && (beep_mix(blk) || beep_mic_echo()); i++) {
 +	}
 +	CHECK(!beep_mic_echo());
 +}
 +#endif
-+
+ 
  static void test_nxdn_mode(void)
  {
- 	settings_t set;
-@@ -11610,6 +11715,9 @@
+@@ -11734,6 +11824,9 @@
  	test_nxdn_aes();
  #endif
  	test_nxdn_tx();
