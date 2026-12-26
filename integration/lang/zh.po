@@ -937,7 +937,7 @@ msgstr "皮卡"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_VAN"
 msgid "Van"
-msgstr "厢式车"
+msgstr "面包车"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_TRUCK"
@@ -1064,11 +1064,6 @@ msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
 msgid "0-9 type  OK edit/save  Back"
 msgstr "0-9 输入  OK 保存  返回"
 
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_REGION_CUSTOM"
-msgid "OK region  Hold custom"
-msgstr "OK 地区  长按 自定义"
-
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_EDIT_BACK"
 msgid "OK edit  Back"
@@ -1098,6 +1093,16 @@ msgstr "自动信标"
 msgctxt "APRS_LABEL_FREQUENCY"
 msgid "Frequency"
 msgstr "频率"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_SYMBOL"
+msgid "Symbol"
+msgstr "标志"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_COMMENT"
+msgid "Comment"
+msgstr "注释"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "LABEL_POWER"
@@ -1145,14 +1150,9 @@ msgid "DMR destination"
 msgstr "DMR 目的地"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_SYMBOL"
-msgid "Symbol"
-msgstr "标志"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_COMMENT"
-msgid "Comment"
-msgstr "注释"
+msgctxt "APRS_LABEL_FM_POS_COMPRESS"
+msgid "FM pos compress"
+msgstr "FM位置压缩"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
@@ -1208,6 +1208,26 @@ msgstr "输入：本版本无"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "本机无法接收 APRS"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_FREQ_SET"
+msgid "Set"
+msgstr "设定"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_CUSTOM"
+msgid "OK type  Back"
+msgstr ""
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_REGION"
+msgid "OK set  Back"
+msgstr "OK 设定  返回"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_SYMBOL_PAGE"
+msgid "OK set  Back"
+msgstr "OK 设定  返回"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_DIAG_REFRESH"
@@ -1514,7 +1534,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B 是你当前信道：请另选"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite_refusal.h
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "双守候开"
@@ -4665,14 +4685,14 @@ msgid "Couldn't send Morse message"
 msgstr "无法发送 Morse"
 
 #: core/ui/ui_menus.c
-msgctxt "SIGNAL_TOOLS_TITLE"
-msgid "Signal tools"
-msgstr "信号工具"
-#: core/ui/ui_menus.c
 msgctxt "SIGNAL_TOOLS_IMET"
 msgid "iMet sonde"
 msgstr "iMet 探空仪"
 
+#: core/ui/ui_menus.c
+msgctxt "SIGNAL_TOOLS_TITLE"
+msgid "Signal tools"
+msgstr "信号工具"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_CTCSS"
@@ -6684,6 +6704,21 @@ msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "已停止"
 
+#: core/ui/ui_satellite_refusal.h
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "无频率配置"
+
+#: core/ui/ui_satellite_refusal.h
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "热点已开启"
+
+#: core/ui/ui_satellite_refusal.h
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "扫描已开启"
+
 #: core/ui/ui_screens.c
 msgctxt "HOME_LABEL_STEP"
 msgid "Step "
@@ -7618,43 +7653,3 @@ msgstr "本机无法识别该区域"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "该邀请已失效"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
-msgid "No frequencies"
-msgstr "无频率配置"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_SCAN_ON"
-msgid "Scan on"
-msgstr "扫描已开启"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_HOTSPOT_ON"
-msgid "Hotspot on"
-msgstr "热点已开启"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_FM_POS_COMPRESS"
-msgid "FM pos compress"
-msgstr "FM位置压缩"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_FREQ_PAGE"
-msgid "OK set  Hold type"
-msgstr "OK 设定  长按 输入"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_FREQ_REGION"
-msgid "OK set  Back"
-msgstr "OK 设定  返回"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_SYMBOL_PAGE"
-msgid "OK set  Back"
-msgstr "OK 设定  返回"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_FREQ_SET"
-msgid "Set"
-msgstr "设定"

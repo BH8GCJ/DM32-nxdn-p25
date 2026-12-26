@@ -1062,11 +1062,6 @@ msgctxt "HINT_TYPE_OK_EDIT_SAVE_BACK"
 msgid "0-9 type  OK edit/save  Back"
 msgstr "0-9  OK guardar  Atrás"
 
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_REGION_CUSTOM"
-msgid "OK region  Hold custom"
-msgstr "OK región  Mantén: pers."
-
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "HINT_OK_EDIT_BACK"
 msgid "OK edit  Back"
@@ -1096,6 +1091,16 @@ msgstr "Balizas automáticas"
 msgctxt "APRS_LABEL_FREQUENCY"
 msgid "Frequency"
 msgstr "Frecuencia"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_SYMBOL"
+msgid "Symbol"
+msgstr "Símbolo"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_COMMENT"
+msgid "Comment"
+msgstr "Comentario"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "LABEL_POWER"
@@ -1143,14 +1148,9 @@ msgid "DMR destination"
 msgstr "Destino DMR"
 
 #: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_SYMBOL"
-msgid "Symbol"
-msgstr "Símbolo"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_COMMENT"
-msgid "Comment"
-msgstr "Comentario"
+msgctxt "APRS_LABEL_FM_POS_COMPRESS"
+msgid "FM pos compress"
+msgstr "Comp. pos. FM"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
@@ -1206,6 +1206,26 @@ msgstr "Teclado: no disponible"
 msgctxt "APRS_WHY_CANT_RECEIVE"
 msgid "This radio can't receive APRS"
 msgstr "Esta radio no recibe APRS"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_FREQ_SET"
+msgid "Set"
+msgstr "Fijar"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_CUSTOM"
+msgid "OK type  Back"
+msgstr "OK teclear  Atrás"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_REGION"
+msgid "OK set  Back"
+msgstr "OK fijar  Atrás"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_SYMBOL_PAGE"
+msgid "OK set  Back"
+msgstr "OK fijar  Atrás"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_DIAG_REFRESH"
@@ -1512,7 +1532,7 @@ msgctxt "DUAL_TOAST_B_IS_CURRENT"
 msgid "B is the channel you are on: pick another"
 msgstr "B es el canal actual: elige otro"
 
-#: core/ui/ui_dual.c
+#: core/ui/ui_dual.c core/ui/ui_satellite_refusal.h
 msgctxt "DUAL_TOAST_ON"
 msgid "Dual watch on"
 msgstr "Doble escucha on"
@@ -4663,14 +4683,14 @@ msgid "Couldn't send Morse message"
 msgstr "No se pudo enviar Morse"
 
 #: core/ui/ui_menus.c
-msgctxt "SIGNAL_TOOLS_TITLE"
-msgid "Signal tools"
-msgstr "Señales"
-#: core/ui/ui_menus.c
 msgctxt "SIGNAL_TOOLS_IMET"
 msgid "iMet sonde"
 msgstr "Sonda iMet"
 
+#: core/ui/ui_menus.c
+msgctxt "SIGNAL_TOOLS_TITLE"
+msgid "Signal tools"
+msgstr "Señales"
 
 #: core/ui/ui_menus.c
 msgctxt "TONE_SCAN_ROW_CTCSS"
@@ -6682,6 +6702,21 @@ msgctxt "SATELLITE_TOAST_STOPPED"
 msgid "Tracking stopped"
 msgstr "Seguimiento detenido"
 
+#: core/ui/ui_satellite_refusal.h
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Sin frecuencias"
+
+#: core/ui/ui_satellite_refusal.h
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot activo"
+
+#: core/ui/ui_satellite_refusal.h
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Exploración activa"
+
 #: core/ui/ui_screens.c
 msgctxt "HOME_LABEL_STEP"
 msgid "Step "
@@ -7616,43 +7651,3 @@ msgstr "Zona no legible por esta radio"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "La oferta ya no existe"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
-msgid "No frequencies"
-msgstr "Sin frecuencias"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_SCAN_ON"
-msgid "Scan on"
-msgstr "Exploración activa"
-
-#: core/ui/ui_satellite.c
-msgctxt "SATELLITE_STATE_HOTSPOT_ON"
-msgid "Hotspot on"
-msgstr "Hotspot activo"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_LABEL_FM_POS_COMPRESS"
-msgid "FM pos compress"
-msgstr "Comp. pos. FM"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_FREQ_PAGE"
-msgid "OK set  Hold type"
-msgstr "OK fijar  Mant. teclear"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_FREQ_REGION"
-msgid "OK set  Back"
-msgstr "OK fijar  Atrás"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_HINT_SYMBOL_PAGE"
-msgid "OK set  Back"
-msgstr "OK fijar  Atrás"
-
-#: core/ui/ui_aprs.c
-msgctxt "APRS_FREQ_SET"
-msgid "Set"
-msgstr "Fijar"
