@@ -771,7 +771,18 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'ui-imet.patch')
 	# AUTO/monitor-scan: protocol mapping for DMR/P25/NXDN only, and a DTMF queue instead of dropping a key.
 	git_apply(tree, 'auto-dtmf.patch')
+	# Selected satellite correctness, diagnostics, and TLE client fixes; keep the existing store size.
+	git_apply(tree, 'satellite-followups-20261226.patch')
+	# APRS message parsing, selected-channel scheduling, CPS frequency sync, and the FM position-format switch.
+	git_apply(tree, 'aprs-followups-compression-20261226.patch')
+	# APRS: the digits run 1..N without wrapping to 0, and Frequency, Symbol and Path open a page of their own (as
+	# Paging's rows do) instead of cycling a value on one row. Last of the APRS patches: it moves rows the ones above
+	# it add.
+	gnu_patch(tree, 'aprs-ui-submenus.patch')
+	# Selected author follow-up: fit long DMR callers in the large-caller layout.
+	git_apply(tree, 'author-followups-20261226.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
+	shutil.copytree(ROOT / 'integration/followups-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	for lang in ('zh', 'es', 'fr', 'it'):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so

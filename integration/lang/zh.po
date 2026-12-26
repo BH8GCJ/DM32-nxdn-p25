@@ -922,82 +922,82 @@ msgstr "巴西"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_PERSON"
 msgid "Person"
-msgstr ""
+msgstr "人员"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_CAR"
 msgid "Car"
-msgstr ""
+msgstr "汽车"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_PICKUP"
 msgid "Pickup"
-msgstr ""
+msgstr "皮卡"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_VAN"
 msgid "Van"
-msgstr ""
+msgstr "厢式车"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_TRUCK"
 msgid "Truck"
-msgstr ""
+msgstr "卡车"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_MOTORCYCLE"
 msgid "Motorcycle"
-msgstr ""
+msgstr "摩托车"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_BICYCLE"
 msgid "Bicycle"
-msgstr ""
+msgstr "自行车"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_RV"
 msgid "RV"
-msgstr ""
+msgstr "房车"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_BUS"
 msgid "Bus"
-msgstr ""
+msgstr "巴士"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_BOAT"
 msgid "Boat"
-msgstr ""
+msgstr "船"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_SAILBOAT"
 msgid "Sailboat"
-msgstr ""
+msgstr "帆船"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_AIRCRAFT"
 msgid "Small aircraft"
-msgstr ""
+msgstr "小型飞机"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_HOUSE"
 msgid "House"
-msgstr ""
+msgstr "住宅"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_HOUSE_YAGI"
 msgid "House, yagi"
-msgstr ""
+msgstr "住宅(八木)"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_CAMPSITE"
 msgid "Campsite"
-msgstr ""
+msgstr "营地"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_WEATHER"
 msgid "Weather station"
-msgstr ""
+msgstr "气象站"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "TOAST_BUSY_SAVING"
@@ -1152,7 +1152,7 @@ msgstr "标志"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_COMMENT"
 msgid "Comment"
-msgstr ""
+msgstr "注释"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
@@ -7618,3 +7618,43 @@ msgstr "本机无法识别该区域"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "该邀请已失效"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "无频率配置"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "扫描已开启"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "热点已开启"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_FM_POS_COMPRESS"
+msgid "FM pos compress"
+msgstr "FM位置压缩"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_PAGE"
+msgid "OK set  Hold type"
+msgstr "OK 设定  长按 输入"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_REGION"
+msgid "OK set  Back"
+msgstr "OK 设定  返回"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_SYMBOL_PAGE"
+msgid "OK set  Back"
+msgstr "OK 设定  返回"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_FREQ_SET"
+msgid "Set"
+msgstr "设定"

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Copyright (c) 2026 The RadioFoundry Authors
 
-"""Keep the fork's scan and WIRES-X catalogs complete without a generated tree."""
+"""Keep the fork's receive tools and selected follow-up catalogs complete."""
 
 import ast
 from pathlib import Path
@@ -10,7 +10,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 LANGUAGES = ("zh", "zh_tw", "es", "fr", "it")
-SCOPE = re.compile(r"SCAN|YSF_WX|WIRES|^WX_|^HINT_OK_CONNECT_BACK$")
+SCOPE = re.compile(r"SCAN|YSF_WX|WIRES|^WX_|^HINT_OK_CONNECT_BACK$|"
+                   r"^SATELLITE_STATE_(NO_FREQUENCIES|HOTSPOT_ON)$|^APRS_LABEL_FM_POS_COMPRESS$")
 
 
 def catalog(path):

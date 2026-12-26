@@ -7102,3 +7102,23 @@ msgstr "YSF 定位開"
 msgctxt "YSF_WX_DESTINATION"
 msgid "Destination"
 msgstr "目的地"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "無頻率設定"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "掃描已開啟"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "熱點已開啟"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_FM_POS_COMPRESS"
+msgid "FM pos compress"
+msgstr "FM位置壓縮"

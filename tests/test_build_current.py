@@ -49,6 +49,26 @@ class BuildTreeGuards(unittest.TestCase):
         self.assertLess(positions[bench], catalog_loop)
         self.assertTrue((build_current.PATCH_DIR / bench).is_file())
 
+    def test_satellite_aprs_author_followups_precede_catalog_sync(self):
+        body = ast.parse(inspect.getsource(build_current.prepare))
+        applied = sorted((node.lineno, node.args[1].value)
+                         for node in ast.walk(body)
+                         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                         and node.func.id == 'git_apply' and len(node.args) > 1
+                         and isinstance(node.args[1], ast.Constant))
+        chain = ('auto-dtmf.patch', 'satellite-followups-20261226.patch',
+                 'aprs-followups-compression-20261226.patch', 'author-followups-20261226.patch')
+        positions = {name: line for line, name in applied}
+        lines = [positions[name] for name in chain]
+        self.assertEqual(lines, sorted(lines))
+        catalog_loop = next(node.lineno for node in ast.walk(body)
+                            if isinstance(node, ast.For) and isinstance(node.target, ast.Name)
+                            and node.target.id == 'lang')
+        self.assertLess(lines[-1], catalog_loop)
+        for name in chain:
+            self.assertEqual(sum(value == name for _, value in applied), 1, name)
+            self.assertTrue((build_current.PATCH_DIR / name).is_file(), name)
+
     def test_profiles_reconstruct_one_complete_source_tree(self):
         profiles = ((), ('--with', 'satellite'), ('--no-dstar',),
                     ('--variant', 'multimode'), ('--variant', 'dmr-fm'))
@@ -68,6 +88,13 @@ class BuildTreeGuards(unittest.TestCase):
                 if args == ('--with', 'satellite'):
                     self.assertIn('CONFIG_M17=n', flags)
                     self.assertIn('CONFIG_SATELLITE_TLE=y', flags)
+
+    def test_followup_gallery_is_persistent(self):
+        gallery = build_current.ROOT / 'integration/followups-gallery/docs/ux/screens/240x320'
+        for screen in ('home_dmr_big_caller', 'aprs_compression'):
+            image = gallery / (screen + '.png')
+            with self.subTest(screen=screen):
+                self.assertTrue(image.read_bytes().startswith(b'\x89PNG\r\n\x1a\n'))
 
     def test_rooms_gallery_is_persistent(self):
         gallery = build_current.ROOT / 'integration/rooms-gallery/docs/ux/screens'

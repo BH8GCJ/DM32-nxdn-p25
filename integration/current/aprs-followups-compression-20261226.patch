@@ -1,0 +1,1472 @@
+diff --git a/core/aprs/aprs.c b/core/aprs/aprs.c
+index 5dc9117..6d14b70 100644
+--- a/core/aprs/aprs.c
++++ b/core/aprs/aprs.c
+@@ -292,12 +292,13 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
+ 	// A digital beacon goes out once the radio is on its DMR channel with the call stack running. Dual watch looks at
+ 	// the other channel and scan hops between channels, so it waits for that up to APRS_DMR_WAIT_MS before it counts
+ 	// as failed, rather than being lost to whichever channel the receiver happened to be on (aprs.md 8)
+-	bool dmr_due = aprs_s.dmr_due && (r->on_dmr || now_ms - aprs_s.dmr_due_ms >= APRS_DMR_WAIT_MS);
+-	if (dmr_due)
++	bool can_send = r->on_dmr;
++	bool send_dmr = aprs_s.dmr_due && (can_send || now_ms - aprs_s.dmr_due_ms >= APRS_DMR_WAIT_MS);
++	if (send_dmr)
+ 		aprs_s.dmr_due = false;
+ 	aprs_dmr_pos_t dp;
+ 	memset(&dp, 0, sizeof(dp));
+-	if (dmr_due && f != NULL) {
++	if (send_dmr && f != NULL) {
+ 		uint32_t err_m;
+ 		dp.lat = f->lat;
+ 		dp.lon = f->lon;
+@@ -313,8 +314,10 @@ void aprs_tick(const aprs_radio_t *r, uint32_t now_ms)
+ 	UNLOCK();
+ 
+ #if CONFIG_APRS_DMR
+-	if (dmr_due) {
+-		bool ok = aprs_dmr_send(udt, dst, r->own_dmr_id, &dp);
++	if (send_dmr) {
++		// Deferred work expires when no eligible DMR channel returned; expiry consumes it as one failure without
++		// trying to transmit on another channel (aprs.md 8).
++		bool ok = can_send && aprs_dmr_send(udt, dst, r->own_dmr_id, &dp);
+ 		LOCK();
+ 		if (ok) {
+ 			aprs_s.v.dmr_sent++;
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+index 1478a99..255ca79 100644
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -282,7 +282,7 @@ bool aprs_host_enabled(void);
+ // answer "nothing there", so a caller needs no switch of its own ---
+ #if CONFIG_APRS_AFSK
+ const char *aprs_path_text(uint8_t path);
+-// A storage job (it writes flash; not the radio or UI task): our path and SSID into the codeplug's APRS record 1, so
++// A storage job (it writes flash; not the radio or UI task): our path, SSID and frequency into codeplug record 1, so
+ // the CPS reads what the radio uses. False when there is no such record or the write failed
+ bool aprs_to_codeplug(void);
+ // Our beacon comment: the codeplug APRS record 1's, which the CPS and the radio both write (aprs.md 11).
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+index 9e39359..8aa9489 100644
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -105,7 +105,7 @@ static uint8_t path_from_codeplug(const codeplug_aprs_t *cp)
+ 	return APRS_PATH_COUNT;
+ }
+ 
+-// A path or SSID in the codeplug we haven't taken yet (a CPS wrote it) replaces ours: they live in both places and the
++// A path, SSID or frequency in the codeplug we haven't taken yet (a CPS wrote it) replaces ours: they live in both places and the
+ // last one changed wins (aprs.md 11). Outside the lock. noinline: its settings copy is read here, after
+ // aprs_ax25_identity's codeplug read, not in that function's frame while the read is on the stack (the start-up task's
+ // deepest path, docs/dev/stack-check.md)
+@@ -120,7 +120,23 @@ static void __attribute__((noinline)) take_codeplug(const codeplug_aprs_t *cp)
+ 	// and taking it would drop our SSID from every packet. Mark it taken and keep ours; a later CPS write of another
+ 	// SSID is taken as usual, and 0 can still be set on the radio
+ 	bool keep_ssid = new_ssid && cp->ssid == 0 && settings_aprs_cp_ssid(&st) == 0;
+-	if (!new_path && !new_ssid) {
++	// A frequency becomes the region that has it, else Custom; one outside the ham bands is taken too, and the page
++	// says why nothing is sent
++	uint8_t mark = settings_aprs_freq_mark(cp->tx_hz);
++	bool new_freq = mark != 0 && st.aprs_cp_freq != mark;
++	// None seen yet (a record from before the marker): the record's frequency may be one no one meant for APRS (a
++	// CPS's revert channel; the radio ignored the field before). The radio keeps its own, the default region too (a
++	// radio left on N America took a stray frequency and went deaf on 144.390), and marks the record's taken. A
++	// record seen without a frequency is marked too, so a frequency a CPS writes there later is taken as a change
++	bool keep_freq = new_freq && st.aprs_cp_freq == 0;
++	bool empty_seen = cp->tx_hz == 0 && st.aprs_cp_freq == 0;
++	uint8_t region = APRS_REGION_CUSTOM;
++	for (uint8_t r = 0; r < APRS_REGION_COUNT; r++) {
++		if (r != APRS_REGION_CUSTOM && region_hz[r] == cp->tx_hz) {
++			region = r;
++		}
++	}
++	if (!new_path && !new_ssid && !new_freq && !empty_seen) {
+ 		return;
+ 	}
+ 	settings_t *s = settings_begin();
+@@ -137,8 +153,27 @@ static void __attribute__((noinline)) take_codeplug(const codeplug_aprs_t *cp)
+ 		}
+ 		settings_set_aprs_cp_ssid(s, (uint8_t)(cp->ssid + 1u));
+ 	}
++	if (new_freq) {
++		if (!keep_freq) {
++			s->aprs_region = region;
++			if (region == APRS_REGION_CUSTOM) {
++				s->aprs_freq_hz = cp->tx_hz;
++			}
++		}
++		s->aprs_cp_freq = mark;
++	}
++	if (empty_seen) {
++		s->aprs_cp_freq = SETTINGS_APRS_FREQ_EMPTY;
++	}
+ 	settings_end(aprs_s.now);
+ 	LOCK();
++	if (new_freq && !keep_freq) {
++		aprs_s.cfg.region = region;
++		if (region == APRS_REGION_CUSTOM) {
++			aprs_s.cfg.freq_hz = cp->tx_hz;
++		}
++		aprs_s.block = rf_block();
++	}
+ 	if (new_path) {
+ 		aprs_s.cfg.path = path;
+ 	}
+@@ -152,8 +187,8 @@ static void __attribute__((noinline)) take_codeplug(const codeplug_aprs_t *cp)
+ 	UNLOCK();
+ }
+ 
+-// One write of the path and the SSID into record 1 (only what differs), taken as seen when it lands
+-static bool write_codeplug(uint8_t path, uint8_t ssid)
++// One write of the path, the SSID and the frequency into record 1 (only what differs), taken as seen when it lands
++static bool write_codeplug(uint8_t path, uint8_t ssid, uint32_t hz)
+ {
+ 	codeplug_aprs_t cp;
+ 	if (!codeplug_aprs(1, &cp)) {
+@@ -174,33 +209,53 @@ static bool write_codeplug(uint8_t path, uint8_t ssid)
+ 	if (cp.ssid != ssid && !codeplug_set_aprs_ssid(1, ssid)) {
+ 		return false;
+ 	}
++	if (hz >= 1000000000u) {
++		hz = 0;		// past the record's 8 BCD digits of 10 Hz: the record keeps its own
++	}
++	if (hz != 0 && cp.tx_hz != hz && !codeplug_set_aprs_freq(1, hz)) {
++		return false;
++	}
+ 	settings_t *s = settings_begin();
+ 	settings_set_aprs_cp_path(s, (uint8_t)(path + 1u));
+ 	settings_set_aprs_cp_ssid(s, (uint8_t)(ssid + 1u));
++	if (hz != 0) {
++		s->aprs_cp_freq = settings_aprs_freq_mark(hz);
++	}
+ 	settings_end(aprs_s.now);
+ 	return true;
+ }
+ 
+ bool aprs_to_codeplug(void)
+ {
++	// Between a record write and its marker's, take_codeplug would see a CPS change and take back what was just
++	// written over a newer change on the page: it waits for the job (aprs_ax25_identity)
++	LOCK();
++	aprs_s.cp_writing = true;
++	UNLOCK();
+ 	// A change that came while the job waited or ran couldn't post a job of its own: write again until the
+-	// codeplug holds the path and SSID in use (a few times at most)
++	// codeplug holds the path, SSID and frequency in use (a few times at most)
++	bool ok = true;
+ 	for (uint8_t tries = 0; tries < 3u; tries++) {
+ 		LOCK();
+ 		uint8_t path = aprs_s.cfg.path < APRS_PATH_COUNT ? aprs_s.cfg.path : APRS_PATH_WIDE1_WIDE2;
+ 		uint8_t ssid = aprs_s.cfg.ssid <= 15 ? aprs_s.cfg.ssid : APRS_SSID_DEFAULT;
++		uint32_t hz = aprs_cfg_freq(&aprs_s.cfg);
+ 		UNLOCK();
+-		if (!write_codeplug(path, ssid)) {
+-			return false;
++		if (!write_codeplug(path, ssid, hz)) {
++			ok = false;
++			break;
+ 		}
+ 		LOCK();
+-		bool same = aprs_s.cfg.path == path && aprs_s.cfg.ssid == ssid;
++		bool same = aprs_s.cfg.path == path && aprs_s.cfg.ssid == ssid && aprs_cfg_freq(&aprs_s.cfg) == hz;
+ 		UNLOCK();
+ 		if (same) {
+-			return true;
++			break;
+ 		}
+ 	}
+-	return true;
++	LOCK();
++	aprs_s.cp_writing = false;
++	UNLOCK();
++	return ok;
+ }
+ 
+ _Static_assert(APRS_COMMENT_SET_MAX == CODEPLUG_APRS_COMMENT, "aprs_s.comment holds one");
+@@ -291,9 +346,13 @@ void aprs_ax25_identity(void)
+ 	}
+ 	aprs_s.block = rf_block();
+ 	aprs_changed();
++	bool writing = aprs_s.cp_writing;
+ 	UNLOCK();
+-	aprs_s.cp_serial = codeplug_serial();
+ 	aprs_s.ident_ms = aprs_s.now;
++	if (writing) {
++		return; // Keep the serial unseen until record and settings markers agree.
++	}
++	aprs_s.cp_serial = codeplug_serial();
+ 	if (have_cp) {
+ 		take_codeplug(&cp);
+ 	}
+@@ -547,6 +606,12 @@ void aprs_ax25_init(uint32_t now_ms)
+ 
+ void aprs_ax25_poll(uint32_t now_ms)
+ {
++	LOCK();
++	bool writing = aprs_s.cp_writing;
++	UNLOCK();
++	if (writing) {
++		return;		// the serial it moves is looked at once the job is done
++	}
+ 	if (codeplug_serial() != aprs_s.cp_serial || now_ms - aprs_s.ident_ms >= IDENT_CHECK_MS * 12u) {
+ 		aprs_ax25_identity();
+ 	}
+diff --git a/core/aprs/aprs_fmt.c b/core/aprs/aprs_fmt.c
+index a73a104..5e9db18 100644
+--- a/core/aprs/aprs_fmt.c
++++ b/core/aprs/aprs_fmt.c
+@@ -540,21 +540,27 @@ static void parse_message(const char *s, size_t n, aprs_parsed_t *p)
+ 	p->addressee[al] = '\0';
+ 	const char *t = s + 11;
+ 	size_t tl = n - 11u;
+-	// ack / rej
++	// ack / rej: nothing after the number, else it is a text that starts with these letters ("rejoin at 5")
+ 	if (tl >= 4 && (memcmp(t, "ack", 3) == 0 || memcmp(t, "rej", 3) == 0)) {
+ 		size_t k = 3;
+ 		size_t m = 0;
+-		while (k < tl && m < APRS_MSGNO_MAX && t[k] != '}' && t[k] != ' ') {
++		while (k < tl && m < APRS_MSGNO_MAX && t[k] != '}' && t[k] != '{' && t[k] != ' ' && t[k] != '\r' &&
++		       t[k] != '\n') {
+ 			p->msgno[m++] = t[k++];
+ 		}
+ 		p->msgno[m] = '\0';
+-		if (m > 0) {
++		size_t end = k;
++		while (end < tl && (t[end] == ' ' || t[end] == '\r' || t[end] == '\n')) {
++			end++;
++		}
++		if (m > 0 && (end == tl || t[k] == '}')) {
+ 			p->ack = t[0] == 'a';
+ 			p->rej = t[0] == 'r';
+ 			p->text = t;
+ 			p->text_len = 0;
+ 			return;
+ 		}
++		p->msgno[0] = '\0';
+ 	}
+ 	// the message number: after the last '{', up to 5 characters (1.1: "{MM}AA", the part before the '}')
+ 	const char *brace = NULL;
+diff --git a/core/aprs/aprs_int.h b/core/aprs/aprs_int.h
+index 7d241d9..0cf9879 100644
+--- a/core/aprs/aprs_int.h
++++ b/core/aprs/aprs_int.h
+@@ -48,6 +48,7 @@ typedef struct {
+ 	ax25_addr_t me;
+ 	bool me_ok;
+ 	uint8_t block;
++	bool cp_writing;	// aprs_to_codeplug runs: the record and its markers in settings may differ for a moment
+ 	qframe_t q[QUEUE_LEN];
+ 	uint8_t qn;
+ 	uint8_t taken;		// frames in the transmission under way
+diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
+index ebd6ce5..b7e629b 100644
+--- a/core/codeplug/codeplug.c
++++ b/core/codeplug/codeplug.c
+@@ -1687,6 +1687,9 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
+ 	copy_name(out->comment, &b[0x1F], CODEPLUG_APRS_COMMENT);
+ 	uint8_t amb = magic == APRS_MAGIC ? (uint8_t)(b[0x3D] >> 5) : (uint8_t)((b[0x3D] >> 4) & 7u);
+ 	out->ambiguity = amb <= 4 ? amb : 4;
++	if (!freq(&b[0x37], &out->tx_hz)) {
++		out->tx_hz = 0;
++	}
+ 	return true;
+ }
+ 
+@@ -1709,7 +1712,8 @@ static void put_aprs_path(uint8_t *p, const char *text)
+ 	}
+ }
+ 
+-bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
++// Rewrite len bytes at off of configuration n's record, after checking it holds a configuration
++static bool aprs_patch(uint8_t n, uint8_t off, const uint8_t *bytes, uint8_t len)
+ {
+ 	uint8_t b[APRS_SIZE];
+ 	if (n < 1 || n > CODEPLUG_APRS_CONFIGS) {
+@@ -1719,12 +1723,8 @@ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
+ 	storage_lock();
+ 	bool ok = source == CODEPLUG_OPENFW && flash_read(addr, b, sizeof(b));
+ 	uint16_t magic = le16(&b[0x3E]);
+-	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u);
+-	if (ok) {
+-		put_aprs_path(&b[0x0F], path1);
+-		put_aprs_path(&b[0x16], path2);
+-		ok = flash_write(addr + 0x0Fu, &b[0x0F], 14);
+-	}
++	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u) &&
++	     flash_write(addr + off, bytes, len);
+ 	if (ok) {
+ 		serial++;
+ 	}
+@@ -1732,26 +1732,24 @@ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
+ 	return ok;
+ }
+ 
++bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
++{
++	uint8_t p[14];
++	put_aprs_path(&p[0], path1);
++	put_aprs_path(&p[7], path2);
++	return aprs_patch(n, 0x0Fu, p, sizeof(p));
++}
++
+ bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
+ {
+-	uint8_t b[APRS_SIZE];
+-	if (n < 1 || n > CODEPLUG_APRS_CONFIGS || ssid > 15) {
+-		return false;
+-	}
+-	uint32_t addr = APRS_BASE + (uint32_t)(n - 1u) * APRS_SIZE;
+-	storage_lock();
+-	bool ok = source == CODEPLUG_OPENFW && flash_read(addr, b, sizeof(b));
+-	uint16_t magic = le16(&b[0x3E]);
+-	ok = ok && b[0] != 0xFF && b[0] != 0x00 && (magic == APRS_MAGIC || magic == APRS_MAGIC - 1u);
+-	if (ok) {
+-		b[0x08] = ssid;
+-		ok = flash_write(addr + 0x08u, &b[0x08], 1);
+-	}
+-	if (ok) {
+-		serial++;
+-	}
+-	storage_unlock();
+-	return ok;
++	return ssid <= 15 && aprs_patch(n, 0x08u, &ssid, 1);
++}
++
++bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
++{
++	uint8_t f[4];
++	put_freq(f, hz);
++	return aprs_patch(n, 0x37u, f, sizeof(f));
+ }
+ 
+ bool codeplug_set_aprs_comment(uint8_t n, const char *comment)
+diff --git a/core/codeplug/codeplug.h b/core/codeplug/codeplug.h
+index 7cac351..c14e24f 100644
+--- a/core/codeplug/codeplug.h
++++ b/core/codeplug/codeplug.h
+@@ -233,7 +233,7 @@ bool codeplug_set_quick_keys(const uint16_t in[CODEPLUG_QUICK_KEYS]);
+ 
+ #if CONFIG_APRS_AFSK
+ // An open-firmware codeplug APRS configuration (open-firmware-cps.md 7.3.8; qdmr writes them): what the APRS engine
+-// takes from it. Not read: the fixed position and the frequency (their encodings aren't in the interop spec yet)
++// takes from it. Not read: the fixed position (its encoding isn't in the interop spec yet)
+ #define CODEPLUG_APRS_CONFIGS	8
+ #define CODEPLUG_APRS_COMMENT	23
+ typedef struct {
+@@ -243,6 +243,7 @@ typedef struct {
+ 	char sym_code;
+ 	char comment[CODEPLUG_APRS_COMMENT + 1];
+ 	uint8_t ambiguity;	// 0-4
++	uint32_t tx_hz;		// the APRS frequency, 0 = none
+ } codeplug_aprs_t;
+ // Configuration n (1..CODEPLUG_APRS_CONFIGS); false when empty, unknown or no open-firmware codeplug
+ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out);
+@@ -251,6 +252,8 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out);
+ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2);
+ // Rewrite configuration n's SSID (0-15), the same way
+ bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid);
++// Rewrite configuration n's frequency (10 Hz units, below 1 GHz), the same way
++bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz);
+ // Rewrite configuration n's comment (CODEPLUG_APRS_COMMENT characters at most, "" for none), the same way
+ bool codeplug_set_aprs_comment(uint8_t n, const char *comment);
+ #endif
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+index 1dde9d3..83fdd9f 100644
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -29,7 +29,7 @@ _Static_assert(SETTINGS_PAGES <= SETTINGS_PAGES_MAX, "settings_t outgrew its pag
+ _Static_assert(sizeof(settings_t) % 4 == 0, "settings_t has tail padding");
+ _Static_assert(offsetof(settings_t, dual_b) == SETTINGS_PAGE_BYTES, "page 1 starts at its first field");
+ _Static_assert(offsetof(settings_t, ref_trim_ppb) % 2 == 0, "ref_trim_ppb is aligned");
+-_Static_assert(sizeof(settings_t) == 472, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
++_Static_assert(sizeof(settings_t) == 476, "settings_t changed size: update docs/spec/settings-store.md 3 and this");
+ 
+ static settings_t live;			// under the quick lock
+ static settings_t saved;		// what the newest record holds (or the defaults)
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index e955be1..8c8aacc 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -285,6 +285,8 @@ typedef struct {
+ 	// Status LEDs (appended)
+ 	uint8_t rs_led_blink;		// RADIO_LED_BLINK_*: the idle light (0 in an older record: off, 1: flash)
+ 	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
++	uint8_t aprs_cp_freq;		// appended: frequency last seen in the APRS codeplug record; 0 = none yet
++	uint8_t reserved_aprs_freq[3];	// keep the record aligned; written as 0
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+@@ -358,6 +360,21 @@ static inline void settings_set_vfo_talk(settings_t *s, uint32_t id, bool privat
+ 	s->vfo_ts = (uint8_t)((s->vfo_ts & 0x03u) | (((id >> 20) & 0x0Fu) << 2) | (private_call ? 0x80u : 0));
+ }
+ 
++// settings_t.aprs_cp_freq once a record without a frequency was seen: a frequency a CPS writes there later is a change,
++// not the first take of a record from before the marker
++#define SETTINGS_APRS_FREQ_EMPTY	1u
++
++// settings_t.aprs_cp_freq for a frequency: a hash of its 10 Hz steps, 2-255; 0 for none. Two frequencies with one
++// mark only cost a CPS change to the second one being missed (the radio keeps its own)
++static inline uint8_t settings_aprs_freq_mark(uint32_t hz)
++{
++	if (hz == 0) {
++		return 0;
++	}
++	uint8_t m = (uint8_t)(((hz / 10u) * 2654435761u) >> 24);
++	return m >= 2u ? m : (uint8_t)(m + 2u);
++}
++
+ // settings_t.aprs_cp_path: the codeplug APRS record's path (bits 0-2) and SSID (bits 3-7) last taken, each + 1 so 0
+ // is "none yet", as an older record reads the SSID
+ static inline uint8_t settings_aprs_cp_path(const settings_t *s) { return s->aprs_cp_path & 0x07u; }
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index 71aca80..7249ca1 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -3,7 +3,7 @@
+ // Tools > APRS (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
+ // can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
+ // power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
+-// way out (radio / DMR / both), the beacon's symbol and comment (RF), KISS on the host port, and the stations heard
++// way out (radio / DMR / both), FM position compression, the beacon's symbol and comment (RF), KISS on the host port, and the stations heard
+ // (receive builds). Where the position comes from is the position service's (Settings > Location, ui_position.c). The
+ // rest (a symbol outside the list, digital format, iGate, digipeater) is set with qdmr, the debug link or
+ // tools/rfoundry_debug.py (aprs.md 11).
+@@ -52,7 +52,7 @@ WEAK void ui_svc_aprs_comment(char out[APRS_COMMENT_SET_MAX + 1]) { out[0] = '\0
+ WEAK bool ui_svc_aprs_set_comment(const char *text) { (void)text; return false; }
+ 
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS,
+-	AP_HEARD, AP_RX_MUTE, AP_DMR_DST, AP_SYMBOL, AP_COMMENT, AP_COUNT };
++	AP_HEARD, AP_RX_MUTE, AP_DMR_DST, AP_SYMBOL, AP_COMMENT, AP_COMPRESSED, AP_COUNT };
+ static uint8_t aprs_edit = AP_COUNT, aprs_digits_len;
+ static uint8_t aprs_prev_region = APRS_REGION_NA;	// where Custom's entry goes back to when it is left
+ static char aprs_digits[UI_ENTRY_MAX + 1];
+@@ -72,7 +72,7 @@ static const uint8_t rows[] = {
+ 	AP_DMR_DST,
+ #endif
+ #if CONFIG_APRS_AFSK
+-	AP_SYMBOL, AP_COMMENT,	// past the digits' rows, before the ones reached from the end
++	AP_COMPRESSED, AP_SYMBOL, AP_COMMENT,	// past the digits' rows, before the ones reached from the end
+ #endif
+ #if CONFIG_APRS_RX
+ 	AP_RX_MUTE,
+@@ -306,7 +306,8 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+ 		TRN(APRS_LABEL_RX_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_DMR_DST, "DMR destination"),
+-		TRN(APRS_LABEL_SYMBOL, "Symbol"), TRN(APRS_LABEL_COMMENT, "Comment") };
++		TRN(APRS_LABEL_SYMBOL, "Symbol"), TRN(APRS_LABEL_COMMENT, "Comment"),
++		TRN(APRS_LABEL_FM_POS_COMPRESS, "FM pos compress") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+@@ -317,10 +318,14 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		return;
+ 	}
+ 	// Keep the shortcuts past the unnumbered setup rows.
+-	if (i == AP_RX_MUTE || i == AP_DMR_DST)
++	if (i == AP_RX_MUTE || i == AP_DMR_DST || i == AP_COMPRESSED)
+ 		shortcut = 10;
+-	else if (i == AP_KISS || i == AP_HEARD || i == AP_SSID)
+-		shortcut -= CONFIG_APRS_DMR + CONFIG_APRS_RX;
++	else {
++		if (i == AP_KISS || i == AP_HEARD || i == AP_SSID)
++			shortcut -= CONFIG_APRS_DMR + CONFIG_APRS_RX;
++		if (i == AP_SYMBOL || i == AP_COMMENT || i == AP_KISS || i == AP_HEARD || i == AP_SSID)
++			shortcut -= CONFIG_APRS_AFSK;
++	}
+ 	it->num = shortcut < 10u ? (char)('0' + (shortcut + 1u) % 10u) : 0;
+ 	// Without the AX.25 backend the host port is no TNC: it only takes NMEA positions
+ 	str_copy(it->label, sizeof it->label, i == AP_KISS && !CONFIG_APRS_AFSK ?
+@@ -376,6 +381,7 @@ static void aprs_item(uint16_t i, ui_item_t *it)
+ 		}
+ 		break;
+ 	case AP_INTERVAL: sb_str(&b, tr(interval_names[interval_index(c.interval_s)])); break;
++	case AP_COMPRESSED: sb_str(&b, c.compressed ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+ 	case AP_SMART: sb_str(&b, c.smart ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+ 	case AP_VIA: sb_str(&b, tr(via_names[c.via < APRS_VIA_COUNT ? c.via : 0])); break;
+ 	case AP_DMR_DST: sb_u32(&b, c.dmr_dst, 1); break;
+@@ -476,6 +482,7 @@ static void aprs_select(uint16_t i, bool hold)
+ 		c.ssid = (uint8_t)((c.ssid + (hold ? 15u : 1u)) % 16u);	// 0-15, wrapping; hold steps back
+ 		break;
+ 	case AP_INTERVAL: c.interval_s = intervals[(interval_index(c.interval_s) + 1u) % N_INTERVALS]; break;
++	case AP_COMPRESSED: c.compressed = !c.compressed; break;
+ 	case AP_SMART: c.smart = !c.smart; break;
+ 	case AP_VIA: c.via = (uint8_t)((c.via + 1u) % APRS_VIA_COUNT); break;
+ 	case AP_DMR_DST:
+diff --git a/core/ui/ui_svc_aprs.c b/core/ui/ui_svc_aprs.c
+index c4d9b72..dbe1201 100644
+--- a/core/ui/ui_svc_aprs.c
++++ b/core/ui/ui_svc_aprs.c
+@@ -23,7 +23,8 @@ void ui_svc_aprs_cfg(aprs_cfg_t *c)
+ 	aprs_get_cfg(c);
+ }
+ 
+-// The path and the SSID also live in the codeplug's APRS record (aprs.md 11): written there by the housekeeping task
++// The path, the SSID and the frequency also live in the codeplug's APRS record (aprs.md 11): written there by the
++// housekeeping task
+ static void codeplug_job(void *ctx)
+ {
+ 	(void)ctx;
+@@ -66,7 +67,7 @@ void ui_svc_aprs_set_cfg(const aprs_cfg_t *c)
+ 	aprs_cfg_t old;
+ 	aprs_get_cfg(&old);
+ 	aprs_set_cfg(c, hal_millis());
+-	if (c->path != old.path || c->ssid != old.ssid) {
++	if (c->path != old.path || c->ssid != old.ssid || c->region != old.region || c->freq_hz != old.freq_hz) {
+ 		(void)storage_job_post(codeplug_job, NULL);	// busy with another job: the codeplug keeps its own
+ 	}
+ }
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index 8f3e10f..06c974a 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -319,7 +319,9 @@ retired on 2019-03-01 (<https://news.brandmeister.network/gps-5057-destination/>
+ value. Use **DMR destination** in Tools > APRS or run `aprs set dmr_dst <MCC>999`.
+ 
+ With Both selected, FM remains available off DMR. On an eligible DMR channel the data service finishes sending
+-its report before APRS retunes for FM.
++its report before APRS retunes for FM. Automatic reports wait up to 30 s for the selected, eligible DMR channel.
++An expired job counts as one failure without calling the data sender, even if the other dual-watch channel is DMR
++and currently occupied. Expiry is not permission to transmit on that other channel.
+ 
+ - Motorola LRRP triggered location report (the default): UDP port 4001, built by `dmrLrrp.c`.
+ - ETSI UDT location (`dmr_udt` on): `dmrDataBuildUDTLocation`. BrandMeister forwards the position reports of Motorola
+@@ -409,7 +411,8 @@ position now, Automatic beacons, Frequency (region: N America 144.390, Europe 14
+ then each of the board's levels), Path (the
+ digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2; OK steps to the next and WIDE2-2
+ wraps to None), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (FM (AFSK), DMR, Both), DMR destination
+-(OK opens a numeric editor), Symbol (`CONFIG_APRS_AFSK`: OK steps through a list of common primary-table symbols,
++(OK opens a numeric editor), FM pos compress (`CONFIG_APRS_AFSK`: On/Off, using the existing compressed flag;
++On is the existing default, Off sends plain coordinates; no effect on DMR LRRP/UDT or GPS Info), Symbol (`CONFIG_APRS_AFSK`: OK steps through a list of common primary-table symbols,
+ `/[` Person, `/>` Car, `/k` Pickup, `/v` Van, `/u` Truck, `/<` Motorcycle, `/b` Bicycle, `/R` RV, `/U` Bus, `/s` Boat,
+ `/Y` Sailboat, `/'` Small aircraft, `/-` House, `/y` House with a yagi, `/;` Campsite, `/_` Weather station; a long
+ OK steps back; a symbol set elsewhere shows its two characters and OK starts the list), Comment (`CONFIG_APRS_AFSK`:
+@@ -428,7 +431,7 @@ The page shows the rows the build has:
+ |---|---|---|
+ | Both backends | none | callsign and frequency, why RF is blocked, position, next beacon, count |
+ | No `CONFIG_APRS_DMR` | Send via, DMR destination | the same |
+-| No `CONFIG_APRS_AFSK` | Frequency, Power, Path, Send via, Symbol, Comment, Stations heard, SSID; "KISS on USB" reads "NMEA on USB" | position, next beacon, count |
++| No `CONFIG_APRS_AFSK` | Frequency, Power, Path, Send via, FM pos compress, Symbol, Comment, Stations heard, SSID; "KISS on USB" reads "NMEA on USB" | position, next beacon, count |
+ 
+ The digit keys follow the rows shown. Where the position comes from, the fixed position and "Send in DMR calls" are
+ in Settings > Location ([position.md](position.md) 6).
+@@ -456,8 +459,8 @@ to APRS-IS), `aprs_region`, `aprs_ssid`, `aprs_freq_hz`, `aprs_dmr_dst`, `aprs_i
+ `aprs_txdelay`, `aprs_misc` bits 0-3 (via, digipeater). The position fields in the same record (`aprs_lat`,
+ `aprs_lon`, `aprs_alt_m`, `aprs_pos_src`, the DMR GPS Info flag, `aprs_misc` bits 4-7) are the position service's
+ ([position.md](position.md) 5): APRS never changes them, and its save keeps them. The codeplug's APRS record 1 (EEPROM 0x1588,
+-64 bytes each) gives the SSID, path, symbol, comment and ambiguity when present; its fixed position and frequency
+-encodings are unknown and not used. Of these the radio takes the comment, the path and the SSID.
++64 bytes each) gives the SSID, path, symbol, comment and ambiguity when present; its fixed position encoding is unknown and not used. The transmit frequency at offset 0x37 is four little-endian
++BCD bytes in 10 Hz units. The radio takes the comment, path, SSID and frequency (with first-look protection below).
+ The comment is one, the codeplug APRS record 1's, as with the path and the SSID: the CPS reads and edits it there, and
+ the Comment row (10) writes it there by a storage job (`ui_svc_aprs_set_comment`, `aprs_set_comment`,
+ `codeplug_set_aprs_comment`); the change made last wins. The radio drops `|`, `~` and characters outside printable
+@@ -466,17 +469,25 @@ firmware's codeplug, APRS never set in the CPS) nothing is written or changed an
+ saved.
+ 
+ 
+-The path and the SSID live in both places, and the one changed last wins, each on its own:
++The path, SSID and frequency live in both places, and the one changed last wins, each on its own:
+ 
+ - Codeplug to radio: `aprs_cp_path` holds what was last taken from the record, bits 0-2 the path (`aprs_path_t` + 1)
+   and bits 3-7 the SSID (+ 1); 0 = none yet (`settings_aprs_cp_path` / `_ssid`). When the record's path or SSID
+   differs from it, it replaces `aprs_path` or `aprs_ssid` and is stored there. Checked at start-up and whenever the
+   codeplug serial changes (a CPS write). A path that isn't one of the five (another callsign, a second entry without a
+   first) is left alone.
+-- Radio to codeplug: a change of the path or SSID on the APRS page posts a storage job (`aprs_to_codeplug`) that
+-  rewrites what differs in the record (the two path entries, callsign space padded with an SSID byte; the SSID byte at
+-  0x08) and sets `aprs_cp_path` to match. No record is made when there is none: the radio then keeps them in the
+-  settings only. A change over the debug link stays in the settings.
++- Frequency tracking: `aprs_cp_freq` holds a byte marker of the last codeplug frequency (0 never seen, 1 seen empty,
++  2..255 the hash from `settings_aprs_freq_mark`). On the first look, keep the radio's frequency, even the default
++  N America: an old CPS may have written an unrelated revert frequency that earlier firmware ignored. An empty
++  record is marked too. A later changed frequency selects its region, including Brazil, or Custom. Non-amateur
++  frequencies are remembered but blocked from RF. The marker is a compact change detector, not an exact frequency:
++  hash collisions can leave a CPS change unnoticed.
++- Radio to codeplug: a change of the path, SSID, region or custom frequency on the APRS page posts a storage job
++  (`aprs_to_codeplug`) that rewrites what differs in the record (the path entries, callsign space padded with an SSID
++  byte; the SSID at 0x08; the frequency at 0x37) and updates the markers. Frequencies at or above 1 GHz do not fit the
++  eight BCD digits and are not written. No record is made when there is none: the radio then keeps them in the
++  settings only. A change over the debug link stays in the settings. The identity reader defers record adoption
++  while that storage job is writing, so a poll between the flash change and its marker update cannot undo a menu choice.
+ 
+ The SSID marker uses `aprs_cp_path`'s upper bits, so a record from before it reads "none yet" and the codeplug's SSID
+ is taken once at the first start-up, unless it is 0: that first time a 0 is marked as taken and the radio keeps its own
+@@ -537,7 +548,7 @@ is still to run on the HR_C7000 boards. Per-radio levels and results are in the
+ - A registered tocall instead of APZRDF.
+ - The LRRP request ID and token for unsolicited reports to BrandMeister; whether LRRP answers should use the APRS
+   position when there is no GPS; whether Settings > Location > Send position should drive APRS.
+-- The codeplug APRS record's fixed position and frequency encodings.
++- The codeplug APRS record's fixed position encoding.
+ - Receive from the HR_C6000's ungated RX RAM (5.3).
+ - Settings and debug link section / command numbers may need renumbering when merged with other branches.
+ 
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+index 5c61a4d..2304d49 100644
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -71,12 +71,12 @@ page 0's commit word leaves the previous set in force. A slot that doesn't read
+ tried, up to 4 slots per record. No save erases a sector that holds a page of the set in force, or a page this save
+ already wrote: the walk passes over such a sector to the next one. When every sector is protected that way the save
+ fails, and the set in force stays. Erases go round the ring: 8 sectors (every board's ring today) hold 128 records,
+-so with two pages a sector is erased once every 64 saves.
++so with three pages a sector is erased about once every 42 saves (formerly 64 with two pages).
+ 
+ ### 2.1 Pages
+ 
+ `settings_t` is longer than one slot's payload, so it is stored as pages: page k holds bytes `236 * k` on.
+-`SETTINGS_PAGES` is the number its size needs (2 now, 472 bytes); the page field allows 16 (3776 bytes). Each page is
++`SETTINGS_PAGES` is the number its size needs (3 now, 476 bytes); the page field allows 16 (3776 bytes). Each page is
+ a record with its own length, so `settings_t` grows by appending fields, and a short page fills the fields it has.
+ 
+ | Rule | Why |
+@@ -117,6 +117,14 @@ At boot, `apply_prefs` and `restore_vfo` read the squelch, the master power, the
+ name override and the privacy key. The radio name override is the talker alias text; empty means the codeplug's
+ callsign. The own DMR ID is always the codeplug's.
+ 
++The APRS frequency marker appends four bytes (one marker and three zero reserved bytes) after the former
++472-byte payload. Old field offsets and layout 1 are unchanged. The third page is four bytes: each save now writes
++one additional 256-byte record (three instead of two), increasing record-write wear by 50%. The three persistent
++RAM copies (`live`, `saved`, `before`) grow by 12 bytes total; stack copies grow by four bytes each. Older 472-byte
++records load as upgraded with marker 0; the next complete save writes all three pages. Firmware that knows only two
++pages can still read the first two; it cannot update the marker. A missing or inherited page 2 follows the same
++commit and garbage-collection rules as any other extension page.
++
+ ## 3. Fields and the append-only rule
+ 
+ `settings_t` (`core/settings/settings.h`) is the payload. The rules that keep old records readable:
+@@ -149,6 +157,7 @@ callsign. The own DMR ID is always the codeplug's.
+ | roaming survey | `roam_beacon_s` (the repeaters' beacon interval, 0 = none, else 10..600, default 60), `roam_beacon_len_s` (1..10, default 4), `roam_survey` (0 off, 1 synced, 2 per site; default 1), `rpt_beacon` (bit 0: our repeater roles' idle beacon, default 0; bits 1-2: an SFR user's receive mode `sfr_rx`, 0 repeater only (default), 1 first copy, 2 dual-path RX, `sfr.md` 4; bits 3-5: the SFR repeater's CW ID interval `sfr_cwid`, 0 off (default), 1 5 min, 2 10 min, 3 15 min, 4 30 min, `sfr.md` 4; a record from before reads 0), `aprs_power` (APRS's RF power, `aprs.md` 11; 0 = the radio's current level, which a record from before it reads as), `aprs_cp_path` (what was last taken from the codeplug APRS record,
+ `aprs.md` 11: bits 0-2 the path into `aprs_path`, bits 3-7 the SSID into `aprs_ssid`, each + 1, 0 = none yet; through
+ `settings_aprs_cp_path` / `_ssid`, so a record from before the SSID reads none), `volume` (the speaker volume of a radio without a knob; in the old `reserved6`, so a record from before it reads as the default. 0 = the default step; bit 7 set = `0x80 | (step + 1)` for step 0..16 (0 = mute); 1..11 = step + 1 of the first version's 0..10 range, read as step 0..10 scaled to 0..16 (round(step * 16 / 10): the default 5 is 8, 10 is 16) and rewritten in the new form at the next save; `radio-features.md` 4.2) |
++| APRS frequency marker | Page 2, byte offset 472: `aprs_cp_freq` (0 never seen, 1 empty, 2..255 the change marker; [aprs.md](aprs.md) 11), then `reserved_aprs_freq[3]` (zero). No existing field moves. |
+ | APRS | `aprs_flags aprs_flags2` (TX, SmartBeaconing, compressed, after PTT, boot, KISS, narrow, RX; iGate, iGate TX, messaging, UDT, to APRS-IS, DMR GPS Info) `aprs_region aprs_ssid aprs_freq_hz aprs_lat aprs_lon aprs_dmr_dst aprs_alt_m aprs_interval_s aprs_distance_m aprs_symbol[2] aprs_path aprs_pos_src aprs_level aprs_txdelay aprs_misc aprs_stored` and a reserved u16, now `snmp_rf_gap_s`; taken when `aprs_stored` is 1 (appended for aprs, `aprs.md` 11) |
+ | position | In the APRS block, owned by the position service (`position.md` 5): `aprs_pos_src aprs_lat aprs_lon aprs_alt_m`, the DMR GPS Info flag in `aprs_flags2`, `aprs_misc` bits 4-6 (ambiguity). Taken when `aprs_misc` bit 7 (`SETTINGS_APRS_MISC_POSITION`, the position's own stored marker) is set or `aprs_stored` is 1. A record written before the marker has bit 7 clear and reads as before |
+ | APRS-IS client | `aprsis_ip` (the server's IPv4 address, 0 = off; appended for tcp), `aprsis_port` (0 = 14580; in the old `reserved5`), `aprsis_range_km` (the filter `m/<km>`, 0 = none; in the old `reserved3`) (`tcp-services.md` 7) |
+@@ -177,9 +186,9 @@ callsign. The own DMR ID is always the codeplug's.
+ | scan limits and LEDs | Page 1 appends `rs_led_mode` (default, scan amber, off) and both optional VFO limits in Hz. Zero keeps the original indicators and scans the entire current band. |
+ | VFO DMR privacy | Page 1 appends the Basic/Enhanced type for each VFO. Older saves use the legacy selection. |
+ | D-STAR TX tone | Page 1 reuses `reserved_fm_mdc` as `dstar_tx_eq`: 0 Normal, 1 Low cut, 2 Bright. Zero in older records and unknown values use Normal. The field stays present without D-STAR; its size and every following offset are unchanged. |
+-| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone, bit 6 `SETTINGS_CLOCK_SIG_DBM` the reading beside the meter in dBm rather than on the S meter's scale) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits keep the record within its two pages: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
++| Status strip clock | Appended at the end: `clock_flags` (`SETTINGS_CLOCK_ON` the time from the RTC, `SETTINGS_CLOCK_24H` 24-hour rather than 12-hour, `SETTINGS_CLOCK_24H_SET` the owner chose the format so the 24-hour default no longer applies, bits 4-5 `BATT_STYLE_*` how the strip draws the battery: the icon and the figure beside it, the icon alone, or the figure alone, bit 6 `SETTINGS_CLOCK_SIG_DBM` the reading beside the meter in dBm rather than on the S meter's scale) and `utc_offset` (hours the clock runs ahead of UTC, -12..+14). Bits avoid adding another byte: 0 in an older record reads as no clock, 12-hour, the icon and the figure, UTC. |
+ | Home appearance | Page 1 uses two reserved bytes after `rs_permit_style` for `home_flags` (zone hidden, compact dual watch, and channel number hidden during zone scan) and `home_text_color` (a palette index). An older record keeps the original appearance. |
+-| Received-position popups | Independent, default-off DMR, YSF and D-STAR choices under Settings > Display use previously spare bits: `home_flags` bit 6 for DMR, `clock_flags` bit 3 for YSF and bit 7 for D-STAR. Access through `settings_position_popup()` / `settings_set_position_popup()` with `SETTINGS_POSITION_POPUP_*`; setters preserve all other display bits. Zero in older records keeps every popup off. The record remains 472 bytes and two pages. |
++| Received-position popups | Independent, default-off DMR, YSF and D-STAR choices under Settings > Display use previously spare bits: `home_flags` bit 6 for DMR, `clock_flags` bit 3 for YSF and bit 7 for D-STAR. Access through `settings_position_popup()` / `settings_set_position_popup()` with `SETTINGS_POSITION_POPUP_*`; setters preserve all other display bits. Zero in older records keeps every popup off. The existing popup flags do not add any bytes. |
+ | Amber plasma theme | `home_flags` bit 4 selects theme 5, the same way bit 3 selects theme 4: the original theme byte keeps Dark, so an older record still reads a valid theme. |
+ | Black/orange theme | `home_flags` bit 3 selects theme 4. The original theme byte keeps its two palette bits and the crash-contact bits above them; theme 4 stores Dark in the original palette bits so older firmware has a valid fallback. `settings_theme()` and `settings_set_theme()` handle both parts. The layout and existing field offsets do not change. |
+ | Digital RX level | Page 1 uses the former `reserved_ui` byte as `digital_rx_trim`, 0 for the original level, 1–3 for attenuation, 4–5 for boost in 6 dB steps, 6 for Auto up (a gain for quiet voices) or 7 for Auto level (a gain that levels every talker). An older record or an unknown value keeps the original level, so a firmware without Auto reads 6 and 7 as 0 dB. |
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+index 0c81385..cb87901 100644
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -40,6 +40,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | SmartBeaconing | More often when you move fast, at once after a turn, rarely when you stand still |
+ | Send via | FM (AFSK), DMR, or Both. Both sends over FM and adds a DMR report when the active channel supports DMR transmission and the radio has a DMR ID |
+ | DMR destination | Private destination ID for digital position reports. Press **OK**, type the gateway ID, then press **OK** to save |
++| FM pos compress | On (the existing default): shorter base-91 position packets. Off: plain latitude/longitude packets. Press **OK** to switch; the choice is saved across restarts. Only the FM AX.25 position format changes, not DMR reports or DMR GPS Info |
+ | Symbol | The icon your beacon shows on maps: Person (the default), Car, Pickup, Van, Truck, Motorcycle, Bicycle, RV, Bus, Boat, Sailboat, Small aircraft, House, House with a yagi, Campsite or Weather station. **OK** steps to the next one, holding **OK** steps back. Dimmed on radios that can't send APRS over the air |
+ | Comment | The text after your position, up to 23 characters. Press **OK**, type it, then press **OK** to keep it. Clear it for no comment. It is the comment of the codeplug's first APRS configuration, the one the CPS edits: the last change, on the radio or in the CPS, wins. A codeplug without APRS settings can't keep it. Dimmed on radios that can't send APRS over the air |
+ | KISS on USB | The radio works as a KISS TNC for APRS programs on the computer |
+@@ -48,7 +49,7 @@ frequency, your position and its source, and when the next beacon goes out. If t
+ | SSID | The number after your callsign (`N0ABC-9`): 0 to 15, 7 by default. **OK** steps up, holding **OK** steps down; 0 sends the callsign alone. See SSID below. Dimmed on radios that can't send APRS over the air |
+ 
+ A firmware built with only one way to send APRS shows only the rows for it. With APRS over DMR only there is no
+-Frequency, Power, Path, Send via, Stations heard or SSID, and KISS on USB is called NMEA on USB (the computer can still give
++Frequency, Power, Path, Send via, FM pos compress, Stations heard or SSID, and KISS on USB is called NMEA on USB (the computer can still give
+ the radio its position).
+ 
+ The symbol, comment and the DMR destination are set with the debug tool for now
+@@ -90,6 +91,11 @@ positions sent over DMR.
+ The path is also in the codeplug's first APRS configuration, which qdmr edits. A change on the radio is written
+ there too, and a codeplug written with a different path changes the radio's. Whichever changed last is used.
+ 
++The APRS page's **Frequency** is also written into the codeplug's first APRS configuration when changed on the
++radio. After this firmware first sees an existing record, it keeps the radio's frequency to avoid adopting an old
++CPS revert frequency by accident. Later CPS frequency changes select the matching region, or Custom. Check the
++frequency on the page after programming; non-amateur frequencies are never transmitted.
++
+ ## SSID
+ 
+ The SSID tells your stations apart on APRS: a mobile and a handheld with the same callsign need different ones
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+index 1f69d03..320c66f 100644
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -280,6 +280,7 @@ codeplug_source_t codeplug_source(void) { return CODEPLUG_OPENFW; }
+ static uint32_t cp_serial = 1;
+ static char cp_path[2][10];		// the APRS record's path entries
+ static char cp_comment[CODEPLUG_APRS_COMMENT + 1];	// ... its comment
++static uint32_t cp_hz;		// the codeplug APRS frequency, 0 = none
+ static uint8_t cp_ssid;			// ... and its SSID
+ uint32_t codeplug_serial(void) { return cp_serial; }
+ void codeplug_kv_begin(codeplug_kv_cursor_t *c, uint16_t lo, uint16_t hi) { (void)c; (void)lo; (void)hi; }	// no settings area
+@@ -328,6 +329,7 @@ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out)
+ 	strcpy(out->path[0], cp_path[0]);
+ 	strcpy(out->path[1], cp_path[1]);
+ 	out->ssid = cp_ssid;
++	out->tx_hz = cp_hz;
+ 	return true;
+ }
+ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2)
+@@ -360,6 +362,23 @@ bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid)
+ 	cp_serial++;
+ 	return true;
+ }
++static unsigned cp_hz_writes;
++static void (*cp_hz_hook)(void);	// once, after a frequency write: what another task does meanwhile
++bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz)
++{
++	if (n != 1) {
++		return false;
++	}
++	cp_hz = hz;
++	cp_hz_writes++;
++	cp_serial++;
++	void (*hook)(void) = cp_hz_hook;
++	cp_hz_hook = NULL;
++	if (hook != NULL) {
++		hook();
++	}
++	return true;
++}
+ void codeplug_boot_text(char line1[CODEPLUG_NAME_LEN + 1], char line2[CODEPLUG_NAME_LEN + 1])
+ {
+ 	line1[0] = line2[0] = '\0';
+@@ -433,6 +452,9 @@ static void reset(void)
+ 	strcpy(cp_path[1], "WIDE2-1");
+ 	cp_ssid = APRS_SSID_DEFAULT;
+ 	cp_ssid_writes = 0;
++	cp_hz = 0;
++	cp_hz_writes = 0;
++	cp_hz_hook = NULL;
+ 	settings_init();
+ 	radio_sm_init(&sm, now);
+ 	aprs_set_test_call("");
+@@ -1844,9 +1866,10 @@ static void test_codeplug_ssid(void)
+ 	aprs_get_cfg(&c);
+ 	aprs_get_view(&v);
+ 	CHECK(c.ssid == 5 && strcmp(v.call, "Q1TST-5") == 0);
+-	// ... and the storage job writes it into the codeplug, leaving the path (unchanged) unwritten
++	// ... and the storage job writes it into the codeplug, leaving the path (unchanged) unwritten. The record had no
++	// frequency: the one in use goes in with it
+ 	uint32_t ser = cp_serial;
+-	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_serial == ser + 1u);
++	CHECK(aprs_to_codeplug() && cp_ssid == 5 && cp_ssid_writes == 1u && cp_hz == 144390000u && cp_serial == ser + 2u);
+ 	run(200);
+ 	aprs_get_cfg(&c);
+ 	settings_read(&st);
+@@ -1868,6 +1891,177 @@ static void test_codeplug_ssid(void)
+ 	CHECK(c.path == APRS_PATH_WIDE2 && c.ssid == 0);
+ }
+ 
++// The page picks Australia, as the UI task does while the storage job runs
++static void pick_australia(void)
++{
++	aprs_cfg_t c;
++	aprs_get_cfg(&c);
++	c.region = APRS_REGION_AU;
++	aprs_set_cfg(&c, now);
++}
++
++// The APRS frequency lives in the codeplug record too (aprs.md 11): a CPS's new one is taken (a region's becomes that
++// region, any other Custom), the radio's own change isn't taken back and is written into the record
++static void test_codeplug_freq(void)
++{
++	aprs_cfg_t c;
++	aprs_view_t v;
++	settings_t st;
++	reset();
++	strcpy(cp_name, "Q1TST");
++	run(200);
++	aprs_get_cfg(&c);
++	settings_read(&st);
++	CHECK(c.region == APRS_REGION_NA && st.aprs_cp_freq == SETTINGS_APRS_FREQ_EMPTY);	// none in the record: seen
++	cp_hz = 145570000u;			// a CPS writes 145.570 (Brazil)
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	aprs_get_view(&v);
++	settings_read(&st);
++	CHECK(c.region == APRS_REGION_BR && aprs_cfg_freq(&c) == 145570000u);
++	CHECK(st.aprs_region == APRS_REGION_BR);
++	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(145570000u) && v.block == APRS_OK);
++	CHECK(c.ssid == APRS_SSID_DEFAULT && c.path == APRS_PATH_WIDE1_WIDE2);	// the rest unchanged
++	c.freq_hz = 146520000u; // remembered Custom value, independent of a preset
++	// The menu picks Europe: the record's unchanged 145.570 doesn't take it back
++	c.region = APRS_REGION_EU;
++	aprs_set_cfg(&c, now);
++	aprs_reload();
++	run(200);
++	aprs_get_cfg(&c);
++	CHECK(c.region == APRS_REGION_EU);
++	// ... and the storage job writes Europe's frequency into the record, once
++	CHECK(aprs_to_codeplug() && cp_hz == 144800000u && cp_hz_writes == 1u);
++	run(200);
++	aprs_get_cfg(&c);
++	settings_read(&st);
++	CHECK(c.region == APRS_REGION_EU && st.aprs_cp_freq == settings_aprs_freq_mark(144800000u));
++	CHECK(aprs_to_codeplug() && cp_hz_writes == 1u);	// nothing differs: no write
++	// A region's frequency becomes that region; the custom frequency stays for the next Custom
++	cp_hz = 144390000u;
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	CHECK(c.region == APRS_REGION_NA && c.freq_hz == 146520000u);
++	// One outside the ham bands is taken, and the page says why nothing goes out
++	cp_hz = 151000000u;
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	aprs_get_view(&v);
++	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u && v.block == APRS_NOT_AMATEUR);
++	// A record without a frequency leaves ours
++	cp_hz = 0;
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u);
++	// A page change while the job writes the one before (the record holds it, its marker not yet) isn't taken back
++	c.region = APRS_REGION_EU;
++	aprs_set_cfg(&c, now);
++	cp_hz_hook = pick_australia;
++	CHECK(aprs_to_codeplug() && cp_hz == 145175000u);
++	run(200);
++	aprs_get_cfg(&c);
++	settings_read(&st);
++	CHECK(c.region == APRS_REGION_AU && st.aprs_cp_freq == settings_aprs_freq_mark(145175000u));
++}
++
++// The first take after an upgrade (no frequency marker yet) leaves a region picked on the radio alone: the record's
++// frequency may be a revert channel no one meant for APRS. A radio on the default keeps it too
++// (test_codeplug_freq_first_take_default)
++static void test_codeplug_freq_first_take(void)
++{
++	aprs_cfg_t c;
++	settings_t st;
++	reset();
++	strcpy(cp_name, "Q1TST");
++	run(200);
++	aprs_get_cfg(&c);
++	c.region = APRS_REGION_EU;		// picked on the radio
++	aprs_set_cfg(&c, now);
++	run(200);
++	settings_t *s = settings_begin();	// settings from before the marker
++	s->aprs_cp_freq = 0;
++	settings_end(now);
++	settings_read(&st);
++	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_EU && st.aprs_cp_freq == 0);
++	cp_hz = 145570000u;			// a record from before the marker holds a frequency
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	settings_read(&st);
++	CHECK(c.region == APRS_REGION_EU && st.aprs_region == APRS_REGION_EU);
++	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(145570000u));	// marked as taken: not looked at again
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	CHECK(c.region == APRS_REGION_EU);
++	cp_hz = 146520000u;			// a later CPS write is taken
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 146520000u);
++}
++
++// The first take on a radio left on the default region with APRS settings of its own keeps N America: such a radio
++// took a stray record frequency and stopped hearing 144.390. A later CPS write is taken
++static void test_codeplug_freq_first_take_default(void)
++{
++	aprs_cfg_t c;
++	settings_t st;
++	reset();
++	strcpy(cp_name, "Q1TST");
++	run(200);
++	aprs_get_cfg(&c);
++	c.ssid = 9;				// something else set on the radio: the settings are stored, the region not touched
++	aprs_set_cfg(&c, now);
++	run(200);
++	settings_t *s = settings_begin();	// settings from before the marker
++	s->aprs_cp_freq = 0;
++	settings_end(now);
++	settings_read(&st);
++	CHECK(st.aprs_stored == 1 && st.aprs_region == APRS_REGION_NA && st.aprs_cp_freq == 0);
++	cp_hz = 145570000u;			// ... and a record that holds another frequency
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	settings_read(&st);
++	CHECK(c.region == APRS_REGION_NA && aprs_cfg_freq(&c) == 144390000u && st.aprs_region == APRS_REGION_NA);
++	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(145570000u));
++	cp_hz = 146520000u;			// a later CPS write is taken
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 146520000u);
++}
++
++// The first look on a radio from before the marker: a record's revert channel is marked and left, N America stays; a
++// later CPS write is taken (one outside the ham bands too: the page says why nothing is sent)
++static void test_codeplug_freq_first_take_not_ham(void)
++{
++	aprs_cfg_t c;
++	settings_t st;
++	reset();
++	strcpy(cp_name, "Q1TST");
++	settings_t *s = settings_begin();	// settings from before the marker
++	s->aprs_cp_freq = 0;
++	settings_end(now);
++	cp_hz = 462562500u;			// ... and a record with a revert channel
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	settings_read(&st);
++	CHECK(c.region == APRS_REGION_NA && aprs_cfg_freq(&c) == 144390000u);
++	CHECK(st.aprs_cp_freq == settings_aprs_freq_mark(462562500u));
++	cp_hz = 151000000u;
++	cp_serial++;
++	run(200);
++	aprs_get_cfg(&c);
++	CHECK(c.region == APRS_REGION_CUSTOM && c.freq_hz == 151000000u);
++}
++
+ // The first take after an upgrade (no SSID marker yet) leaves a codeplug SSID of 0 alone: the radio keeps sending
+ // its own SSID, not the bare callsign. A later CPS write of another SSID is taken as usual
+ static void test_codeplug_ssid_first_zero(void)
+@@ -2879,6 +3073,10 @@ int main(void)
+ 	test_codeplug_path();
+ 	test_codeplug_ssid();
+ 	test_codeplug_ssid_first_zero();
++	test_codeplug_freq();
++	test_codeplug_freq_first_take();
++	test_codeplug_freq_first_take_default();
++	test_codeplug_freq_first_take_not_ham();
+ 	test_identity_name();
+ 	test_rf_failures();
+ #if CONFIG_APRS_RX
+diff --git a/tests/host/aprsTest.c b/tests/host/aprsTest.c
+index cd54215..d41e2be 100644
+--- a/tests/host/aprsTest.c
++++ b/tests/host/aprsTest.c
+@@ -473,6 +473,20 @@ static void test_messages(void)
+ 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "123") == 0, "ack");
+ 	s = ":Q0TEST   :rej7";
+ 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.rej && strcmp(p.msgno, "7") == 0, "rej");
++	s = ":Q0TEST   :ack12}";
++	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "ack of a reply-ack");
++	s = ":Q0TEST   :ack12 \r";
++	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && p.ack && strcmp(p.msgno, "12") == 0, "padded ack");
++	// Texts that start with the same letters
++	s = ":Q0TEST   :acknowledged{12";
++	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "12") == 0 && p.text_len == 12,
++	      "acknowledged %s", p.msgno);
++	s = ":Q0TEST   :acked{15";
++	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.ack && strcmp(p.msgno, "15") == 0 && p.text_len == 5,
++	      "acked %s", p.msgno);
++	s = ":Q0TEST   :rejoin at 5pm";
++	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && !p.rej && p.msgno[0] == '\0' && p.text_len == 13,
++	      "rejoin %s", p.msgno);
+ 	// 1.1 reply-ack: "{MM}AA"
+ 	s = ":Q0TEST   :Hi{AB}CD";
+ 	CHECK(aprs_parse(NULL, (const uint8_t *)s, strlen(s), &p) && strcmp(p.msgno, "AB") == 0 && p.text_len == 2,
+diff --git a/tests/host/codeplugEditTest.c b/tests/host/codeplugEditTest.c
+index 2298fd0..dfee4c4 100644
+--- a/tests/host/codeplugEditTest.c
++++ b/tests/host/codeplugEditTest.c
+@@ -735,6 +735,16 @@ static void test_aprs_path(void)
+ 	CHECK(codeplug_set_aprs_comment(1, "") && codeplug_aprs(1, &a) && a.comment[0] == '\0');
+ 	CHECK(!codeplug_set_aprs_comment(2, "x") && !codeplug_set_aprs_comment(0, "x"));	// no record: none made
+ 	CHECK(sim_flash_data[EE + 0x1588u + 0x40u] == 0xFF);
++	// The frequency at 0x37: BCD of 10 Hz units, LE; none (0) in this record
++	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
++	ser = codeplug_serial();
++	CHECK(codeplug_set_aprs_freq(1, 145570000u) && codeplug_serial() == ser + 1u);
++	CHECK(memcmp(&sim_flash_data[EE + 0x1588u + 0x37], "\x00\x70\x55\x14", 4) == 0);
++	CHECK(sim_flash_data[EE + 0x1588u + 0x36] == 0xFF && sim_flash_data[EE + 0x1588u + 0x3B] == 0);	// 4 bytes written
++	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 145570000u && a.ssid == 12 && a.comment[0] == '\0');
++	CHECK(!codeplug_set_aprs_freq(2, 145570000u));	// no record: none made
++	sim_flash_data[EE + 0x1588u + 0x37] = 0x0A;	// not BCD: no frequency
++	CHECK(codeplug_aprs(1, &a) && a.tx_hz == 0);
+ }
+ #endif
+ 
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 771189a..af4600b 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -959,6 +959,7 @@ void codeplug_radio_name(char out[CODEPLUG_NAME_LEN + 1]) { strcpy(out, cp_radio
+ bool codeplug_aprs(uint8_t n, codeplug_aprs_t *out) { memset(out, 0, sizeof(*out)); return false; }
+ bool codeplug_set_aprs_path(uint8_t n, const char *path1, const char *path2) { return false; }
+ bool codeplug_set_aprs_ssid(uint8_t n, uint8_t ssid) { return false; }
++bool codeplug_set_aprs_freq(uint8_t n, uint32_t hz) { return false; }
+ bool codeplug_set_aprs_comment(uint8_t n, const char *comment) { return false; }
+ #endif
+ #if CONFIG_APRS
+@@ -4731,6 +4732,40 @@ static void test_aprs_dmr_beacon(void)
+ 	aprs_set_cfg(&c, now);
+ 	c.tx_on = true;
+ 	aprs_set_cfg(&c, now);
++#endif
++#if CONFIG_DUAL_WATCH
++	// An occupied DMR B can keep A off the tuner past the deadline. Expiry must fail on A's behalf, not send on B.
++	c.tx_on = false;
++	aprs_set_cfg(&c, now);
++	channel_t other = chans[1];
++	chans[1] = chans[4];
++	strcpy(chans[1].name, "DMR B");
++	const ui_dual_ref_t busy_pair[2] = { { false, 0, 3 }, { false, 0, 0 } };
++	CHECK(ui_svc_dual(busy_pair, 0));
++	for (unsigned i = 0; i < 100 && sm.dual_at != 1; i++) poll_for(RADIO_POLL_MS);
++	CHECK(sm.dual_at == 1 && sm.dmr_running);
++	hear_call(true, 201, 9991234, 2, 1, false); // a decoded call holds the other DMR pane
++	CHECK(sm.dual_at == 1 && sm.view.dmr.state == RDMR_RX);
++	c.tx_on = true;
++	c.boot = true;
++	aprs_set_cfg(&c, now);
++	aprs_get_view(&v0);
++	hear_call(true, 201, 9991234, 2, 90, false); // 32.58 s of decoded voice, beyond the boot job's deadline
++	aprs_get_view(&v1);
++	CHECK(sm.dual_at == 1);
++
++	CHECK(v1.dmr_sent == v0.dmr_sent && v1.dmr_failed == v0.dmr_failed + 1);
++	hear_call(true, 201, 9991234, 2, 14, false);
++	aprs_get_view(&v1);
++	CHECK(v1.dmr_sent == v0.dmr_sent && v1.dmr_failed == v0.dmr_failed + 1);
++	c.tx_on = false;
++	c.boot = false;
++	aprs_set_cfg(&c, now);
++	rx_signal(120, true);
++	CHECK(ui_svc_dual(NULL, 0));
++	chans[1] = other;
++	c.tx_on = true;
++	aprs_set_cfg(&c, now);
+ #endif
+ 	// The next automatic job expires once, not once per poll, when no eligible channel returns.
+ 	req(RREQ_ZONE_POS, 0);
+@@ -4769,8 +4804,10 @@ static void test_aprs_rf_beacon_keeps_dmr_latches(void)
+ 	c.tx_on = false;
+ 	aprs_set_cfg(&c, now);
+ 	req(RREQ_DMR_HEAR_ALL, 1);
++	req(RREQ_DMR_TARGET, (int32_t)(9996001u | (1u << 24)));
+ 	run(50);
+ 	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
++	CHECK(d->target_manual && d->target_id == 9996001 && d->target_private);
+ 	run(APRS_MANUAL_FLOOR_S * 1000u);	// the beacon test before sent one by hand
+ 	aprs_get_view(&v0);
+ 	if (v0.block != APRS_OK)
+@@ -4785,6 +4822,7 @@ static void test_aprs_rf_beacon_keeps_dmr_latches(void)
+ 	CHECK(fm && v1.rf_sent == v0.rf_sent + 1);
+ 	CHECK(sm.board_mode == RADIO_MODE_DMR && sm.view.ch.mode == RADIO_MODE_DMR);
+ 	CHECK(d->hear_all_latch && d->hear_all && sim.cc_filter == -1);
++	CHECK(d->target_manual && d->target_id == 9996001 && d->target_private);
+ 	// A channel change still ends the latch
+ 	req(RREQ_ZONE_POS, 0);
+ 	run(50);
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 87f18d5..9655bd7 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -200,7 +200,7 @@ static void test_settings_basic(void)
+ 	CHECK(st.dirty && st.saves == 0);
+ 	settings_poll(4500);
+ 	settings_get_stats(&st);
+-	CHECK(!st.dirty && st.saves == 1 && st.seq == 2);	// page 1 is record 1, page 0 record 2
++	CHECK(!st.dirty && st.saves == 1 && st.seq == 3);	// pages 2, 1, 0 are records 1, 2, 3
+ 	// No change, no save
+ 	settings_begin();
+ 	settings_end(5000);
+@@ -211,7 +211,7 @@ static void test_settings_basic(void)
+ 	boot();
+ 	settings_get_stats(&st);
+ 	settings_read(&s);
+-	CHECK(st.load == SETTINGS_LOADED && st.seq == 2);
++	CHECK(st.load == SETTINGS_LOADED && st.seq == 3);
+ 	CHECK(s.vfo_rx_hz == 146520000 && s.squelch == 4 && strcmp(s.radio_name, "Q0TEST") == 0);
+ 	CHECK(s.accent == (SETTINGS_AUDIO_NO_NOISE_REDUCTION | SETTINGS_AUDIO_AGC | 3u));
+ 	CHECK(s.classic_style == 1);
+@@ -249,14 +249,14 @@ static void test_settings_wear(void)
+ 		CHECK(settings_flush());
+ 	}
+ 	settings_get_stats(&st);
+-	CHECK(st.saves == 1000 && st.seq == 2000 && st.failures == 0);
++	CHECK(st.saves == 1000 && st.seq == 3000 && st.failures == 0);
+ 	uint32_t lo = 0xFFFFFFFFu, hi = 0;
+ 	for (unsigned k = 0; k < sectors; k++) {
+ 		uint32_t e = sim_flash_erases(map.settings_addr + k * STORAGE_SECTOR);
+ 		lo = e < lo ? e : lo;
+ 		hi = e > hi ? e : hi;
+ 	}
+-	CHECK(hi - lo <= 1 && lo >= 14);	// 2000 records (two pages a save) / 16 per sector = 125 over 8 sectors
++	CHECK(hi - lo <= 1 && lo >= 23);	// 3000 records (three pages a save) / 16 per sector over 8 sectors
+ 	printf("settings wear: 1000 saves, %u..%u erases per sector over %u sectors\n", lo, hi, sectors);
+ 	boot();
+ 	settings_read(&s);
+@@ -276,6 +276,7 @@ static void cut_run(unsigned saves_before)
+ 	for (unsigned i = 1; i <= saves_before; i++) {
+ 		settings_t *w = settings_begin();
+ 		w->vfo_rx_hz = w->vfo2_rx_hz = 1000u + i;
++		w->aprs_cp_freq = (uint8_t)i;
+ 		settings_end(i);
+ 		settings_flush();
+ 	}
+@@ -284,6 +285,7 @@ static void cut_run(unsigned saves_before)
+ 	uint32_t u0 = sim_flash_units();
+ 	settings_t *w = settings_begin();
+ 	w->vfo_rx_hz = w->vfo2_rx_hz = 777777u;
++	w->aprs_cp_freq = 222;
+ 	settings_end(9999);
+ 	settings_flush();
+ 	total = sim_flash_units() - u0;
+@@ -294,12 +296,14 @@ static void cut_run(unsigned saves_before)
+ 		boot();
+ 		w = settings_begin();
+ 		w->vfo_rx_hz = w->vfo2_rx_hz = 777777u;
++	w->aprs_cp_freq = 222;
+ 		settings_end(9999);
+ 		sim_flash_cut_after(cut);
+ 		settings_flush();
+ 		boot();
+ 		settings_read(&s);
+-		if (s.vfo2_rx_hz != s.vfo_rx_hz) {	// both pages of one save, never one of each
++		if (s.vfo2_rx_hz != s.vfo_rx_hz || s.aprs_cp_freq !=
++		    (s.vfo_rx_hz == 777777u ? 222u : (uint8_t)saves_before)) {	// both pages of one save, never one of each
+ 			printf("FAIL settings: cut after %u of %u units mixes pages (%u, %u)\n", cut, total, s.vfo_rx_hz,
+ 			       s.vfo2_rx_hz);
+ 			failures++;
+@@ -327,11 +331,12 @@ static void cut_run(unsigned saves_before)
+ 
+ static void test_settings_cuts(void)
+ {
+-	// (slot 0 of the ring holds the ownership mark, so save n goes to slots 2n - 1 and 2n)
++	// Slot 0 is the ownership mark; every save appends three records.
+ 	cut_run(1);		// inside a sector
+-	cut_run(7);		// page 1 in the last slot of a sector, page 0 after the erase of the next
+-	cut_run(8);		// both pages in the next sector
+-	cut_run(8 * 8 - 1);	// round the ring: the erase of the first sector again
++	cut_run(4);		// next save ends at the sector boundary
++	cut_run(5);		// next save starts after erasing the next sector
++	cut_run(10);		// page 2 ends a sector; pages 1 and 0 follow the erase
++	cut_run(42);		// wrap the ring: page 2 ends sector 7, pages 1 and 0 follow GC
+ }
+ 
+ // Records from an older firmware (fewer fields) and a newer one (more), and an incompatible layout
+@@ -370,7 +375,7 @@ static void test_settings_versions(void)
+ 			settings_end(1);
+ 			CHECK(settings_flush());
+ 			settings_get_stats(&st);
+-			CHECK(st.seq == 7 && st.sector == 3 && st.slot == 2);	// page 1 at slot 1, page 0 at 2
++			CHECK(st.seq == 8 && st.sector == 3 && st.slot == 3);	// pages 2, 1, 0 at slots 1, 2, 3
+ 		} else {
+ 			CHECK(st.load == SETTINGS_DEFAULTS && s.squelch == SETTINGS_UNSET8);
+ 		}
+@@ -381,16 +386,16 @@ static void test_settings_versions(void)
+ 	settings_begin()->squelch = 1;
+ 	settings_end(1);
+ 	settings_flush();
+-	// (slot 0: the ownership mark storage_init wrote on the blank ring, slots 1 and 2: the record's pages)
+-	sim_flash_data[map.settings_addr + 3 * 256 + 7] = 0x12;	// junk in slot 3
++	// (slot 0: the ownership mark, slots 1, 2 and 3: the record's pages)
++	sim_flash_data[map.settings_addr + 4 * 256 + 7] = 0x12;	// junk in slot 4
+ 	boot();
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_LOADED && st.skipped == 1 && st.slot == 2);
++	CHECK(st.load == SETTINGS_LOADED && st.skipped == 1 && st.slot == 3);
+ 	settings_begin()->squelch = 2;
+ 	settings_end(2);
+ 	CHECK(settings_flush());
+ 	settings_get_stats(&st);
+-	CHECK(st.slot == 5);
++	CHECK(st.slot == 7);
+ 	// No flash map: RAM only
+ 	sim_flash.map = NULL;
+ 	CHECK(!storage_init());
+@@ -664,10 +669,11 @@ static void power_record(uint32_t seq, uint8_t levels)
+ 	old.vfo2_power = 3;
+ 	old.power_levels = levels;
+ 	sim_flash_create(FLASH_SIZE, &map);
+-	put_record(&map, 0, 0, seq, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+-		   (uint16_t)(sizeof(settings_t) - SETTINGS_PAGE_BYTES), (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true,
+-		   true);
+-	put_record(&map, 0, 1, seq + 1u, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
++	put_record(&map, 0, 0, seq, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT),
++		   sizeof old - 2u * SETTINGS_PAGE_BYTES, (const uint8_t *)&old + 2u * SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 0, 1, seq + 1u, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
++		   SETTINGS_PAGE_BYTES, (const uint8_t *)&old + SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 0, 2, seq + 2u, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &old, true, true);
+ 	boot();
+ }
+ 
+@@ -848,14 +854,14 @@ static void test_paging_flags(void)
+ }
+ 
+ // The last dual watch B in beeps bits 1-7 and mic_gain bits 4-7: every code reads back, beeps and the mic gain stay
+-// Two pages: both load; a save of page 0 alone (an older firmware's) keeps page 1 from before; a page 1 newer than
+-// page 0 (its save cut before page 0) isn't the set's; a set without page 1 loads page 1's defaults
++// Three-page saves; older one/two-page firmware retains known fields and defaults the new marker. Inherited pages
++// and a cut before page 0 keep the old set, including page 2, until a complete save commits.
+ static void test_settings_pages(void)
+ {
+ 	settings_t s, pl;
+ 	settings_stats_t st;
+-
+-	CHECK(SETTINGS_PAGES == 2);
++	CHECK(sizeof(settings_t) == 476 && SETTINGS_PAGES == 3);
++	CHECK(offsetof(settings_t, aprs_cp_freq) == 472);
+ 	sim_flash_create(FLASH_SIZE, &map);
+ 	boot();
+ 	settings_t *w = settings_begin();
+@@ -863,95 +869,134 @@ static void test_settings_pages(void)
+ 	w->dual_b = 1026;
+ 	w->dual_state = SETTINGS_DUAL_ON | SETTINGS_DUAL_B_SEL;
+ 	w->vfo2_rx_hz = 446006250u;
+-	w->vfo2_talk = 0x80000000u | 9996543u;
+ 	w->home_name_first = 1;
++	w->aprs_cp_freq = settings_aprs_freq_mark(144800000u);
++	w->aprs_stored = 1;
++	w->aprs_flags = SETTINGS_APRS_COMPRESSED;
+ 	settings_end(1);
+ 	CHECK(settings_flush());
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_LOADED && s.squelch == 6 && s.dual_b == 1026 &&
+-	      s.dual_state == (SETTINGS_DUAL_ON | SETTINGS_DUAL_B_SEL) && s.vfo2_rx_hz == 446006250u &&
+-	      s.vfo2_talk == (0x80000000u | 9996543u) && s.home_name_first == 1);
++	CHECK(st.load == SETTINGS_LOADED && st.seq == 3 && s.squelch == 6 && s.dual_b == 1026 &&
++	      s.dual_state == (SETTINGS_DUAL_ON | SETTINGS_DUAL_B_SEL) && s.vfo2_rx_hz == 446006250u && s.home_name_first == 1 &&
++	      s.aprs_cp_freq == settings_aprs_freq_mark(144800000u) && (s.aprs_flags & SETTINGS_APRS_COMPRESSED));
++	// The existing compression flag survives save/reboot in both states; no new settings field is needed.
++	settings_begin()->aprs_flags &= (uint8_t)~SETTINGS_APRS_COMPRESSED;
++	settings_end(2);
++	CHECK(settings_flush());
++	boot();
++	settings_read(&s);
++	CHECK(s.aprs_stored == 1 && !(s.aprs_flags & SETTINGS_APRS_COMPRESSED));
+ 
+-	// An older firmware saves page 0 only (seq 3, after this firmware's 1 and 2)
++	// An older one-page firmware writes page 0 after this firmware: both later pages remain inherited.
+ 	pl = s;
+ 	pl.squelch = 2;
+-	put_record(&map, 0, 3, 3, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
++	put_record(&map, 0, 7, 7, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 3 && s.squelch == 2 && s.vfo2_rx_hz == 446006250u);
+-	// and the next save of this firmware writes both again
++	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 7 && s.squelch == 2 && s.vfo2_rx_hz == 446006250u &&
++	      s.aprs_cp_freq == settings_aprs_freq_mark(144800000u));
+ 	settings_begin()->vfo2_rx_hz = 147000000u;
+-	settings_end(2);
++	settings_end(3);
+ 	CHECK(settings_flush());
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_LOADED && st.seq == 5 && s.squelch == 2 && s.vfo2_rx_hz == 147000000u);
++	CHECK(st.load == SETTINGS_LOADED && st.seq == 10 && s.squelch == 2 && s.vfo2_rx_hz == 147000000u);
+ 
+-	// A page 1 ending at the old size keeps the default Home layout.
++	// Exact legacy 472-byte record: every old offset stays; the absent marker defaults to none seen yet.
+ 	settings_defaults(&pl);
+-	sim_flash_create(FLASH_SIZE, &map);
+ 	pl.home_name_first = 1;
++	pl.aprs_cp_freq = 231; // not part of the stored legacy record
++	pl.aprs_stored = 1;
++	pl.aprs_flags = SETTINGS_APRS_COMPRESSED;
++	pl.vfo2_rx_hz = 440000000u;
++	sim_flash_create(FLASH_SIZE, &map);
++	put_record(&map, 1, 0, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
++		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 1, 1, 11, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
++	boot();
++	settings_read(&s);
++	settings_get_stats(&st);
++	CHECK(st.load == SETTINGS_UPGRADED && st.seq == 11 && s.home_name_first == 1 && s.vfo2_rx_hz == 440000000u &&
++	      s.aprs_cp_freq == 0 && s.aprs_stored == 1 && (s.aprs_flags & SETTINGS_APRS_COMPRESSED));
++	settings_begin()->aprs_cp_freq = SETTINGS_APRS_FREQ_EMPTY;
++	settings_end(4);
++	CHECK(settings_flush());
++	boot();
++	settings_read(&s);
++	settings_get_stats(&st);
++	CHECK(st.load == SETTINGS_LOADED && st.seq == 14 && s.aprs_cp_freq == SETTINGS_APRS_FREQ_EMPTY);
++	CHECK(s.reserved_aprs_freq[0] == 0 && s.reserved_aprs_freq[1] == 0 && s.reserved_aprs_freq[2] == 0);
++
++	// A short page 1 from before Home layout keeps that default too.
++	sim_flash_create(FLASH_SIZE, &map);
+ 	put_record(&map, 1, 0, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+ 		   offsetof(settings_t, home_name_first) - SETTINGS_PAGE_BYTES, (const uint8_t *)&pl + SETTINGS_PAGE_BYTES,
+ 		   true, true);
+ 	put_record(&map, 1, 1, 11, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+ 	boot();
+ 	settings_read(&s);
+-	CHECK(s.home_name_first == 0);
++	CHECK(s.home_name_first == 0 && s.aprs_cp_freq == 0);
+ 
+-	// A page 1 newer than page 0 is not the set's
++	// Pages 2 and 1 newer than page 0 belong to an incomplete save, not the set in force.
+ 	settings_defaults(&pl);
+ 	pl.squelch = 1;
+ 	pl.vfo2_rx_hz = 440000000u;
++	pl.aprs_cp_freq = 42;
+ 	sim_flash_create(FLASH_SIZE, &map);
+-	put_record(&map, 1, 0, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof pl - SETTINGS_PAGE_BYTES,
++	put_record(&map, 1, 0, 19, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), 4,
++		   (const uint8_t *)&pl + 2u * SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 1, 1, 20, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+ 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
+-	put_record(&map, 1, 1, 11, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
++	put_record(&map, 1, 2, 21, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+ 	pl.vfo2_rx_hz = 450000000u;
+-	put_record(&map, 1, 2, 12, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof pl - SETTINGS_PAGE_BYTES,
++	pl.aprs_cp_freq = 77;
++	put_record(&map, 1, 3, 22, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), 4,
++		   (const uint8_t *)&pl + 2u * SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 1, 4, 23, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+ 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_LOADED && st.seq == 11 && s.squelch == 1 && s.vfo2_rx_hz == 440000000u);
+-	// The next save follows the newest record (page 1 at 12), with numbers past it
++	CHECK(st.load == SETTINGS_LOADED && st.seq == 21 && s.squelch == 1 && s.vfo2_rx_hz == 440000000u && s.aprs_cp_freq == 42);
+ 	settings_begin()->squelch = 3;
+-	settings_end(3);
++	settings_end(5);
+ 	CHECK(settings_flush());
+ 	settings_get_stats(&st);
+-	CHECK(st.seq == 14 && st.sector == 1 && st.slot == 4);
++	CHECK(st.seq == 26 && st.sector == 1 && st.slot == 7);
+ 	boot();
+ 	settings_read(&s);
+-	CHECK(s.squelch == 3 && s.vfo2_rx_hz == 440000000u);
++	CHECK(s.squelch == 3 && s.vfo2_rx_hz == 440000000u && s.aprs_cp_freq == 42);
+ 
+-	// Page 1 in sector 0, then an older firmware's page 0 saves round the ring to the end of sector 7: the next
+-	// save would erase sector 0, which holds the set's page 1, so it skips to sector 1
++	// Older one-page saves fill the ring. GC skips sector 0, which still holds inherited pages 1 and 2.
+ 	settings_defaults(&pl);
+ 	pl.vfo2_rx_hz = 445000000u;
++	pl.aprs_cp_freq = 61;
+ 	sim_flash_create(FLASH_SIZE, &map);
+-	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), sizeof pl - SETTINGS_PAGE_BYTES,
++	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (2u << SETTINGS_PAGE_SHIFT), 4,
++		   (const uint8_t *)&pl + 2u * SETTINGS_PAGE_BYTES, true, true);
++	put_record(&map, 0, 1, 2, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), SETTINGS_PAGE_BYTES,
+ 		   (const uint8_t *)&pl + SETTINGS_PAGE_BYTES, true, true);
+-	for (uint32_t i = 1; i < 8u * 16u; i++) {
++	for (uint32_t i = 2; i < 8u * 16u; i++) {
+ 		pl.squelch = (uint8_t)(i % 10u);
+ 		put_record(&map, i / 16u, i % 16u, 1u + i, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+ 	}
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_UPGRADED && s.vfo2_rx_hz == 445000000u && s.squelch == 7);
++	CHECK(st.load == SETTINGS_UPGRADED && s.vfo2_rx_hz == 445000000u && s.squelch == 7 && s.aprs_cp_freq == 61);
+ 	settings_begin()->squelch = 4;
+-	settings_end(4);
++	settings_end(6);
+ 	CHECK(settings_flush());
+ 	settings_get_stats(&st);
+-	CHECK(st.sector == 1 && st.slot == 1 && st.failures == 0);
++	CHECK(st.sector == 1 && st.slot == 2 && st.failures == 0);
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.load == SETTINGS_LOADED && s.squelch == 4 && s.vfo2_rx_hz == 445000000u);
++	CHECK(st.load == SETTINGS_LOADED && s.squelch == 4 && s.vfo2_rx_hz == 445000000u && s.aprs_cp_freq == 61);
+ 	CHECK(sim_flash_violations() == 0);
+ }
+ 
+@@ -1115,7 +1160,7 @@ static void test_settings_bad_records(void)
+ 			settings_end(1);
+ 			CHECK(settings_flush());
+ 			settings_get_stats(&st);
+-			CHECK(st.seq == 43 && st.sector == 2 && st.slot == 3);
++			CHECK(st.seq == 44 && st.sector == 2 && st.slot == 4);
+ 		}
+ 		CHECK(sim_flash_violations() == 0);
+ 	}
+@@ -1138,7 +1183,7 @@ static void test_settings_bad_records(void)
+ 	boot();
+ 	settings_read(&s);
+ 	settings_get_stats(&st);
+-	CHECK(st.seq == 3 && s.squelch == 1);
++	CHECK(st.seq == 4 && s.squelch == 1);
+ 
+ 	// A ring with no free slot and nothing valid (every slot torn): the save erases a sector and works
+ 	sim_flash_create(FLASH_SIZE, &map);
+@@ -1175,14 +1220,14 @@ static void test_settings_worn_sector(void)
+ 
+ 	sim_flash_create(FLASH_SIZE, &map_two);
+ 	boot();
+-	// Sector 0 full but one slot: the ownership mark and 7 saves of two pages
+-	for (uint32_t i = 1; i <= 7; i++) {
++	// Sector 0 full: the ownership mark and 5 saves of three pages
++	for (uint32_t i = 1; i <= 5; i++) {
+ 		settings_begin()->vfo_rx_hz = 440000000u + i;
+ 		settings_end(i);
+ 		CHECK(settings_flush());
+ 	}
+ 	settings_get_stats(&st);
+-	CHECK(st.sector == 0 && st.slot == 14);
++	CHECK(st.sector == 0 && st.slot == 15);
+ 	sim_flash_bad_range(map_two.settings_addr + STORAGE_SECTOR, STORAGE_SECTOR);
+ 	// Saves fail while sector 1 doesn't program; each one walks past 4 of its slots (the first erases sector 1).
+ 	// From the second on, a power cut is armed at the first flash operation of the save: the one that would
+@@ -1198,7 +1243,7 @@ static void test_settings_worn_sector(void)
+ 	}
+ 	boot();
+ 	settings_read(&s);
+-	if (s.vfo_rx_hz != 440000007u) {
++	if (s.vfo_rx_hz != 440000005u) {
+ 		printf("FAIL worn sector: failed saves and a cut lose the settings (vfo_rx_hz %u, cut %d)\n", s.vfo_rx_hz,
+ 		       cut_seen);
+ 		failures++;
+@@ -1389,7 +1434,7 @@ static void test_startup_pin(void)
+ 	// A full, CRC-valid settings page can contain bytes at the PIN offsets from a different layout.
+ 	settings_t unrecognized = old;
+ 	memset(unrecognized.pin_verifier, 0, sizeof unrecognized.pin_verifier);
+-	const uint16_t full_len = sizeof old - SETTINGS_PAGE_BYTES;
++	const uint16_t full_len = SETTINGS_PAGE_BYTES; // legacy 472-byte, two-page record
+ 	sim_flash_create(FLASH_SIZE, &map);
+ 	put_record(&map, 0, 0, 1, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT), full_len,
+ 		   (const uint8_t *)&unrecognized + SETTINGS_PAGE_BYTES, true, true);
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 363e0fd..8f97aaf 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -612,6 +612,7 @@ static void aprs_sim_reset(void)
+ {
+ 	memset(&aprs_sim, 0, sizeof aprs_sim);
+ 	aprs_sim.cfg.region = APRS_REGION_NA;
++	aprs_sim.cfg.compressed = true;
+ 	aprs_sim.cfg.dmr_dst = APRS_DMR_DST_DEFAULT;
+ 	aprs_sim.cfg.ssid = 7;
+ 	aprs_sim.cfg.path = APRS_PATH_WIDE1_WIDE2;
+@@ -3840,6 +3841,7 @@ static bool check(const char *kv, char *err, size_t len)
+ 	else if (strcmp(key, "aprs_freq") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.freq_hz);
+ 	else if (strcmp(key, "aprs_dmr_dst") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.dmr_dst);
+ 	else if (strcmp(key, "aprs_interval") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.interval_s);
++	else if (strcmp(key, "aprs_compressed") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.compressed);
+ 	else if (strcmp(key, "aprs_smart") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.smart);
+ 	else if (strcmp(key, "aprs_via") == 0) snprintf(got, sizeof got, "%u", aprs_sim.cfg.via);
+ 	else if (strcmp(key, "pos_source") == 0) snprintf(got, sizeof got, "%d", (int)ui_svc_setting_get(UI_SET_POS_SOURCE));
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 3963b3e..4e907a9 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1522,6 +1522,12 @@ static const flow_t flows[] = {
+ 	{ "A SmartBeaconing", "", "ok 6 " SIM_TOOLS_APRS " 7", "aprs_smart=1", 4, false },
+ 	{ "A send via DMR", "", "ok 6 " SIM_TOOLS_APRS " 8", "aprs_via=1", 4, false },
+ 	{ "A send via both", "ok 6 " SIM_TOOLS_APRS " 8", "8", "aprs_via=2", 1, false },
++	{ "A FM compression defaults to on", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down", "",
++	  "screen=aprs focus=FM_pos_compress shows=On aprs_compressed=1", 0, false },
++	{ "A FM compression off", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down", "ok",
++	  "focus=FM_pos_compress shows=Off aprs_compressed=0", 1, false },
++	{ "A FM compression back on", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down ok", "ok",
++	  "focus=FM_pos_compress shows=On aprs_compressed=1", 1, false },
+ 	{ "A DMR destination from the keypad", "ok 6 " SIM_TOOLS_APRS " 8 down ok", "3 3 4 9 9 9 ok",
+ 	  "aprs_dmr_dst=334999 shows=334999", 7, false },
+ 	{ "A invalid DMR destination", "ok 6 " SIM_TOOLS_APRS " 8 down ok", "0 ok",

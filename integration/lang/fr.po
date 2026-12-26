@@ -920,82 +920,82 @@ msgstr "Brésil"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_PERSON"
 msgid "Person"
-msgstr ""
+msgstr "Personne"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_CAR"
 msgid "Car"
-msgstr ""
+msgstr "Voiture"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_PICKUP"
 msgid "Pickup"
-msgstr ""
+msgstr "Pick-up"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_VAN"
 msgid "Van"
-msgstr ""
+msgstr "Fourgon"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_TRUCK"
 msgid "Truck"
-msgstr ""
+msgstr "Camion"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_MOTORCYCLE"
 msgid "Motorcycle"
-msgstr ""
+msgstr "Moto"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_BICYCLE"
 msgid "Bicycle"
-msgstr ""
+msgstr "Vélo"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_RV"
 msgid "RV"
-msgstr ""
+msgstr "Camping-car"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_BUS"
 msgid "Bus"
-msgstr ""
+msgstr "Bus"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_BOAT"
 msgid "Boat"
-msgstr ""
+msgstr "Bateau"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_SAILBOAT"
 msgid "Sailboat"
-msgstr ""
+msgstr "Voilier"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_AIRCRAFT"
 msgid "Small aircraft"
-msgstr ""
+msgstr "Petit avion"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_HOUSE"
 msgid "House"
-msgstr ""
+msgstr "Maison"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_HOUSE_YAGI"
 msgid "House, yagi"
-msgstr ""
+msgstr "Maison, yagi"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_CAMPSITE"
 msgid "Campsite"
-msgstr ""
+msgstr "Camping"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_SYMBOL_WEATHER"
 msgid "Weather station"
-msgstr ""
+msgstr "Station météo"
 
 #: core/ui/ui_aprs.c core/ui/ui_menus.c
 msgctxt "TOAST_BUSY_SAVING"
@@ -1150,7 +1150,7 @@ msgstr "Symbole"
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_COMMENT"
 msgid "Comment"
-msgstr ""
+msgstr "Commentaire"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_NMEA_ON_USB"
@@ -7616,3 +7616,43 @@ msgstr "Zone non lue radio"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "L'offre a expiré"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_NO_FREQUENCIES"
+msgid "No frequencies"
+msgstr "Aucune fréquence"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_SCAN_ON"
+msgid "Scan on"
+msgstr "Balayage actif"
+
+#: core/ui/ui_satellite.c
+msgctxt "SATELLITE_STATE_HOTSPOT_ON"
+msgid "Hotspot on"
+msgstr "Hotspot actif"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_LABEL_FM_POS_COMPRESS"
+msgid "FM pos compress"
+msgstr "Compr. pos. FM"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_PAGE"
+msgid "OK set  Hold type"
+msgstr "OK régler  Maint. saisir"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_FREQ_REGION"
+msgid "OK set  Back"
+msgstr "OK régler  Retour"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_HINT_SYMBOL_PAGE"
+msgid "OK set  Back"
+msgstr "OK régler  Retour"
+
+#: core/ui/ui_aprs.c
+msgctxt "APRS_FREQ_SET"
+msgid "Set"
+msgstr "Régler"

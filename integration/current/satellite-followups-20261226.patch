@@ -1,0 +1,805 @@
+diff --git a/core/debuglink/debuglink_satellite.c b/core/debuglink/debuglink_satellite.c
+index 9756611..555bc0a 100644
+--- a/core/debuglink/debuglink_satellite.c
++++ b/core/debuglink/debuglink_satellite.c
+@@ -1,6 +1,7 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+ // Satellite inventory command protocol. Flash persistence lives in core/satellite/store.c.
++#include <string.h>
+ #include "config.h"
+ #include "debuglink/debuglink.h"
+ #include "debuglink/debuglink_proto.h"
+@@ -17,6 +18,15 @@ static uint16_t get16(const uint8_t *p)
+ 	return (uint16_t)((uint16_t)p[0] | (uint16_t)((uint16_t)p[1] << 8));
+ }
+ 
++// The command's working arrays. One debug link command runs at a time, on the hostlink task (debuglink.c has one parser
++// and one reply buffer), so they share one static buffer instead of sitting on that task's stack, where the command
++// is among its deepest paths (docs/dev/stack-check.md)
++static union {
++	satellite_record_id_t list_ids[SAT_MAX_RECORDS];
++	satellite_frequency_profile_t profiles[SATELLITE_PROFILE_MAX];
++	uint32_t ids[SATELLITE_PROFILE_MAX];
++} work;
++
+ static uint32_t get32(const uint8_t *p)
+ {
+ 	return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+@@ -73,7 +83,7 @@ static __attribute__((noinline)) size_t satellite_list(const uint8_t *req, uint1
+ {
+ 	if (len != 3u || cap < 2u)
+ 		return status(out, DL_ST_BAD_ARG);
+-	satellite_record_id_t list_ids[SAT_MAX_RECORDS];
++	satellite_record_id_t *list_ids = work.list_ids;
+ 	uint8_t count;
+ 	if (!satellite_store_list_ids(get16(req + 1u), SAT_MAX_RECORDS, list_ids, &count) ||
+ 	    cap < 2u + (size_t)count * 8u)
+@@ -93,7 +103,8 @@ static __attribute__((noinline)) size_t satellite_profile_stage(const uint8_t *r
+ 	if (len < 4u || req[3] > SATELLITE_PROFILE_MAX ||
+ 	    len != 4u + (uint16_t)req[3] * 14u)
+ 		return status(out, DL_ST_BAD_ARG);
+-	satellite_frequency_profile_t profiles[SATELLITE_PROFILE_MAX] = { 0 };
++	satellite_frequency_profile_t *profiles = work.profiles;
++	memset(profiles, 0, sizeof(work.profiles));
+ 	for (uint8_t i = 0u; i < req[3]; i++)
+ 		read_profile(req + 4u + (uint16_t)i * 14u, &profiles[i]);
+ 	return status(out, transfer_status(satellite_store_transfer_profiles(
+@@ -103,7 +114,7 @@ static __attribute__((noinline)) size_t satellite_profile_stage(const uint8_t *r
+ static __attribute__((noinline)) size_t satellite_profile_values_get(uint8_t *out, size_t cap)
+ {
+ 	uint8_t count;
+-	satellite_frequency_profile_t profiles[SATELLITE_PROFILE_MAX];
++	satellite_frequency_profile_t *profiles = work.profiles;
+ 	if (!satellite_store_frequency_profiles_get(&count, profiles))
+ 		return status(out, DL_ST_REFUSED);
+ 	if (cap < 2u + (size_t)count * 14u)
+@@ -176,7 +187,8 @@ size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, s
+ 		    req[5] == 0u || req[5] > SAT_PROFILE_CHUNK_MAX || len != 6u + (uint16_t)req[5] * 14u ||
+ 		    req[4] > req[3] || req[5] > req[3] - req[4])
+ 			return status(out, DL_ST_BAD_ARG);
+-		satellite_frequency_profile_t profiles[SAT_PROFILE_CHUNK_MAX] = { 0 };
++		satellite_frequency_profile_t *profiles = work.profiles;
++		memset(profiles, 0, SAT_PROFILE_CHUNK_MAX * sizeof(profiles[0]));
+ 		for (uint8_t i = 0u; i < req[5]; i++)
+ 			read_profile(req + 6u + (uint16_t)i * 14u, &profiles[i]);
+ 		return status(out, transfer_status(satellite_store_transfer_profiles_chunk(
+@@ -198,7 +210,7 @@ size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, s
+ 		if (len != 1u || cap < 2u + SATELLITE_PROFILE_MAX * 4u)
+ 			return status(out, DL_ST_BAD_ARG);
+ 		uint8_t count;
+-		uint32_t ids[SATELLITE_PROFILE_MAX];
++		uint32_t *ids = work.ids;
+ 		if (!satellite_store_profiles_get(&count, ids))
+ 			return status(out, DL_ST_REFUSED);
+ 		out[0] = DL_ST_OK;
+@@ -211,7 +223,8 @@ size_t debuglink_cmd_satellite(const uint8_t *req, uint16_t len, uint8_t *out, s
+ 		if (len < 2u || req[1] > SATELLITE_PROFILE_MAX ||
+ 		    len != 2u + (uint16_t)req[1] * 4u)
+ 			return status(out, DL_ST_BAD_ARG);
+-		uint32_t ids[SATELLITE_PROFILE_MAX] = { 0 };
++		uint32_t *ids = work.ids;
++		memset(ids, 0, sizeof(work.ids));
+ 		for (uint8_t i = 0u; i < req[1]; i++)
+ 			ids[i] = get32(req + 2u + (uint16_t)i * 4u);
+ 		return status(out, satellite_store_profiles_set(req[1], ids) ? DL_ST_OK : DL_ST_REFUSED);
+diff --git a/core/satellite/orbit.c b/core/satellite/orbit.c
+index bd583ae..6146ad5 100644
+--- a/core/satellite/orbit.c
++++ b/core/satellite/orbit.c
+@@ -695,9 +695,9 @@ bool satellite_orbit_observe(satellite_orbit_t *orbit, int64_t utc_s, int32_t la
+ 		value_mul_q30(state.position_m[1], cosine_theta);
+ 	int32_t satellite_z_m = state.position_m[2];
+ 	int32_t inertial_vx_cm_s = state.velocity_cm_s[0] +
+-		value_mul_q30(value_mul_q30(state.position_m[1], SAT_EARTH_RATE_RAD_S_Q30), 100);
++		value_mul_q30(state.position_m[1], SAT_EARTH_RATE_RAD_S_Q30) * 100;
+ 	int32_t inertial_vy_cm_s = state.velocity_cm_s[1] -
+-		value_mul_q30(value_mul_q30(state.position_m[0], SAT_EARTH_RATE_RAD_S_Q30), 100);
++		value_mul_q30(state.position_m[0], SAT_EARTH_RATE_RAD_S_Q30) * 100;
+ 	int32_t satellite_vx_cm_s = value_mul_q30(inertial_vx_cm_s, cosine_theta) +
+ 		value_mul_q30(inertial_vy_cm_s, sine_theta);
+ 	int32_t satellite_vy_cm_s = -value_mul_q30(inertial_vx_cm_s, sine_theta) +
+diff --git a/core/satellite/service.c b/core/satellite/service.c
+index c4fbcff..ff693b2 100644
+--- a/core/satellite/service.c
++++ b/core/satellite/service.c
+@@ -4,6 +4,7 @@
+ #include <string.h>
+ #include "config.h"
+ #include "position/position.h"
++#include "radio/scan.h"
+ #include "satellite/frequency.h"
+ #include "satellite/pass.h"
+ #include "satellite/service.h"
+@@ -173,16 +174,26 @@ void satellite_service_tracking_request(satellite_service_t *service, bool enabl
+ 	unlock();
+ 	satellite_record_summary_t record;
+ 	satellite_frequency_profile_t profile;
+-	if (!satellite_store_summary_get(record_index, &record) ||
+-	    !satellite_store_profile_get(record.catalog_id, &profile) ||
+-	    !satellite_store_get(record_index, &service->tracking.record_scratch) ||
++	if (!satellite_store_summary_get(record_index, &record))
++		return;
++	uint8_t refused = !satellite_store_profile_get(record.catalog_id, &profile) ?
++		SATELLITE_TRACKING_NO_FREQUENCIES : channel == NULL ? SATELLITE_TRACKING_OFF :
++		channel->hotspot ? SATELLITE_TRACKING_HOTSPOT_ON :
++		channel->scan == SCAN_DUAL ? SATELLITE_TRACKING_DUAL_WATCH_ON :
++		channel->scan != SCAN_OFF ? SATELLITE_TRACKING_SCAN_ON : SATELLITE_TRACKING_OFF;
++	if (refused != SATELLITE_TRACKING_OFF) {
++		update->record_index = record_index;
++		update->status = refused;
++		return;
++	}
++	if (!satellite_store_get(record_index, &service->tracking.record_scratch) ||
+ 	    satellite_store_generation() != service->store_generation)
+ 		return;
+ 	lock();
+ 	service->record_index = record_index;
+ 	if (channel != NULL)
+ 		satellite_capture_channel(service, channel);
+-	if (channel == NULL || channel->hotspot || channel->scan != 0u ||
++	if (channel == NULL ||
+ 	    !satellite_tracking_start_record(&service->tracking, record_index, profile.rx_hz, profile.tx_hz,
+ 					     &service->tracking.record_scratch)) {
+ 		satellite_stop(service, update);
+diff --git a/core/satellite/service.h b/core/satellite/service.h
+index d6647b1..c351943 100644
+--- a/core/satellite/service.h
++++ b/core/satellite/service.h
+@@ -25,7 +25,7 @@ typedef struct {
+ 	uint16_t zone_pos;
+ 	uint16_t channel_number;
+ 	bool hotspot;
+-	uint8_t scan;
++	uint8_t scan;	// scan_kind_t: dual watch is one
+ } satellite_service_channel_t;
+ 
+ typedef struct {
+diff --git a/core/satellite/tracking.h b/core/satellite/tracking.h
+index deac67a..0264c0a 100644
+--- a/core/satellite/tracking.h
++++ b/core/satellite/tracking.h
+@@ -16,6 +16,11 @@ typedef enum {
+ 	SATELLITE_TRACKING_UNAVAILABLE,
+ 	SATELLITE_TRACKING_BELOW_HORIZON,
+ 	SATELLITE_TRACKING_VISIBLE,
++	// Tracking refused to start, and why; the service reports these with tracking off.
++	SATELLITE_TRACKING_NO_FREQUENCIES,
++	SATELLITE_TRACKING_SCAN_ON,
++	SATELLITE_TRACKING_HOTSPOT_ON,
++	SATELLITE_TRACKING_DUAL_WATCH_ON,
+ } satellite_tracking_status_t;
+ 
+ typedef struct {
+diff --git a/core/ui/ui_satellite.c b/core/ui/ui_satellite.c
+index ef01aa8..6262814 100644
+--- a/core/ui/ui_satellite.c
++++ b/core/ui/ui_satellite.c
+@@ -8,6 +8,7 @@
+ #include "settings/settings.h"
+ #include "fmt.h"
+ #include "i18n.h"
++#include "ui_satellite_refusal.h"
+ 
+ #if CONFIG_SATELLITE_TLE
+ #include "satellite/tracking.h"
+@@ -173,11 +174,17 @@ static void satellite_frequency_rows(int *y, char *value, size_t value_len, cons
+ 	row(y, "TX", value, ui_col.fg);
+ }
+ 
++static const char *satellite_refusal(const radio_satellite_tracking_view_t *satellite)
++{
++	return ui_satellite_refusal(satellite, selected, ui_view());
++}
++
+ static void satellite_small_status_row(int *y, const radio_satellite_tracking_view_t *satellite,
+ 				       bool selected_tracking)
+ {
+ 	char status_fit[40];
+-	const char *status = !satellite->tracking ? TR(VALUE_OFF, "Off") :
++	const char *refusal = satellite_refusal(satellite);
++	const char *status = refusal != NULL ? refusal : !satellite->tracking ? TR(VALUE_OFF, "Off") :
+ 		!selected_tracking ? TR(OTHER_SATELLITE_2, "Other satellite") :
+ 		satellite->status == SATELLITE_TRACKING_VISIBLE ? TR(VISIBLE_2, "Visible") :
+ 		satellite->status == SATELLITE_TRACKING_BELOW_HORIZON ? TR(BELOW_HORIZON_2, "Below horizon") :
+@@ -185,7 +192,7 @@ static void satellite_small_status_row(int *y, const radio_satellite_tracking_vi
+ 	gfx_text_fit(ui_layout.small, status, gfx_width() - ui_layout.small->w,
+ 		     status_fit, sizeof(status_fit));
+ 	color_t status_color = selected_tracking && satellite->status == SATELLITE_TRACKING_VISIBLE ?
+-		ui_col.rx : satellite->tracking ? ui_col.warn : ui_col.dim;
++		ui_col.rx : satellite->tracking || refusal != NULL ? ui_col.warn : ui_col.dim;
+ 	gfx_text(ui_layout.small, 0, *y, status_fit, status_color);
+ 	*y += ui_layout.row_h;
+ }
+@@ -658,7 +665,10 @@ static void satellite_draw(void)
+ 			}
+ 			draw_path(y, &satellite, &path);
+ 		} else {
+-			row(&y, TR(TRACKING_4, "Tracking"), satellite.tracking.tracking ? TR(OTHER_SATELLITE_2, "Other satellite") : TR(VALUE_OFF, "Off"), ui_col.dim);
++			const char *refusal = satellite_refusal(&satellite.tracking);
++			row(&y, TR(TRACKING_4, "Tracking"), refusal != NULL ? refusal :
++			    satellite.tracking.tracking ? TR(OTHER_SATELLITE_2, "Other satellite") : TR(VALUE_OFF, "Off"),
++			    refusal != NULL ? ui_col.warn : ui_col.dim);
+ 		}
+ 	}
+ 	bool arm_active = have_record && (pass_record.flags & SATELLITE_RECORD_NEEDS_ARM) && satellite.tracking.tracking &&
+diff --git a/core/ui/ui_satellite_refusal.h b/core/ui/ui_satellite_refusal.h
+new file mode 100644
+index 0000000..4f0441c
+--- /dev/null
++++ b/core/ui/ui_satellite_refusal.h
+@@ -0,0 +1,36 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Pure refusal text selection, shared with the focused host regression.
++#ifndef UI_SATELLITE_REFUSAL_H
++#define UI_SATELLITE_REFUSAL_H
++
++#include "config.h"
++#if CONFIG_SATELLITE_TLE
++#include <stddef.h>
++#include "i18n.h"
++#include "radio/radio.h"
++#include "radio/scan.h"
++#include "satellite/tracking.h"
++
++// Why tracking the selected satellite could not start, or NULL.
++static inline const char *ui_satellite_refusal(const radio_satellite_tracking_view_t *satellite,
++					     uint8_t selected_index, const radio_view_t *view)
++{
++	if (satellite->tracking || satellite->index != selected_index)
++		return NULL;
++	switch (satellite->status) {
++	case SATELLITE_TRACKING_NO_FREQUENCIES:
++		return TR(SATELLITE_STATE_NO_FREQUENCIES, "No frequencies");
++	case SATELLITE_TRACKING_SCAN_ON:
++	case SATELLITE_TRACKING_HOTSPOT_ON:
++	case SATELLITE_TRACKING_DUAL_WATCH_ON:
++		// The last request can outlive its blocking mode; show only the mode active now.
++		return view->hotspot ? TR(SATELLITE_STATE_HOTSPOT_ON, "Hotspot on") :
++			view->scan == SCAN_DUAL ? TR(DUAL_TOAST_ON, "Dual watch on") :
++			view->scan != SCAN_OFF ? TR(SATELLITE_STATE_SCAN_ON, "Scan on") : NULL;
++	default:
++		return NULL;
++	}
++}
++#endif
++#endif
+diff --git a/docs/spec/satellite.md b/docs/spec/satellite.md
+index cd34136..4ac7306 100644
+--- a/docs/spec/satellite.md
++++ b/docs/spec/satellite.md
+@@ -42,7 +42,8 @@ math, libm calls and 64-bit division out of the firmware path.
+ ## 2. Satellite and pass results
+ 
+ For a selected satellite and UTC instant, the calculation reports its topocentric azimuth, elevation, range and range
+-rate. Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
++rate. Range rate includes Earth rotation at the observer, converted from meters per second to centimeters per
++second after the fixed-point angular-rate multiplication. Elevation at or above the local geometric horizon is visible. A pass has an acquisition of signal (AOS), loss of
+ signal (LOS), maximum elevation and the time of maximum elevation. Prediction is bounded to a 24-hour horizon and
+ retains only the earliest current or upcoming pass. It stops sampling at that pass's LOS; after LOS, tracking starts a
+ new search for the next pass. The retained pass includes at most 16 packed azimuth/elevation samples for its sky path.
+@@ -142,6 +143,10 @@ tracking and restores the prior channel or VFO frequencies, mode, bandwidth and
+ such as the TLE editor or Quick settings, does not stop tracking. OK on the active satellite also stops tracking.
+ Restoration waits until an active transmission ends. Starting another satellite replaces the previous tracking session.
+ Changing channel/VFO context, entering scan or hotspot mode, or losing required inputs stops the session.
++Tracking does not start for a satellite without a frequency profile, or while scan, dual watch or hotspot mode is on.
++The service reports the reason (`SATELLITE_TRACKING_NO_FREQUENCIES`, `_SCAN_ON`, `_DUAL_WATCH_ON`, `_HOTSPOT_ON`)
++with tracking off. The detail screen shows it in the Tracking row in place of `Off`. Mode refusal hints follow the
++current mode while the detail screen remains open, and clear to `Off` when no blocking mode remains.
+ 
+ Press **#** on a selected satellite's detail screen to replace its orbital elements on the radio. Enter line 1 and
+ line 2 as separate exact 69-character fields with the keypad editor. The catalog ID and name stay unchanged. The radio
+@@ -158,7 +163,7 @@ find candidates. A group download must not silently install every returned satel
+ The catalog view includes the AMSAT daily amateur-satellite bulletin at
+ `https://www.amsat.org/tle/daily-bulletin.txt` and the ARISS ISS feed at `https://live.ariss.org/iss.txt`. The PC tool
+ also supports CelesTrak's public GP endpoint, `https://celestrak.org/NORAD/elements/gp.php`, queried with
+-`CATNR=<comma-separated catalog IDs>&FORMAT=TLE`. Provider URLs are configurable but must use HTTPS, including after
++`CATNR=<catalog ID>&FORMAT=TLE` once per selected ID. The tool combines the validated responses before use. Provider URLs are configurable but must use HTTPS, including after
+ redirects. Catalog browsing is separate from installation: the user selects catalog IDs, and a response or group is
+ never installed wholesale. For ID-based provider requests, the returned ID set must exactly match the selection.
+ 
+@@ -177,7 +182,10 @@ After a verified install or update, the web flasher offers the page when the rep
+ list includes `SATELLITE_TLE`; it does not send a separate satellite capability command.
+ 
+ The commands `catalog --source amsat|ariss` browse a provider, `sync --source amsat|ariss --id <catalog ID>` fetches
+-and installs only the selected IDs, and `read` queries the radio's installed inventory. When no IDs are supplied to
++and installs only the selected IDs, and `read` queries the radio's installed inventory.
++Before installing profiles, the CLI reads the radio's advertised band ranges and checks each nominal RX/TX frequency.
++Missing or malformed band information, or an unsupported frequency, fails before starting a replacement transaction.
++This host preflight does not replace firmware validation of profiles and Doppler targets. When no IDs are supplied to
+ `sync` in an interactive terminal, the tool displays the catalog and prompts for an explicit list. Non-interactive
+ sync requires `--id` values.
+ 
+diff --git a/docs/user/18-satellite.md b/docs/user/18-satellite.md
+index 74194c0..44f92e6 100644
+--- a/docs/user/18-satellite.md
++++ b/docs/user/18-satellite.md
+@@ -108,6 +108,10 @@ pass after LOS. A missing position, altitude, valid UTC, unavailable record or s
+ and does not apply a correction. The radio restores ordinary channel frequencies when tracking stops, the channel/VFO
+ context changes, scan or hotspot mode starts, or required inputs become invalid.
+ 
++If tracking cannot start, the Tracking row shows the reason: `No frequencies` when the radio holds no frequency
++profile for that satellite (add one from the site), and `Scan on`, `Dual watch on` or `Hotspot on` when that mode must
++be turned off first. The mode hint updates while this screen is open and clears to `Off` when the mode ends.
++
+ Press **OK** again while the active satellite is selected, or leave its detail screen, to stop tracking and restore
+ the previous channel or VFO settings; leaving the screen shows a "Tracking stopped" notice. Opening the TLE editor or
+ Quick settings does not stop tracking. If transmitting, the radio restores the settings after transmission ends.Starting a different satellite replaces the current tracking session. Tracking never bypasses normal transmit band,inhibit or active-transmission rules.
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 349b748..ed58067 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1779,7 +1779,7 @@ SAT_STORE := $(CORE)/debuglink/debuglink_satellite.c $(CORE)/satellite/store.c $
+ 	$(CORE)/satellite/frequency.c $(CORE)/storage/storage.c sim/sim_flash.c
+ TESTS   += satelliteChannelsTest
+ TESTS   += satelliteOrbitTest
+-TESTS   += satelliteServiceTest
++TESTS   += satelliteServiceTest satelliteUiRefusalTest
+ SAT_ORBIT := $(CORE)/satellite/orbit.c $(CORE)/satellite/pass.c $(CORE)/satellite/doppler.c \
+ 	$(CORE)/satellite/tracking.c
+ SAT_SERVICE := $(CORE)/satellite/service.c $(SAT_ORBIT)
+@@ -1789,13 +1789,20 @@ satelliteStoreTest: satelliteStoreTest.c $(SAT_STORE) \
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_SATELLITE_TLE=1 -o $@ satelliteStoreTest.c $(SAT_STORE)
+ 
+ run: run-satellite
+-run-satellite: satelliteStoreTest satelliteChannelsTest satelliteOrbitTest satelliteServiceTest
++run-satellite: satelliteStoreTest satelliteChannelsTest satelliteOrbitTest satelliteServiceTest satelliteUiRefusalTest
+ 	./satelliteStoreTest
+ 	./satelliteChannelsTest
+ 	./satelliteOrbitTest
+ 	./satelliteServiceTest
++	./satelliteUiRefusalTest
+ .PHONY: run-satellite
+ 
++# Keep the UI formatter's current-mode regression independent of simulator/radio task state.
++satelliteUiRefusalTest: satelliteUiRefusalTest.c \
++		$(wildcard $(CORE)/ui/*.h $(CORE)/radio/*.h $(CORE)/satellite/*.h)
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -DCONFIG_SATELLITE_TLE=1 -DCONFIG_LANG_ES=0 \
++		-o $@ satelliteUiRefusalTest.c
++
+ satelliteChannelsTest: satelliteChannelsTest.c $(CORE)/satellite/channels.c $(CORE)/satellite/frequency.c \
+ 		$(wildcard $(CORE)/satellite/*.h $(CORE)/codeplug/*.h $(CORE)/radio/*.h)
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -I. -Wshadow -o $@ satelliteChannelsTest.c $(CORE)/satellite/channels.c $(CORE)/satellite/frequency.c
+diff --git a/tests/host/satelliteOrbitTest.c b/tests/host/satelliteOrbitTest.c
+index 1fa6276..42bea35 100644
+--- a/tests/host/satelliteOrbitTest.c
++++ b/tests/host/satelliteOrbitTest.c
+@@ -256,6 +256,34 @@ static void test_circular_kepler_orbit(void)
+ 	CHECK(satellite_orbit_at(&orbit, orbit.epoch_s, &state));
+ }
+ 
++static void test_range_rate_matches_range(void)
++{
++	/* The range comes from Earth-fixed positions alone. The range rate has to be its slope: an observer low in
++	 * the east or west of the pass moves with the Earth at up to 465 m/s along the line of sight.
++	 */
++	satellite_record_t record = record_for(
++		"1 00005U 58002B   00179.00000000  .00000000  00000-0  00000-0 0  4753",
++		"2 00005   0.0000   0.0000 0000000   0.0000   0.0000 15.00000000 00000",
++		5u, 962064000u);
++	satellite_orbit_t orbit;
++	CHECK(satellite_orbit_init(&orbit, &record));
++	int32_t worst_cm_s = 0;
++	for (uint16_t step = 0u; step < 96u; step++) {	// one orbit, a sample a minute, observer on the equator
++		int64_t at_s = orbit.epoch_s + (int64_t)step * 60;
++		satellite_observation_t before, at, after;
++		CHECK(satellite_orbit_observe(&orbit, at_s - 1, 0, 0, 0, &before));
++		CHECK(satellite_orbit_observe(&orbit, at_s, 0, 0, 0, &at));
++		CHECK(satellite_orbit_observe(&orbit, at_s + 1, 0, 0, 0, &after));
++		int32_t slope_cm_s = ((int32_t)after.range_m - (int32_t)before.range_m) * 50;
++		int32_t error_cm_s = at.range_rate_cm_s - slope_cm_s;
++		if (error_cm_s < 0)
++			error_cm_s = -error_cm_s;
++		if (error_cm_s > worst_cm_s)
++			worst_cm_s = error_cm_s;
++	}
++	CHECK(worst_cm_s < 1000);
++}
++
+ static void test_invalid_decimal_field(void)
+ {
+ 	satellite_record_t record = test_record();
+@@ -504,6 +532,7 @@ int main(void)
+ 	test_sgp4_reference_vectors();
+ 	test_keplerian_propagation();
+ 	test_circular_kepler_orbit();
++	test_range_rate_matches_range();
+ 	test_invalid_decimal_field();
+ 	test_orbit_parser_fuzz_loop();
+ 	test_pass_summary_order();
+diff --git a/tests/host/satelliteServiceTest.c b/tests/host/satelliteServiceTest.c
+index f1e32f5..b2573e2 100644
+--- a/tests/host/satelliteServiceTest.c
++++ b/tests/host/satelliteServiceTest.c
+@@ -3,6 +3,7 @@
+ #include <stdio.h>
+ #include <string.h>
+ #include "position/position.h"
++#include "radio/scan.h"
+ #include "satellite/service.h"
+ 
+ static int failures, checks;
+@@ -189,6 +190,44 @@ static void test_tracking_request_lifecycle(void)
+ 	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_OFF);
+ }
+ 
++// A refused start says why, against the satellite asked for, with tracking off.
++static void test_tracking_refusal_reasons(void)
++{
++	satellite_service_t service;
++	satellite_service_update_t update;
++	satellite_service_channel_t channel = { .channel_number = 1u };
++	installed_count = 2u;
++	summary_available = true;
++	record_available = true;
++	second_summary = (satellite_record_summary_t){ .catalog_id = 6u, .name_length = 2u };
++	satellite_service_init(&service);
++	store_reader = &service;
++	satellite_service_tracking_request(&service, true, 1u, 100u, &channel, &update);
++	CHECK(!service.tracking_requested && !update.tracking);
++	CHECK(update.record_index == 1u && update.status == SATELLITE_TRACKING_NO_FREQUENCIES);
++	channel.hotspot = true;
++	satellite_service_tracking_request(&service, true, 0u, 200u, &channel, &update);
++	CHECK(!update.tracking && update.record_index == 0u && update.status == SATELLITE_TRACKING_HOTSPOT_ON);
++	channel.hotspot = false;
++	channel.scan = SCAN_ZONE;
++	satellite_service_tracking_request(&service, true, 0u, 300u, &channel, &update);
++	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_SCAN_ON);
++	channel.scan = SCAN_VFO;
++	satellite_service_tracking_request(&service, true, 0u, 310u, &channel, &update);
++	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_SCAN_ON);
++	// Dual watch runs on the scan engine, but the user never started a scan: it has its own reason
++	channel.scan = SCAN_DUAL;
++	satellite_service_tracking_request(&service, true, 0u, 320u, &channel, &update);
++	CHECK(!update.tracking && update.record_index == 0u && update.status == SATELLITE_TRACKING_DUAL_WATCH_ON);
++	channel.scan = SCAN_OFF;
++	satellite_service_tracking_request(&service, true, 0u, 400u, &channel, &update);
++	CHECK(update.tracking && update.status == SATELLITE_TRACKING_UNAVAILABLE);
++	satellite_service_tracking_request(&service, false, 0u, 500u, &channel, &update);
++	CHECK(!update.tracking && update.status == SATELLITE_TRACKING_OFF);
++	store_reader = NULL;
++	installed_count = 1u;
++}
++
+ static void test_service_init_caches_summaries(void)
+ {
+ 	satellite_service_t service;
+@@ -383,6 +422,7 @@ int main(void)
+ 	test_store_generation_invalidates_cached_inventory();
+ 	test_inventory_failure_and_generation_race();
+ 	test_tracking_rejects_bad_record();
++	test_tracking_refusal_reasons();
+ 	test_scan_result_keeps_rank_and_record_index_together();
+ 	if (failures != 0) {
+ 		printf("satelliteServiceTest FAILED (%d checks, %d failures)\n", checks, failures);
+diff --git a/tests/host/satelliteStoreTest.c b/tests/host/satelliteStoreTest.c
+index 1cf0f82..e0b081d 100644
+--- a/tests/host/satelliteStoreTest.c
++++ b/tests/host/satelliteStoreTest.c
+@@ -619,6 +619,44 @@ static void test_custom_frequency_profiles(void)
+ 	CHECK(satellite_frequency_profile(99001u, &readback) && readback.rx_hz == profile.rx_hz);
+ }
+ 
++// The command's working arrays are one static buffer (debuglink_satellite.c: one debug link command runs at a time): what
++// an earlier command left in it, longer or of another kind, never reaches the next
++static void test_working_buffer_reuse(void)
++{
++	sim_flash_create(FLASH_SIZE, &map);
++	CHECK(storage_init());
++	static const uint32_t ten[SATELLITE_PROFILE_MAX] = {
++		40908u, 40931u, 43678u, 61781u, 63213u, 63214u, 63215u, 67291u, 63217u, 63218u
++	};
++	uint8_t set[2u + 4u * SATELLITE_PROFILE_MAX] = { DL_SAT_OP_PROFILE_SET };
++	uint8_t get_ids = DL_SAT_OP_PROFILE_GET, get_values = DL_SAT_OP_PROFILE_VALUES_GET;
++	uint8_t list[3] = { DL_SAT_OP_LIST };
++	uint8_t record[TEST_RECORD_MAX];
++
++	CHECK(install(record, make_record(record, 25544u, "ISS", "26315.50000000"), 1, false, false, false));
++	CHECK(command(list, 3u) == 2u + 8u && output[0] == DL_ST_OK && output[1] == 1u);	// the list buffer holds a record
++	set[1] = SATELLITE_PROFILE_MAX;
++	for (uint8_t i = 0u; i < SATELLITE_PROFILE_MAX; i++)
++		put32(set + 2u + 4u * i, ten[i]);
++	CHECK(command(set, sizeof(set)) == 1u && output[0] == DL_ST_OK);
++	CHECK(command(&get_values, 1u) == 2u + 14u * SATELLITE_PROFILE_MAX && output[0] == DL_ST_OK &&
++	      output[1] == SATELLITE_PROFILE_MAX && get32(output + 2u) == ten[0] &&
++	      get32(output + 2u + 14u * 9u) == ten[9]);		// the buffer now holds ten profiles
++	set[1] = 2u;
++	CHECK(command(set, 2u + 4u * 2u) == 1u && output[0] == DL_ST_OK);
++	CHECK(command(&get_ids, 1u) == 2u + 4u * 2u && output[1] == 2u && get32(output + 2u) == ten[0] &&
++	      get32(output + 6u) == ten[1]);			// two ids, none of the ten profiles' bytes
++	CHECK(command(&get_values, 1u) == 2u + 14u * 2u && output[1] == 2u && get32(output + 2u) == ten[0] &&
++	      get32(output + 16u) == ten[1] && get32(output + 6u) != 0u);
++	CHECK(command(list, 3u) == 2u + 8u && output[0] == DL_ST_OK && output[1] == 1u && get32(output + 2u) == 25544u);
++	CHECK(command(&get_ids, 1u) == 2u + 4u * 2u && output[1] == 2u && get32(output + 2u) == ten[0] &&
++	      get32(output + 6u) == ten[1]);
++	set[1] = SATELLITE_PROFILE_MAX;
++	CHECK(command(set, sizeof(set)) == 1u && output[0] == DL_ST_OK);
++	CHECK(command(&get_ids, 1u) == 2u + 4u * SATELLITE_PROFILE_MAX && output[1] == SATELLITE_PROFILE_MAX &&
++	      get32(output + 2u + 4u * 9u) == ten[9]);
++}
++
+ static void test_arm_capability(void)
+ {
+ 	sim_flash_create(FLASH_SIZE, &map);
+@@ -690,6 +728,7 @@ int main(void)
+ 	test_commit_power_cuts();
+ 	test_replace_power_cuts();
+ 	test_custom_frequency_profiles();
++	test_working_buffer_reuse();
+ 	test_arm_capability();
+ 	test_first_install_recovery();
+ 	CHECK(sim_flash_violations() == 0);
+diff --git a/tests/host/satelliteTleTest.py b/tests/host/satelliteTleTest.py
+index 733e38f..94f7f3f 100644
+--- a/tests/host/satelliteTleTest.py
++++ b/tests/host/satelliteTleTest.py
+@@ -81,6 +81,12 @@ class FakeRadio:
+         self.expected_crc = 0
+         self.inject_after_commit = False
+         self.replace_inventory = False
++        self.bands = "136000000-174000000,400000000-480000000"
++
++    def view_section(self, section):
++        if section != "core":
++            raise AssertionError(f"unexpected view section {section}")
++        return 0, 1, {"bands": self.bands}
+ 
+     def request(self, command, payload):
+         self.calls.append((command, bytes(payload)))
+@@ -238,20 +244,25 @@ def test_tle_validation():
+ 
+ def test_provider_selection():
+     records = [make_record(25544), make_record(20580)]
+-    body = "\n".join(part for record in records for part in
+-                     (record["name"], record["line1"], record["line2"])) + "\n"
+-    seen = {}
++    text = {record["catalog_id"]: "\n".join((record["name"], record["line1"], record["line2"])) + "\n"
++            for record in records}
++    body = "".join(text.values())
++    seen = {"urls": []}
+ 
+     def opener(request, timeout):
+-        seen["url"] = request.full_url
++        seen["urls"].append(request.full_url)
+         seen["timeout"] = timeout
+-        return FakeResponse(body.encode("ascii"), request.full_url)
++        catnr = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)["CATNR"][0]
++        reply = body if seen.get("extra") else text[int(catnr)]
++        return FakeResponse(reply.encode("ascii"), request.full_url)
+ 
+     got = tle.fetch_records([20580, 25544], now=dt.datetime.now(dt.timezone.utc), opener=opener)
+-    query = urllib.parse.parse_qs(urllib.parse.urlsplit(seen["url"]).query)
++    queries = [urllib.parse.parse_qs(urllib.parse.urlsplit(url).query) for url in seen["urls"]]
+     check([item["catalog_id"] for item in got] == [20580, 25544], "batch returns every explicit ID in order")
+-    check(query.get("CATNR") == ["20580,25544"] and query.get("FORMAT") == ["TLE"],
+-          "provider query contains only explicit IDs")
++    check([q.get("CATNR") for q in queries] == [["20580"], ["25544"]] and
++          all(q.get("FORMAT") == ["TLE"] for q in queries),
++          "one provider query per explicit ID, since the provider takes one catalog number")
++    seen["extra"] = True
+     try:
+         tle._parse_provider_text("malformed provider text\n" + body, strict=True)
+         check(False, "malformed provider response is not silently skipped")
+@@ -427,8 +438,29 @@ def test_install_transaction():
+     check(all(payload[0] != tle.OP_SYNC_CHANNELS for _, payload in profiles_radio.calls),
+           "profile sync does not create codeplug zones or channels")
+     check(tle.radio_profile_ids(profiles_radio) == selected_profiles, "profile list reads back through protocol")
++    single_band_radio = FakeRadio()
++    single_band_radio.bands = "400000000-480000000"
++    try:
++        tle.install_records(single_band_radio, [make_record(25544)], [25544])
++        check(False, "schema-v2 profile install rejects a single-band radio")
++    except tle.SatelliteTleError as exc:
++        check("single-band radio" in str(exc) and
++              all(payload[0] != tle.OP_REPLACE_BEGIN for _, payload in single_band_radio.calls),
++              "schema-v2 profile install reports single-band limitation before writing")
+     manual = [make_record(99001)]
+     manual_profiles = [{"catalog_id": 99001, "rx_hz": 145900000, "tx_hz": 435100000, "tx_tone_tenths": 885}]
++    for bands, message in [(None, "did not report"), ("", "did not report"),
++                           ("136000000:174000000", "malformed"), ("174000000-136000000", "malformed"),
++                           ("136000000-174000000,400000000-420000000", "do not cover")]:
++        bad_bands_radio = FakeRadio(protocol_version=tle.PROFILE_VALUES_PROTOCOL_VERSION)
++        bad_bands_radio.bands = bands
++        try:
++            tle.install_records(bad_bands_radio, manual, [99001], manual_profiles)
++            check(False, "schema-v3 install rejects missing, malformed or insufficient band data")
++        except tle.SatelliteTleError as exc:
++            check(message in str(exc) and
++                  all(payload[0] != tle.OP_REPLACE_BEGIN for _, payload in bad_bands_radio.calls),
++                  "schema-v3 band preflight fails closed before a replacement transaction")
+     manual_radio = FakeRadio(protocol_version=tle.PROFILE_VALUES_PROTOCOL_VERSION)
+     manual_result = tle.install_records(manual_radio, manual, [99001], manual_profiles)
+     check(manual_result["frequency_profiles"] == manual_profiles and manual_radio.frequency_profiles == manual_profiles,
+diff --git a/tests/host/satelliteUiRefusalTest.c b/tests/host/satelliteUiRefusalTest.c
+new file mode 100644
+index 0000000..472faa9
+--- /dev/null
++++ b/tests/host/satelliteUiRefusalTest.c
+@@ -0,0 +1,54 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// The focused English-only UI test needs neither a radio task nor a display.
++#include <assert.h>
++#include <stdio.h>
++#include <string.h>
++#include "ui/ui_satellite_refusal.h"
++
++static radio_view_t view;
++static uint8_t selected;
++
++static void expect(const radio_satellite_tracking_view_t *satellite, const char *text)
++{
++	const char *actual = ui_satellite_refusal(satellite, selected, &view);
++	assert(text == NULL ? actual == NULL : actual != NULL && strcmp(actual, text) == 0);
++}
++
++int main(void)
++{
++	selected = 2u;
++	radio_satellite_tracking_view_t satellite = {
++		.index = 2u,
++		.status = SATELLITE_TRACKING_NO_FREQUENCIES,
++	};
++	expect(&satellite, "No frequencies");
++	satellite.index = 1u;
++	expect(&satellite, NULL);
++	satellite.index = 2u;
++	satellite.tracking = true;
++	expect(&satellite, NULL);
++	satellite.tracking = false;
++
++	const satellite_tracking_status_t modes[] = {
++		SATELLITE_TRACKING_SCAN_ON,
++		SATELLITE_TRACKING_DUAL_WATCH_ON,
++		SATELLITE_TRACKING_HOTSPOT_ON,
++	};
++	for (unsigned i = 0u; i < sizeof(modes) / sizeof(modes[0]); ++i) {
++		satellite.status = modes[i];
++		view.scan = SCAN_DUAL;
++		expect(&satellite, "Dual watch on");
++		view.hotspot = true;
++		expect(&satellite, "Hotspot on");
++		view.hotspot = false;
++		view.scan = SCAN_ZONE;
++		expect(&satellite, "Scan on");
++		view.scan = SCAN_OFF;
++		expect(&satellite, NULL);
++	}
++	satellite.status = SATELLITE_TRACKING_OFF;
++	expect(&satellite, NULL);
++	puts("satelliteUiRefusalTest PASSED (16 checks)");
++	return 0;
++}
+diff --git a/tools/satellite_tle.py b/tools/satellite_tle.py
+index f520c8a..b22f197 100644
+--- a/tools/satellite_tle.py
++++ b/tools/satellite_tle.py
+@@ -38,8 +38,18 @@ OP_PROFILE_GET, OP_PROFILE_SET = 7, 8
+ OP_REPLACE_BEGIN = 9
+ OP_PROFILE_STAGE, OP_PROFILE_VALUES_GET, OP_PROFILE_STAGE_CHUNK = 10, 11, 12
+ DEFAULT_PROFILE_IDS = (25544, 27607, 43017)
+-SUPPORTED_PROFILE_IDS = frozenset((25544, 27607, 40908, 40931, 43017, 43678, 61781,
+-                                   63213, 63214, 63215, 63217, 63218, 63219, 63237, 63238, 63239, 67291))
++PROFILE_FREQUENCIES = {
++    25544: (437800000, 145990000), 27607: (436795000, 145850000),
++    40908: (437200000, 144350000), 40931: (435880000, 145880000),
++    43017: (145960000, 435250000), 43678: (145900000, 437500000),
++    61781: (435400000, 145850000), 63213: (436400000, 145970000),
++    63214: (436400000, 145970000), 63215: (436400000, 145970000),
++    63217: (436400000, 145970000), 63218: (436400000, 145970000),
++    63219: (436400000, 145970000), 63237: (436400000, 145970000),
++    63238: (436400000, 145970000), 63239: (436400000, 145970000),
++    67291: (436950000, 145920000),
++}
++SUPPORTED_PROFILE_IDS = frozenset(PROFILE_FREQUENCIES)
+ MAX_PROFILES = 10
+ MAX_NAME_BYTES = 48
+ MAX_BUNDLE_BYTES = 1_000_000
+@@ -456,6 +466,28 @@ def radio_inventory(link):
+     return capacity, entries
+ 
+ 
++def _check_radio_profile_bands(link, profiles):
++    _, _, core = link.view_section("core")
++    bands_text = core.get("bands")
++    if not isinstance(bands_text, str) or not bands_text:
++        raise SatelliteTleError("radio did not report its supported frequency bands")
++    # The view includes RX-only ranges; no catalog satellite uplink currently falls in one.
++    bands = []
++    for band in bands_text.split(","):
++        match = re.fullmatch(r"([0-9]+)-([0-9]+)", band)
++        if match is None or int(match.group(1)) > int(match.group(2)):
++            raise SatelliteTleError("radio returned malformed supported-band data")
++        bands.append((int(match.group(1)), int(match.group(2))))
++    unsupported = any(not any(low <= frequency <= high for low, high in bands)
++                      for profile in profiles for frequency in (profile["rx_hz"], profile["tx_hz"]))
++    if unsupported:
++        if len(bands) == 1:
++            raise SatelliteTleError("single-band radio: the selected satellite profiles require frequencies outside "
++                                    "its band. Use a dual-band radio, or use 'satellite_tle.py sync' to install TLE "
++                                    "data without frequency profiles.")
++        raise SatelliteTleError("the radio's supported bands do not cover the selected satellite frequency profiles")
++
++
+ def _parse_provider_text(text, strict=False):
+     lines = [line.rstrip("\r") for line in text.lstrip("\ufeff").splitlines()]
+     records = []
+@@ -499,9 +531,8 @@ def _parse_provider_text(text, strict=False):
+     return records
+ 
+ 
+-def fetch_catalog(provider_url, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS, opener=None):
+-    parsed = _https_url(provider_url)
+-    request = urllib.request.Request(provider_url, headers={"User-Agent": "RadioFoundry satellite TLE utility"})
++def _fetch_text(url, opener):
++    request = urllib.request.Request(url, headers={"User-Agent": "RadioFoundry satellite TLE utility"})
+     try:
+         with _open_provider(request, 20, opener) as response:
+             if urllib.parse.urlsplit(response.geturl()).scheme.lower() != "https":
+@@ -514,10 +545,14 @@ def fetch_catalog(provider_url, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS, ope
+     if len(body) > MAX_TLE_RESPONSE_BYTES:
+         raise SatelliteTleError("provider response exceeds the 1 MB safety limit")
+     try:
+-        text = body.decode("ascii")
++        return body.decode("ascii")
+     except UnicodeDecodeError as exc:
+         raise SatelliteTleError("provider response is not ASCII TLE text") from exc
+-    records = _parse_provider_text(text)
++
++
++def fetch_catalog(provider_url, now=None, max_age_days=DEFAULT_MAX_AGE_DAYS, opener=None):
++    _https_url(provider_url)
++    records = _parse_provider_text(_fetch_text(provider_url, opener))
+     return validate_records(records, now=now, max_age_days=max_age_days)
+ 
+ 
+@@ -536,27 +571,12 @@ def fetch_records(catalog_ids, provider_url=DEFAULT_PROVIDER_URL, now=None,
+     parsed = _https_url(provider_url)
+     query = urllib.parse.parse_qsl(parsed.query, keep_blank_values=True)
+     query = [(key, value) for key, value in query if key.upper() not in {"CATNR", "FORMAT"}]
+-    query.extend([("CATNR", ",".join(str(i) for i in ids)), ("FORMAT", "TLE")])
+-    url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, urllib.parse.urlencode(query), ""))
+-    request = urllib.request.Request(url, headers={"User-Agent": "RadioFoundry satellite TLE utility"})
+-    try:
+-        with _open_provider(request, 20, opener) as response:
+-            if urllib.parse.urlsplit(response.geturl()).scheme.lower() != "https":
+-                raise SatelliteTleError("provider redirected away from HTTPS")
+-            body = response.read(MAX_TLE_RESPONSE_BYTES + 1)
+-    except SatelliteTleError:
+-        raise
+-    except Exception as exc:
+-        raise SatelliteTleError(f"TLE provider request failed: {exc}") from exc
+-    if len(body) > MAX_TLE_RESPONSE_BYTES:
+-        raise SatelliteTleError("provider response exceeds the 1 MB safety limit")
+-    try:
+-        text = body.decode("ascii")
+-    except UnicodeDecodeError as exc:
+-        raise SatelliteTleError("provider response is not ASCII TLE text") from exc
+-    records = _parse_provider_text(text)
+-    validated = validate_records(records, ids, now, max_age_days)
+-    return validated
++    records = []
++    for catalog_id in ids:  # the GP query takes one catalog number
++        q = urllib.parse.urlencode(query + [("CATNR", str(catalog_id)), ("FORMAT", "TLE")])
++        url = urllib.parse.urlunsplit((parsed.scheme, parsed.netloc, parsed.path, q, ""))
++        records.extend(_parse_provider_text(_fetch_text(url, opener)))
++    return validate_records(records, ids, now, max_age_days)
+ 
+ 
+ def _request(link, operation, payload=b""):
+@@ -697,6 +717,14 @@ def install_records(link, records, profile_ids=None, profiles=None):
+         raise SatelliteTleError("frequency-valued bundles require satellite protocol version 5")
+     if full_profiles is not None and len(full_profiles) > 4 and version < PROFILE_CHUNK_PROTOCOL_VERSION:
+         raise SatelliteTleError("more than four frequency profiles require satellite protocol version 6")
++    if full_profiles is not None:
++        _check_radio_profile_bands(link, full_profiles)
++    elif selected_ids is not None:
++        _check_radio_profile_bands(link, [
++            {"catalog_id": catalog_id, "rx_hz": PROFILE_FREQUENCIES[catalog_id][0],
++             "tx_hz": PROFILE_FREQUENCIES[catalog_id][1]}
++            for catalog_id in selected_ids
++        ])
+     if selected_ids is not None and {item["catalog_id"] for item in validated} != set(selected_ids):
+         raise SatelliteTleError("replacement bundle TLE records must exactly match its selected profile IDs")
+     before = list_installed(link, capacity, installed_count)

@@ -355,16 +355,7 @@ index e98361e..526ee76 100644
  	bool hear_all = hear_all_on(sm);
  	sm->view.dmr.hear_all_latch = hear_all;
  	sm->view.dmr.hear_all = hear_all;
-@@ -7747,44 +7762,65 @@ static void air_begin(radio_sm_t *sm)
- 	if (sm->view.ch.mode == RADIO_MODE_DSTAR) {
- 		radio_dstar_begin();
- 		radio_dstar_poll(&sm->view.dstar);
--		return;
--	}
-+		ok = radio_dstar_running();
-+		fits = radio_dstar_fits();
-+	} else
- #endif
+@@ -7747,38 +7762,58 @@ static void air_begin(radio_sm_t *sm)
  #if CONFIG_M17
 -	radio_m17_monitor(hear_all);
  	if (sm->view.ch.mode == RADIO_MODE_M17) {

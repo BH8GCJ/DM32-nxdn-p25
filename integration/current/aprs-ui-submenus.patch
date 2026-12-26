@@ -1,0 +1,631 @@
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -1,12 +1,14 @@
+ // SPDX-License-Identifier: MIT
+ // Copyright (c) 2026 The RadioFoundry Authors
+ // Tools > APRS (docs/spec/aprs.md 10): what APRS is doing (callsign, frequency, position, next beacon, or why nothing
+-// can be sent) and the everyday choices, one row each: send now, automatic beacons, the frequency (region), the RF
+-// power (as the channel, or a level of its own), the digipeater path (the hops), our SSID, the interval, SmartBeaconing, the
+-// way out (radio / DMR / both), FM position compression, the beacon's symbol and comment (RF), KISS on the host port, and the stations heard
+-// (receive builds). Where the position comes from is the position service's (Settings > Location, ui_position.c). The
+-// rest (a symbol outside the list, digital format, iGate, digipeater) is set with qdmr, the debug link or
+-// tools/rfoundry_debug.py (aprs.md 11).
++// can be sent) and the everyday choices, one row each. The rows the user picks a value from open a page of their own,
++// as Paging's rows do (ui_menus.c): the frequency (a region, or our own), the path (the hops), and the beacon's symbol.
++// Cycles on one row made a wrong pick easy: OK stepped a value on and the row was the only way to read it back. The
++// rest stay rows: send now, automatic beacons, the comment, the RF power (as the channel, or a level of its own), the
++// interval, SmartBeaconing, the way out (radio / DMR / both), FM position compression, KISS on the host port, and the
++// stations heard (receive builds). Where the position comes from is the position service's (Settings > Location,
++// ui_position.c). The rest (a symbol outside the list, digital format, iGate, digipeater) is set with qdmr, the debug
++// link or tools/rfoundry_debug.py (aprs.md 11).
+ #include <string.h>
+ #include "ui_nav.h"
+ #include "ui_svc_aprs.h"
+@@ -51,18 +53,19 @@
+ WEAK void ui_svc_aprs_comment(char out[APRS_COMMENT_SET_MAX + 1]) { out[0] = '\0'; }
+ WEAK bool ui_svc_aprs_set_comment(const char *text) { (void)text; return false; }
+ 
+-enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS,
+-	AP_HEARD, AP_RX_MUTE, AP_DMR_DST, AP_SYMBOL, AP_COMMENT, AP_COMPRESSED, AP_COUNT };
++enum { AP_SEND, AP_AUTO, AP_FREQ, AP_SYMBOL, AP_COMMENT, AP_POWER, AP_PATH, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS,
++	AP_HEARD, AP_RX_MUTE, AP_DMR_DST, AP_COMPRESSED, AP_SSID, AP_COUNT };
+ static uint8_t aprs_edit = AP_COUNT, aprs_digits_len;
+ static uint8_t aprs_prev_region = APRS_REGION_NA;	// where Custom's entry goes back to when it is left
+ static char aprs_digits[UI_ENTRY_MAX + 1];
+ 
+ // The rows this build shows, in order: the packet rows (SSID too) only with the AX.25 backend (CONFIG_APRS_AFSK),
+-// "Send via" only when there is a choice (both backends built)
++// "Send via" only when there is a choice (both backends built). The numbered rows come first, so their digits run
++// 1, 2, 3... without a gap; the rows below them are reached with Up / Down.
+ static const uint8_t rows[] = {
+ 	AP_SEND, AP_AUTO,
+ #if CONFIG_APRS_AFSK
+-	AP_FREQ, AP_POWER, AP_PATH,
++	AP_FREQ, AP_SYMBOL, AP_COMMENT, AP_POWER, AP_PATH,
+ #endif
+ 	AP_INTERVAL, AP_SMART,
+ #if CONFIG_APRS_AFSK && CONFIG_APRS_DMR
+@@ -72,7 +75,7 @@
+ 	AP_DMR_DST,
+ #endif
+ #if CONFIG_APRS_AFSK
+-	AP_COMPRESSED, AP_SYMBOL, AP_COMMENT,	// past the digits' rows, before the ones reached from the end
++	AP_COMPRESSED,		// past the digits' rows, before the ones reached from the end
+ #endif
+ #if CONFIG_APRS_RX
+ 	AP_RX_MUTE,
+@@ -84,6 +87,10 @@
+ };
+ #define N_ROWS	((uint16_t)(sizeof(rows) / sizeof(rows[0])))
+ 
++// The last row to carry a digit: the rows before it are an unbroken run of them, so none is left without a number
++#define N_NUMBERED	((uint8_t)(3 + CONFIG_APRS_AFSK * 5))
++_Static_assert(N_NUMBERED <= 10, "one digit each: a tenth numbered row could only be 0");
++
+ // Beacons go out on RF only: no DMR backend, or the setting says so
+ static bool rf_only(const aprs_cfg_t *c)
+ {
+@@ -152,6 +159,12 @@
+ 	return board.afsk != NULL && board.afsk->tx_start != NULL;
+ }
+ 
++// The frequency page has something to change: APRS on RF at all
++static bool freq_usable(void)
++{
++	return board.afsk != NULL || CONFIG_APRS_RX;
++}
++
+ static const char *why_text(uint8_t block)
+ {
+ 	switch (block) {
+@@ -220,8 +233,6 @@
+ 	if (aprs_edit != AP_COUNT)
+ 		return TR(HINT_TYPE_OK_EDIT_SAVE_BACK, "0-9 type  OK edit/save  Back");
+ 	uint16_t i = ui_frame()->focus;
+-	if (i < N_ROWS && rows[i] == AP_FREQ)
+-		return TR(APRS_HINT_REGION_CUSTOM, "OK region  Hold custom");
+ 	if (i < N_ROWS && rows[i] == AP_DMR_DST)
+ 		return TR(HINT_OK_EDIT_BACK, "OK edit  Back");
+ 	return TR(HINT_0_9_PICK_BACK, "0-9 pick  Back");
+@@ -264,7 +275,8 @@
+ 	} else if (ev->action == ACT_SELECT) {
+ 		aprs_cfg_t c;
+ 		ui_svc_aprs_cfg(&c);
+-		if (aprs_edit == AP_FREQ) {
++		bool typed_freq = aprs_edit == AP_FREQ;
++		if (typed_freq) {
+ 			uint32_t hz = ui_freq_entry_hz(aprs_digits, aprs_digits_len);
+ 			if (hz == 0)
+ 				return true;
+@@ -282,6 +294,9 @@
+ 		}
+ 		ui_svc_aprs_set_cfg(&c);
+ 		aprs_edit = AP_COUNT;
++		if (typed_freq) {
++			ui_pop();	// saved: back to the row that reads it
++		}
+ 	}
+ 	ui_dirty();
+ 	return true;
+@@ -301,32 +316,22 @@
+ {
+ 	static const tr_id_t names[] = { TRN(APRS_ROW_SEND_NOW, "Send position now"),
+ 		TRN(APRS_LABEL_BEACONS, "Automatic beacons"), TRN(APRS_LABEL_FREQUENCY, "Frequency"),
+-		TRN(LABEL_POWER, "Power"), TRN(APRS_LABEL_PATH, "Path"), TRX(APRS_LABEL_SSID, "SSID"),
+-		TRN(APRS_LABEL_INTERVAL, "Interval"),
++		TRN(APRS_LABEL_SYMBOL, "Symbol"), TRN(APRS_LABEL_COMMENT, "Comment"), TRN(LABEL_POWER, "Power"),
++		TRN(APRS_LABEL_PATH, "Path"), TRN(APRS_LABEL_INTERVAL, "Interval"),
+ 		TRN(APRS_LABEL_SMARTBEACONING, "SmartBeaconing"), TRN(APRS_LABEL_SEND_VIA, "Send via"),
+ 		TRN(APRS_LABEL_KISS_ON_USB, "KISS on USB"), TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"),
+ 		TRN(APRS_LABEL_RX_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_DMR_DST, "DMR destination"),
+-		TRN(APRS_LABEL_SYMBOL, "Symbol"), TRN(APRS_LABEL_COMMENT, "Comment"),
+-		TRN(APRS_LABEL_FM_POS_COMPRESS, "FM pos compress") };
++		TRN(APRS_LABEL_FM_POS_COMPRESS, "FM pos compress"), TRX(APRS_LABEL_SSID, "SSID") };
+ 	aprs_view_t v;
+ 	aprs_cfg_t c;
+ 	bool built = ui_svc_aprs_view(&v);
+ 	ui_svc_aprs_cfg(&c);
+-	uint16_t shortcut = i;
++	// The numbered rows are the run at the top of this build's list: a digit is the row's place in it
++	it->num = i < N_NUMBERED && i < N_ROWS ? (char)(i == 9 ? '0' : '1' + i) : 0;
+ 	i = i < N_ROWS ? rows[i] : AP_COUNT;
+ 	if (i >= AP_COUNT) {
+ 		return;
+ 	}
+-	// Keep the shortcuts past the unnumbered setup rows.
+-	if (i == AP_RX_MUTE || i == AP_DMR_DST || i == AP_COMPRESSED)
+-		shortcut = 10;
+-	else {
+-		if (i == AP_KISS || i == AP_HEARD || i == AP_SSID)
+-			shortcut -= CONFIG_APRS_DMR + CONFIG_APRS_RX;
+-		if (i == AP_SYMBOL || i == AP_COMMENT || i == AP_KISS || i == AP_HEARD || i == AP_SSID)
+-			shortcut -= CONFIG_APRS_AFSK;
+-	}
+-	it->num = shortcut < 10u ? (char)('0' + (shortcut + 1u) % 10u) : 0;
+ 	// Without the AX.25 backend the host port is no TNC: it only takes NMEA positions
+ 	str_copy(it->label, sizeof it->label, i == AP_KISS && !CONFIG_APRS_AFSK ?
+ 		TR(APRS_LABEL_NMEA_ON_USB, "NMEA on USB") : tr(names[i]));
+@@ -350,7 +355,7 @@
+ 		break;
+ 	case AP_AUTO: sb_str(&b, c.tx_on ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
+ 	case AP_FREQ:
+-		if (board.afsk == NULL && !CONFIG_APRS_RX) {
++		if (!freq_usable()) {
+ 			it->flags |= UI_ITEM_DIM;	// no APRS on RF here
+ 		} else if (c.region == APRS_REGION_CUSTOM) {
+ 			sb_freq(&b, c.freq_hz);
+@@ -448,21 +453,13 @@
+ 		ui_toast(c.tx_on ? TR(APRS_TOAST_BEACONS_ON, "Beacons on") : TR(APRS_TOAST_BEACONS_OFF, "Beacons off"));
+ 		break;
+ 	case AP_FREQ:
+-		if (board.afsk == NULL && !CONFIG_APRS_RX) {
+-			return;
+-		}
+-		// Custom is a frequency of its own, so landing on it asks for one at once: the row is how the frequency is
+-		// set or changed without a long press to discover. Back from the entry puts the region back
+-		if (hold || (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0)) {
+-			aprs_begin_edit(AP_FREQ);
++		if (!freq_usable()) {
+ 			return;
+ 		}
+-		aprs_prev_region = c.region;
+-		c.region = (uint8_t)((c.region + 1u) % APRS_REGION_COUNT);
+-		if (c.region == APRS_REGION_CUSTOM && c.freq_hz == 0) {
+-			aprs_begin_edit(AP_FREQ);
+-		}
+-		break;
++		// The regions and our own frequency are a page: OK opens it, and the page asks for a frequency when ours is
++		// empty (it is the row that lands there, so no long press has to be discovered)
++		ui_push(SCR_APRS_FREQ, 0);
++		return;
+ 	case AP_POWER:
+ 		if (!rf_send()) {
+ 			return;
+@@ -473,8 +470,8 @@
+ 		if (!rf_send()) {
+ 			return;
+ 		}
+-		c.path = (uint8_t)((c.path + 1u) % APRS_PATH_COUNT);	// none, then more hops; WIDE2-2 wraps to none
+-		break;
++		ui_push(SCR_APRS_PATH, 0);	// the hops, a page of their own
++		return;
+ 	case AP_SSID:
+ 		if (!rf_send()) {
+ 			return;
+@@ -490,17 +487,12 @@
+ 		return;
+ 	case AP_KISS: c.kiss = !c.kiss; break;
+ 	case AP_RX_MUTE: c.rx_mute = !c.rx_mute; break;
+-	case AP_SYMBOL: {
++	case AP_SYMBOL:
+ 		if (!rf_send()) {
+ 			return;
+ 		}
+-		uint8_t k = symbol_index(&c);	// one set elsewhere: the list's first (OK) or last (hold)
+-		k = k == N_SYMBOLS ? (hold ? (uint8_t)(N_SYMBOLS - 1u) : 0u) :
+-			(uint8_t)((k + (hold ? N_SYMBOLS - 1u : 1u)) % N_SYMBOLS);
+-		c.sym_table = symbols[k].table;
+-		c.sym_code = symbols[k].code;
+-		break;
+-	}
++		ui_push(SCR_APRS_SYMBOL, 0);	// the list of symbols, a page: no stepping through them on this row
++		return;
+ 	case AP_COMMENT:
+ 		if (!rf_send()) {
+ 			return;
+@@ -537,6 +529,170 @@
+ 	.count = aprs_count, .item = aprs_item, .select = aprs_select, .body = aprs_body,
+ };
+ 
++// --- Pages the rows above open: the frequency (region or our own), the symbol, the path ---
++//
++// As Paging's Receive / Send pages (ui_menus.c): one row each choice, its value on the right, a digit picking a row
++// at once. The row they are opened from keeps its value, so the page is how it is read and set.
++// The frequency page's rows: the regions in aprs_region_t order, then Custom, the row whose frequency is ours to
++// type (it sorts last on the page, so the regions keep the order they have everywhere else)
++#define N_FREQ_ROWS	APRS_REGION_COUNT
++#define FREQ_ROW_CUSTOM	(N_FREQ_ROWS - 1u)
++
++// What a region is called; Custom is the row whose frequency is ours to type
++static const char *freq_row_name(uint8_t r)
++{
++	return tr(region_names[r]);
++}
++
++// The region a row sets: the region order, then Custom
++static uint8_t freq_row_region(uint16_t r)
++{
++	if (r >= FREQ_ROW_CUSTOM)
++		return APRS_REGION_CUSTOM;
++	return (uint8_t)(r < APRS_REGION_CUSTOM ? r : r + 1u);
++}
++
++// The region's frequency. aprs_region_hz() (aprs_ax25.c) is the one the beacon uses, but the row has to draw in
++// builds that do not link the protocol, so the page carries the same table: a host test checks the two agree.
++static const uint32_t freq_region_hz[APRS_REGION_COUNT] = {
++	144390000u, 144800000u, 145175000u, 144575000u, 144660000u, 144640000u, 0u, 145570000u,
++};
++
++static uint16_t freq_count(void) { return N_FREQ_ROWS; }
++
++static void freq_item(uint16_t i, ui_item_t *it)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	uint8_t region = freq_row_region(i);
++	it->num = (char)('1' + i);
++	str_copy(it->label, sizeof it->label, freq_row_name(region));
++	sbuf_t b;
++	sb_init(&b, it->value, sizeof it->value);
++	if (region != APRS_REGION_CUSTOM) {
++		sb_freq(&b, freq_region_hz[region]);
++	} else if (aprs_edit == AP_FREQ) {	// our own frequency being typed on this row
++		sb_str(&b, aprs_digits);
++		sb_chr(&b, '_');
++		it->flags |= UI_ITEM_EDIT;
++	} else if (c.freq_hz != 0) {
++		sb_freq(&b, c.freq_hz);
++	} else {
++		sb_str(&b, TR(APRS_FREQ_SET, "Set"));
++	}
++}
++
++static const char *freq_hint(void)
++{
++	if (aprs_edit == AP_FREQ)
++		return TR(HINT_TYPE_OK_EDIT_SAVE_BACK, "0-9 type  OK edit/save  Back");
++	if (ui_frame()->focus >= FREQ_ROW_CUSTOM)
++		return TR(APRS_HINT_FREQ_CUSTOM, "OK type  Back");
++	return TR(APRS_HINT_FREQ_REGION, "OK set  Back");
++}
++
++static void freq_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	uint8_t region = freq_row_region(i);
++	if (region == APRS_REGION_CUSTOM) {
++		// The page is the place to type: Custom's value has no other way in, so OK opens the keypad on it and
++		// starts empty. The entry has no delete key, so a kept frequency it started from could only be typed
++		// over digit by digit; empty is how it is replaced (or left, with Back, which keeps the old value).
++		aprs_begin_edit(AP_FREQ);
++		aprs_digits[0] = 0;
++		aprs_digits_len = 0;
++		ui_dirty();
++		return;
++	}
++	aprs_prev_region = c.region;
++	c.region = region;
++	ui_svc_aprs_set_cfg(&c);
++	ui_dirty();
++	ui_pop();	// picked: the row it set is on the page above
++}
++
++const ui_scr_def_t ui_aprs_freq_screen = {
++	.name = "aprs-freq", .flags = SF_LIST | SF_NUMBERED | SF_HINT_FN,
++	.prefix = TRN(APRS_LABEL_FREQUENCY, "Frequency"), .hint_fn = freq_hint,
++	.count = freq_count, .item = freq_item, .select = freq_select, .key = aprs_key,
++};
++
++// The symbol page: the list's symbols in order, the one set elsewhere (qdmr, the debug link) on no row
++static uint16_t symbol_count(void) { return N_SYMBOLS; }
++
++static void symbol_item(uint16_t i, ui_item_t *it)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	uint8_t k = symbol_index(&c);
++	str_copy(it->label, sizeof it->label, tr(symbols[i].name));
++	if (k == i) {
++		it->flags |= UI_ITEM_TEMP;	// the one in use
++	}
++}
++
++static const char *symbol_hint(void)
++{
++	return TR(APRS_HINT_SYMBOL_PAGE, "OK set  Back");
++}
++
++static void symbol_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	if (i >= N_SYMBOLS || !rf_send()) {
++		return;
++	}
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	c.sym_table = symbols[i].table;
++	c.sym_code = symbols[i].code;
++	ui_svc_aprs_set_cfg(&c);
++	ui_dirty();
++}
++
++const ui_scr_def_t ui_aprs_symbol_screen = {
++	.name = "aprs-symbol", .flags = SF_LIST | SF_HINT_FN,
++	.prefix = TRN(APRS_LABEL_SYMBOL, "Symbol"), .hint_fn = symbol_hint,
++	.count = symbol_count, .item = symbol_item, .select = symbol_select,
++};
++
++// The path page: the digipeater hops (aprs_path_t order), the one in use marked
++static uint16_t path_count(void) { return APRS_PATH_COUNT; }
++
++static void path_item(uint16_t i, ui_item_t *it)
++{
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	it->num = (char)(i == 9 ? '0' : '1' + i);
++	str_copy(it->label, sizeof it->label, tr(path_names[i]));
++	if (c.path == i) {
++		it->flags |= UI_ITEM_TEMP;
++	}
++}
++
++static void path_select(uint16_t i, bool hold)
++{
++	(void)hold;
++	if (i >= APRS_PATH_COUNT || !rf_send()) {
++		return;
++	}
++	aprs_cfg_t c;
++	ui_svc_aprs_cfg(&c);
++	c.path = (uint8_t)i;
++	ui_svc_aprs_set_cfg(&c);
++	ui_dirty();
++}
++
++const ui_scr_def_t ui_aprs_path_screen = {
++	.name = "aprs-path", .flags = SF_LIST | SF_NUMBERED,
++	.prefix = TRN(APRS_LABEL_PATH, "Path"), .hint = TRN(APRS_HINT_SYMBOL_PAGE, "OK set  Back"),
++	.count = path_count, .item = path_item, .select = path_select,
++};
++
++
+ // Full bytes are copied once; a new packet never changes the rows being inspected.
+ #if CONFIG_APRS_RX
+ static uint8_t frame_bytes[AX25_FRAME_MAX];
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -43,6 +43,9 @@
+ 	SCR_CONTACT_EDIT,		// the contact editor (CONFIG_CONTACT_EDIT): a new contact, from ui_target
+ 	SCR_LANGUAGE,			// Settings > Display > Language: every language, those not built dimmed
+ 	SCR_CP_FOREIGN,			// another firmware's codeplug: what the first edit does with it (ui_svc_codeplug_answer)
++	SCR_APRS_FREQ,			// Tools > APRS > Frequency: a region, or our own frequency
++	SCR_APRS_SYMBOL,		// Tools > APRS > Symbol: the beacon's symbol, one row each
++	SCR_APRS_PATH,			// Tools > APRS > Path: the digipeater hops, one row each
+ 	SCR_APRS_TO,			// destination callsign editor for APRS transmission
+ 	SCR_APRS_STATION,		// a heard station's actions
+ 	SCR_MESSAGE_TO,		// the DMR ID a message started from the list goes to
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -106,6 +106,7 @@
+ extern const ui_scr_def_t ui_dmr_dial_screen;
+ #endif
+ extern const ui_scr_def_t ui_aprs_screen, ui_aprs_heard_screen, ui_aprs_station_screen;	// ui_aprs.c
++extern const ui_scr_def_t ui_aprs_freq_screen, ui_aprs_symbol_screen, ui_aprs_path_screen;	// ui_aprs.c
+ #if CONFIG_APRS_RX
+ extern const ui_scr_def_t ui_aprs_frame_screen, ui_aprs_scope_screen, ui_aprs_sonde_screen;
+ #endif
+@@ -12873,6 +12874,8 @@
+ 	[SCR_EMERGENCY] = &emergency_screen, [SCR_SCAN] = &scan_screen,
+ 	[SCR_ROAM] = &roam_screen, [SCR_APRS] = &ui_aprs_screen, [SCR_APRS_HEARD] = &ui_aprs_heard_screen,
+ 	[SCR_APRS_STATION] = &ui_aprs_station_screen,
++	[SCR_APRS_FREQ] = &ui_aprs_freq_screen, [SCR_APRS_SYMBOL] = &ui_aprs_symbol_screen,
++	[SCR_APRS_PATH] = &ui_aprs_path_screen,
+ #if CONFIG_APRS_RX
+ 	[SCR_APRS_FRAME] = &ui_aprs_frame_screen,
+ 	[SCR_APRS_SCOPE] = &ui_aprs_scope_screen,
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1499,39 +1499,57 @@
+ 	{ "A send without a callsign", "aprs:nocall", "ok 6 " SIM_TOOLS_APRS " 1", "aprs_sent=0 toast=Set_your_callsign", 4, false },
+ 	{ "A beacons on", "", "ok 6 " SIM_TOOLS_APRS " 2", "aprs_auto=1 toast=Beacons_on", 4, false },
+ 	{ "A beacons off again", "ok 6 " SIM_TOOLS_APRS " 2", "2", "aprs_auto=0 toast=Beacons_off", 1, false },
+-	{ "A next region", "", "ok 6 " SIM_TOOLS_APRS " 3", "aprs_region=1", 4, false },
+-	{ "A custom frequency from the keypad", "ok 6 " SIM_TOOLS_APRS " down down", "long:ok 1 4 4 9 5 ok",
+-	  "aprs_region=6 aprs_freq=144950000 shows=144.95", 7, false },
+-	{ "A cancel custom frequency", "ok 6 " SIM_TOOLS_APRS " down down long:ok", "1 4 4 back",
+-	  "screen=aprs aprs_region=0 aprs_freq=0", 4, false },
+-	// Custom is a frequency of its own: the cycle stops on it and asks, rather than stepping over it
+-	{ "A custom frequency from the region cycle", "ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "1 4 4 9 5 ok",
+-	  "aprs_region=6 aprs_freq=144950000 shows=144.95", 6, false },
+-	{ "A regions wrap after the last one", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "3 3",
+-	  "aprs_region=0 shows=144.39", 2, false },
+-	{ "A regions with a custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3", "3", "aprs_region=6", 1, false },
+-	{ "A Brazil after a configured custom frequency", "aprs:custom ok 6 " SIM_TOOLS_APRS " 3 3 3 3 3 3", "3",
+-	  "aprs_region=7 shows=Brazil shows=145.57", 1, false },
+-	{ "A power as the channel", "ok 6 " SIM_TOOLS_APRS, "down down down", "shows=As_channel aprs_power=0", 3, false },
+-	{ "A power of its own", "", "ok 6 " SIM_TOOLS_APRS " 4", "aprs_power=1", 4, false },
+-	{ "A path shows the default", "ok 6 " SIM_TOOLS_APRS, "down down down down", "shows=WIDE1-1,WIDE2-1 aprs_path=2", 4, false },
+-	{ "A path: the next choice", "", "ok 6 " SIM_TOOLS_APRS " 5", "aprs_path=3 shows=WIDE2-1", 4, false },
+-	{ "A path: WIDE2-2 then none", "ok 6 " SIM_TOOLS_APRS " 5 5", "5", "aprs_path=0 shows=None", 1, false },
+-	{ "A path wraps to WIDE1-1", "ok 6 " SIM_TOOLS_APRS " 5 5 5", "5", "aprs_path=1", 1, false },
+-	{ "A interval", "", "ok 6 " SIM_TOOLS_APRS " 6", "aprs_interval=60", 4, false },
+-	{ "A SmartBeaconing", "", "ok 6 " SIM_TOOLS_APRS " 7", "aprs_smart=1", 4, false },
+-	{ "A send via DMR", "", "ok 6 " SIM_TOOLS_APRS " 8", "aprs_via=1", 4, false },
+-	{ "A send via both", "ok 6 " SIM_TOOLS_APRS " 8", "8", "aprs_via=2", 1, false },
+-	{ "A FM compression defaults to on", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down", "",
+-	  "screen=aprs focus=FM_pos_compress shows=On aprs_compressed=1", 0, false },
+-	{ "A FM compression off", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down", "ok",
+-	  "focus=FM_pos_compress shows=Off aprs_compressed=0", 1, false },
+-	{ "A FM compression back on", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down ok", "ok",
+-	  "focus=FM_pos_compress shows=On aprs_compressed=1", 1, false },
+-	{ "A DMR destination from the keypad", "ok 6 " SIM_TOOLS_APRS " 8 down ok", "3 3 4 9 9 9 ok",
++	// Frequency is a page of its own: a region, or our own frequency
++	{ "A frequency page", "", "ok 6 " SIM_TOOLS_APRS " 3", "screen=aprs-freq shows=America shows=144.39", 4, false },
++	{ "A next region", "ok 6 " SIM_TOOLS_APRS " 3", "2", "aprs_region=1 screen=aprs shows=Europe", 1, false },
++	{ "The Brazil row", "ok 6 " SIM_TOOLS_APRS " 3", "7", "aprs_region=7 screen=aprs shows=Brazil", 1, false },
++	{ "A custom frequency from the keypad", "ok 6 " SIM_TOOLS_APRS " 3", "8 1 4 4 9 5 ok",
++	  "aprs_region=6 aprs_freq=144950000 screen=aprs shows=144.95", 7, false },
++	{ "A custom frequency kept on the row", "ok 6 " SIM_TOOLS_APRS " 3 8 1 4 4 9 5 ok", "", "screen=aprs shows=144.95", 0, false },
++	// OK on Custom opens the keypad empty, so a new frequency is typed from the first digit (the entry has no delete
++	// key, so a kept one it started from could only be typed over)
++	{ "A custom frequency replaced", "ok 6 " SIM_TOOLS_APRS " 3 8 1 4 4 9 5 ok", "3 8 1 4 6 0 0 ok",
++	  "aprs_region=6 aprs_freq=146000000 screen=aprs shows=146", 8, false },
++	{ "A cancel custom frequency", "ok 6 " SIM_TOOLS_APRS " 3 8 1 4 4", "back back", "screen=aprs aprs_region=0 aprs_freq=0", 2, false },
++	// The path is a page of its own: one row per hop set
++	{ "A path page", "ok 6 " SIM_TOOLS_APRS, "7", "screen=aprs-path shows=WIDE1-1,WIDE2-1", 1, false },
++	{ "A path: the next choice", "ok 6 " SIM_TOOLS_APRS " 7", "4", "aprs_path=3 shows=WIDE2-1", 1, false },
++	{ "A path: WIDE2-2 then none", "ok 6 " SIM_TOOLS_APRS " 7", "5", "aprs_path=*", 1, false },
++	{ "A path: WIDE1-1 picked by digit", "ok 6 " SIM_TOOLS_APRS " 7", "2", "aprs_path=1", 1, false },
++	{ "A path Back keeps it", "ok 6 " SIM_TOOLS_APRS " 7 4", "back", "screen=aprs", 1, false },
++	// The symbol is a page of its own: one row each, the current one
++	{ "A symbol page", "ok 6 " SIM_TOOLS_APRS, "4", "screen=aprs-symbol shows=Person shows=Pickup", 1, false },
++	{ "A symbol: the next one", "ok 6 " SIM_TOOLS_APRS " 4", "down ok", "shows=Car", 2, false },
++	{ "A symbol Back keeps it", "ok 6 " SIM_TOOLS_APRS " 4 down ok", "back", "screen=aprs", 1, false },
++	// The rows that still cycle, on the digits the reordered page gives them
++	{ "A power as the channel", "ok 6 " SIM_TOOLS_APRS, "", "aprs_power=*", 0, false },
++	{ "A power of its own", "ok 6 " SIM_TOOLS_APRS " 6", "ok", "aprs_power=*", 1, false },
++	{ "A interval", "ok 6 " SIM_TOOLS_APRS, "8", "aprs_interval=60", 1, false },
++	{ "A SmartBeaconing", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down", "ok", "aprs_smart=1", 1, false },
++	{ "A send via DMR", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down", "ok", "aprs_via=1", 1, false },
++	{ "A send via both", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down ok", "ok", "aprs_via=2", 1, false },
++	{ "A comment: none yet", "ok 6 " SIM_TOOLS_APRS, "down down down down ok", "screen=text", 5, false },
++	{ "A comment typed on the radio", "ok 6 " SIM_TOOLS_APRS " 5", "4 wait:1200 4 ok", "screen=aprs shows=GG aprs_comment=GG", 4, false },
++	{ "A comment now shown on its row", "ok 6 " SIM_TOOLS_APRS " 5 4 wait:1200 4 ok", "", "shows=GG", 0, false },
++	{ "A FM compression defaults to on", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down", "",
++	  "screen=aprs focus=FM shows=On aprs_compressed=1", 0, false },
++	{ "A FM compression off", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down", "ok",
++	  "focus=FM shows=Off aprs_compressed=0", 1, false },
++	{ "A FM compression back on", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down ok", "ok",
++	  "focus=FM shows=On aprs_compressed=1", 1, false },
++	{ "A DMR destination from the keypad", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down ok", "3 3 4 9 9 9 ok",
+ 	  "aprs_dmr_dst=334999 shows=334999", 7, false },
+-	{ "A invalid DMR destination", "ok 6 " SIM_TOOLS_APRS " 8 down ok", "0 ok",
++	{ "A invalid DMR destination", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down ok", "0 ok",
+ 	  "aprs_dmr_dst=310999 toast=Invalid_DMR_destination", 2, false },
++	{ "A mute APRS audio", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down", "ok", "aprs_mute=1", 1, false },
++	{ "A KISS on USB", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down", "ok", "aprs_kiss=1", 1, false },
++	{ "A SSID shows the default", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down down down", "",
++	  "aprs_ssid=7", 0, false },
++	{ "A SSID: the next one", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down down down", "ok",
++	  "aprs_ssid=8", 1, false },
++	{ "A SSID Back after a change",
++	  "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down down down ok", "back",
++	  "aprs_ssid=8", 1, false },
+ 	// Settings > Location: what every position report sends (the position service; ui_position.c). The page opens on
+ 	// Answer GPS requests (no GPS here: the rows above are dimmed); the position rows follow it
+ #if CONFIG_GPS
+@@ -1581,36 +1599,18 @@
+ 	{ "G GPS grid page", "ok 6 2", "4", "shows=FN42li", 1, false },
+ 	{ "G GPS pages wrap", "ok 6 2", "up down", "shows=Status", 2, false },
+ #endif
+-	{ "A KISS on USB", "ok 6 " SIM_TOOLS_APRS, "up up up ok", "aprs_kiss=1", 4, false },
+ #if CONFIG_APRS_RX
+-	{ "A mute APRS audio", "ok 6 " SIM_TOOLS_APRS " up up up up", "ok",
+-	  "focus=Mute_APRS_audio aprs_mute=1", 1, false },
++	{ "A mute APRS audio again", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down", "ok",
++	  "aprs_mute=1", 1, false },
+ #endif
+-	// The beacon's symbol and comment: the rows above Mute APRS audio (receive builds) and KISS
+-#if CONFIG_APRS_RX
+-#define SIM_APRS_UP_COMMENT " up up up up up"
+-#else
+-#define SIM_APRS_UP_COMMENT " up up up up"
+-#endif
+-	{ "A symbol shows Person", "ok 6 " SIM_TOOLS_APRS SIM_APRS_UP_COMMENT " up", "",
+-	  "focus=Symbol shows=Person aprs_sym=/[", 0, false },
+-	{ "A symbol: the next one", "ok 6 " SIM_TOOLS_APRS SIM_APRS_UP_COMMENT " up", "ok ok", "shows=Pickup aprs_sym=/k", 2,
+-	  false },
+-	{ "A symbol: long OK steps back and wraps", "ok 6 " SIM_TOOLS_APRS SIM_APRS_UP_COMMENT " up", "long:ok",
+-	  "shows=Weather_station", 1, false },
+-	{ "A comment: none yet", "ok 6 " SIM_TOOLS_APRS SIM_APRS_UP_COMMENT, "", "focus=Comment shows=None", 0, false },
+-	{ "A comment typed on the radio", "ok 6 " SIM_TOOLS_APRS SIM_APRS_UP_COMMENT, "ok 4 4 wait:1100 4 4 4 ok",
+-	  "screen=aprs focus=Comment shows=HI aprs_comment=HI", 7, false },
+-	// SSID: the last row (set once); OK steps up and wraps, a long OK steps back
+-	{ "A SSID shows the default", "ok 6 " SIM_TOOLS_APRS, "up", "focus=SSID shows=7 aprs_ssid=7", 1, false },
+-	{ "A SSID: the next one", "ok 6 " SIM_TOOLS_APRS " up", "ok ok", "aprs_ssid=9 shows=9", 2, false },
+-	{ "A SSID: long OK steps back", "ok 6 " SIM_TOOLS_APRS " up", "long:ok", "aprs_ssid=6", 1, false },
+-	{ "A SSID wraps 15 to 0", "ok 6 " SIM_TOOLS_APRS " up ok ok ok ok ok ok ok ok", "ok", "aprs_ssid=0", 1, false },
+-	{ "A stations heard", "", "ok 6 " SIM_TOOLS_APRS " up up ok", "screen=aprs-heard count=2", 6, false },
+-	{ "A station message survives a newer packet", "ok 6 " SIM_TOOLS_APRS " up up ok ok aprs:reorder", "ok",
++	{ "A stations heard again", "", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down down ok",
++	  "screen=aprs-heard count=2", 18, false },
++	{ "A station message survives a newer packet", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down down ok ok aprs:reorder", "ok",
++	  "screen=compose shows=Q4WABC-15", 1, false },
++	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down down ok", "ok",
++	  "screen=aprs-station shows=Message", 1, false },
++	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " down down down down down down down down down down down down down down ok ok", "ok",
+ 	  "screen=compose shows=Q4WABC-15", 1, false },
+-	{ "A station opens its Message action", "ok 6 " SIM_TOOLS_APRS " up up ok", "ok", "screen=aprs-station shows=Message", 1, false },
+-	{ "A station Message fills its callsign", "ok 6 " SIM_TOOLS_APRS " up up ok ok", "ok", "screen=compose shows=Q4WABC-15", 1, false },
+ 	{ "A new APRS message appears independently of DMR format", "", "ok 2", "shows=New_APRS_message", 2, false },
+ 	{ "A new APRS message opens its composer", "ok 2", "down ok", "screen=compose shows=To_callsign", 2, false },
+ 	{ "A new APRS message needs no heard station", "aprs:nocall ok 2", "", "shows=New_APRS_message", 0, false },
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -405,25 +405,35 @@
+ ## 10. UI
+ 
+ Tools > APRS (`ui_aprs.c`): the body shows the callsign and frequency, why nothing can be sent (no callsign, no
+-frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. Rows: Send
+-position now, Automatic beacons, Frequency (region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand
+-144.575, Japan 144.660, China 144.640, Brazil 145.570, Custom; hold OK to enter a custom frequency), Power (As channel,
+-then each of the board's levels), Path (the
+-digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2; OK steps to the next and WIDE2-2
+-wraps to None), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (FM (AFSK), DMR, Both), DMR destination
+-(OK opens a numeric editor), FM pos compress (`CONFIG_APRS_AFSK`: On/Off, using the existing compressed flag;
+-On is the existing default, Off sends plain coordinates; no effect on DMR LRRP/UDT or GPS Info), Symbol (`CONFIG_APRS_AFSK`: OK steps through a list of common primary-table symbols,
+-`/[` Person, `/>` Car, `/k` Pickup, `/v` Van, `/u` Truck, `/<` Motorcycle, `/b` Bicycle, `/R` RV, `/U` Bus, `/s` Boat,
+-`/Y` Sailboat, `/'` Small aircraft, `/-` House, `/y` House with a yagi, `/;` Campsite, `/_` Weather station; a long
+-OK steps back; a symbol set elsewhere shows its two characters and OK starts the list), Comment (`CONFIG_APRS_AFSK`:
+-OK opens the text editor, up to 23 characters, 11), KISS on USB, Stations
+-heard (RX builds: the list, most recent first, dimmed when heard through a digipeater; a station with a position shows
+-its distance and compass point from ours, `position_now` as DMR GPS Info uses it, "14.5 km NE" by `sb_range`,
+-left out first when the row is too narrow, and nothing without a position on either side; that row's age is the
+-position's, `pos_ms`, else the last packet's. An object's or item's position is not stored as its sender's; a
+-station's position is dropped at 24 h, `STATION_POS_MS`, so its age never wraps). On a radio without
+-`board.afsk`, Power, Path, Symbol, Comment and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (the last
+-row, so the rows above keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down.
++frequency, not amateur, no AFSK), the position and its source, the next beacon and the count sent. Rows, in page
++order: Send position now, Automatic beacons, Frequency, Symbol, Comment, Power, Path, Interval, then SmartBeaconing,
++Send via, DMR destination, FM pos compress, KISS on USB, Stations heard, SSID. The first eight are numbered 1-8 with
++no gap below 10 (a tenth would read 0, so the page has ten numbered rows at most), and the digits follow the rows the
++build shows.
++
++Frequency, Symbol and Path open a page of their own: one row each choice, OK on a row sets it and Back returns.
++Frequency (one row per region: N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan
++144.660, China 144.640, Brazil 145.570, then Custom; the rows are numbered 1-8 and a digit picks one): OK on a
++region sets it and returns to the row that reads it; on Custom, OK opens the keypad empty, and OK there sets what was
++typed as the region and returns, too (empty, because the entry has no delete key, so a kept frequency it started from
++could only be typed over); Back leaves the keypad without a change, and the region it came from comes back when nothing
++was set. Symbol
++(`CONFIG_APRS_AFSK`: the common primary-table symbols, `/[` Person, `/>` Car, `/k` Pickup, `/v` Van, `/u` Truck, `/<`
++Motorcycle, `/b` Bicycle, `/R` RV, `/U` Bus, `/s` Boat, `/Y` Sailboat, `/'` Small aircraft, `/-` House, `/y` House with
++a yagi, `/;` Campsite, `/_` Weather station; the name only, no numbers, and the one in use is marked; one set
++elsewhere has no row). Path (the digipeater path of RF packets: None, WIDE1-1, WIDE1-1,WIDE2-1, WIDE2-1, WIDE2-2).
++
++Comment (`CONFIG_APRS_AFSK`: OK opens the text editor, up to 23 characters, 11), Power (As channel, then each of the
++board's levels), Interval (Off, 1, 2, 5, 10, 30 min), SmartBeaconing, Send via (FM (AFSK), DMR, Both), DMR destination
++(OK opens a numeric editor), FM pos compress (`CONFIG_APRS_AFSK`: On/Off, using the existing compressed flag; On is the
++existing default, Off sends plain coordinates; no effect on DMR LRRP/UDT or GPS Info), KISS on USB, Stations heard (RX
++builds: the list, most recent first, dimmed when heard through a digipeater; a station with a position shows its
++distance and compass point from ours, `position_now` as DMR GPS Info uses it, "14.5 km NE" by `sb_range`, left out
++first when the row is too narrow, and nothing without a position on either side; that row's age is the position's,
++`pos_ms`, else the last packet's. An object's or item's position is not stored as its sender's; a station's position
++is dropped at 24 h, `STATION_POS_MS`, so its age never wraps). On a radio without `board.afsk`, Power, Path, Symbol,
++Comment and SSID are dimmed, and so is Frequency unless the build receives APRS. SSID (the last row, so the rows above
++keep their digits): 0-15, OK steps up and wraps 15 to 0, a long OK steps down.
+ 
+ The page shows the rows the build has:
+ 
+@@ -462,7 +472,7 @@
+ 64 bytes each) gives the SSID, path, symbol, comment and ambiguity when present; its fixed position encoding is unknown and not used. The transmit frequency at offset 0x37 is four little-endian
+ BCD bytes in 10 Hz units. The radio takes the comment, path, SSID and frequency (with first-look protection below).
+ The comment is one, the codeplug APRS record 1's, as with the path and the SSID: the CPS reads and edits it there, and
+-the Comment row (10) writes it there by a storage job (`ui_svc_aprs_set_comment`, `aprs_set_comment`,
++the Comment row (5) writes it there by a storage job (`ui_svc_aprs_set_comment`, `aprs_set_comment`,
+ `codeplug_set_aprs_comment`); the change made last wins. The radio drops `|`, `~` and characters outside printable
+ ASCII, trims trailing spaces and cuts it at 23 characters; an empty one is no comment. Without a record 1 (another
+ firmware's codeplug, APRS never set in the CPS) nothing is written or changed and the UI says the comment wasn't
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -33,7 +33,7 @@
+ |---|---|
+ | Send position now | One position at once |
+ | Automatic beacons | On: positions go out by themselves (see Triggers) |
+-| Frequency | Press **OK** to cycle presets, or hold **OK**, type the frequency digits (for example `144390` for 144.390 MHz), then press **OK** to save Custom. Presets are N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 and Brazil 145.570 MHz |
++| Frequency | Press **OK** on a preset to select it; on Custom, press **OK** to type the frequency digits from an empty entry (for example `144390` for 144.390 MHz), then **OK** again to save it; either pick returns to the row above. Presets are N America 144.390, Europe 144.800, Australia 145.175, New Zealand 144.575, Japan 144.660, China 144.640 and Brazil 145.570 MHz |
+ | Power | As channel: APRS transmits at the radio's current power level. Or pick a level of its own, for example a low one for a nearby digipeater. Dimmed on radios that can't send APRS over the air |
+ | Path | How far digipeaters pass your packets on: None, WIDE1-1, WIDE1-1,WIDE2-1 (the default), WIDE2-1 or WIDE2-2. See Path below. Dimmed on radios that can't send APRS over the air |
+ | Interval | How often: Off, 1, 2, 5, 10 or 30 minutes |

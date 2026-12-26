@@ -1,0 +1,146 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 02fc7e4..af2fa11 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -3185,8 +3185,8 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
+ 	}
+ #endif
+ 
+-	// Tall panels show the receive frequency above the caller, as in the reference design.
+-	if (w >= 200 && gfx_height() >= 300) {
++	// Large text gives the caller priority over the optional receive frequency.
++	if (!s->large_text && w >= 200 && gfx_height() >= 300) {
+ 		sb_init(&b, buf, sizeof buf);
+ 		sb_freq(&b, v->ch.rx_hz);
+ 		sb_str(&b, " MHz");
+@@ -3203,19 +3203,19 @@ static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
+ 	color_t caller_color = d->call.emergency ? ui_col.warn : (d->state == RDMR_RX ? ui_col.fg : ui_col.dim);
+ 	const font_t *big = gfx_text_width(L->large, caller) <= w - (lock ? voice_lock_width(L->large) : 0)
+ 		? L->large : L->medium;
+-	if (gfx_text_width(big, caller) <= w - (lock ? voice_lock_width(big) : 0)) {
++	if ((!s->large_text || big == L->large) && gfx_text_width(big, caller) <= w - (lock ? voice_lock_width(big) : 0)) {
+ 		y = call_line_marked(big, y, caller, caller_color, lock);
+ 	} else {
+ 		// Reserve the ID/slot, destination or warning and RSSI. Optional alias uses the remaining rows.
+ 		int room = L->hint_y - y - 3 * L->small->h;
+ 		if (d->call.gps_valid && room >= 2 * L->small->h)
+ 			room -= L->small->h;
+-		const font_t *choices[] = { L->medium, L->small, L->tiny };
++		const font_t *choices[] = { L->large, L->medium, L->small, L->tiny };
+ 		const font_t *f = L->tiny;
+ 		int rows = 1;
+ 		char line[64];
+ 		// Choose the largest font that can show the complete record in the available space.
+-		for (unsigned k = 0; k < sizeof choices / sizeof choices[0]; k++) {
++		for (unsigned k = s->large_text ? 0 : 1; k < sizeof choices / sizeof choices[0]; k++) {
+ 			const font_t *candidate = choices[k];
+ 			int n = room / candidate->h;
+ 			if (n < 1)
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index 66897f1..8ae0068 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -95,7 +95,9 @@ Text is shortened with a middle ellipsis only as a last resort (P5 allows it for
+   beside it is the relative strength the meter always drew, not a second scale: its nine segments stay at −120
+   through −60 dBm, so the reading keeps its room on the narrowest panel. A talker alias takes two lines when it needs them. DMR
+   adds its receive frequency and the calls heard on the channel; the others show what their mode carries, as the
+-  DG-ID of a YSF call, the CAN of an M17 call and the text of a D-STAR call. Digital monitor keeps the strip
++  DG-ID of a YSF call, the CAN of an M17 call and the text of a D-STAR call. Large-text DMR reception wraps the
++  full caller record in the largest font that fits above the call metadata and signal. The optional receive-frequency
++  row gives way first; normal text keeps that row and its existing font choices. Digital monitor keeps the strip
+   instead, because it shows every call that passes and the access code it heard.
+ - During voice PTT on single-channel Home, FM, DMR, P25, NXDN and YSF share the same screen. It shows the TX state,
+   elapsed time and any timeout, the destination, the mode's details and the transmit power. A private DMR call
+diff --git a/docs/user/06-home-screen.md b/docs/user/06-home-screen.md
+index b7b7744..8f6061e 100644
+--- a/docs/user/06-home-screen.md
++++ b/docs/user/06-home-screen.md
+@@ -127,6 +127,8 @@ bigger than its frequency. The radio saves the setting and continues to show the
+ 
+ **Settings > Display > Large text** shows only the status line, the channel name and the talk target, each as large as
+ it fits. The radio keeps this setting across power off. It keeps **Settings > Display > Hint row** too.
++During a DMR call, the full caller record wraps in the largest font that fits while leaving room for the call
++metadata and signal. The optional receive-frequency row is hidden to make more room for the caller.
+ 
+ On a P25 or NXDN channel the second line shows the mode and power until a call comes in. During a call, and while a
+ P25 trunked channel follows one, it shows the call's talk group ("TG 8501"), with the contact's name when the talk
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 3963b3e..add345e 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2522,6 +2522,44 @@ static void compact_dmr_recent_checks(void)
+ 	}
+ }
+ 
++// Large text keeps the full database identity readable before optional frequency/history rows.
++static void dmr_large_caller_checks(void)
++{
++	static const char *const sizes[] = { "240x320", "240x320i10x5", "160x120i5", "128x64" };
++	for (unsigned g = 0; g < sizeof sizes / sizeof sizes[0]; g++) {
++		for (unsigned large = 0; large < 2; large++) {
++			char err[300] = "", issues[1][160];
++			sim_reset(sim_geom_find(sizes[g]), SIM_MAP_K);
++			ui_apply_setting(UI_SET_LARGE_TEXT, large);
++			bool ok = sim_run("rx:9995599,201,g expect:screen=home expect:shows=QD9XYZ "
++				"expect:shows=Robert expect:shows=Longname expect:shows=Springfield "
++				"expect:shows=United expect:shows=States expect:shows=TS1 expect:shows=TG_201", err, sizeof err);
++			// The first wrapped line varies with pixel width and the AA face; find its complete text.
++			char first[] = "QD9XYZ Robert Longname Springfield United States";
++			int height = 0;
++			for (;;) {
++				height = sim_text_height(first);
++				char *space = strrchr(first, ' ');
++				if (height || !space)
++					break;
++				*space = '\0';
++			}
++			if (g < 2) {
++				ok = ok && height > 0 && (large ? height == ui_layout.large->h : height <= ui_layout.medium->h) &&
++					sim_run(large ? "expect:hides=453.625" : "expect:shows=453.625", err, sizeof err);
++			}
++			int count = sim_layout_issues(issues, 1);
++			if (!ok || count) {
++				printf("FAIL DMR full caller [%s, large=%u, height=%d]: %s %s\n", sizes[g], large,
++					height, err, count ? issues[0] : "");
++				fails++;
++			} else {
++				printf("# PASS DMR full caller [%s, large=%u]\n", sizes[g], large);
++			}
++		}
++	}
++}
++
+ static void call_screen_checks(void)
+ {
+ 	static const struct { const char *name, *script, *expect, *portrait; } cases[] = {
+@@ -3853,6 +3891,10 @@ static void ysf_quick_checks(void)
+ 
+ int main(int argc, char **argv)
+ {
++	if (argc > 1 && !strcmp(argv[1], "--dmr-caller")) {
++		dmr_large_caller_checks();
++		return fails != 0;
++	}
+ 	if (argc > 1 && !strcmp(argv[1], "--ysf-quick")) {
+ 		ysf_quick_checks();
+ 		return fails != 0;
+@@ -3989,6 +4031,7 @@ int main(int argc, char **argv)
+ 	printf("# %d flows run\n", flows_run);
+ 	about_checks();
+ 	compact_dmr_recent_checks();
++	dmr_large_caller_checks();
+ 	call_screen_checks();
+ 	heard_checks();
+     if (argc > 1 && !strcmp(argv[1], "--about")) { about_checks(); return fails != 0; }
+diff --git a/tests/host/uiSim.c b/tests/host/uiSim.c
+index 59ebc96..cb28333 100644
+--- a/tests/host/uiSim.c
++++ b/tests/host/uiSim.c
+@@ -59,6 +59,7 @@ static const struct { const char *name, *script; } gallery[] = {
+ 	{ "home_usb_ip_up", "usbnet:up" },
+ 	{ "rx_group", "rx:9991234,91,g,Q1ABC_Joe_-_Boston,_MA" },
+ 	{ "rx_db48", "rx:9995599,91,g" },
++	{ "home_dmr_big_caller", "ok 7 2 down down down down down ok long:back rx:9995599,201,g" },
+ #if CONFIG_YSF
+ 	{ "ysf_wiresx", "vfokey quick 4 4 back wait:4000 quick 3" },
+ 	{ "ysf_rooms", "vfokey quick 4 4 back wait:4000 quick 3 down down down down down down ok wait:1700" },
