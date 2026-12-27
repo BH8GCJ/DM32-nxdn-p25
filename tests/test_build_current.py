@@ -69,6 +69,29 @@ class BuildTreeGuards(unittest.TestCase):
             self.assertEqual(sum(value == name for _, value in applied), 1, name)
             self.assertTrue((build_current.PATCH_DIR / name).is_file(), name)
 
+    def test_aprs_utf8_fix_applies_after_ui_submenus(self):
+        body = ast.parse(inspect.getsource(build_current.prepare))
+        applied = [(node.lineno, node.func.id, node.args[1].value)
+                   for node in ast.walk(body)
+                   if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                   and node.func.id in ('git_apply', 'gnu_patch') and len(node.args) > 1
+                   and isinstance(node.args[1], ast.Constant)]
+        positions = {name: line for line, _, name in applied}
+        name = 'aprs-message-utf8.patch'
+        self.assertEqual(sum(value == name for _, _, value in applied), 1)
+        self.assertLess(positions['aprs-ui-submenus.patch'], positions[name])
+        self.assertLess(positions[name], positions['author-followups-20261226.patch'])
+        self.assertTrue((build_current.PATCH_DIR / name).is_file())
+        workflow = (build_current.ROOT / '.github/workflows/firmware.yml').read_text(encoding='utf-8')
+        self.assertIn('uiFlowTest uiFlowTestZh uiFlowTestReplay', workflow)
+
+    def test_release_notes_describe_the_committed_fix(self):
+        workflow = (build_current.ROOT / '.github/workflows/firmware.yml').read_text(encoding='utf-8')
+        self.assertIn('git log -1 --format=\'%B\' "$GITHUB_SHA"', workflow)
+        self.assertIn('SUBJECT="$(git log -1 --format=\'%s\' "$GITHUB_SHA")"', workflow)
+        self.assertIn('--title "${TITLE:-$SUBJECT ($VERSION)}"', workflow)
+        self.assertNotIn('Highlights: Chinese pinyin input', workflow)
+
     def test_profiles_reconstruct_one_complete_source_tree(self):
         profiles = ((), ('--with', 'satellite'), ('--no-dstar',),
                     ('--variant', 'multimode'), ('--variant', 'dmr-fm'))

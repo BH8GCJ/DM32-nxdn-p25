@@ -1,0 +1,340 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Preserve UTF-8 APRS messages in the UI and send API; retain Latin-1 preset compatibility.
+
+diff --git a/core/aprs/aprs_fmt.h b/core/aprs/aprs_fmt.h
+--- a/core/aprs/aprs_fmt.h
++++ b/core/aprs/aprs_fmt.h
+@@ -30,6 +30,10 @@
+ 	char sym_table;		// '/' primary, '\\' alternate, or an overlay character
+ 	char sym_code;
+ } aprs_pos_t;
++
++// APRS text is printable ASCII or well-formed UTF-8. Share the check with the UI so a UTF-8 draft is never
++// mistaken for a legacy Latin-1 preset. Length limits and reserved punctuation belong to the message format.
++bool aprs_text_utf8_valid(const char *text, size_t n);
+ 
+ // --- Our reports ---
+ 
+diff --git a/core/aprs/aprs_text.c b/core/aprs/aprs_text.c
+new file mode 100644
+--- /dev/null
++++ b/core/aprs/aprs_text.c
+@@ -0,0 +1,31 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Shared by the APRS send API and UI. Keep one out-of-line copy: packed firmware cannot afford two validators.
++#include "aprs/aprs_fmt.h"
++
++bool aprs_text_utf8_valid(const char *text, size_t n)
++{
++	const uint8_t *p = (const uint8_t *)text;
++	for (size_t i = 0; i < n;) {
++		uint8_t c = p[i++];
++		if (c < 0x20u || c == 0x7fu)
++			return false;
++		if (c < 0x80u)
++			continue;
++		uint8_t more = c >= 0xc2u && c <= 0xdfu ? 1u : c >= 0xe0u && c <= 0xefu ? 2u :
++			       c >= 0xf0u && c <= 0xf4u ? 3u : 0u;
++		if (more == 0u || more > n - i)
++			return false;
++		uint8_t first = p[i];
++		if ((c == 0xc2u && first < 0xa0u) || // C1 controls
++		    (c == 0xe0u && first < 0xa0u) || (c == 0xedu && first >= 0xa0u) ||
++		    (c == 0xf0u && first < 0x90u) || (c == 0xf4u && first >= 0x90u))
++			return false;
++		for (uint8_t j = 0; j < more; j++) {
++			if (p[i + j] < 0x80u || p[i + j] > 0xbfu)
++				return false;
++		}
++		i += more;
++	}
++	return true;
++}
+diff --git a/core/aprs/aprs_ax25.c b/core/aprs/aprs_ax25.c
+--- a/core/aprs/aprs_ax25.c
++++ b/core/aprs/aprs_ax25.c
+@@ -1433,10 +1433,8 @@
+ 	    (flags & ~(APRS_MSG_ACK | APRS_MSG_POSITION)) != 0) {
+ 		return false;
+ 	}
+-	for (size_t i = 0; i < xl; i++) {
+-		if ((uint8_t)text[i] < 0x20u || (uint8_t)text[i] > 0x7eu)
+-			return false;
+-	}
++	if (!aprs_text_utf8_valid(text, xl))
++		return false;
+ 	char composed[APRS_MSG_TEXT_MAX + 1];
+ 	if (flags & APRS_MSG_POSITION) {
+ 		int32_t lat, lon;
+diff --git a/core/aprs/aprs.h b/core/aprs/aprs.h
+--- a/core/aprs/aprs.h
++++ b/core/aprs/aprs.h
+@@ -320,7 +320,8 @@
+ #endif
+ // A status packet (">text")
+ bool aprs_send_status(const char *text);
+-// A message with acks and retries; false when one is still waiting or the text is unusable
++// A UTF-8 message (at most 67 text bytes) with acks and retries; replaces a pending message. False for unusable text
++// or a blocked RF path. Reserved message punctuation is replaced by the formatter as for ASCII.
+ bool aprs_send_message(const char *to, const char *text);
+ bool aprs_send_message_opts(const char *to, const char *text, uint8_t flags);
+ // RAM-only override for bench tests (debug link): the callsign ("" = back to the settings / codeplug)
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -558,19 +558,26 @@
+ 	static char msg[40];
+ 	char name[24];
+ 	bool sent;
++#if CONFIG_APRS_AFSK
+ 	if (aprs) {
+ 		str_copy(name, sizeof name, aprs_to);
+ 		if (text != message_buffer)
+ 			str_copy(message_buffer, sizeof message_buffer, text);
+-		for (char *p = message_buffer; *p != '\0'; p++) {
+-			if ((uint8_t)*p >= 0x80u)
+-				*p = font_fold(*p);
+-			if ((uint8_t)*p < 0x20u || (uint8_t)*p > 0x7eu)
+-				*p = '?';
++		// CJK presets and drafts are UTF-8, even if the language changed after editing. Only legacy
++		// Latin-1 catalogs need accent folding; applying it to UTF-8 bytes destroys whole characters.
++		if (!lang_wide(lang_current()) && !aprs_text_utf8_valid(message_buffer, strlen(message_buffer))) {
++			for (char *p = message_buffer; *p != '\0'; p++) {
++				if ((uint8_t)*p >= 0x80u)
++					*p = font_fold(*p);
++				if ((uint8_t)*p < 0x20u || (uint8_t)*p > 0x7eu)
++					*p = '?';
++			}
+ 		}
+ 		text = message_buffer;
+ 		sent = ui_svc_aprs_send_message(aprs_to, text, aprs_message_flags);
+-	} else {
++	} else
++#endif
++	{
+ 		ui_target_t target = compose_target();
+ 		if (target.id == 0) {
+ 			ui_toast(TR(MSG_TOAST_NO_TARGET, "Enter a DMR ID first"));
+diff --git a/tests/host/aprsRadioTest.c b/tests/host/aprsRadioTest.c
+--- a/tests/host/aprsRadioTest.c
++++ b/tests/host/aprsRadioTest.c
+@@ -1224,6 +1224,83 @@
+ 	CHECK(aprs_send_message_opts("K1ABC-9", "Ack me", APRS_MSG_ACK));
+ 	CHECK(wait_start(2, 5000));
+ 	CHECK(strstr(frames[1], "::K1ABC-9  :Ack me{") != NULL);
++}
++
++// UTF-8 must survive the real queue, retries and tone/HDLC round trip, not only the formatter.
++static void test_message_utf8(void)
++{
++	static const char text[] = "\xe9\xa9\xac\xe4\xb8\x8a\xe5\x88\xb0"; // On my way
++	static const char *bad[] = {
++		"\x80", "\xc0\xaf", "\xc1\xbf", "\xc2", "\xe9\xa9", "\xe9X\xac",
++		"\xe0\x80\xaf", "\xed\xa0\x80", "\xf0\x80\x80\xaf", "\xf4\x90\x80\x80",
++		"\xf5\x80\x80\x80", "\xff", "\xc2\x85", "Hi\tthere", "Hi\x7f",
++	};
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++)
++		CHECK(!aprs_send_message("Q1ABC-9", bad[i]));
++	CHECK(aprs_send_message("Q1ABC-9", text));
++	CHECK(wait_start(1, 5000));
++	char expected[128];
++	snprintf(expected, sizeof expected, "::Q1ABC-9  :%s{", text);
++	CHECK(nframes == 1 && strstr(frames[0], expected) != NULL);
++	char first[AX25_TNC2_MAX];
++	memcpy(first, frames[0], sizeof first);
++	wait_idle();
++	run(28u * 1000u);
++	CHECK(wait_start(2, 6000));
++	CHECK(nframes == 2 && strcmp(first, frames[1]) == 0);
++	wait_idle();
++#if CONFIG_APRS_RX
++	char ack[64];
++	const char *number = strchr(first, '{');
++	CHECK(number != NULL);
++	if (number != NULL) {
++		snprintf(ack, sizeof ack, "Q1ABC-9>APRS::Q1TST-7  :ack%s", number + 1);
++		rx_line(ack);
++		run(200u * 1000u);
++		CHECK(hw.starts == 2);
++	}
++#endif
++	// A complete UTF-8 character at exactly 67 bytes fits; another byte must fail, not truncate.
++	reset();
++	aprs_set_test_call("Q1TST");
++	configure(0, false);
++	char limit[APRS_MSG_TEXT_MAX + 2];
++	memset(limit, 'x', 64);
++	memcpy(limit + 64, text, 3);
++	limit[67] = '\0';
++	CHECK(aprs_send_message_opts("Q1ABC-9", limit, 0));
++	CHECK(wait_start(1, 5000));
++	CHECK(strstr(frames[0], limit) != NULL);
++	wait_idle();
++	limit[67] = 'x';
++	limit[68] = '\0';
++	CHECK(!aprs_send_message_opts("Q1ABC-9", limit, 0));
++	limit[66] = '\0';
++	CHECK(!aprs_send_message_opts("Q1ABC-9", limit, 0));
++	// Non-ASCII two- and four-byte sequences also keep their bytes, including with a position suffix.
++	fixed_position(490583333, -720291667);
++	CHECK(aprs_send_message_opts("Q1ABC-9", "73 \xc3\xa9 \xf0\x9f\x93\xbb", APRS_MSG_POSITION));
++	CHECK(wait_start(2, 5000));
++	CHECK(strstr(frames[1], "73 \xc3\xa9 \xf0\x9f\x93\xbb @49.0583N 072.0292W") != NULL);
++	CHECK(strchr(frames[1], '{') == NULL);
++	wait_idle();
++	// The encoded body and position share the same 67-byte budget, before the ACK number.
++	const char *suffix = " @49.0583N 072.0292W";
++	size_t room = APRS_MSG_TEXT_MAX - strlen(suffix);
++	memset(limit, 'x', room - 3u);
++	memcpy(limit + room - 3u, text, 3u);
++	limit[room] = '\0';
++	CHECK(aprs_send_message_opts("Q1ABC-9", limit, APRS_MSG_ACK | APRS_MSG_POSITION));
++	CHECK(wait_start(3, 5000));
++	snprintf(expected, sizeof expected, "::Q1ABC-9  :%s%s{", limit, suffix);
++	CHECK(nframes == 3 && strstr(frames[2], expected) != NULL);
++	wait_idle();
++	limit[room] = 'x';
++	limit[room + 1u] = '\0';
++	CHECK(!aprs_send_message_opts("Q1ABC-9", limit, APRS_MSG_ACK | APRS_MSG_POSITION));
+ }
+ 
+ static void test_message_replaces_pending(void)
+@@ -3059,6 +3136,7 @@
+ 	test_message_ends_blocked();
+ 	test_third_party_messages();
+ 	test_message_options();
++	test_message_utf8();
+ 	test_message_replaces_pending();
+ #if CONFIG_APRS_RX
+ 	test_message_rejection();
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1650,6 +1650,17 @@
+ 	{ "A received APRS message announces itself", "aprs:message wait:600", "", "banner=Message_from_Q4WAB-9", 0, false },
+ 	{ "A received APRS message opens in Messages", "aprs:message wait:600 ctx", "", "screen=message shows=Hello_APRS", 0, false },
+ 	{ "A received APRS message replies over APRS", "aprs:message wait:600 ctx ok ok", "ok", "sent=1 aprs_to=Q4WAB-9 text=OK", 2, false },
++#if CONFIG_LANG_ZH
++	{ "A Chinese APRS preset preserves UTF-8", "ok 7 2 up ok down down down down ok long:back",
++	  "aprs:message wait:600 ctx down ok", "sent=1 aprs_to=Q4WAB-9 text=马上到 aprs_flags=1 screen=home", 3, false },
++	{ "A Chinese APRS draft preserves UTF-8 in English", "aprs:message wait:600 ctx ctx down down down down down ok",
++	  "ctx ctx ctx 9 9 9 9 4 4 6 6 6 wait:1100 6 6 4 ok ctx ok ok",
++	  "sent=1 aprs_to=Q4WAB-9 text=中 aprs_flags=1 screen=home", 19, false },
++#endif
++#if CONFIG_LANG_ES
++	{ "A Spanish APRS preset keeps accent folding", "ok 7 2 up ok down ok long:back",
++	  "aprs:message wait:600 ctx ctx down down down ok", "sent=1 aprs_to=Q4WAB-9 text=Llamame aprs_flags=1 screen=home", 6, false },
++#endif
+ 	{ "A received APRS message opens a typed reply", "aprs:message wait:600 ctx ctx", "",
+ 	  "screen=compose shows=Q4WAB-9", 0, false },
+ 	{ "A DMR message context uses its sender", "msg:9991234,Hi wait:9000 ok 2 ok", "ctx 3 ok",
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -318,7 +318,7 @@
+ NMEALIB := $(CORE)/position/nmea.c $(CORE)/position/nmea_sky.c
+ POSLIB  := $(CORE)/position/position.c $(NMEALIB)
+ APRSLIB := $(CORE)/aprs/ax25.c $(CORE)/aprs/hdlc.c $(CORE)/aprs/afsk.c $(CORE)/aprs/kiss.c $(CORE)/aprs/aprs_fmt.c \
+-           $(CORE)/aprs/aprs_beacon.c $(CORE)/aprs/aprs_igate.c
++           $(CORE)/aprs/aprs_beacon.c $(CORE)/aprs/aprs_igate.c $(CORE)/aprs/aprs_text.c
+ 
+ aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)
+ 	$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm
+@@ -946,7 +946,7 @@
+             $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag_rx.c \
+            $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_edit.c $(CORE)/codeplug/zone_shift.c $(CORE)/radio/radio_am.c \
+            $(CORE)/radio/radio_bcast.c $(CORE)/dmr/dmr_alias_db.c $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c \
+-           sim/ui_sim.c sim/ui_png.c
++           sim/ui_sim.c sim/ui_png.c $(CORE)/aprs/aprs_text.c
+ # The About page's data header, as the firmware build makes it (tools/gen_about.py; the STM32F4 list stands in)
+ ABOUT_H := out/gen/rfoundry_about.h
+ $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm32f4/THIRD_PARTY $(ABOUT_H) >/dev/null)
+@@ -960,7 +960,12 @@
+ 	$(CC) $(UIFLAGS) -DCONFIG_YSF=0 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
+ 
+ uiFlowTest: UIFLAGS += -DCONFIG_M17=1
+-TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestNxdnScrambler uiSim
++TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestNxdnScrambler uiFlowTestZh uiSim
++
++# Exercise translated APRS replies through the real menu sender, with the CJK catalog built in.
++UI_ZH := $(CJK) $(CORE)/ui/pinyin.c $(CORE)/ui/pinyin_data.c
++uiFlowTestZh: uiFlowTest.c $(UIDEPS) $(UI_ZH)
++	$(CC) $(UIFLAGS) -DCONFIG_LANG_ZH=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) $(UI_ZH) -lz -lm
+ 
+ # Explicit target: built after the optional radio API patches are loaded, without RF hardware.
+ uiSignalToolsTest: uiSignalToolsTest.c $(UIDEPS)
+@@ -1078,7 +1083,7 @@
+ 	UI_GALLERY_COLORS="$(UI_GALLERY_COLORS)" ./uiSim --sheets out/sheets $(GEOM)
+ 
+ run: run-ui
+-run-ui: gfxTest gfxTestZh i18nTest i18nTestNoLang i18nTestDefault pinyinTest uiFlowTest uiFlowTestNoColor uiFlowTestMdc uiFlowTestNxdnScrambler uiSim beepReel
++run-ui: gfxTest gfxTestZh i18nTest i18nTestNoLang i18nTestDefault pinyinTest uiFlowTest uiFlowTestZh uiFlowTestNoColor uiFlowTestMdc uiFlowTestNxdnScrambler uiSim beepReel
+ 	./gfxTest
+ 	./gfxTestZh
+ 	./pinyinTest
+@@ -1086,6 +1091,7 @@
+ 	./i18nTestNoLang
+ 	./i18nTestDefault
+ 	./uiFlowTest
++	./uiFlowTestZh
+ 	./uiFlowTestNoColor
+ 	./uiFlowTestMdc
+ 	./uiFlowTestNxdnScrambler
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -116,18 +116,21 @@
+   the default), course / speed when known, altitude `/A=` when known, then the comment (the codeplug APRS record's
+   comment if any). Position ambiguity 0-4 blanks digits as APRS101 chapter 8 says.
+ - Status: `>text` (40 characters).
+-- Messages: `:ADDRESSEE:text{NN` (67 characters), acks `:ADDRESSEE:ackNN`; ours retried at 30, 60 and 120 s
++- Messages: `:ADDRESSEE:text{NN` (67 text bytes), acks `:ADDRESSEE:ackNN`; ours retried at 30, 60 and 120 s
+   (3 tries) until the ack. The composer can omit the message number (one transmission, no retry or acknowledgment)
+   and append a position snapshot as ` @DD.DDDDN DDD.DDDDW` in the message text. Both are per-message choices; requesting
+   an acknowledgment is on and including position is off when the composer opens. A position needs a current GPS, host
+-  or fixed source. Its text counts toward the 67-character limit; a message that cannot fit is refused.
+-  The send API accepts printable ASCII text and rejects control bytes. An incoming `rej` stops retries without
+-  reporting the message as acknowledged.
++  or fixed source. Its text counts toward the 67-byte limit; a message that cannot fit is refused.
++  The send API accepts printable ASCII and well-formed UTF-8, including Chinese. The limit is 67 encoded bytes,
++  not Unicode characters; an oversized or incomplete sequence is refused, not truncated. ASCII and C1 controls,
++  overlong encodings, surrogate halves and values beyond U+10FFFF are refused. An incoming `rej` stops retries
++  without reporting the message as acknowledged.
+ - Messages > New APRS message ends the list when APRS is built (with or without a station heard: the composer then
+   asks for the callsign; with our callsign set it opens on it). A station in Stations heard has a
+   Message action that fills its callsign. The composer asks for an AX.25 callsign with optional SSID, then sends a
+-  localized preset or typed text through `aprs_send_message`. Presets fold accented letters to printable ASCII; typed
+-  text holds at most 67 characters. The callsign editor holds at most nine characters (six for the call, a hyphen and
++  localized preset or typed text through `aprs_send_message`. Valid UTF-8 presets and drafts keep their bytes;
++  only legacy Latin-1 text in a non-CJK language folds accented letters to printable ASCII. Typed text holds at most
++  67 bytes. The callsign editor holds at most nine characters (six for the call, a hyphen and
+   up to two for the SSID). Received APRS messages appear in Messages; replies use APRS. DMR replies use DMR, and
+   Settings > Connections > Message format selects only a DMR encoding. A new outgoing APRS message replaces one still
+   awaiting acknowledgment. `aprs_send_message` refuses a message when the RF path is blocked.
+diff --git a/docs/user/13-aprs.md b/docs/user/13-aprs.md
+--- a/docs/user/13-aprs.md
++++ b/docs/user/13-aprs.md
+@@ -58,6 +58,18 @@
+ With dual watch on, positions over DMR go out on the selected channel. A position that comes due while the radio
+ listens on the other channel waits up to 30 seconds for the radio to return.
+ 
++## Text messages
++
++APRS messages and quick replies preserve UTF-8 text, including Chinese. The receiver must support UTF-8 too;
++Chinese fonts alone do not imply support for that encoding. Legacy Latin-1 presets still send their unaccented
++ASCII spelling. Settings > Connections > Message format affects DMR messages, not APRS.
++
++The message body is at most 67 bytes. A typical Chinese character uses three bytes, so 22 fit without other text.
++An optional position suffix uses the same budget. The send API refuses oversized messages and incomplete UTF-8;
++legacy Latin-1 UI text is normalized before that check. UTF-8 messages are not cut in the middle of a character.
++Message numbers, acknowledgments and retries work as for ASCII messages.
++This does not change the separate position-beacon comment field.
++
+ ## Station details
+ 
+ Open **Stations heard**, select a callsign, and press **OK**. **Message** is first; press OK again to open a message

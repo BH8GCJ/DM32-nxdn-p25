@@ -776,9 +776,10 @@ def prepare(tree, dstar=False):
 	# APRS message parsing, selected-channel scheduling, CPS frequency sync, and the FM position-format switch.
 	git_apply(tree, 'aprs-followups-compression-20261226.patch')
 	# APRS: the digits run 1..N without wrapping to 0, and Frequency, Symbol and Path open a page of their own (as
-	# Paging's rows do) instead of cycling a value on one row. Last of the APRS patches: it moves rows the ones above
-	# it add.
+	# Paging's rows do) instead of cycling a value on one row. Apply after the APRS patches that add rows.
 	gnu_patch(tree, 'aprs-ui-submenus.patch')
+	# APRS messages: preserve UTF-8 in the composer and validate encoded text before queueing it.
+	git_apply(tree, 'aprs-message-utf8.patch')
 	# Selected author follow-up: fit long DMR callers in the large-caller layout.
 	git_apply(tree, 'author-followups-20261226.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
