@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+--- a/core/ui/cjk_font.c
++++ b/core/ui/cjk_font.c
+@@ -9,9 +9,18 @@
+ 
+ #if CONFIG_LANG_CJK
+ 
++#if CONFIG_UI_COMPACT_TABLES
++// Checkpoints: codepoint and delta-stream byte offset, every 32 glyphs.
++extern const uint16_t cjk_font_checkpoint[][2];
++extern const uint8_t cjk_font_delta[];
++// Explicit little-endian bytes avoid conditional extern types and alignment assumptions.
++extern const uint8_t cjk_font_block_bytes[];
++extern const uint8_t cjk_font_block_width;
++#else
+ extern const uint16_t cjk_font_cp[];	// core/ui/cjk_font_data.c, built by tools/cjkfont.py
++extern const uint32_t cjk_font_block[];	// its bit stream's first byte, every 32nd glyph
++#endif
+ extern const uint8_t cjk_font_len[];	// packed bytes of each glyph
+-extern const uint32_t cjk_font_block[];	// its bit stream's first byte, every 32nd glyph
+ extern const uint16_t cjk_font_tree[][2];
+ extern const uint16_t cjk_font_root[];
+ extern const uint8_t cjk_font_bits[];
+@@ -48,12 +57,99 @@
+ // The offset of one glyph's stream: its block's first byte plus the lengths since
+ static size_t glyph_at(uint16_t idx)
+ {
++#if CONFIG_UI_COMPACT_TABLES
++	size_t at = 0;
++	size_t base = (size_t)(idx / CJK_BLOCK) * cjk_font_block_width;
++	for (unsigned i = 0; i < cjk_font_block_width; i++)
++		at |= (size_t)cjk_font_block_bytes[base + i] << (8u * i);
++#else
+ 	size_t at = cjk_font_block[idx / CJK_BLOCK];
++#endif
+ 	for (uint16_t i = (uint16_t)(idx - idx % CJK_BLOCK); i < idx; i++)
+ 		at += cjk_font_len[i];
+ 	return at;
+ }
+ 
++#if CONFIG_UI_COMPACT_TABLES
++static uint16_t codepoint_delta(size_t *offset)
++{
++	uint32_t delta = 0;
++	unsigned shift = 0;
++	uint8_t byte;
++	do {
++		byte = cjk_font_delta[(*offset)++];
++		delta |= (uint32_t)(byte & 0x7Fu) << shift;
++		shift += 7;
++	} while (byte & 0x80u);
++	return (uint16_t)delta;
++}
++#endif
++
++uint16_t cjk_font_codepoint(uint16_t index)
++{
++	if (index >= cjk_font_count)
++		return 0;
++#if CONFIG_UI_COMPACT_TABLES
++	uint16_t block = (uint16_t)(index / CJK_BLOCK);
++	uint16_t cp = cjk_font_checkpoint[block][0];
++	size_t offset = cjk_font_checkpoint[block][1];
++	for (unsigned i = 0; i < index % CJK_BLOCK; i++)
++		cp = (uint16_t)(cp + codepoint_delta(&offset));
++	return cp;
++#else
++	return cjk_font_cp[index];
++#endif
++}
++
++#if CONFIG_UI_COMPACT_TABLES
++static bool glyph_index(uint16_t cp, uint16_t *index)
++{
++	// Find the last checkpoint not above cp, then decode one block only.
++	uint16_t lo = 0, hi = (uint16_t)(((uint32_t)cjk_font_count + CJK_BLOCK - 1u) / CJK_BLOCK);
++	while (lo < hi) {
++		uint16_t mid = (uint16_t)(lo + (hi - lo) / 2u);
++		if (cjk_font_checkpoint[mid][0] <= cp)
++			lo = (uint16_t)(mid + 1u);
++		else
++			hi = mid;
++	}
++	if (!lo)
++		return false;
++	uint16_t block = (uint16_t)(lo - 1u);
++	uint16_t at = cjk_font_checkpoint[block][0];
++	size_t offset = cjk_font_checkpoint[block][1];
++	uint32_t first = (uint32_t)block * CJK_BLOCK;
++	for (uint32_t i = first; i < cjk_font_count && i < first + CJK_BLOCK; i++) {
++		if (at == cp) {
++			*index = (uint16_t)i;
++			return true;
++		}
++		if (at > cp || i + 1u >= cjk_font_count || i + 1u >= first + CJK_BLOCK)
++			break;
++		at = (uint16_t)(at + codepoint_delta(&offset));
++	}
++	return false;
++}
++
++bool cjk_font_glyph(uint32_t cp, uint8_t *out)
++{
++	uint16_t index;
++	if (cp > 0xFFFF || !glyph_index((uint16_t)cp, &index))
++		return false;
++	stream = cjk_font_bits + glyph_at(index);
++	stream_bit = 0;
++	for (int y = 0; y < CJK_FONT_H; y++) {
++		uint8_t *row = out + y * CJK_FONT_ROW_BYTES;
++		for (int x = 0; x < CJK_FONT_ROW_BYTES; x++) {
++			unsigned v = next_byte(cjk_font_root[x]);
++			if (v == CJK_REPEAT)
++				v = y ? out[(y - 1) * CJK_FONT_ROW_BYTES + x] : 0;
++			row[x] = (uint8_t)v;
++		}
++	}
++	return true;
++}
++#else
+ bool cjk_font_glyph(uint32_t cp, uint8_t *out)
+ {
+ 	if (cp > 0xFFFF)
+@@ -83,5 +179,6 @@
+ 	}
+ 	return false;
+ }
++#endif
+ 
+ #endif
+--- a/core/ui/cjk_font.h
++++ b/core/ui/cjk_font.h
+@@ -21,6 +21,8 @@
+ // The glyph of a code point, rebuilt into out (CJK_FONT_BYTES: CJK_FONT_H rows of CJK_FONT_ROW_BYTES, two bits a
+ // pixel, the left pixel in the top bits). False when the face has none (the text layer draws a box)
+ bool cjk_font_glyph(uint32_t cp, uint8_t *out);
++// The sorted codepoint at index, in either table format; zero for an invalid index.
++uint16_t cjk_font_codepoint(uint16_t index);
+ #endif
+ 
+ #endif

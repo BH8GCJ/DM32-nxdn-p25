@@ -74,6 +74,12 @@ jobs:
       - name: Build firmware
         run: python3 tools/build_current.py --jobs 4
 
+      - name: Check lossless UI tables and shared render workspace
+        run: |
+          python3 -m unittest discover -s tests -p 'test_compact*py' -v
+          make -C build/current/tests/host -j4 run-ui-compact run-ui-render-compact gfxSplashTest
+          (cd build/current/tests/host && ./gfxSplashTest)
+
       - name: Build D-STAR with transmit EQ disabled
         # The DM32 application must end before the codec slot (0x030E8000), so this packed
         # configuration sits about 200 bytes under the ceiling. The APRS iGate rules are the

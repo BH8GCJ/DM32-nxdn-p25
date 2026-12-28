@@ -1,0 +1,111 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+--- a/core/config.h
++++ b/core/config.h
+@@ -191,6 +191,9 @@
+ #ifndef CONFIG_FONT_XL
+ #define CONFIG_FONT_XL			1
+ #endif
++#ifndef CONFIG_UI_COMPACT_TABLES
++#define CONFIG_UI_COMPACT_TABLES		0
++#endif
+ #ifndef CONFIG_FONT_AA
+ #define CONFIG_FONT_AA			1
+ #endif
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -173,6 +173,8 @@
+ # On a 4 bpp color panel the edge grays share the 16 palette entries with the screen's colors: some font sizes or colors
+ # can be slightly harder to read (docs/spec/ui.md 5)
+ CONFIG_FONT_AA ?= n
++# Lossless generated CJK/pinyin index packing; requires compact_ui_assets.py.
++CONFIG_UI_COMPACT_TABLES ?= n
+ # larger text on 240 px and wider color panels: lists, labels and the status strip in a 9x18 font instead of 8x16
+ # (12% larger, 24 characters a line on a 240 px panel instead of 27). About 3 KB more flash (needs FONT_AA)
+ CONFIG_FONT_BIG ?= n
+@@ -391,7 +393,7 @@
+ 
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE TONE_SCAN DMR DMR_CRC_DIAG DMR_PRIVACY DMR_TALKER_ALIAS DMR_ALIAS_DB DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_REPLAY DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG LANG_ES LANG_IT LANG_FR LANG_ZH LANG_ZH_TW LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH LANG_DEFAULT_ZH_TW UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
++	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG UI_COMPACT_TABLES LANG_ES LANG_IT LANG_FR LANG_ZH LANG_ZH_TW LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH LANG_DEFAULT_ZH_TW UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
+ 	RX_EXT RX_EXT_ON AIR_AES VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG FAULT_TRACE AM_RX BCAST_FM SPLASH_IMAGE APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_DES NXDN NXDN_SCRAMBLER YSF M17 DSTAR AIR_RAW UI_KAWAII MDC1200
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -967,6 +967,24 @@
+ uiFlowTestZh: uiFlowTest.c $(UIDEPS) $(UI_ZH)
+ 	$(CC) $(UIFLAGS) -DCONFIG_LANG_ZH=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) $(UI_ZH) -lz -lm
+ 
++# Opt in only on a prepared Simplified Chinese tree with compact generated tables.
++ifeq ($(UI_COMPACT_TESTS),1)
++TESTS += pinyinTestCompact gfxTestZhCompact uiFlowTestZhCompact
++run: run-ui-compact
++endif
++
++pinyinTestCompact: pinyinTest.c $(CORE)/ui/pinyin.c $(CORE)/ui/pinyin_data.c $(CJK)
++	$(CC) $(CFLAGS) -DCONFIG_LANG_ZH=1 -DCONFIG_UI_COMPACT_TABLES=1 -Wshadow -o $@ pinyinTest.c $(CORE)/ui/pinyin.c $(CORE)/ui/pinyin_data.c $(CJK)
++gfxTestZhCompact: gfxTest.c $(UI) $(CJK) $(CORE)/radio/radio_am.c $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iout/gen -Wshadow -DGFX_INDEXED=1 -DCONFIG_NET_WEBCTL=1 -DCONFIG_LANG_ZH=1 -DCONFIG_UI_COMPACT_TABLES=1 -o $@ gfxTest.c $(UI) $(CJK) $(CORE)/radio/radio_am.c
++uiFlowTestZhCompact: uiFlowTest.c $(UIDEPS) $(UI_ZH)
++	$(CC) $(UIFLAGS) -DCONFIG_LANG_ZH=1 -DCONFIG_UI_COMPACT_TABLES=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) $(UI_ZH) -lz -lm
++run-ui-compact: pinyinTestCompact gfxTestZhCompact uiFlowTestZhCompact
++	./pinyinTestCompact
++	./gfxTestZhCompact
++	./uiFlowTestZhCompact
++.PHONY: run-ui-compact
++
+ # Explicit target: built after the optional radio API patches are loaded, without RF hardware.
+ uiSignalToolsTest: uiSignalToolsTest.c $(UIDEPS)
+ 	$(CC) $(UIFLAGS) -DCONFIG_MONITOR_SCAN=1 -DCONFIG_CW=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 \
+--- a/docs/build-config.md
++++ b/docs/build-config.md
+@@ -35,6 +35,29 @@
+ diagnostics page under `CONFIG_DIAG`, so it has no switch. The first feature that uses motion brings a hardware
+ switch with it. A real-time clock driver is the same: none exists yet, and it arrives as `CONFIG_RTC`, a hardware
+ switch ([radio-features.md](spec/radio-features.md) 5.6).
++
++### Compact UI tables
++
++`CONFIG_UI_COMPACT_TABLES` defaults to `n`. The fork builder enables it after running
++`compact_ui_assets.py` on the selected font and, for Simplified Chinese, the pinyin table.
++The generated files retain their original definitions behind the disabled branch. Build with
++`--no-ui-table-compact` to use those definitions and the original lookup paths. This switch changes
++only executable read-only data. Settings, codeplug, splash image, and stored record formats do not change.
++A custom font uses wider offsets or candidate indices when its size requires them.
++`--no-prepare` requires the recorded font language to match `--lang`; prepare a separate
++tree when changing scripts. Legacy trees without that marker must be freshly prepared
++before enabling table compaction. Neither path resets an old tree implicitly.
++
++The compact host targets are opt-in: after building a Simplified Chinese tree with
++compaction enabled, run `make -C tests/host run-ui-compact` there, or include them in
++the host suite with `UI_COMPACT_TESTS=1`. Do not enable those targets on a raw,
++font-editor-regenerated, or Traditional tree; rerun the builder first. Normal host
++tests remain valid with the compact switch disabled.
++
++`CONFIG_UI_SHARED_RENDER_SCRATCH` controls RAM sharing independently. The fork builder
++enables it with table compaction by default; `--no-shared-render-scratch` disables only
++RAM sharing. `--no-ui-table-compact` disables both unless `--shared-render-scratch` is
++explicit. Both disabled switches select the original arrays and separate buffers.
+ 
+ ### Unsupported, not written, unconfirmed
+ 
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -14,6 +14,15 @@
+ | 3 | Key meanings and key assignment |
+ | 4, 5, 6 | Data other packages own, build switches, debug link |
+ | 7, 8 | Host simulator and tests, decisions and open points |
++
++## Lossless table representation
++
++With `CONFIG_UI_COMPACT_TABLES`, generated CJK code points use checkpoints and positive ULEB128 deltas.
++Glyph stream offsets use the smallest supported width that holds every offset. The glyph bits,
++coverage, and character set are unchanged. Pinyin candidates retain their original Unicode values
++and order through packed glyph indices; syllable boundaries provide candidate counts. Generation
++rejects missing characters and inconsistent boundaries instead of truncating data. The disabled
++switch uses the original arrays. No persistent record or public text encoding changes.
+ 
+ ## 1. Layout
+ 

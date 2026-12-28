@@ -782,6 +782,11 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'aprs-message-utf8.patch')
 	# Selected author follow-up: fit long DMR callers in the large-caller layout.
 	git_apply(tree, 'author-followups-20261226.patch')
+	# Lossless, switchable read-only table packing; leave all previous patches intact.
+	git_apply(tree, 'ui-compact-cjk.patch')
+	git_apply(tree, 'ui-compact-pinyin.patch')
+	git_apply(tree, 'ui-compact-integration.patch')
+	git_apply(tree, 'ui-compact-render-scratch.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	shutil.copytree(ROOT / 'integration/followups-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	for lang in ('zh', 'es', 'fr', 'it'):
@@ -857,6 +862,20 @@ def check_monitor_cw():
 		run(binary)
 
 
+def asset_language(tree, language, *, reuse=False, required=True):
+	"""Keep reused generated fonts paired with their selected language."""
+	marker = tree / '.rfoundry-ui-language'
+	if reuse:
+		if not marker.is_file():
+			if required:
+				raise SystemExit('reused tree has no UI language marker; prepare a new dedicated tree first')
+			return
+		if marker.read_text(encoding='utf-8').strip() != language:
+			raise SystemExit('reused tree has a different UI language; prepare a separate tree for --lang ' + language)
+	else:
+		marker.write_text(language + '\n', encoding='utf-8')
+
+
 def main():
 	ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
 	ap.add_argument('--tree', type=Path, default=ROOT / 'build/current',
@@ -879,6 +898,10 @@ def main():
 	                help='write the 220–230 MHz bench build with a separate name and output directory')
 	ap.add_argument('--monitor-cw-tests-only', action='store_true',
 	                help='run native Monitor Scan/CW regression tests without fetching or building firmware')
+	ap.add_argument('--ui-table-compact', action=argparse.BooleanOptionalAction, default=True,
+	                help='losslessly pack UI indices; --no-ui-table-compact restores the original arrays')
+	ap.add_argument('--shared-render-scratch', action=argparse.BooleanOptionalAction, default=None,
+	                help='share synchronous UI scratch RAM; defaults to the UI table compact switch')
 	ap.add_argument('--no-prepare', action='store_true',
 	                help='reuse an already prepared tree (skip reset and patch application)')
 	args = ap.parse_args()
@@ -906,6 +929,7 @@ def main():
 	if args.no_prepare:
 		if not (tree / 'core/ui/cjk_font_data.c').exists():
 			raise SystemExit('%s is not prepared; run once without --no-prepare' % tree)
+		asset_language(tree, args.lang, reuse=True, required=args.ui_table_compact)
 	else:
 		# Reconstruct one complete source tree for every profile. Conditional source
 		# omission changes later shared-patch contexts; CONFIG_DSTAR below alone
@@ -916,6 +940,12 @@ def main():
 			apply_font_editor_extras(tree)
 		else:
 			traditional_assets(tree)
+		asset_language(tree, args.lang)
+	# Repack only after font-editor additions or the Traditional font selection.
+	# Also validate reused trees, so an old prepared tree never silently ignores the switch.
+	if args.ui_table_compact:
+		run(sys.executable, ROOT / 'tools/compact_ui_assets.py', '--tree', tree,
+		    *(('--no-pinyin',) if args.lang == 'zh_tw' else ()), cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
 	git_time = out('git', 'log', '-1', '--format=%ct', 'HEAD', cwd=ROOT)
@@ -946,6 +976,9 @@ def main():
 	options['LANG_DEFAULT_ZH_TW'] = 'y' if args.lang == 'zh_tw' else 'n'
 	# No Pink/Kawaii theme: only the native RadioFoundry and Centered Home styles are built.
 	options['UI_KAWAII'] = 'n'
+	options['UI_COMPACT_TABLES'] = 'y' if args.ui_table_compact else 'n'
+	shared_scratch = args.ui_table_compact if args.shared_render_scratch is None else args.shared_render_scratch
+	options['UI_SHARED_RENDER_SCRATCH'] = 'y' if shared_scratch else 'n'
 	# KISS TNC on the programming cable (Tools > APRS > KISS on USB): the APRS AFSK backend.
 	if 'aprs' not in disabled:
 		options['APRS_AFSK'] = 'y'

@@ -1,0 +1,347 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+--- a/core/config.h
++++ b/core/config.h
+@@ -191,6 +191,9 @@
+ #ifndef CONFIG_FONT_XL
+ #define CONFIG_FONT_XL			1
+ #endif
++#ifndef CONFIG_UI_SHARED_RENDER_SCRATCH
++#define CONFIG_UI_SHARED_RENDER_SCRATCH	0
++#endif
+ #ifndef CONFIG_UI_COMPACT_TABLES
+ #define CONFIG_UI_COMPACT_TABLES		0
+ #endif
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -175,6 +175,8 @@
+ CONFIG_FONT_AA ?= n
+ # Lossless generated CJK/pinyin index packing; requires compact_ui_assets.py.
+ CONFIG_UI_COMPACT_TABLES ?= n
++# Overlay synchronous startup-image buffers with transient menu text (no persistent format changes).
++CONFIG_UI_SHARED_RENDER_SCRATCH ?= $(CONFIG_UI_COMPACT_TABLES)
+ # larger text on 240 px and wider color panels: lists, labels and the status strip in a 9x18 font instead of 8x16
+ # (12% larger, 24 characters a line on a 240 px panel instead of 27). About 3 KB more flash (needs FONT_AA)
+ CONFIG_FONT_BIG ?= n
+@@ -393,7 +395,7 @@
+ 
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE TONE_SCAN DMR DMR_CRC_DIAG DMR_PRIVACY DMR_TALKER_ALIAS DMR_ALIAS_DB DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_REPLAY DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+-	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG UI_COMPACT_TABLES LANG_ES LANG_IT LANG_FR LANG_ZH LANG_ZH_TW LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH LANG_DEFAULT_ZH_TW UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
++	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG UI_COMPACT_TABLES UI_SHARED_RENDER_SCRATCH LANG_ES LANG_IT LANG_FR LANG_ZH LANG_ZH_TW LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH LANG_DEFAULT_ZH_TW UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
+ 	RX_EXT RX_EXT_ON AIR_AES VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG FAULT_TRACE AM_RX BCAST_FM SPLASH_IMAGE APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_DES NXDN NXDN_SCRAMBLER YSF M17 DSTAR AIR_RAW UI_KAWAII MDC1200
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -28,7 +28,21 @@
+ // UI-task-only scratch. Splash rendering and menu text generation are synchronous,
+ // never nested. Do not retain a pointer across a draw or use this for toasts/editors.
+ #define UI_RENDER_SCRATCH_BYTES 1024u
++#if CONFIG_UI_SHARED_RENDER_SCRATCH
++typedef union {
++	struct {
++		uint16_t pal[256];
++		uint8_t idx[2 * 320];
++		uint16_t px[2 * 320];
++		uint8_t head[12];
++	} full;
++	char text[UI_RENDER_SCRATCH_BYTES];
++} ui_render_workspace_t;
++extern ui_render_workspace_t ui_render_workspace;
++#define ui_render_scratch (ui_render_workspace.text)
++#else
+ extern char ui_render_scratch[UI_RENDER_SCRATCH_BYTES];
++#endif
+ #endif
+ 
+ 
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1473,7 +1473,12 @@
+ #define SPLASH_RECORD 0x2000u
+ 
+ // Shared only with transient menu text on the UI task; no RF or storage workspace.
++#if CONFIG_UI_SHARED_RENDER_SCRATCH
++ui_render_workspace_t ui_render_workspace;
++_Static_assert(sizeof(ui_render_workspace) == 2444u, "shared render workspace size");
++#else
+ char ui_render_scratch[UI_RENDER_SCRATCH_BYTES];
++#endif
+ _Static_assert(UI_RENDER_SCRATCH_BYTES == SPLASH_EDGE * SPLASH_EDGE / 4u, "splash size");
+ 
+ static color_t shade(unsigned level)
+@@ -1546,10 +1551,21 @@
+ #define FULL_SPLASH_BYTES (12u + FULL_SPLASH_PALETTE * 2u + FULL_SPLASH_MAX * FULL_SPLASH_MAX)
+ 
+ // The UI task's stack has no room for these
++#if CONFIG_UI_SHARED_RENDER_SCRATCH
++// These four buffers coexist. Only the completed full-image draw releases them for text/fallback use.
++#define full_splash_pal (ui_render_workspace.full.pal)
++#define full_splash_idx (ui_render_workspace.full.idx)
++#define full_splash_px (ui_render_workspace.full.px)
++#define full_splash_head (ui_render_workspace.full.head)
++_Static_assert(sizeof(full_splash_pal) == FULL_SPLASH_PALETTE * 2u, "full palette size");
++_Static_assert(sizeof(full_splash_idx) == FULL_SPLASH_BAND * FULL_SPLASH_MAX, "full index size");
++_Static_assert(sizeof(full_splash_px) == FULL_SPLASH_BAND * FULL_SPLASH_MAX * 2u, "full pixel size");
++#else
+ static uint16_t full_splash_pal[FULL_SPLASH_PALETTE];
+ static uint8_t full_splash_idx[FULL_SPLASH_BAND * FULL_SPLASH_MAX];
+ static uint16_t full_splash_px[FULL_SPLASH_BAND * FULL_SPLASH_MAX];
+ static uint8_t full_splash_head[12];
++#endif
+ 
+ static bool draw_full_splash(uint32_t addr)
+ {
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -985,6 +985,19 @@
+ 	./uiFlowTestZhCompact
+ .PHONY: run-ui-compact
+ 
++# Startup-image and transient text lifetimes, with the same tests in both storage layouts.
++TESTS += gfxSplashTestCompact uiFlowTestBootCompact
++
++gfxSplashTestCompact: gfxTest.c $(UI) $(CORE)/radio/radio_am.c $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc)
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -Iout/gen -Wshadow -DGFX_INDEXED=1 -DGFX_MAX_ROWS=320 -DCONFIG_NET_WEBCTL=1 -DCONFIG_SPLASH_IMAGE=1 -DCONFIG_UI_SHARED_RENDER_SCRATCH=1 -o $@ gfxTest.c $(UI) $(CORE)/radio/radio_am.c -lz
++uiFlowTestBootCompact: uiFlowTest.c $(UIDEPS)
++	$(CC) $(UIFLAGS) -DCONFIG_SPLASH_IMAGE=1 -DCONFIG_UI_SHARED_RENDER_SCRATCH=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
++run: run-ui-render-compact
++run-ui-render-compact: gfxSplashTestCompact uiFlowTestBootCompact
++	./gfxSplashTestCompact
++	./uiFlowTestBootCompact --render-scratch
++.PHONY: run-ui-render-compact
++
+ # Explicit target: built after the optional radio API patches are loaded, without RF hardware.
+ uiSignalToolsTest: uiSignalToolsTest.c $(UIDEPS)
+ 	$(CC) $(UIFLAGS) -DCONFIG_MONITOR_SCAN=1 -DCONFIG_CW=1 -DCONFIG_P25=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 \
+--- a/tests/host/gfxTest.c
++++ b/tests/host/gfxTest.c
+@@ -40,18 +40,24 @@
+ 
+ #define COLOR_ADDR 0xB000u
+ static uint8_t legacy_image[1024];
++static bool legacy_available = true;
+ static uint8_t color_image[12 + 32 + 128 * 128 / 2];
+ // The full-panel startup image at the open-firmware flash's 0x100000: a 240x320 picture of 256 colors
+ #define FULL_OFFSET 0x100000u
+ static uint8_t full_image[12 + 256 * 2 + 240 * 320];
+ static uint16_t full_panel[240 * 320];
+ static int full_writes;
++static uint32_t fail_read_addr = UINT32_MAX;
++static int fail_write_band = -1;
++static uint32_t splash_digest;
+ static const hal_flash_map_t splash_map = {
+ 	.openfw_flash = 0x20000u,
+ 	.openfw_end = 0x20000u + FULL_OFFSET + 12u + 256u * 2u + 320u * 320u,
+ };
+ static bool splash_read(uint32_t addr, void *buf, uint32_t len)
+ {
++	if (addr == fail_read_addr)
++		return false;
+ 	uint32_t full = splash_map.openfw_flash + FULL_OFFSET;
+ 	if (addr >= full && addr - full <= sizeof(full_image) && len <= sizeof(full_image) - (addr - full)) {
+ 		memcpy(buf, full_image + (addr - full), len);
+@@ -69,7 +75,7 @@
+ uint32_t storage_crc32(uint32_t crc, const void *buf, uint32_t len) { return (uint32_t)crc32(crc, buf, len); }
+ int codeplug_kv_get(uint16_t key, void *out, uint16_t cap)
+ {
+-	if (key != 0x2000 || cap < sizeof(legacy_image))
++	if (!legacy_available || key != 0x2000 || cap < sizeof(legacy_image))
+ 		return -1;
+ 	memcpy(out, legacy_image, sizeof(legacy_image));
+ 	return sizeof(legacy_image);
+@@ -665,6 +671,16 @@
+ 	CHECK(gfx_get_pixel(239, 279) == ui_col.bg);
+ 	color_image[sizeof(color_image) - 1] ^= 1;
+ 
++	const uint32_t failures[] = { COLOR_ADDR, COLOR_ADDR + 44u, COLOR_ADDR + 44u + 64u * 127u };
++	for (unsigned f = 0; f < sizeof failures / sizeof failures[0]; f++) {
++		fail_read_addr = failures[f];
++		ui_draw_user_splash("", "", "", "");
++		for (int y = 0; y < gfx_height(); y++)
++			for (int x = 0; x < gfx_width(); x++)
++				CHECK(gfx_get_pixel(x, y) == ui_col.bg);
++		CHECK(memcmp(ui_render_scratch, legacy_image, sizeof legacy_image) == 0);
++	}
++	fail_read_addr = UINT32_MAX;
+ 	legacy_image[0] = 0xC0;
+ 	ui_draw_user_splash("", "", "", "");
+ 	CHECK(gfx_get_pixel(0, 40) == ui_col.fg);
+@@ -674,7 +690,7 @@
+ 
+ static bool full_write(const uint16_t *rows, uint16_t y0, uint16_t y1)
+ {
+-	if (y0 >= y1 || y1 > 320)
++	if (y0 >= y1 || y1 > 320 || full_writes == fail_write_band)
+ 		return false;
+ 	memcpy(full_panel + (size_t)y0 * 240u, rows, (size_t)(y1 - y0) * 240u * sizeof(uint16_t));
+ 	full_writes++;
+@@ -685,6 +701,20 @@
+ {
+ 	unsigned idx = full_image[12u + 256u * 2u + i];
+ 	return (uint16_t)(full_image[12u + 2u * idx] | ((uint16_t)full_image[13u + 2u * idx] << 8));
++}
++
++// Hash the complete visible result, not just a few landmarks. Both workspace layouts must produce this digest.
++static uint32_t splash_frame_crc(void)
++{
++	uint32_t crc = 0;
++	for (int y = 0; y < gfx_height(); y++) {
++		for (int x = 0; x < gfx_width(); x++) {
++			uint16_t c = gfx_get_pixel(x, y);
++			uint8_t bytes[2] = { (uint8_t)c, (uint8_t)(c >> 8) };
++			crc = storage_crc32(crc, bytes, sizeof bytes);
++		}
++	}
++	return crc;
+ }
+ 
+ // The full-panel startup image (RFB2, 240x320 at 256 colors) goes straight to the panel, past the frame buffer:
+@@ -739,6 +769,64 @@
+ 	CHECK(!ui_draw_boot_splash("", "", "", ""));
+ 	CHECK(ui_direct_draws == direct && full_writes == 0);
+ 	full_image[0] = 'R';
++
++	CHECK(sizeof(ui_render_scratch) == 1024u); // The public macro remains an array, not a pointer.
++#if CONFIG_UI_SHARED_RENDER_SCRATCH
++	CHECK(sizeof(ui_render_workspace) == 2444u);
++	CHECK((void *)ui_render_scratch == (void *)&ui_render_workspace.full);
++#endif
++	// A nonempty legacy image makes read/CRC failures verify real fallback bytes, not just a blank screen.
++	color_image[0] = 'X';
++	for (unsigned i = 0; i < sizeof legacy_image; i++)
++		legacy_image[i] = (uint8_t)(i * 37u + 0x1Bu);
++	ui_draw_user_splash("", "", "", "");
++	uint32_t fallback_crc = splash_frame_crc();
++	const uint32_t base = splash_map.openfw_flash + FULL_OFFSET;
++	const uint32_t failures[] = { base, base + 12u, base + 524u, base + 524u + 480u,
++		base + 524u + 480u * 159u, UINT32_MAX, UINT32_MAX };
++	const unsigned writes[] = { 0, 0, 0, 1, 159, 160, 1 };
++	for (unsigned pass = 0; pass < 3; pass++) {
++		for (unsigned f = 0; f < sizeof failures / sizeof failures[0]; f++) {
++			// Simulate text generation between preview draws; a full draw must reload every workspace member.
++			memset(ui_render_scratch, 0xA5, sizeof ui_render_scratch);
++			strcpy(ui_render_scratch, "Menu body from the preceding frame");
++			full_writes = 0;
++			CHECK(ui_draw_boot_splash("", "", "", ""));
++			CHECK(full_writes == 160);
++			for (unsigned i = 0; i < 240u * 320u; i++)
++				CHECK(full_panel[i] == full_pixel(i));
++			splash_digest = storage_crc32(splash_digest, full_panel, sizeof full_panel);
++
++			fail_read_addr = failures[f];
++			if (f == 5)
++				full_image[8] ^= 1; // Header CRC failure after all bands have been consumed.
++			if (f == 6)
++				fail_write_band = 1;
++			full_writes = 0;
++			direct = ui_direct_draws;
++			CHECK(!ui_draw_boot_splash("", "", "", ""));
++			CHECK(full_writes == (int)writes[f]);
++			CHECK(ui_direct_draws == direct);
++			CHECK(splash_frame_crc() == fallback_crc);
++			CHECK(memcmp(ui_render_scratch, legacy_image, sizeof legacy_image) == 0);
++			splash_digest = storage_crc32(splash_digest, &fallback_crc, sizeof fallback_crc);
++			fail_read_addr = UINT32_MAX;
++			fail_write_band = -1;
++			if (f == 5)
++				full_image[8] ^= 1;
++		}
++	}
++	// If no user image exists, a failed full-image read must still reach the ordinary text/mark splash.
++	legacy_available = false;
++	ui_draw_splash("Test board", "test-version", "Owner line", "Second line");
++	uint32_t builtin_crc = splash_frame_crc();
++	fail_read_addr = base;
++	CHECK(!ui_draw_boot_splash("Test board", "test-version", "Owner line", "Second line"));
++	CHECK(splash_frame_crc() == builtin_crc);
++	fail_read_addr = UINT32_MAX;
++	legacy_available = true;
++	printf("# splash lifetime digest %08x (21 success/failure transitions)\n", splash_digest);
++	memset(legacy_image, 0, sizeof legacy_image);
+ 	disp.write_rgb565 = NULL;
+ 	gfx_init(&disp);
+ 	ui_layout_init();
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3906,8 +3906,54 @@
+ #endif
+ }
+ 
++#if CONFIG_SPLASH_IMAGE
++static void render_scratch_checks(void)
++{
++	static const char *const geoms[] = { "128x64", "160x120i5", "240x320", "240x320i10x5" };
++	char err[256];
++	for (unsigned g = 0; g < sizeof geoms / sizeof geoms[0]; g++) {
++		sim_reset(sim_geom_find(geoms[g]), SIM_MAP_K);
++		if (!sim_run("ok 7 0 ok expect:screen=dmr-id expect:focus=DMR_ID", err, sizeof err)) {
++			printf("FAIL render scratch setup [%s]: %s\n", geoms[g], err);
++			fails++;
++			continue;
++		}
++		for (unsigned pass = 0; pass < 8; pass++) {
++			memset(ui_render_scratch, 0xA5, sizeof ui_render_scratch);
++			ui_push(SCR_SPLASH_PREVIEW, 0);
++			if (!sim_run("wait:100 expect:screen=splash-preview expect:shows=Q0TEST back "
++				"expect:screen=dmr-id expect:focus=DMR_ID expect:shows=Saved_in_the_codeplug", err, sizeof err)) {
++				printf("FAIL preview/menu lifetime [%s pass %u]: %s\n", geoms[g], pass, err);
++				fails++;
++			}
++#if CONFIG_DMR_ALIAS_DB
++			ui_push(SCR_ALIAS_DB, 0);
++			if (!sim_run("wait:100 expect:screen=alias-db expect:shows=Learned: expect:shows=Nothing_yet back "
++				"expect:screen=dmr-id expect:focus=DMR_ID", err, sizeof err)) {
++				printf("FAIL alias/menu lifetime [%s pass %u]: %s\n", geoms[g], pass, err);
++				fails++;
++			}
++#endif
++			ui_push(SCR_ABOUT, 0);
++			if (!sim_run("wait:100 expect:screen=about expect:shows=Build: back expect:screen=dmr-id "
++				"expect:focus=DMR_ID", err, sizeof err)) {
++				printf("FAIL About/menu lifetime [%s pass %u]: %s\n", geoms[g], pass, err);
++				fails++;
++			}
++		}
++	}
++	printf("# render scratch: 32 repeated preview/menu/alias/About transitions checked\n");
++}
++#endif
++
+ int main(int argc, char **argv)
+ {
++#if CONFIG_SPLASH_IMAGE
++	if (argc > 1 && !strcmp(argv[1], "--render-scratch")) {
++		render_scratch_checks();
++		return fails != 0;
++	}
++#endif
+ 	if (argc > 1 && !strcmp(argv[1], "--dmr-caller")) {
+ 		dmr_large_caller_checks();
+ 		return fails != 0;
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -23,6 +23,22 @@
+ and order through packed glyph indices; syllable boundaries provide candidate counts. Generation
+ rejects missing characters and inconsistent boundaries instead of truncating data. The disabled
+ switch uses the original arrays. No persistent record or public text encoding changes.
++
++## Render workspace lifetime
++
++`CONFIG_UI_SHARED_RENDER_SCRATCH` defaults to zero in `core/config.h`; firmware builds inherit
++`CONFIG_UI_COMPACT_TABLES` unless explicitly overridden. With splash images enabled, it overlays
++1024 bytes of transient menu text with the full-panel image's 2444-byte workspace. The palette,
++indices, decoded pixels, and header remain separate, simultaneously live members of one struct.
++The disabled switch retains the original separate buffers. Stored images and codeplug records do not change.
++
++Only the UI task may use this workspace, synchronously and without nested draws. Menu body and text-page
++pointers expire when their current draw returns; never retain them for toasts, editors, or later frames.
++Do not pass workspace text as a splash argument. Full-image rendering finishes before fallback reloads the
++legacy image into the text member. The color-image fallback keeps its own local decoding buffers because
++it must preserve that legacy image on failure. A display's `write_rgb565` must consume the entire band
++before returning, including failure returns; an asynchronous implementation must wait for completion
++before permitting reuse. Preview uses the same ordering as startup, not a nested menu-body draw.
+ 
+ ## 1. Layout
+ 

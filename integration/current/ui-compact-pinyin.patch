@@ -1,0 +1,102 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+--- a/core/ui/pinyin.c
++++ b/core/ui/pinyin.c
+@@ -7,6 +7,33 @@
+ 
+ #if CONFIG_LANG_ZH
+ #include "pinyin_data.h"
++
++#if CONFIG_UI_COMPACT_TABLES && CONFIG_LANG_ZH
++#include "cjk_font.h"
++
++static uint16_t pinyin_candidate(uint16_t at)
++{
++	if (at >= pinyin_char_count) return 0;
++	uint16_t glyph;
++	if (pinyin_glyph_index_bits == 12u) {
++		uint32_t byte = ((uint32_t)at / 2u) * 3u;
++		if (at & 1u) {
++			glyph = (uint16_t)((pinyin_glyph_indices[byte + 1u] >> 4) |
++				((uint16_t)pinyin_glyph_indices[byte + 2u] << 4));
++		} else {
++			glyph = (uint16_t)(pinyin_glyph_indices[byte] |
++				((uint16_t)(pinyin_glyph_indices[byte + 1u] & 15u) << 8));
++		}
++	} else if (pinyin_glyph_index_bits == 16u) {
++		uint32_t byte = (uint32_t)at * 2u;
++		glyph = (uint16_t)(pinyin_glyph_indices[byte] |
++			((uint16_t)pinyin_glyph_indices[byte + 1u] << 8));
++	} else {
++		return 0;
++	}
++	return cjk_font_codepoint(glyph);
++}
++#endif
+ 
+ uint8_t pinyin_candidates(const char *prefix, uint8_t len, uint16_t *out, uint8_t max)
+ {
+@@ -30,9 +57,16 @@
+ 		if (strncmp(pinyin_names + s->name_at, prefix, len) != 0) {
+ 			break;	// past the prefix's run of syllables
+ 		}
++#if CONFIG_UI_COMPACT_TABLES && CONFIG_LANG_ZH
++		uint16_t end = i + 1u < pinyin_syllable_count ? pinyin_syllables[i + 1u].first : pinyin_char_count;
++		for (uint16_t at = s->first; at < end && n < max; at++) {
++			out[n++] = pinyin_candidate(at);
++		}
++#else
+ 		for (uint16_t k = 0; k < s->count && n < max; k++) {
+ 			out[n++] = pinyin_chars[s->first + k];
+ 		}
++#endif
+ 	}
+ 	return n;
+ }
+@@ -67,9 +101,16 @@
+ 		if (j != len) {
+ 			continue;
+ 		}
++#if CONFIG_UI_COMPACT_TABLES && CONFIG_LANG_ZH
++		uint16_t end = i + 1u < pinyin_syllable_count ? pinyin_syllables[i + 1u].first : pinyin_char_count;
++		for (uint16_t at = s->first; at < end && n < max; at++) {
++			out[n++] = pinyin_candidate(at);
++		}
++#else
+ 		for (uint16_t k = 0; k < s->count && n < max; k++) {
+ 			out[n++] = pinyin_chars[s->first + k];
+ 		}
++#endif
+ 	}
+ 	return n;
+ }
+--- a/core/ui/pinyin_data.h
++++ b/core/ui/pinyin_data.h
+@@ -5,18 +5,27 @@
+ #define CORE_UI_PINYIN_DATA_H
+ 
+ #include <stdint.h>
++#include "config.h"
+ 
+ typedef struct {
+ 	uint16_t name_at;	// offset of the syllable's spelling in pinyin_names
+ 	uint16_t first;		// first character in pinyin_chars
++#if !(CONFIG_UI_COMPACT_TABLES && CONFIG_LANG_ZH)
+ 	uint16_t count;		// its characters, most used first
++#endif
+ } pinyin_syll_t;
+ 
+ extern const pinyin_syll_t pinyin_syllables[];
+ extern const uint16_t pinyin_syllable_count;
+ extern const uint16_t pinyin_char_count;
+ extern const char pinyin_names[];
++#if CONFIG_UI_COMPACT_TABLES && CONFIG_LANG_ZH
++// Little-endian glyph indices, either packed 12-bit pairs or full 16-bit values.
++extern const uint8_t pinyin_glyph_indices[];
++extern const uint8_t pinyin_glyph_index_bits;
++#else
+ extern const uint16_t pinyin_chars[];
++#endif
+ 
+ // Up to max characters whose pinyin starts with prefix (len letters): the candidates for what has been typed.
+ // 0 when nothing matches

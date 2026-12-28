@@ -99,6 +99,7 @@ class BuildTreeGuards(unittest.TestCase):
             with self.subTest(args=args), \
                     patch('sys.argv', ['build_current.py', *args]), \
                     patch.object(build_current, 'check_monitor_cw'), \
+                    patch.object(build_current, 'asset_language'), \
                     patch.object(build_current, 'apply_font_editor_extras'), \
                     patch.object(build_current, 'prepare') as prepare, \
                     patch.object(build_current, 'out', return_value='test'), \
@@ -111,6 +112,62 @@ class BuildTreeGuards(unittest.TestCase):
                 if args == ('--with', 'satellite'):
                     self.assertIn('CONFIG_M17=n', flags)
                     self.assertIn('CONFIG_SATELLITE_TLE=y', flags)
+
+    def test_compact_tables_follow_font_selection_and_can_be_disabled(self):
+        for args in ((), ('--no-ui-table-compact',), ('--lang', 'zh_tw'),
+                     ('--no-shared-render-scratch',),
+                     ('--no-ui-table-compact', '--shared-render-scratch')):
+            with self.subTest(args=args), \
+                    patch('sys.argv', ['build_current.py', *args]), \
+                    patch.object(build_current, 'check_monitor_cw'), \
+                    patch.object(build_current, 'asset_language'), \
+                    patch.object(build_current, 'apply_font_editor_extras'), \
+                    patch.object(build_current, 'traditional_assets'), \
+                    patch.object(build_current, 'prepare'), \
+                    patch.object(build_current, 'out', return_value='test'), \
+                    patch.object(build_current, 'run') as run:
+                build_current.main()
+                expected = 'n' if '--no-ui-table-compact' in args else 'y'
+                self.assertIn('CONFIG_UI_COMPACT_TABLES=' + expected, run.call_args.args)
+                shared = '--shared-render-scratch' in args or (expected == 'y' and '--no-shared-render-scratch' not in args)
+                self.assertIn('CONFIG_UI_SHARED_RENDER_SCRATCH=' + ('y' if shared else 'n'), run.call_args.args)
+                packing = [call for call in run.call_args_list
+                           if any(str(arg).endswith('/compact_ui_assets.py') for arg in call.args)]
+                self.assertEqual(len(packing), 0 if expected == 'n' else 1)
+                if args == ('--lang', 'zh_tw'):
+                    self.assertIn('--no-pinyin', packing[0].args)
+        body = inspect.getsource(build_current.main)
+        self.assertLess(body.index('traditional_assets(tree)'), body.index("'tools/compact_ui_assets.py'"))
+        self.assertLess(body.index('apply_font_editor_extras(tree)'), body.index("'tools/compact_ui_assets.py'"))
+        prepare = inspect.getsource(build_current.prepare)
+        for name in ('ui-compact-cjk.patch', 'ui-compact-pinyin.patch', 'ui-compact-integration.patch',
+                     'ui-compact-render-scratch.patch'):
+            self.assertEqual(prepare.count("'" + name + "'"), 1)
+
+    def test_reused_tree_language_must_match_prepared_assets(self):
+        with TemporaryDirectory() as directory:
+            tree = Path(directory)
+            with self.assertRaisesRegex(SystemExit, 'no UI language marker'):
+                build_current.asset_language(tree, 'zh', reuse=True)
+            build_current.asset_language(tree, 'zh', reuse=True, required=False)
+            self.assertFalse((tree / '.rfoundry-ui-language').exists())
+            build_current.asset_language(tree, 'zh')
+            build_current.asset_language(tree, 'zh', reuse=True)
+            for required in (False, True):
+                with self.assertRaisesRegex(SystemExit, 'different UI language'):
+                    build_current.asset_language(tree, 'zh_tw', reuse=True, required=required)
+            self.assertEqual((tree / '.rfoundry-ui-language').read_text(), 'zh\n')
+            build_current.asset_language(tree, 'zh_tw')
+            build_current.asset_language(tree, 'zh_tw', reuse=True)
+
+    def test_compact_host_tests_are_opt_in_on_generated_sc_tree(self):
+        text = (build_current.PATCH_DIR / 'ui-compact-integration.patch').read_text()
+        conditional = text.index('+ifeq ($(UI_COMPACT_TESTS),1)')
+        end = text.index('+endif', conditional)
+        self.assertGreater(text.index('+TESTS += pinyinTestCompact'), conditional)
+        self.assertLess(text.index('+TESTS += pinyinTestCompact'), end)
+        self.assertGreater(text.index('+run: run-ui-compact'), conditional)
+        self.assertLess(text.index('+run: run-ui-compact'), end)
 
     def test_followup_gallery_is_persistent(self):
         gallery = build_current.ROOT / 'integration/followups-gallery/docs/ux/screens/240x320'
