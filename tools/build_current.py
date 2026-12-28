@@ -872,7 +872,8 @@ def asset_language(tree, language, *, reuse=False, required=True):
 			return
 		if marker.read_text(encoding='utf-8').strip() != language:
 			raise SystemExit('reused tree has a different UI language; prepare a separate tree for --lang ' + language)
-	else:
+	elif tree.is_dir():
+		# A mocked prepare() (the flag-building tests) has no tree to mark yet.
 		marker.write_text(language + '\n', encoding='utf-8')
 
 
