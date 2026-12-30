@@ -1,0 +1,497 @@
+--- a/core/ui/cjk_font.c
++++ b/core/ui/cjk_font.c
+@@ -25,6 +25,9 @@
+ extern const uint16_t cjk_font_root[];
+ extern const uint8_t cjk_font_bits[];
+ extern const uint16_t cjk_font_count;
++#if CONFIG_POCSAG_GB
++extern const uint16_t cjk_font_gb[];	// core/ui/cjk_font_gb_data.c, built by tools/gb2312_data.py
++#endif
+ 
+ #define CJK_BLOCK		32	// glyphs between two entries of cjk_font_block
+ #define CJK_LEAF		258	// a tree value below this is a byte; at or above it, a node of cjk_font_tree
+@@ -173,6 +176,30 @@
+ 			return true;
+ 		}
+ 		if (at < (uint16_t)cp)
++			lo = (uint16_t)(mid + 1u);
++		else
++			hi = mid;
++	}
++	return false;
++}
++#endif
++
++#if CONFIG_POCSAG_GB
++// The GB2312 code of a character the face has (docs/spec/pocsag.md 4): the page carries the pair's
++// bytes with their high bits stripped, high byte first. False when the face has none, and with it
++// the table. The glyphs are sorted by code point in either table format, so a binary search over
++// the shared codepoint accessor finds the table row; tools/gb2312_data.py keeps the two aligned.
++bool cjk_font_gb2312(uint32_t cp, uint16_t *gb)
++{
++	uint16_t lo = 0, hi = cjk_font_count;
++	while (lo < hi) {
++		uint16_t mid = (uint16_t)((lo + hi) / 2u);
++		uint16_t at = cjk_font_codepoint(mid);
++		if (at == (uint16_t)cp) {
++			*gb = cjk_font_gb[mid];
++			return true;
++		}
++		if (at < (uint16_t)cp)
+ 			lo = (uint16_t)(mid + 1u);
+ 		else
+ 			hi = mid;
+--- a/core/ui/cjk_font.h
++++ b/core/ui/cjk_font.h
+@@ -23,6 +23,11 @@
+ bool cjk_font_glyph(uint32_t cp, uint8_t *out);
+ // The sorted codepoint at index, in either table format; zero for an invalid index.
+ uint16_t cjk_font_codepoint(uint16_t index);
++#if CONFIG_POCSAG_GB
++// The GB2312 code of a character the face has: its pair with the high bit of each byte kept, high
++// byte first (docs/spec/pocsag.md 4). False when the face has none.
++bool cjk_font_gb2312(uint32_t cp, uint16_t *gb);
++#endif
+ #endif
+ 
+ #endif
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -25,6 +25,9 @@
+ #include "pocsag/paging_tx.h"
+ #include "radio/radio.h"
+ #endif
++#if CONFIG_POCSAG_GB
++#include "cjk_font.h"	// cjk_font_gb2312: the pair a character goes out as (docs/spec/pocsag.md 5)
++#endif
+ #include "codeplug/codeplug.h"
+ #include "codeplug/codeplug_modes.h"
+ #include "codeplug/codeplug_tag.h"
+@@ -11627,6 +11630,9 @@
+ 	POC_TX_FREQ, POC_TX_CUSTOM_FREQ, POC_TX_TEXT, POC_TX_REVIEW
+ };
+ static paging_message_t poc_tx_message = { .ric = 0, .baud = 1200, .func = 0, .type = PAGING_ASCII };
++#if CONFIG_POCSAG_GB
++static char poc_tx_gb_encoded[81];	// the body as the page carries it (poc_tx_gb_encode)
++#endif
+ static char poc_tx_ric[8] = "0";
+ static uint8_t poc_tx_seen_status = RADIO_PAGING_IDLE;
+ static unsigned poc_tx_seen_progress;
+@@ -11636,6 +11642,36 @@
+ static char poc_tx_freq_digits[UI_ENTRY_MAX + 1];
+ static uint8_t poc_tx_freq_len;
+ 
++#if CONFIG_POCSAG_GB
++// POCSAG Chinese (docs/spec/pocsag.md 4): a GB2312 pager rebuilds each pair of 7-bit characters it
++// receives into the double byte it looks up, so a character of the body goes out as its GB2312 pair
++// with the high bit of each byte stripped, high byte first; ASCII passes through. The editor keeps
++// the UTF-8 original for display. Returns the encoded length, or 0 when a character has no glyph in
++// the face (the GB table has no entry for it) or the text does not decode.
++static uint8_t poc_tx_gb_encode(const char *utf8, char *out, uint8_t max)
++{
++	uint8_t n = 0;
++	for (const unsigned char *p = (const unsigned char *)utf8; *p; ) {
++		if (*p < 0x80u) {
++			if (*p < 0x20u || *p > 0x7eu || n >= max)
++				return 0;
++			out[n++] = (char)*p++;
++			continue;
++		}
++		if (p[0] < 0xE0u || p[1] < 0x80u || p[1] > 0xBFu || p[2] < 0x80u || p[2] > 0xBFu || n + 2u > max)
++			return 0;	// the face only has 3-byte characters: a Latin-1 or 4-byte one has no pair
++		uint32_t cp = ((uint32_t)(p[0] & 0x0Fu) << 12) | ((uint32_t)(p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
++		uint16_t gb;
++		if (!cjk_font_gb2312(cp, &gb))
++			return 0;
++		out[n++] = (char)((gb >> 8) & 0x7Fu);
++		out[n++] = (char)(gb & 0x7Fu);
++		p += 3;
++	}
++	return n;
++}
++#endif
++
+ static uint16_t poc_tx_count(void)
+ {
+ 	return ui_frame()->arg == 1u ? 1u : ui_frame()->arg == 2u ? 2u : ui_frame()->arg == 3u ? 4u : 9u;
+@@ -11756,10 +11792,24 @@
+ 		if (poc_tx_message.type == PAGING_NUMERIC) {
+ 			if (strchr("0123456789?U -()", *p) == NULL)
+ 				return false;
+-		} else if (*p < 0x20u || *p > 0x7eu) {
++		}
++#if CONFIG_POCSAG_GB
++		// Chinese rides in the same alphanumeric format (docs/spec/pocsag.md 4): the UTF-8 bytes of a
++		// character pass this scan and the pair check below decides the page.
++		else if (*p < 0x20u || (*p > 0x7eu && *p < 0x80u)) {
++			return false;
++		}
++#else
++		else if (*p < 0x20u || *p > 0x7eu) {
+ 			return false;
+ 		}
++#endif
+ 	}
++#if CONFIG_POCSAG_GB
++	if (poc_tx_message.type == PAGING_ASCII)
++		return poc_tx_gb_encode(poc_tx_message.text, poc_tx_gb_encoded,
++			(uint8_t)(sizeof poc_tx_gb_encoded - 1u)) != 0u;
++#endif
+ 	return true;
+ }
+ 
+@@ -11811,12 +11861,33 @@
+ 		uint32_t ric = 0;
+ 		for (const char *p = poc_tx_ric; *p >= '0' && *p <= '9'; p++)
+ 			ric = ric * 10u + (uint32_t)(*p - '0');
++#if CONFIG_POCSAG_GB
++		// A character the face has no glyph for gets its own message, before the general check of the
++		// form: the pairs are what the page carries (docs/spec/pocsag.md 4).
++		if (poc_tx_message.type == PAGING_ASCII) {
++			uint8_t len = poc_tx_gb_encode(poc_tx_message.text, poc_tx_gb_encoded,
++				(uint8_t)(sizeof poc_tx_gb_encoded - 1u));
++			if (len == 0u) {
++				ui_toast(TR(POCSAG_TX_GB_UNFIT, "A character is missing from the font"));
++				return;
++			}
++			poc_tx_gb_encoded[len] = '\0';
++		}
++#endif
+ 		if (ric > POCSAG_RIC_MAX || !poc_tx_message_valid()) {
+ 			ui_toast(TR(POCSAG_TX_INVALID, "Check the ID and message text"));
+ 			return;
+ 		}
+ 		poc_tx_message.ric = ric;
++#if CONFIG_POCSAG_GB
++		// The queued page carries the encoded pairs; the editor and the review keep the UTF-8 original.
++		paging_message_t page = poc_tx_message;
++		if (page.type == PAGING_ASCII)
++			str_copy(page.text, sizeof page.text, poc_tx_gb_encoded);
++		if (!radio_paging_submit(&page, hz, poc_tx_freq_custom)) {
++#else
+ 		if (!radio_paging_submit(&poc_tx_message, hz, poc_tx_freq_custom)) {
++#endif
+ 			ui_toast(TR(POCSAG_TX_BUSY, "A page is already being sent"));
+ 			return;
+ 		}
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -337,6 +337,10 @@
+ CONFIG_POCSAG ?= $(CONFIG_FM)
+ # Experimental 1200/2400 baud POCSAG transmit through board.air. Needs POCSAG and an air-interface mode/provider.
+ CONFIG_POCSAG_TX ?= n
++# Chinese pages on POCSAG TX (docs/spec/pocsag.md 4): a Chinese build (LANG_ZH) may send GB2312 pairs
++# instead of ASCII, decoded by a real GB2312 pager. Needs POCSAG_TX; the pairs come from the face, so
++# it follows LANG_ZH.
++CONFIG_POCSAG_GB ?= n
+ # P25 Phase 1 conventional (core/p25, docs/spec/p25.md): the one switch for everything P25 needs. It brings the air
+ # interface (core/air: the framer, the soft modem, the shared FEC, and the board's provider behind board.air), the
+ # engine and the P25 channel mode, the full-rate voice decoder and the MBE core it sits on (core/mbe). A board without
+@@ -396,7 +400,7 @@
+ 
+ FEATURES := USB_SERIAL_REQUEST FM SUBTONE TONE_SCAN DMR DMR_CRC_DIAG DMR_PRIVACY DMR_TALKER_ALIAS DMR_ALIAS_DB DMR_GPS DMR_SMS DMR_TMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_ROAMING DMR_TRUNK DMR_TRUNK_TX DMR_TRUNK_SUPL DMR_TRUNK_GW VOICE_CAPTURE DMR_REPLAY DMR_IP_GATEWAY ZONE_SHARE DMR_UDP_COMPRESS NET_TCP NET_KISS NET_HTTP NET_HTTP_GZIP NET_WEBCTL NET_RIGCTL NET_APRSIS NET_USRP MDNS TFTP TFTP_IDDB IDDB_COMPACT DMR_CONTROL_STATION SNMP SFR SFR_DUALPATH_RX SFR_CWID TASK_STACKS \
+ 	USB HOSTLINK USB_NETWORK NET_PPP HOTSPOT HOTSPOT_SPLIT DEBUGLINK CPS_OPENFW CPS_FAST VFO VFO_FM VFO_DMR DIAG BACKLIGHT_TEST FONT_XL FONT_AA FONT_BIG UI_COMPACT_TABLES UI_SHARED_RENDER_SCRATCH LANG_ES LANG_IT LANG_FR LANG_ZH LANG_ZH_TW LANG_DEFAULT_ES LANG_DEFAULT_IT LANG_DEFAULT_FR LANG_DEFAULT_ZH LANG_DEFAULT_ZH_TW UI_COLOR UI_SETTINGS STARTUP_PIN SCAN DUAL_WATCH BEEP DIGITAL_RX_TRIM FM_TX_TONES DTMF \
+-	RX_EXT RX_EXT_ON AIR_AES VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG FAULT_TRACE AM_RX BCAST_FM SPLASH_IMAGE APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_DES NXDN NXDN_SCRAMBLER YSF M17 DSTAR AIR_RAW UI_KAWAII MDC1200
++	RX_EXT RX_EXT_ON AIR_AES VOX REF_TRIM BATTERY_SAVE VIBRATE GPS AUDIO_PROBE STUB_ENTRY NAND_STORAGE CRASH_LOG CRASH_SCREEN CRASH_REPORT WATCHDOG FAULT_TRACE AM_RX BCAST_FM SPLASH_IMAGE APRS APRS_AFSK APRS_DMR APRS_RX APRS_IGATE GPS_SKY GPS_UTM KEY_ASSIGN CHANNEL_LIST CHANNEL_EDIT ZONE_EDIT CONTACT_EDIT VOLUME_BAR P25 P25_TRUNK P25_DES NXDN NXDN_SCRAMBLER YSF M17 DSTAR AIR_RAW UI_KAWAII MDC1200 POCSAG_GB
+ 
+ # The panel's width in pixels: the display class the board's board.toml names (hardware.gallery = "160x128", the width
+ # first). Empty when it names none, which counts as a narrow panel
+@@ -433,7 +437,7 @@
+ FEATURES += RSSI_GRAPH
+ FEATURES += MONITOR_SCAN CW AUTO_DIGITAL
+ # Paging (docs/spec/pocsag.md): its own switch, defaulting to FM, so a build can leave the receiver out
+-FEATURES += POCSAG POCSAG_TX
++FEATURES += POCSAG POCSAG_TX POCSAG_GB
+ CONFIG_AUTO_DIGITAL = $(CONFIG_MONITOR_SCAN)
+ 
+ # Optional TLE storage and tracking (docs/spec/satellite.md); requires DEBUGLINK.
+@@ -670,6 +674,14 @@
+ ifeq ($(call feature_on,FM)$(call feature_on,DMR),)
+   $(error at least one of CONFIG_FM and CONFIG_DMR must be y)
+ endif
++ifneq ($(call feature_on,POCSAG_GB),)
++  ifeq ($(call feature_on,LANG_ZH),)
++    $(error CONFIG_POCSAG_GB=y needs CONFIG_LANG_ZH=y)
++  endif
++  ifeq ($(call feature_on,POCSAG_TX),)
++    $(error CONFIG_POCSAG_GB=y needs CONFIG_POCSAG_TX=y)
++  endif
++endif
+ 
+ # Derived: the shared packet data / CSBK code is built when any data feature is on (the emergency alarm is a CSBK)
+ CONFIG_DMR_DATA_CORE := $(if $(strip $(foreach f,DMR_SMS DMR_ARS DMR_LRRP DMR_SIGNALING DMR_EMERGENCY DMR_IP_GATEWAY ZONE_SHARE CRASH_REPORT APRS_DMR,$(call feature_on,$(f)))),y,n)
+--- a/core/config.h
++++ b/core/config.h
+@@ -381,6 +381,12 @@
+ #ifndef CONFIG_POCSAG_TX
+ #define CONFIG_POCSAG_TX		0
+ #endif
++// Chinese pages on POCSAG TX (docs/spec/pocsag.md 4): with it, the alphanumeric page body may carry
++// GB2312 pairs (the bytes' high bits stripped) that a real GB2312 pager decodes. Chinese only: the
++// pairs come from the CJK face. features.mk sets it from CONFIG_POCSAG_GB; never set it by hand.
++#ifndef CONFIG_POCSAG_GB
++#define CONFIG_POCSAG_GB		0
++#endif
+ // P25 Phase 1 conventional (core/p25): the one switch. Derived from it (config/features.mk, never set by hand): AIR the
+ // air interface (core/air, docs/spec/air-interface.md: the framer for digital modes the core frames itself and the
+ // board's provider behind board.air), IMBE the full-rate voice decoder, MBE the MBE core it sits on (core/mbe).
+@@ -589,6 +595,12 @@
+ #if CONFIG_POCSAG_TX && !CONFIG_AIR
+ #error "CONFIG_POCSAG_TX needs CONFIG_P25, CONFIG_NXDN or CONFIG_YSF (an air-interface provider)"
+ #endif
++#if CONFIG_POCSAG_GB && !CONFIG_POCSAG_TX
++#error "CONFIG_POCSAG_GB needs CONFIG_POCSAG_TX"
++#endif
++#if CONFIG_POCSAG_GB && !CONFIG_LANG_ZH
++#error "CONFIG_POCSAG_GB needs CONFIG_LANG_ZH"
++#endif
+ #if CONFIG_P25_DES && (!CONFIG_P25 || !CONFIG_AIR_AES)
+ #error "CONFIG_P25_DES needs CONFIG_P25 and CONFIG_AIR_AES"
+ #endif
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -34,7 +34,7 @@
+ TESTS   := dmrFecTest sfrTest aliasTest aliasDbTest dmrDataTest dmrDataServiceTest hotspotDataTest hotspotUplinkTest dmrPrivacyTest \
+            ipGatewayTest ipGatewayTest16 ipGatewayTest31 ipGatewayTestShared ipGatewayTestAir440
+ TESTS   += pocsagTest
+-TESTS   += pocsagRxTest pagingTxTest
++TESTS   += pocsagRxTest pagingTxTest pocsagGbTest
+ 
+ all: run
+ 
+@@ -566,6 +566,11 @@
+ pagingTxTest: pagingTxTest.c $(CORE)/pocsag/paging_tx.c $(CORE)/pocsag/paging_tx.h $(CORE)/pocsag/pocsag.c
+ 	$(CC) $(CFLAGS) -DCONFIG_POCSAG_TX=1 -DCONFIG_P25=1 -o $@ pagingTxTest.c $(CORE)/pocsag/paging_tx.c $(CORE)/pocsag/pocsag.c
+ 
++# POCSAG Chinese (docs/spec/pocsag.md 4): the pairs the composer sends survive the codec. Runs against
++# the real generated table, so it needs the zh tree's cjk_font_data.c and cjk_font_gb_data.c.
++pocsagGbTest: pocsagGbTest.c $(CORE)/pocsag/pocsag.c $(CJK) $(CORE)/ui/cjk_font.h
++	$(CC) $(CFLAGS) -DCONFIG_POCSAG_TX=1 -DCONFIG_P25=1 -DCONFIG_POCSAG_GB=1 -DCONFIG_LANG_CJK=1 -DCONFIG_LANG_ZH=1 -DCONFIG_UI_COMPACT_TABLES=0 -I. -o $@ pocsagGbTest.c $(CORE)/pocsag/pocsag.c $(CJK) $(CORE)/ui/cjk_font_gb_data.c
++
+ # CW must take and return the same sample capture used by APRS and MDC-1200.
+ TESTS += radioCoreTestCwAprs
+ RCCWAPRS := $(RCAPRS) $(CORE)/radio/cw_rx.c $(CORE)/radio/cw_audio.c $(CORE)/mdc/mdc1200.c
+@@ -724,11 +729,12 @@
+ run: run-core
+ run-core: cwAudioTest radioCoreTest radioTaskTest radioCoreTestNoVfoDmr radioCoreTestP25 radioCoreTestP25T radioCoreTestNxdn radioCoreTestNxdnScrambler radioCoreTestP25Nxdn radioCoreTestYsf radioCoreTestM17 radioCoreTestM17Up radioCoreTestAprs radioCoreTestAprsDmr radioFeaturesTest radioFeaturesTestNoDual roamTest radioListenBandsTest radioListenBandsTestMonitor inputTest switchFollowTest aprsRadioTest aprsRadioMdcTest quadratureTest serialmicTest miclevelTest resampleTest \
+           rx2LinkTest keyassignTest powerSwitchTest powerKeyTest boardBandTest batteryTest aesTest voiceCipherTest \
+-           pocsagTest pocsagRxTest pagingTxTest
++           pocsagTest pocsagRxTest pagingTxTest pocsagGbTest
+ 	./cwAudioTest
+ 	./pocsagTest
+ 	./pocsagRxTest
+ 	./pagingTxTest
++	./pocsagGbTest
+ 	./aprsRadioTest
+ 	./aprsRadioMdcTest
+ 	./radioCoreTest
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -92,7 +92,31 @@
+ Numeric symbols map `0..9`, `0xA` (the standard's other symbol, shown as `?`), `0xB` U, `0xC` space,
+ `0xD` hyphen, and `0xE/0xF` parentheses. The builder pads the final group with the space symbol.
+ 
+-## 5. The interface
++## 5. Chinese pages
++
++A GB2312 pager that receives an alphanumeric page reassembles each pair of 7-bit characters it
++gets into one double byte and looks that up in its character ROM, so a Chinese page carries each
++character's GB2312 code as the pair of 7-bit characters the code's bytes make with their high
++bits stripped, high byte first; ASCII passes through as itself. The composer (`poc_tx_gb_encode`,
++`core/ui/ui_menus.c`) makes the pairs from the body's UTF-8: a character the Simplified face has
++a glyph for maps through its GB2312 table (`cjk_font_gb2312`, `core/ui/cjk_font.c`; the table is
++`core/ui/cjk_font_gb_data.c`, built by `DontTellMeImCute/tools/gb2312_data.py` from the GB2312
++standard and kept index-aligned with the face), and a character the face has no glyph for
++refuses the page before it queues. The editor and the review keep the UTF-8 original; only the
++queued page carries the pairs.
++
++| Character | GB2312 | pair carried |
++|---|---|---|
++| 中 | D6 D0 | `V` `P` |
++| 民 | C3 F1 | `C` `q` |
++| 航 | BA BD | `:` `=` |
++
++The format rides in the same alphanumeric stream, so the codec itself (`pocsag_build_batch`,
++`pocsag_decode_batch`) is unchanged: the pairs survive it as ordinary characters, and a GB2312
++pager decodes them back. `CONFIG_POCSAG_GB` gates the pairs (section 8); it follows
++`CONFIG_LANG_ZH`, the only language whose face has the glyphs.
++
++## 6. The interface
+ 
+ | Function | Does |
+ |---|---|
+@@ -109,7 +133,7 @@
+ A batch buffer is `POCSAG_CODEWORDS + 1` words, 17. `pocsag_decode_batch` takes the buffer size in
+ `*len` and leaves the page's length there, so a caller must set it before the call.
+ 
+-## 6. The receiver
++## 7. The receiver
+ 
+ `core/pocsag/pocsag_rx.c` reads only the discriminator baseband (`board.baseband`, `hal_baseband_t`,
+ `hal/hal_baseband.h`). The tap must supply timestamped mono samples at `POCSAG_RX_RATE_HZ` (8 kHz).
+@@ -185,14 +209,16 @@
+ an explicit custom-frequency flag, even when the custom frequency equals the channel's frequency. Receive-only,
+ TX inhibit, TX band and test-limit checks still apply. Completion or cancellation restores normal channel operation.
+ 
+-## 7. The switch
++## 8. The switch
+ 
+ `CONFIG_POCSAG` follows `CONFIG_FM` (`config/features.mk`, `core/config.h`). It builds the codec, receiver, and receive
+ screen. `CONFIG_POCSAG_TX` defaults to `n`; enabling it requires `CONFIG_POCSAG` and an air-interface provider
+ (`CONFIG_P25`, `CONFIG_NXDN`, or `CONFIG_YSF`). TX adds an encoder and editor. The state machine still checks normal
+ TX inhibits before keying. No HIL test should transmit without explicit authorization for a shielded setup.
++`CONFIG_POCSAG_GB` defaults to `n` and follows `CONFIG_LANG_ZH`: a Chinese build may send GB2312 pairs
++(section 5), gated by `CONFIG_POCSAG_TX`.
+ 
+-## 8. What is not done
++## 9. What is not done
+ 
+ - Real-pager decoding of the experimental digital AIR waveform, including its pulse shape, deviation, polarity and
+   clock tolerance. A successful firmware build is not evidence of compatibility.
+--- /dev/null
++++ b/tests/host/pocsagGbTest.c
+@@ -0,0 +1,144 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// POCSAG Chinese (docs/spec/pocsag.md 4): the GB2312 pairs the composer sends are the 7-bit
++// characters a GB2312 pager reassembles and looks up, checked through the codec round trip, at the
++// length limits of the review, against the Simplified face's table.
++#include <stdio.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <string.h>
++#include "../../core/pocsag/pocsag.h"
++#include "../../core/ui/cjk_font.h"
++
++static int fails;
++static void check(int cond, const char *what)
++{
++	if (!cond) { printf("FAIL: %s\n", what); fails++; }
++}
++
++// The pair the page carries: the two 7-bit characters, high byte first (poc_tx_gb_encode).
++static void gb_chars(uint16_t gb, unsigned char *hi, unsigned char *lo)
++{
++	*hi = (unsigned char)((gb >> 8) & 0x7Fu);
++	*lo = (unsigned char)(gb & 0x7Fu);
++}
++
++static void test_table_pairs(void)
++{
++	// The handoff's table, one entry of each class: hanzi, fullwidth punctuation, fullwidth digit,
++	// fullwidth colon, quotes, arrows — whatever of them the Simplified face carries.
++	struct { uint32_t cp; uint16_t gb; } cases[] = {
++		{ 0x4E2D, 0xD6D0 },	// 中
++		{ 0x6C11, 0xC3F1 },	// 民
++		{ 0x822A, 0xBABD },	// 航
++		{ 0x5C40, 0xBED6 },	// 局
++		{ 0x90AE, 0xD3CA },	// 邮
++		{ 0x4EF6, 0xBCFE },	// 件
++		{ 0x3001, 0xA1A2 },	// 、
++		{ 0x3002, 0xA1A3 },	// 。
++		{ 0xFF0C, 0xA3AC },	// ，
++		{ 0xFF1A, 0xA3BA },	// ：
++		{ 0x201C, 0xA1B0 },	// “
++		{ 0x201D, 0xA1B1 },	// ”
++		{ 0x2191, 0xA1FC },	// ↑
++		{ 0x2193, 0xA1FD },	// ↓
++	};
++	for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
++		char what[64];
++		uint16_t gb;
++		bool has = cjk_font_gb2312(cases[i].cp, &gb);
++		snprintf(what, sizeof(what), "cp %04lX pair %04hX in the face's table",
++			 (unsigned long)cases[i].cp, (unsigned short)cases[i].gb);
++		if (has)
++			check(gb == cases[i].gb, what);
++		else {
++			// The glyph lookup writes a whole cell: a full-size buffer, not a literal
++			uint8_t cell[CJK_FONT_BYTES];
++			check(cjk_font_glyph(cases[i].cp, cell) == false,
++			      "absent only when the face has no glyph");
++		}
++	}
++}
++
++static void test_round_trip(void)
++{
++	// The string the handoff spells out, as the editor keeps it (UTF-8): “中华人民共和国邮政” plus the
++	// punctuation the face has. Its page text is the encoded pairs; a GB2312 pager decodes them back.
++	const char *utf8 = "\xE4\xB8\xAD\xE5\x9B\xBD" "12" "\xEF\xBC\x9A" "\xE4\xB8\xAD";
++	char page[81];
++	uint8_t n = 0;
++	for (const unsigned char *p = (const unsigned char *)utf8; *p; ) {
++		if (*p >= 0x80u) {
++			uint32_t cp = ((uint32_t)(p[0] & 0x0Fu) << 12) |
++				      ((uint32_t)(p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
++			uint16_t gb;
++			check(cjk_font_gb2312(cp, &gb), "every character of the string is in the face");
++			unsigned char hi, lo;
++			gb_chars(gb, &hi, &lo);
++			page[n++] = (char)hi;
++			page[n++] = (char)lo;
++			p += 3;
++		} else {
++			page[n++] = (char)*p++;
++		}
++	}
++	page[n] = 0;
++	check(n == 10u, "one pair per character, ASCII passes through");
++
++	uint32_t codes[17];
++	// The RIC's frame must leave room for the pairs in one batch (1234567's frame wraps): 1234560.
++	check(pocsag_build_batch(1234560u, POCSAG_FUNC_ALNUM, (const uint8_t *)page, n, codes, 17u) == 17u,
++	      "the encoded page builds");
++	uint16_t len = sizeof(page);
++	char out[sizeof(page)];
++	check(pocsag_decode_batch(codes, 17u, 1234560u, (uint8_t *)out, &len) == 1234560u,
++	      "the batch decodes to its RIC");
++	check(len == n && memcmp(out, page, n) == 0, "the pairs survive the codec exactly");
++}
++
++static void test_length_limit(void)
++{
++	// The review holds 80 encoded bytes: 40 characters, mixed ASCII and Chinese. One more pair and
++	// the composer refuses, before it queues.
++	char page[81];
++	uint8_t n = 0;
++	for (unsigned i = 0; i < 20; i++) {
++		uint16_t gb;
++		check(cjk_font_gb2312(0x4E2D, &gb), "中 is in the face");
++		unsigned char hi, lo;
++		gb_chars(gb, &hi, &lo);
++		page[n++] = (char)hi;
++		page[n++] = (char)lo;
++	}
++	page[n] = 0;
++	uint32_t codes[17];
++	check(pocsag_build_batch(8u, 3u, (const uint8_t *)page, n, codes, 17u) == 17u,
++	      "the full page builds");
++	check(pocsag_build_batch(8u, 3u, (const uint8_t *)page, n + 2u, codes, 17u) == 0u,
++	      "one pair past the limit is refused");
++}
++
++static void test_ascii(void)
++{
++	// Plain ASCII keeps riding as itself: no pair is manufactured for it.
++	uint32_t codes[17];
++	check(pocsag_build_batch(2u, 3u, (const uint8_t *)"Hi", 2u, codes, 17u) == 17u, "ASCII builds");
++	uint16_t len = 8;
++	char out[8];
++	check(pocsag_decode_batch(codes, 17u, 2u, (uint8_t *)out, &len) == 2u, "ASCII decodes");
++	check(len == 2u && memcmp(out, "Hi", 2u) == 0, "ASCII survives the codec exactly");
++}
++
++int main(void)
++{
++	test_table_pairs();
++	test_round_trip();
++	test_length_limit();
++	test_ascii();
++	if (fails) {
++		printf("pocsagGbTest: %d failure(s)\n", fails);
++		return 1;
++	}
++	printf("pocsagGbTest: passed\n");
++	return 0;
++}

@@ -6100,6 +6100,11 @@ msgid "Check the ID and message text"
 msgstr "请检查地址码和消息文本"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_GB_UNFIT"
+msgid "A character is missing from the font"
+msgstr "有字不在字库里"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_BUSY"
 msgid "A page is already being sent"
 msgstr "已有寻呼正在发送"
