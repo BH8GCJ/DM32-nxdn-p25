@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# POCSAG Chinese, part 1: the font accessor (docs/spec/pocsag.md 4). This runs BEFORE the compact
+# table patches: it adds the GB table handle, the accessor body and its declaration. The body calls
+# cjk_font_codepoint(), which ui-compact-cjk.patch declares, and the declaration sits after the face's
+# own #if block so that patch keeps it out of its context.
+--- a/core/ui/cjk_font.c
++++ b/core/ui/cjk_font.c
+@@ -25,6 +25,9 @@
+ extern const uint16_t cjk_font_root[];
+ extern const uint8_t cjk_font_bits[];
+ extern const uint16_t cjk_font_count;
++#if CONFIG_POCSAG_GB
++extern const uint16_t cjk_font_gb[];	// core/ui/cjk_font_gb_data.c, built by tools/gb2312_data.py
++#endif
+ 
+ #define CJK_BLOCK		32	// glyphs between two entries of cjk_font_block
+ #define CJK_LEAF		258	// a tree value below this is a byte; at or above it, a node of cjk_font_tree
+@@ -173,6 +176,30 @@
+ 			return true;
+ 		}
+ 		if (at < (uint16_t)cp)
++			lo = (uint16_t)(mid + 1u);
++		else
++			hi = mid;
++	}
++	return false;
++}
++#endif
++
++#if CONFIG_POCSAG_GB
++// The GB2312 code of a character the face has (docs/spec/pocsag.md 4): the page carries the pair's
++// bytes with their high bits stripped, high byte first. False when the face has none, and with it
++// the table. The glyphs are sorted by code point in either table format, so a binary search over
++// the shared codepoint accessor finds the table row; tools/gb2312_data.py keeps the two aligned.
++bool cjk_font_gb2312(uint32_t cp, uint16_t *gb)
++{
++	uint16_t lo = 0, hi = cjk_font_count;
++	while (lo < hi) {
++		uint16_t mid = (uint16_t)((lo + hi) / 2u);
++		uint16_t at = cjk_font_codepoint(mid);
++		if (at == (uint16_t)cp) {
++			*gb = cjk_font_gb[mid];
++			return true;
++		}
++		if (at < (uint16_t)cp)
+ 			lo = (uint16_t)(mid + 1u);
+ 		else
+ 			hi = mid;
+--- a/core/ui/cjk_font.h
++++ b/core/ui/cjk_font.h
+@@ -23,4 +23,10 @@
+ const uint8_t *cjk_font_glyph(uint32_t cp);
+ #endif
+ 
++// Declared after the face's own block, so a later patch of that block keeps this out of its context.
++#if CONFIG_POCSAG_GB
++// The GB2312 code of a character the face has: its pair with the high bit of each byte kept, high
++// byte first (docs/spec/pocsag.md 4). False when the face has none.
++bool cjk_font_gb2312(uint32_t cp, uint16_t *gb);
++#endif
+ #endif

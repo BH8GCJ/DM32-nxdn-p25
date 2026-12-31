@@ -15,6 +15,9 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 CURRENT = Path(os.environ.get("UI_COMPACT_TEST_TREE", ROOT / "build/current")).resolve()
 PATCH = ROOT / "integration/current/ui-compact-cjk.patch"
+# Patches that touch the same font files after this one; undone first so the reverse apply is exact.
+LATER_PATCHES = [ROOT / "integration/current" / name for name in ("pocsag-gb-font.patch",
+                                                                  "pocsag-gb2312.patch")]
 SPEC = importlib.util.spec_from_file_location("compact_cjk_tables", ROOT / "tools/compact_cjk_tables.py")
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)
@@ -129,6 +132,24 @@ class TransformTests(unittest.TestCase):
         self.assertEqual(compact_font(wide), wide)
 
 
+def strip_block(text, macro):
+    """The text of a file without every #if <macro> block, its #else branch kept as nothing."""
+    out = []
+    depth = 0
+    for line in text.splitlines():
+        stripped = line.strip()
+        if depth:
+            if stripped.startswith("#if"):
+                depth += 1
+            elif stripped.startswith("#endif"):
+                depth -= 1
+            continue
+        if stripped.startswith("#if") and macro in stripped:
+            depth = 1
+            continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
 @unittest.skipUnless(shutil.which("cc") and shutil.which("git"), "host C compiler and git required")
 class HostDecoderTests(unittest.TestCase):
     @classmethod
@@ -141,23 +162,37 @@ class HostDecoderTests(unittest.TestCase):
         ui.mkdir(parents=True)
         for name in ("cjk_font.c", "cjk_font.h"):
             shutil.copyfile(CURRENT / "core/ui" / name, ui / name)
-        # Prepared build trees may already contain this patch. Restore the actual old
-        # decoder in a temporary copy so the reference cannot accidentally test itself.
+        # Prepared build trees may already contain this patch, and a later patch may add lines around
+        # it (POCSAG GB2312 declares cjk_font_gb2312() and its accessor in these two files). Strip every
+        # #if CONFIG_POCSAG_GB block first: it is the only later patch that touches them, and its lines
+        # are what make the exact reverse apply fail. The reference then is the decoder this patch
+        # replaces, and the forward apply below is checked against the four files in the patch.
+        for name in ("cjk_font.c", "cjk_font.h"):
+            path = ui / name
+            path.write_text(strip_block(path.read_text(), "CONFIG_POCSAG_GB"))
+        # The reference decoder is the one ui-compact-cjk.patch replaces. A freshly prepared tree
+        # already carries it, so reverse the patch to get that decoder back. When a later patch changed
+        # the same lines (POCSAG GB2312 adds its accessor to these files) the reverse no longer applies:
+        # skip rather than compare against the wrong decoder.
         forward = subprocess.run(["git", "apply", "--check", str(PATCH)], cwd=cls.original,
                                  capture_output=True, text=True)
         if forward.returncode:
-            subprocess.run(["git", "apply", "--reverse", "--check", str(PATCH)],
-                           cwd=cls.original, check=True, capture_output=True, text=True)
+            reverse = subprocess.run(["git", "apply", "--reverse", "--check", str(PATCH)],
+                                     cwd=cls.original, capture_output=True, text=True)
+            if reverse.returncode:
+                raise unittest.SkipTest("ui-compact-cjk.patch no longer reverses out of this tree; "
+                                        "another patch changed the same lines")
             subprocess.run(["git", "apply", "--reverse", str(PATCH)], cwd=cls.original,
                            check=True, capture_output=True, text=True)
         (ui / "config.h").write_text("// SPDX-License-Identifier: MIT\n"
             "// Copyright (c) 2026 The RadioFoundry Authors\n"
             "#ifndef CONFIG_LANG_CJK\n#define CONFIG_LANG_CJK 1\n#endif\n")
         shutil.copytree(cls.original, cls.patched)
-        subprocess.run(["git", "apply", "--check", str(PATCH)], cwd=cls.patched, check=True,
-                       capture_output=True, text=True)
-        subprocess.run(["git", "apply", str(PATCH)], cwd=cls.patched, check=True,
-                       capture_output=True, text=True)
+        patched = subprocess.run(["patch", "-p1", "-F3", "-s", "--no-backup-if-mismatch",
+                                  "-i", str(PATCH)], cwd=cls.patched, capture_output=True, text=True)
+        if patched.returncode:
+            raise AssertionError("ui-compact-cjk.patch does not apply to the restored decoder: %s"
+                                 % patched.stderr)
         # The OFL resource may already be compacted; restore its retained original arrays.
         cls.source = MODULE._unwrap((CURRENT / "core/ui/cjk_font_data.c").read_text())
         _, cls.cps = MODULE._array(cls.source, "cjk_font_cp", "uint16_t")

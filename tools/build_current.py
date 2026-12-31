@@ -782,11 +782,17 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'aprs-message-utf8.patch')
 	# Selected author follow-up: fit long DMR callers in the large-caller layout.
 	git_apply(tree, 'author-followups-20261226.patch')
+	# POCSAG Chinese (docs/spec/pocsag.md 4): the composer sends a character of the body as its GB2312
+	# pair of 7-bit characters; cjk_font_gb_data.c is generated per build (main, Simplified only).
+	# Part 1 runs before the compact table patches, part 2 after them: ui-compact-cjk.patch inserts
+	# cjk_font_codepoint() where part 1 would otherwise change the context.
+	git_apply(tree, 'pocsag-gb-font.patch')
 	# Lossless, switchable read-only table packing; leave all previous patches intact.
 	git_apply(tree, 'ui-compact-cjk.patch')
 	git_apply(tree, 'ui-compact-pinyin.patch')
 	git_apply(tree, 'ui-compact-integration.patch')
 	git_apply(tree, 'ui-compact-render-scratch.patch')
+	git_apply(tree, 'pocsag-gb2312.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	shutil.copytree(ROOT / 'integration/followups-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	for lang in ('zh', 'es', 'fr', 'it'):
@@ -930,6 +936,8 @@ def main():
 	if args.no_prepare:
 		if not (tree / 'core/ui/cjk_font_data.c').exists():
 			raise SystemExit('%s is not prepared; run once without --no-prepare' % tree)
+		if args.lang == 'zh' and not (tree / 'core/ui/cjk_font_gb_data.c').exists():
+			raise SystemExit('%s has no GB2312 table; run once without --no-prepare' % tree)
 		asset_language(tree, args.lang, reuse=True, required=args.ui_table_compact)
 	else:
 		# Reconstruct one complete source tree for every profile. Conditional source
@@ -942,6 +950,14 @@ def main():
 		else:
 			traditional_assets(tree)
 		asset_language(tree, args.lang)
+	# The POCSAG Chinese table is Simplified only: it pairs with the face this image ships, and the
+	# composer turns a character of the body into its GB2312 pair (docs/spec/pocsag.md 4). A zh_tw
+	# image has no Simplified catalog, so it packs POCSAG_GB out (options below).
+	if args.lang == 'zh':
+		run(sys.executable, ROOT / 'tools/gb2312_data.py',
+		    '--cjk-data', tree / 'core/ui/cjk_font_data.c',
+		    '--csv', ROOT / 'gb2312_7bit_table.csv',
+		    '--out-c', tree / 'core/ui/cjk_font_gb_data.c', cwd=tree)
 	# Repack only after font-editor additions or the Traditional font selection.
 	# Also validate reused trees, so an old prepared tree never silently ignores the switch.
 	if args.ui_table_compact:
@@ -978,6 +994,9 @@ def main():
 	# No Pink/Kawaii theme: only the native RadioFoundry and Centered Home styles are built.
 	options['UI_KAWAII'] = 'n'
 	options['UI_COMPACT_TABLES'] = 'y' if args.ui_table_compact else 'n'
+	# POCSAG Chinese (docs/spec/pocsag.md 4): Simplified only, with its GB2312 table (cjk_font_gb_data.c).
+	# It rides on POCSAG_TX, so a variant with the air interface off packs it out with the transmitter.
+	options['POCSAG_GB'] = 'y' if args.lang == 'zh' and 'pocsag-tx' not in disabled else 'n'
 	shared_scratch = args.ui_table_compact if args.shared_render_scratch is None else args.shared_render_scratch
 	options['UI_SHARED_RENDER_SCRATCH'] = 'y' if shared_scratch else 'n'
 	# KISS TNC on the programming cable (Tools > APRS > KISS on USB): the APRS AFSK backend.
@@ -995,7 +1014,9 @@ def main():
 		options['DEBUGLINK'] = 'n'
 	options.update({name: 'y' if key in args.with_modules or (key in DEFAULT_TOOLS and key not in disabled)
 	                else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
-	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
+	run('make', '-j%d' % args.jobs, 'BOARD=dm32',
+	    'CROSS=' + args.cross.replace(' ', r'\ '),  # the recipe shell splits on a bare space
+	    'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
 	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, 'all', 'stack-check', cwd=tree)
 

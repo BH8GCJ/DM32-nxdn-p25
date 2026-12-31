@@ -6098,6 +6098,11 @@ msgid "Check the ID and message text"
 msgstr "Revisa la dirección y el texto del mensaje"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_GB_UNFIT"
+msgid "A character is missing from the font"
+msgstr "Falta un carácter en la fuente"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_BUSY"
 msgid "A page is already being sent"
 msgstr "Ya se está enviando una página"
