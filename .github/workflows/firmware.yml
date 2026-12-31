@@ -82,12 +82,13 @@ jobs:
 
       - name: Build D-STAR with transmit EQ disabled
         # The DM32 application must end before the codec slot (0x030E8000), so this packed
-        # configuration sits about 200 bytes under the ceiling. The APRS iGate rules are the
-        # network half of APRS and the only part of it this build drops; the release images keep it.
+        # configuration sits about 500 bytes under the ceiling. What this stress build gives up is the
+        # network half of APRS (the iGate rules) and the DMR CRC counters, which only feed a diagnostic
+        # readout; the release images keep both. POCSAG GB2312 pushed the previous recipe 24 bytes over.
         run: |
           make -C build/current -j4 BOARD=dm32 CROSS="$GITHUB_WORKSPACE/toolchain/bin/csky-elf-" \
             BUILD=build/dm32-no-dstar-tx-eq CONFIG_DSTAR=y CONFIG_DSTAR_TX_EQ=n CONFIG_M17=y \
-            CONFIG_MDC1200=y CONFIG_NET_HTTP=n CONFIG_SFR=n CONFIG_APRS_IGATE=n all stack-check
+            CONFIG_MDC1200=y CONFIG_NET_HTTP=n CONFIG_SFR=n CONFIG_APRS_IGATE=n CONFIG_DMR_CRC_DIAG=n all stack-check
 
       - name: Check digital voice and the MMDVM modem interface
         run: |
