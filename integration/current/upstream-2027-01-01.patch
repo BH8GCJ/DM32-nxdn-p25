@@ -1,0 +1,337 @@
+diff -ruN a/core/dmr/trunk/t3_ms.h b/core/dmr/trunk/t3_ms.h
+--- a/core/dmr/trunk/t3_ms.h	2027-01-01 21:44:55.072518245 +0800
++++ b/core/dmr/trunk/t3_ms.h	2027-01-01 22:48:06.157825146 +0800
+@@ -63,7 +63,7 @@
+ // Timers and limits (TS 102 361-4 Annex A ranges in the comments). Fixed, but for the few t3_cfg_t overrides
+ // (T_Awake, T_ALS, T_ALS_E, the Vote Now sample)
+ #define T3_AWAKE_MS		2000	// T_Awake, 0.1-60 s: power save, awake this long after traffic for the radio
+-#define T3_NOSIG_MS		5000	// T_Nosig, 1-15 s: no valid TSCC PDU this long, hunt again
++#define T3_NOSIG_MS		10000	// T_Nosig, 1-15 s: rides out a site stopping its carrier for a CW ID
+ #define T3_DWELL_MS		700	// hunting: time on a candidate (12 TSCC slots and two short LCs)
+ #define T3_SETTLE_MS		60	// after a retune: what is heard before this belongs to the old channel
+ #define T3_INACTIVE_MS		2500	// TV_Inactive, 0-20 s: nothing on the followed slot this long, return
+diff -ruN a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h	2027-01-01 21:44:55.300632245 +0800
++++ b/core/radio/radio.h	2027-01-01 22:50:58.536850169 +0800
+@@ -572,7 +572,8 @@
+ 				// looked at it during the wait after a call on the other (shown, not played)
+ 	uint8_t dual_sel;	// dual watch: the selected channel as last asked for (0 A, 1 B); the UI follows a change
+ 				// it didn't ask for (the debug link)
+-	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle): the UI keeps it off
++	uint8_t dual_stops;	// counts dual watch stops by radio_req_scan (stop, cancel, toggle) or a trunked system's
++				// start: the UI keeps it off
+ 	// FM extras
+ 	bool tot_warning;	// TX: the time-out is near (tot_warn_s)
+ 	bool tone_burst;	// TX: the 1750 Hz burst is on
+diff -ruN a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c	2027-01-01 22:20:26.014351347 +0800
++++ b/core/radio/radio_sm.c	2027-01-01 22:55:29.416416519 +0800
+@@ -4584,9 +4584,15 @@
+ 	b->poll_fails = x->poll_fails;
+ }
+ 
++static void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms);
++
+ // RADIO_T3_START: the debug link's staged system, on whatever channel the radio is on
+ static void t3_start(radio_sm_t *sm, uint32_t now_ms)
+ {
++	// A system is never scanned or watched (radio-features.md 2.1): a scan or dual watch still running would tune the
++	// radio off it, and that ends it. It ends where it began, the channel the radio comes back to; before t3_off, which
++	// clears a system that channel's own start left pending
++	scan_stop_seen(sm, true, now_ms);
+ 	t3_off(sm);
+ 	sm->t3_recheck = false;
+ 	t3s = *radio_t3_staged();
+@@ -4904,6 +4910,7 @@
+ {
+ 	if (sm->t3_pending) {
+ 		sm->t3_pending = false;
++		scan_stop_seen(sm, false, now_ms);	// as t3_start's, where it is: the selected channel is the system's
+ 		t3_begin(sm, now_ms);
+ 	}
+ 	t3_fallback_tick(sm, now_ms);
+@@ -6284,12 +6291,11 @@
+ 	scan_publish(sm);
+ }
+ 
+-// A scan stop asked for (the debug link): dual watch stops on the selected channel, as the UI's stop does, and the
+-// view counts it so the UI knows it was asked for and doesn't start the watch again
+-static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
++// A scan stop the UI follows: the view counts a dual watch stop, so the UI knows it ended and doesn't start the watch
++// again
++static void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms)
+ {
+ 	if (dual_running(sm)) {
+-		cancel = true;
+ 		sm->view.dual_stops++;
+ #if CONFIG_DUAL_WATCH
+ 		// The user's stop, as dual_request's: the UI asks for nothing after it, so the other's go here
+@@ -6299,6 +6305,12 @@
+ 	scan_stop(sm, cancel, now_ms);
+ }
+ 
++// A scan stop asked for (the debug link): dual watch stops on the selected channel, as the UI's stop does
++static void scan_stop_asked(radio_sm_t *sm, bool cancel, uint32_t now_ms)
++{
++	scan_stop_seen(sm, cancel || dual_running(sm), now_ms);
++}
++
+ static void scan_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ {
+ 	if (sm->view.state == RS_TX || sm->hotspot || sm->ptt) {
+@@ -6364,6 +6376,7 @@
+ }
+ #else
+ static void scan_stop(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
++static inline void scan_stop_seen(radio_sm_t *sm, bool cancel, uint32_t now_ms) { (void)sm; (void)cancel; (void)now_ms; }
+ static bool dual_running(const radio_sm_t *sm) { (void)sm; return false; }
+ static bool dual_peeking(const radio_sm_t *sm) { (void)sm; return false; }
+ #endif
+@@ -7647,6 +7660,11 @@
+ 	return true;
+ }
+ 
++#if CONFIG_FM_TX_TONES
++// Defined below with the burst: a start tone hold asked for by a burst plays it once the hold ends
++static void channel_burst(radio_sm_t *sm, uint32_t now_ms);
++#endif
++
+ // The hold's end: the tone has played out, and the keying goes on in ptt_down's second pass, which checks the channel again
+ static void fm_prekey_poll(radio_sm_t *sm, uint32_t now_ms)
+ {
+@@ -7659,6 +7677,12 @@
+ 	sm->fm_pre_go = 1;
+ 	ptt_down(sm, now_ms);
+ 	sm->fm_pre_go = 0;
++#if CONFIG_FM_TX_TONES
++	if (sm->fm_pre_burst) {
++		channel_burst(sm, now_ms);
++	}
++#endif
++	sm->fm_pre_burst = false;
+ }
+ #endif
+ 
+@@ -8620,7 +8644,7 @@
+ 	}
+ #endif
+ #if CONFIG_SIG_TONES
+-	fm_key(sm, now_ms, pre == 1);
++	fm_key(sm, now_ms, pre == 1 || (pre == 2 && fm_start_before_key(sm)));	// the burst keys at once, but its hold still plays it
+ #else
+ 	fm_key(sm, now_ms, false);
+ #endif
+@@ -8690,6 +8714,7 @@
+ #if CONFIG_SIG_TONES
+ 	if (sm->fm_pre_ms != 0) {
+ 		sm->fm_pre_ms = 0;	// let go before it keyed: nothing went on air, so no end tone
++		sm->fm_pre_burst = false;
+ 		changed(sm);
+ 		return;
+ 	}
+@@ -10131,8 +10156,20 @@
+ 			return;
+ 		}
+ 		if (sm->view.state != RS_TX || !sm->ptt) {
++			bool held = sm->ptt && !sm->burst_keyed;	// PTT down: its release ends the transmission
++#if CONFIG_SIG_TONES
++			if (sm->fm_pre_ms != 0) {
++				sm->fm_pre_ms = 0;	// PTT's start tone hold: the burst keys now instead
++				sm->fm_pre_burst = false;
++				sm->ptt = false;
++			}
++			sm->fm_pre_go = 2;	// keyed at once: a start tone held before keying would leave no burst
++#endif
+ 			ptt_down(sm, now_ms);
+-			sm->burst_keyed = sm->ptt;	// held by the burst, even when refused (the deny shows until release)
++#if CONFIG_SIG_TONES
++			sm->fm_pre_go = 0;
++#endif
++			sm->burst_keyed = sm->ptt && !held;	// held by the burst, even when refused (the deny shows until release)
+ 			if (sm->view.state != RS_TX) {
+ 				return;
+ 			}
+@@ -12101,6 +12138,9 @@
+ 			if (!was_tx) {
+ 				channel_burst(sm, now_ms);
+ 			}
++#if CONFIG_SIG_TONES
++			sm->fm_pre_burst = sm->fm_pre_ms != 0;
++#endif
+ #endif
+ 		} else {
+ 			ptt_up(sm, now_ms);
+diff -ruN a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h	2027-01-01 21:44:55.300632245 +0800
++++ b/core/radio/radio_sm.h	2027-01-01 22:55:29.412417815 +0800
+@@ -290,7 +290,9 @@
+ 
+ #if CONFIG_DMR
+ #define RADIO_NAMES_MAX		(1 + CODEPLUG_LIST_LEN)	// talk target and the listen list's contacts
+-#define RADIO_LOOKUPS		4	// IDs looked up in all contacts / the DMR ID database, most recent kept
++// IDs looked up in all contacts / the DMR ID database, most recent kept: at least the five one view shows (the target,
++// both ends of the call and of the last call), or each change of the view looks them all up again
++#define RADIO_LOOKUPS		5
+ 
+ // A contact name the screens show for a talkgroup or an ID
+ typedef struct {
+@@ -493,6 +495,7 @@
+ 	sig_rec_t signaling[SIG_EV_COUNT];
+ 	uint32_t fm_pre_ms;		// FM: PTT is down and the start tone plays on the speaker before keying (fm_start_before_key); its start, 0 = none
+ 	uint8_t fm_pre_go;		// ptt_down's second pass: 1 = the tone has played (key now), 2 = key without waiting
++	bool fm_pre_burst;		// the start tone hold is for a burst, which opens once it has played (channel_burst)
+ #endif		// the settings in effect
+ 	uint32_t activity_ms;		// last request, reception or transmission (battery save)
+ #if CONFIG_AIR
+diff -ruN a/docs/spec/dmr-trunking.md b/docs/spec/dmr-trunking.md
+--- a/docs/spec/dmr-trunking.md	2027-01-01 21:44:54.864414245 +0800
++++ b/docs/spec/dmr-trunking.md	2027-01-01 22:48:06.157825146 +0800
+@@ -742,7 +742,7 @@
+ 
+ | Name | Value | Standard range (Annex A) |
+ |---|---|---|
+-| T_Nosig | 5 s | 1-15 s |
++| T_Nosig | 10 s | 1-15 s |
+ | Hunt dwell | 700 ms | |
+ | Settle after a retune | 60 ms: what is heard sooner belongs to the old channel | |
+ | TV_Inactive | 2.5 s | 0-20 s |
+diff -ruN a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+--- a/docs/spec/radio-features.md	2027-01-01 21:44:55.300632245 +0800
++++ b/docs/spec/radio-features.md	2027-01-01 22:50:58.536850169 +0800
+@@ -212,6 +212,7 @@
+ | Power, squelch, Clear changes, a talk target or hear all (`RREQ_POWER`, `_SQUELCH`, `_CLEAR_TEMP`, `_DMR_TARGET`, `_DMR_CONTACT`, `_DMR_CALL_BACK`, `_DMR_TARGET_CLEAR`, `_DMR_HEAR_ALL`) | Tunes the selected channel first if the receiver is on the other, then applies the change there. The watch goes on |
+ | Each hop | The channel the receiver leaves keeps its changes for now (power, squelch, bandwidth, mode, color code, timeslot, tones, the manual talk target, hear all; `dual_keep[]`), and the channel it tunes gets its own back. A pair with a new channel drops that channel's; a stop drops both |
+ | A channel, zone, VFO, tone, bandwidth, mode, timeslot or color code change | Ends the watch on the selected channel, then applies the change there. The UI then asks for the watch again with the new channel (dual-watch.md 5) |
++| A Tier III system starts (`RADIO_T3_START`, the debug link) | Ends the watch on the selected channel, counted as a stop the UI follows: a look at the other channel would tune off the system and stop it; the radio comes back to the selected channel when the system stops |
+ | Hotspot mode | Ends it where the receiver is |
+ | `radio_req_scan` stop, cancel or toggle (the debug link) | Ends it on the selected channel and counts it in the view's `dual_stops`: the UI takes it as the user's stop and doesn't start the watch again. The radio has stopped already, so the UI asks for nothing and takes on a watch started right after it at once |
+ | `radio_req_dual` with the same pair and the other selected (the debug link's select) | The view's `dual_sel` changes; the UI follows a change it didn't ask for, so the next channel, zone or VFO request changes that channel |
+Binary files a/tests/host/radioCoreTest and b/tests/host/radioCoreTest differ
+diff -ruN a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c	2027-01-01 22:20:26.010350621 +0800
++++ b/tests/host/radioCoreTest.c	2027-01-01 22:48:06.161824304 +0800
+@@ -4452,6 +4452,19 @@
+ 	run(2000);
+ 	hear_call(true, 201, 9995555, 2, 1, true);
+ 	CHECK(contact_finds == finds && iddb_lookups == looks);
++	// Digital monitor: the target, the caller and the last caller are five names, each looked up once. One too many for
++	// the cache and every change of the view reads the whole contact list for each of them
++	req(RREQ_MONITOR, 1);
++	req(RREQ_MONITOR, 0);
++	hear_call(true, 71, 9991111, 2, 1, true);
++	run(11000);		// past the reply window: the target is the channel's again
++	hear_call(true, 72, 9992222, 2, 4, false);
++	CHECK(d->state == RDMR_RX && d->call.src == 9992222 && d->last.src == 9991111 && d->target_id == 9995555);
++	finds = contact_finds;
++	hear_call(true, 72, 9992222, 2, 6, true);
++	CHECK(contact_finds == finds);
++	req(RREQ_MONITOR, 1);
++	req(RREQ_MONITOR, 0);
+ 	// Back to the channel's target
+ 	req(RREQ_DMR_TARGET_CLEAR, 0);
+ 	run(20);
+@@ -13645,7 +13658,7 @@
+ 	ps_site_run(3000, false);	// no CSC: awake
+ 	CHECK(ps_sleeps == 0 && !radio_t3v.rx_off);
+ 	unsigned restarts = sim.rx_restarts;
+-	ps_site_run(6000, true);
++	ps_site_run(12000, true);	// longer than T_Nosig
+ 	CHECK(radio_t3v.csc_valid && ps_sleeps > 2 && ps_wakes > 2 && radio_t3v.rx_offs == (uint32_t)ps_sleeps);
+ 	CHECK(radio_t3v.rx_off_ms > 2000u && sim.rx_restarts - restarts >= (unsigned)ps_wakes - 1u);
+ 	CHECK(radio_t3v.state == T3_CAMPED);	// T_Nosig counts only the time awake
+Binary files a/tests/host/radioFeaturesTest and b/tests/host/radioFeaturesTest differ
+diff -ruN a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+--- a/tests/host/radioFeaturesTest.c	2027-01-01 21:44:55.300632245 +0800
++++ b/tests/host/radioFeaturesTest.c	2027-01-01 23:01:05.801003556 +0800
+@@ -5611,7 +5611,7 @@
+ 	req(RREQ_PTT, 0);
+ 	run(300);
+ 	board.radio = &fake_radio;
+-	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, all four HR_C7000 radios:
++	// ... and on a board that can't play the speaker while it transmits (CAP_BEEP_NOT_IN_FM_TX, the HR_C7000 radios among them:
+ 	// the codec's PCM is gated and the amplifier is off in FM TX): the tone plays first, receive-only, and the carrier
+ 	// follows once it has played out. Nothing more sounds once on air
+ 	uint32_t caps = board.caps;
+@@ -5638,6 +5638,69 @@
+ 	req(RREQ_PTT, 0);
+ 	run(400);
+ 	CHECK(!sm.ptt && sm.view.state != RS_TX && hw.tx_calls == 0 && hw.tx_off_calls == 0);
++	// The 1750 Hz burst from receive keys at once, without the hold: the repeater needs the tone, not the speaker's
++	start();
++	signaling(set_sig_begin_local);
++	hw.has_tx_tone = true;
++	hw.tx_calls = 0;
++	req(RREQ_TONE_BURST, 1);
++	run(10);
++	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
++	run(300);
++	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ);
++	beep_get_stats(&b0);
++	req(RREQ_TONE_BURST, 0);
++	run(100);
++	CHECK(!sm.ptt && sm.view.state != RS_TX && !sm.view.tone_burst && hw.tone_hz == 0);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played);	// no start tone on a speaker that can't play while keyed
++	// A channel's burst at each key-up comes once the start tone has played and the carrier is up
++	start();
++	signaling(set_sig_begin_local);
++	chans[1].tone_burst = true;
++	req(RREQ_ZONE_POS, 0);
++	run(50);
++	hw.tx_calls = 0;
++	req(RREQ_PTT, 1);
++	run(10);
++	CHECK(sm.view.state != RS_TX && !sm.view.tone_burst && hw.tx_calls == 0);
++	run(300);
++	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
++	req(RREQ_PTT, 0);
++	run(300);
++	// The burst key pressed during the hold keys at once with the burst; let go, PTT still holds the carrier
++	start();
++	signaling(set_sig_begin_local);
++	hw.tx_calls = 0;
++	req(RREQ_PTT, 1);
++	run(50);
++	CHECK(sm.view.state != RS_TX && hw.tx_calls == 0);
++	req(RREQ_TONE_BURST, 1);
++	run(10);
++	CHECK(sm.view.state == RS_TX && sm.view.tone_burst && hw.tone_hz == RADIO_BURST_HZ && hw.tx_calls == 1);
++	req(RREQ_TONE_BURST, 0);
++	run(1000);
++	beep_get_stats(&b0);
++	CHECK(sm.ptt && sm.view.state == RS_TX && !sm.view.tone_burst && hw.tone_hz == 0 && hw.tx_calls == 1);
++	req(RREQ_PTT, 0);
++	run(300);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played);	// the hold's tone, not a second one
++	// ... and a VOX key-up has none: the channel's burst is a PTT key-up's
++	start();
++	settings(set_vox_all);
++	signaling(set_sig_begin_local);
++	chans[1].tone_burst = true;
++	req(RREQ_ZONE_POS, 0);
++	run(50);
++	hw.tx_calls = 0;
++	hw.mic = 90;
++	run(500);
++	CHECK(sm.view.state == RS_TX && sm.view.vox_keyed && hw.tx_calls == 1);
++	CHECK(!sm.view.tone_burst && hw.tone_hz == 0);
++	hw.mic = 0;
++	run(1500);
++	chans[1].tone_burst = false;
+ 	// Speaker + air without a sidetone: the tone first on the speaker, then the same chain on air
+ 	start();
+ 	signaling(set_sig_begin_both);
+Binary files a/tests/host/t3AccessTest and b/tests/host/t3AccessTest differ
+diff -ruN a/tests/host/t3AccessTest.c b/tests/host/t3AccessTest.c
+--- a/tests/host/t3AccessTest.c	2027-01-01 21:44:55.076520245 +0800
++++ b/tests/host/t3AccessTest.c	2027-01-01 22:48:06.161824304 +0800
+@@ -1427,7 +1427,7 @@
+ 	t3_ms_slc(&ms, T, t3_sysparms_build(&sp));
+ 	uint32_t t0 = T;
+ 	CHECK(!ms.asleep, "awake right after registering");
+-	frames(&ms, 40);	// T_Awake (2 s) runs out
++	frames(&ms, 120);	// T_Awake (2 s) runs out; with the loop below, longer than T_Nosig
+ 	int wrong = 0, asleep = 0;
+ 	for (int i = 0; i < 64; i++) {
+ 		frame(&ms);

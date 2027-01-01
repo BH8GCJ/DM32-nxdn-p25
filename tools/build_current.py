@@ -808,6 +808,9 @@ def prepare(tree, dstar=False):
 	# longer look like a timeout), and while hunting or holding a control channel voice units are ignored until a grant.
 	git_apply(tree, 'p25-upstream-2027-01.patch')
 	git_apply(tree, 'p25-control-acquisition.patch')
+	# Upstream 2027-01-01: five ID lookups, T_Nosig 10 s, a Tier III system ends dual watch, FM tone burst after a start
+	# tone hold
+	git_apply(tree, 'upstream-2027-01-01.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	shutil.copytree(ROOT / 'integration/followups-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	for lang in ('zh', 'es', 'fr', 'it'):
