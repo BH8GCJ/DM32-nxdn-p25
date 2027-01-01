@@ -188,6 +188,8 @@ PATCHES = (
 	# GPLv3 identity: drop the MIT / clean-room policy files (keep the source notices), state the
 	# derivative's GPL-3.0-or-later status, and align the site, manual and checks
 	'gplv3-identity.patch',
+	# GPLv3 license: the root LICENSE is the GNU GPL v3, REUSE and README follow it
+	'gplv3-license.patch',
 )
 
 
