@@ -185,6 +185,9 @@ PATCHES = (
 	'home-spacing-cps-agc.patch',
 	# Slashed zero in JetBrains Mono, and the Zone scan speed / empty-channel dwell Chinese labels
 	'slashed-zero-zone-zh.patch',
+	# GPLv3 identity: drop the MIT / clean-room policy files (keep the source notices), state the
+	# derivative's GPL-3.0-or-later status, and align the site, manual and checks
+	'gplv3-identity.patch',
 )
 
 

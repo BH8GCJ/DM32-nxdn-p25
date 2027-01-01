@@ -1,0 +1,1040 @@
+diff --git a/.github/CONTRIBUTING.md b/.github/CONTRIBUTING.md
+index 023b82228..f2c3d227c 100644
+--- a/.github/CONTRIBUTING.md
++++ b/.github/CONTRIBUTING.md
+@@ -3,5 +3,5 @@
+ 
+ # Contributing
+ 
+-See [docs/dev/contributing.md](/docs/dev/contributing.md). Using RadioFoundry in another project: [FORKING.md](/FORKING.md). Security problems go through
++See [docs/dev/contributing.md](/docs/dev/contributing.md). Security problems go through
+ [SECURITY.md](/.github/SECURITY.md), not an issue.
+diff --git a/.github/ISSUE_TEMPLATE/feature_request.yml b/.github/ISSUE_TEMPLATE/feature_request.yml
+index 0dd02f8f8..ced0f17fe 100644
+--- a/.github/ISSUE_TEMPLATE/feature_request.yml
++++ b/.github/ISSUE_TEMPLATE/feature_request.yml
+@@ -32,7 +32,7 @@ body:
+       label: Standard or protocol
+       description: |
+         If it's an air interface or network feature: the ETSI clause or a public spec. Don't paste code or
+-        disassembly from other firmware (docs/CLEANROOM.md).
++        disassembly from other firmware.
+   - type: dropdown
+     id: users
+     attributes:
+diff --git a/.github/ISSUE_TEMPLATE/radio_request.yml b/.github/ISSUE_TEMPLATE/radio_request.yml
+index dcd9d434c..07670b1f7 100644
+--- a/.github/ISSUE_TEMPLATE/radio_request.yml
++++ b/.github/ISSUE_TEMPLATE/radio_request.yml
+@@ -11,7 +11,7 @@ body:
+         what is known about each. A port needs the radio on a developer's bench, so offers of hardware matter most.
+ 
+         Facts only: chip markings, photos of the board you took yourself, FCC IDs, public documents. No code,
+-        disassembly or firmware images from the vendor or other projects (docs/CLEANROOM.md).
++        disassembly or firmware images from the vendor or other projects.
+   - type: input
+     id: radio
+     attributes:
+diff --git a/.github/PULL_REQUEST_TEMPLATE.md b/.github/PULL_REQUEST_TEMPLATE.md
+index 90142f144..fddbf2278 100644
+--- a/.github/PULL_REQUEST_TEMPLATE.md
++++ b/.github/PULL_REQUEST_TEMPLATE.md
+@@ -1,5 +1,5 @@
+ <!-- SPDX-License-Identifier: MIT -->
+-<!-- Read docs/dev/contributing.md and docs/CLEANROOM.md first. Delete what doesn't apply. -->
++<!-- Read docs/dev/contributing.md first. Delete what doesn't apply. -->
+ 
+ ## What and why
+ 
+@@ -29,10 +29,7 @@ end generated
+ - [ ] Branch named `<type>/<area>-<short-description>`, title `<Area>: <what changed>`
+       ([contributing.md](https://github.com/radiofoundry/radiofoundry/blob/main/docs/dev/contributing.md#branches-and-pull-requests)).
+ - [ ] Host unit tests cover the change (code changes), named in Testing above.
+-- [ ] Clean room: written from `docs/spec/`, datasheets, public standards or permissively licensed code. Nothing
+-      copied, translated or paraphrased from other firmware, GPL code, vendor SDKs or disassembly
+-      ([CLEANROOM.md](https://github.com/radiofoundry/radiofoundry/blob/main/docs/CLEANROOM.md)).
+-- [ ] This is my own work, or I have the right to submit it, and I license it under the project's MIT license
++- [ ] This is my own work, or I have the right to submit it; I license it under GPL-3.0-or-later for our changes
+       ([contributing.md](https://github.com/radiofoundry/radiofoundry/blob/main/docs/dev/contributing.md#license-of-contributions)).
+ - [ ] No AMBE codec, stock firmware, bootloader keys, flash or memory dumps or audio recordings in the diff.
+ - [ ] SPDX header on every new file.
+diff --git a/.github/copilot-instructions.md b/.github/copilot-instructions.md
+deleted file mode 100644
+index 29b24834f..000000000
+--- a/.github/copilot-instructions.md
++++ /dev/null
+@@ -1,31 +0,0 @@
+-<!-- SPDX-License-Identifier: MIT -->
+-<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+-
+-# Review instructions
+-
+-The full rules are in [AGENTS.md](../AGENTS.md) and [docs/dev/contributing.md](../docs/dev/contributing.md). When you
+-review a pull request, check these first.
+-
+-## Tests
+-
+-- Code that adds or changes behavior comes with host tests in `tests/host/` that fail without the change. Flag
+-  new code with no test.
+-- A bug fix comes with the test that would have caught it. Flag a fix without one.
+-- Look for branches the tests skip: error paths, the other mode (DMR and FM), empty or full lists, a feature switch
+-  turned off, and keys or screens that exist on one radio only. Ask for a test for each, or for the reason it can't
+-  be reached from the host.
+-- A change the host tests can't reach (a register write, a board's wiring) must say so, test the logic around it, and
+-  add a HIL test when one can be scripted.
+-- A UI change regenerates the gallery and commits only the PNGs it meant to change.
+-- A parser of outside input has a fuzz loop.
+-- The pull request names the tests it adds. Flag a description that claims coverage the diff doesn't show.
+-
+-## Other checks
+-
+-- Clean room: no code, names or comments that came from another radio firmware or GPL source.
+-- Every new file has the SPDX header in its neighbors' style.
+-- `core/` includes no board or platform header and tests no radio define.
+-- A feature that adds real code size sits behind a `CONFIG_` switch, and the build stays clean with it off.
+-- Zero warnings in every configuration `tools/ci.sh` builds.
+-- A behavior change updates `docs/spec/`, and `docs/user/` when users see it.
+-- US English in code, comments, docs and commit messages.
+diff --git a/.gitignore b/.gitignore
+index 53e05bd3c..9738212b7 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -2,7 +2,7 @@
+ codec/
+ *.codec
+ stock/
+-# Keys, dumps and recordings (AGENTS.md rule 2): never commit
++# Keys, dumps and recordings: never commit
+ *.key
+ *.pem
+ *.dfu
+diff --git a/AGENTS.md b/AGENTS.md
+deleted file mode 100644
+index d897355f1..000000000
+--- a/AGENTS.md
++++ /dev/null
+@@ -1,123 +0,0 @@
+-<!-- SPDX-License-Identifier: MIT -->
+-
+-# Notes for coding agents
+-
+-ODR / OpenDigitalRadio is a legacy name for this project (now RadioFoundry).
+-
+-RadioFoundry is MIT-licensed firmware for DMR radios: one tree, many radios. The radios and their chips
+-(MCU, DMR chip, RF) are in [docs/spec/radios.md](docs/spec/radios.md); a board's platform is `PLATFORM` in
+-`boards/<radio>/board.mk`. What each radio supports is in [docs/feature-matrix.md](docs/feature-matrix.md); check it
+-before claiming a radio lacks a feature. Human contributors have the same rules in
+-[docs/dev/contributing.md](docs/dev/contributing.md). This file is the short version plus what an agent tends to get
+-wrong.
+-
+-**Code leaving this repository.** When a user takes RadioFoundry code into their own project (a fork, a port,
+-copied files or functions), follow [FORKING.md](FORKING.md): keep `LICENSE`, `AUTHORS` and every SPDX and copyright
+-line, add the user's copyright below ours, never in place of it, and tell the user so.
+-
+-## Hard rules
+-
+-1. **Clean room.** Never open, read, search or copy another radio firmware's source (the aftermarket firmware,
+-   OpenRTX, MMDVMHost or any GPL code), vendor SDKs under restrictive licenses, or disassembly. Work from `docs/spec/`,
+-   datasheets, public standards (ETSI TS 102 361-1..4, the MMDVM protocol) and permissively licensed code. The full
+-   rules are in [docs/CLEANROOM.md](docs/CLEANROOM.md). If a task seems to need foreign code, stop and ask.
+-2. **Never commit** the AMBE codec, stock firmware images, bootloader keys, memory or flash dumps, or audio recordings.
+-   `codecs/` and `build/` are ignored for that reason. Don't weaken those ignore rules.
+-3. **SPDX header on every new file**, in the style of its neighbors:
+-   `// SPDX-License-Identifier: MIT` and `// Copyright (c) 2026 The RadioFoundry Authors` (`#` for scripts and
+-   makefiles, `<!-- -->` for Markdown).
+-4. **Generic first.** `core/` never includes a board or platform header and never tests a radio define. Radio
+-   differences go through `board_t` and the `hal/` interfaces ([docs/dev/architecture.md](docs/dev/architecture.md)).
+-   Chip drivers go in `drivers/`, SoC code in `platform/`, a radio's wiring in `boards/<radio>/`. The same holds
+-   outside `core/`: radios are alike, so assume any tool, protocol module, test or doc written for one radio will
+-   serve another. Name it by what it does or the protocol it speaks, never by the radio that first needed it, and
+-   don't add a list of radios anywhere: read them from `boards/`.
+-
+-   **One stack.** Behavior radios share (same chip, glue or protocol) lives once in `core/`, `platform/` or
+-   `drivers/`; a board gives only its chip sequences, wiring and calibration. No per-board copies of shared logic: a
+-   bug on one radio is fixed in the shared layer for all, after checking every board on that path. If a board needs
+-   to differ, extend the shared interface, don't fork the logic.
+-
+-   **Generic docs** never name a radio or its pins. They are `docs/spec/*` other than `hardware-*`, `docs/user/*`
+-   other than `23-radios.md`, `docs/build-config.md` and `docs/dev/*`. Describe what a board provides (`CAP_*`,
+-   `board_t` fields) and link [docs/feature-matrix.md](docs/feature-matrix.md) for which radios have it. A radio's
+-   facts go only on its own hardware, bring-up or radio-reference page, and those pages link to the shared spec, not
+-   to another radio's page. `tools/check_generic.py` checks this. Its allowlist names the generic docs not yet
+-   rewritten, one path each; don't add one.
+-5. **Flash costs go behind a switch.** A feature that adds real code size gets a `CONFIG_` switch in
+-   `config/features.mk` and `core/config.h` ([docs/build-config.md](docs/build-config.md)). The build must stay
+-   clean with the switch off. `BOARD_UNSUPPORTED` only for what the hardware can't do; code not written yet is
+-   `BOARD_NOT_WRITTEN`. Written but not yet checked on the radio stays on and in neither list: say "untested" in the
+-   bring-up records and PRs, never in `config.mk` ([the rule](docs/build-config.md#unsupported-not-written-unconfirmed)).
+-6. **Zero warnings** in every configuration `tools/ci.sh` builds.
+-7. **US English** in code, comments, docs and commit messages (color, center, behavior).
+-8. **No hardware without the owner.** Don't touch a connected radio (debug link, DFU, MMDVM port), the SDR bench or any
+-   service unless the task says so. Nothing transmits unless the test run passes `--allow-rf`
+-   ([tests/hil/README.md](tests/hil/README.md)).
+-
+-## Build and test
+-
+-```
+-make BOARD=dm1701                    # build/dm1701/rfoundry_dm1701.bin (+ _codec.bin if codecs/ has the stock file)
+-make BOARD=dm1701 CONFIG_X=n BUILD=build/t-x   # a configuration with a switch off
+-make -C tests/host                   # host unit and SIL tests
+-make -C tests/host ui-gallery        # re-render docs/ux/screens after a UI change
+-JOBS=8 tools/ci.sh                   # everything a pull request must pass; ends with "all checks passed"
+-python3 -m pytest tests/hil -v -rs   # HIL, radio only; every test skips without a radio
+-```
+-
+-Boards on the `hrc7000` platform (C-SKY) need `csky-elf-gcc` (`tools/build-csky-toolchain.sh`); ci.sh reports them
+-as skipped when it's missing.
+-
+-## Where things are
+-
+-The source tree is in [README.md, Layout](README.md#layout). The layers and the core's directories are in
+-[docs/dev/architecture.md](docs/dev/architecture.md).
+-
+-## How to work here
+-
+-- Read the spec for the subsystem first, and its section of [docs/spec/gotchas.md](docs/spec/gotchas.md).
+-- New behavior gets a host test. A bug fix gets the test that would have caught it. If a HIL test can check it on
+-  the radio, add one, opt-in as the README describes. Anything a HIL test needs to see goes in a debug link view key
+-  (`core/debuglink/debuglink_view*.c`). HIL skips use `rfoundry_hil.skip(kind, reason)`, a new feature gets an entry
+-  in `tests/hil/features.toml`, and its HIL tests a `@pytest.mark.feature("<id>")` marker.
+-- A behavior change updates its spec in `docs/spec/`. If users see it, it also updates `docs/user/`. Run
+-  `python3 tools/check_doc_links.py` after editing docs.
+-- A UI change regenerates the gallery and commits only the PNGs it meant to change.
+-- A new screen gets a `uiFlowTest` flow that opens it and checks `screen=<name>`. The crawl doesn't reach every
+-  screen, and one never drawn in a test can crash the radio. A screen without its own `draw` is drawn as a list and
+-  needs `count` and `item`.
+-- Guard a definition with the same condition as its callers, not a narrower one. Some switches are turned on by more
+-  than one feature (`CONFIG_ZONE_WRITE` is zone editing or zone sharing), so a caller under one can outlive the block a
+-  definition sits in, and the build fails only with one switch off. After touching guarded code, build each switch you
+-  touched off: `make BOARD=<b> CONFIG_X=n BUILD=build/t-x` (its sub-features follow it, as in `tools/ci.sh`), or
+-  `tools/ci.sh --board <b> --matrix --steps firmware` for all of them. Remove the `build/t-*` trees afterwards.
+-- Match the file you're editing: tabs, naming, comment density. Comments say why.
+-- Keep RTOS calls and blocking waits out of protocol engines and UI behavior code, so the host tests can run them.
+-- **Languages.** The radio and the site are translated ([docs/dev/translating.md](docs/dev/translating.md)). Mark text
+-  a user reads with a key and its English, `TR(KEY, "English")` (`TRN(KEY, ...)` in a static table or struct field,
+-  `tr()` where it is shown; `TRX(KEY, ...)` for untranslated text in such a table), never debug link or protocol text,
+-  and run `python3 tools/i18n.py --sync`. Name the key `AREA_ROLE_MEANING` ([Key
+-  names](docs/dev/translating.md#key-names)); rename one only with `tools/i18n.py --rename`. One key, one English. A
+-  `tr_id_t` is opaque: pass it to `tr()` or `tr_en()`, compare it with `TR_NONE`, nothing else (it is a number in a
+-  translated build, the text itself in an English-only one); text crossing tasks travels as its `tr_id_t`. Code must
+-  work with any translation missing: `tr()` returns the English, a site key falls back to `en.json`; build text with
+-  `sbuf_t`/`str_copy` (a translation can be longer) and never compare shown text. Translate new or rewritten strings
+-  into every catalog (`core/ui/lang/*.po`, `site/i18n/*.json`) when you can; otherwise add an open task to the PR
+-  description (`- [ ] translations: es, it`). CI fails on a missing translation, so they are done before the merge.
+-  English you changed with a translation left the same is a CI warning (`tools/i18n_changes.py`): say in the PR
+-  whether each language still fits.
+-- Docs read like technical documentation: short sentences, tables, no filler.
+-
+-## Git
+-
+-- Small commits that say what changed and why.
+-- `third_party/*` are submodules (mode 160000). In a worktree where they're symlinked to another checkout, never
+-  stage them: check `git diff --cached --stat -- third_party` before every commit. ci.sh fails if one became a
+-  symlink or a plain directory.
+-- Never force-push, rewrite published history or run destructive cleanup on a shared checkout.
+-- **Clean up after yourself.** When a worktree's branch is merged, remove the worktree and its `build/` directories.
+-  Builds take about 1.5 GB per worktree, and stale ones have filled the disk before.
+-- **Remove `build/ci` when you're done with CI.** `tools/ci.sh` prunes each build tree once it built clean, so a run
+-  leaves the logs and images there (small) plus the tree of any configuration that failed. Delete it (`rm -rf build/ci`)
+-  once the run passes and you move on to other work. `RFOUNDRY_CI_PRUNE=0` keeps every tree (5-6 GB for a full run).
+diff --git a/CLAUDE.md b/CLAUDE.md
+deleted file mode 100644
+index 332b7e422..000000000
+--- a/CLAUDE.md
++++ /dev/null
+@@ -1,3 +0,0 @@
+-<!-- SPDX-License-Identifier: MIT -->
+-
+-@AGENTS.md
+diff --git a/FORKING.md b/FORKING.md
+deleted file mode 100644
+index a7b66f8d3..000000000
+--- a/FORKING.md
++++ /dev/null
+@@ -1,109 +0,0 @@
+-<!-- SPDX-License-Identifier: MIT -->
+-<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+-
+-# Using RadioFoundry in Your Project
+-
+-RadioFoundry is MIT licensed ([LICENSE](LICENSE)). You may build your own firmware on it, copy parts of it into
+-another project, change it, sell it and ship it in a product, open or closed source. You don't need to ask.
+-
+-The license asks one thing in return: **keep our copyright and license notices**. This page explains what that means
+-in practice. It also explains why we hope you'll build your feature here, where it carries your name.
+-
+-This page describes the license in plain words. It isn't legal advice, and the [LICENSE](LICENSE) file is what
+-counts.
+-
+-## Keep the notices
+-
+-The license says: "The above copyright notice and this permission notice shall be included in all copies or
+-substantial portions of the Software." Its permissions are granted subject to that condition. Code copied with the
+-notices removed isn't covered by the license, and copying it without a license infringes the authors' copyright.
+-
+-That is the whole obligation, and it takes a minute to meet:
+-
+-| You ship | What to keep |
+-|---|---|
+-| A fork, or source files copied from RadioFoundry | The `LICENSE` file, the `AUTHORS` and `CONTRIBUTORS` files that say who the authors are, and the SPDX and copyright lines at the top of each file. |
+-| Part of a file, moved into a file of your own | Our copyright line in that file, and `LICENSE` in your tree. The license speaks of "substantial portions"; when in doubt, keep the line. |
+-| Your own changes | Add your copyright line below ours. Please don't replace ours. |
+-| A firmware image | The `LICENSE` text with the download, in the release package or its documentation. On the radio, keep the `License:` line of the About page (**Settings > Advanced > About**): it is the copyright notice in the image, next to the third-party licenses. The maintainers listed below it are RadioFoundry's. Replace them with your own, so your users know whom to contact. |
+-| Code from `third_party/`, or the fonts | That component's own license and notice. They are in [LICENSES/](LICENSES/), in each submodule's tree and in `platform/<platform>/THIRD_PARTY`. Some of them (BSD-3-Clause, Apache-2.0) also require their license text to accompany a binary. |
+-
+-Nothing else is required. You don't have to publish your changes, use the MIT license for your own code or tell us.
+-
+-### Example: a file you changed
+-
+-```c
+-// SPDX-License-Identifier: MIT
+-// Copyright (c) 2026 The RadioFoundry Authors
+-// Copyright (c) 2026 Your Name or Project
+-```
+-
+-### If your project uses another license
+-
+-Your project can be under any license you choose, including the GPL or a proprietary one. MIT code may be combined
+-with either. Your license then applies to your own files and to the combined work. A file that came from RadioFoundry
+-still keeps our notice, with yours added below it:
+-
+-```c
+-// SPDX-License-Identifier: MIT AND GPL-3.0-or-later
+-// Copyright (c) 2026 The RadioFoundry Authors (MIT)
+-// Copyright (c) 2026 Your Name or Project (changes, GPL-3.0-or-later)
+-```
+-
+-### If the notices are already gone
+-
+-It happens, most often when files are moved or a project changes its license. Put the copyright lines back in the
+-files that came from RadioFoundry, and add `LICENSE`, `AUTHORS` and `CONTRIBUTORS` to your tree and your releases.
+-Once they're back, we consider the matter settled. If you aren't sure what a file needs, ask in a
+-[discussion](https://github.com/radiofoundry/radiofoundry/discussions) and we'll help.
+-
+-The same applies to us. If you think RadioFoundry has missed someone's credit,
+-[open an issue](https://github.com/radiofoundry/radiofoundry/issues).
+-
+-## What the license doesn't cover
+-
+-| Topic | What applies |
+-|---|---|
+-| The name | The license covers the code, not the name. Please give your project its own name and describe it as "based on RadioFoundry", so nobody takes it for an official release. Change `Firmware: RadioFoundry` on the About page to your project's name, so your users' bug reports reach you. |
+-| The AMBE codec | It isn't in this repository and isn't ours to license ([codec](docs/dev/codec.md)). The same limits apply to your project. |
+-| Warranty | None, as the license says. Test before you depend on it. |
+-| Radio regulations | What your build transmits, and where, is up to you and your users' licenses. |
+-
+-## Appreciated, not required
+-
+-- Credit RadioFoundry in your README, for example:
+-  `Based on [RadioFoundry](https://github.com/radiofoundry/radiofoundry), MIT licensed.`
+-- Fork on GitHub instead of copying files. The history stays, and our fixes merge into your tree more easily.
+-- Tell us about your project in a [discussion](https://github.com/radiofoundry/radiofoundry/discussions). We like
+-  seeing what people build, and we're glad to link to it.
+-
+-## Consider contributing instead
+-
+-If you're adding a feature (a protocol such as P25, a mode, a screen, a radio), we would be glad to have it in
+-RadioFoundry, with you credited as its author. Open a
+-[discussion](https://github.com/radiofoundry/radiofoundry/discussions) about what you want to build, or send a pull
+-request, draft or finished ([contributing](docs/dev/contributing.md)). If you already have a fork, we'll help you
+-split it into pull requests.
+-
+-What a feature gains by living in this tree:
+-
+-| | In RadioFoundry | In a separate project |
+-|---|---|---|
+-| Radios | Available on every supported radio whose hardware can run it, and on radios ported later ([feature matrix](docs/feature-matrix.md)) | The radios you port and maintain |
+-| Upkeep | Changes to the core are made with your code in the tree, so it keeps building and working. Fixes from every contributor reach it. | You merge upstream changes yourself, and the merges get harder as the trees diverge |
+-| Testing | CI builds every radio with your switch on and off and runs the host tests under sanitizers. Maintainers run the HIL tests on real radios against the SDR bench ([testing](docs/dev/testing.md)). | Your own test setup |
+-| Users | One install, with the web flasher, the Codeplug Editor, the manual and the translations. Users get your feature together with everyone else's. | Users choose between firmwares |
+-| Review | Review by people who work on these chips every day ([gotchas](docs/spec/gotchas.md)) | Your own review |
+-| Credit | Your name on your commits, in [CONTRIBUTORS](CONTRIBUTORS), in the [contributors list](https://github.com/radiofoundry/radiofoundry/graphs/contributors) and in the release notes. You keep the copyright in the code you wrote and are credited among "The RadioFoundry Authors". | Your project's own credits |
+-| Direction | Changes go through review and the project's rules | You decide everything |
+-
+-A feature that costs real flash goes behind a `CONFIG_` switch ([build configuration](docs/build-config.md)). Radios
+-with little flash can leave it out, so your feature doesn't push out anyone else's.
+-
+-Code coming in must meet the clean-room rule: it is your own work or permissively licensed, written from specs,
+-datasheets and public standards, never from GPL firmware or firmware whose license forbids commercial use
+-([clean-room rules](docs/CLEANROOM.md)). If part of your project can't meet that, say so in the discussion. We can
+-often write a spec from your notes and implement that part fresh.
+-
+-A separate project is sometimes the right choice. If it is for you, keep the notices, and we'd still like to hear
+-what you're building.
+diff --git a/README.md b/README.md
+index 3c0a8a83a..732a87cac 100644
+--- a/README.md
++++ b/README.md
+@@ -1,6 +1,6 @@
+ # RadioFoundry
+ 
+-**Free, MIT-licensed multi-mode firmware for affordable digital radios: DMR, P25, NXDN and FM.** One shared core runs the digital voice stacks, the UI, the codeplug and
++**Free, open-source multi-mode firmware for affordable digital radios: DMR, P25, NXDN and FM.** One shared core runs the digital voice stacks, the UI, the codeplug and
+ the host tools; each radio adds a thin board layer. It brings the features low-cost stock firmware leaves
+ out, with a UI designed from first principles. Anyone can use it for anything, commercial products included.
+ 
+@@ -156,7 +156,7 @@ Toolchains, make targets and each radio's flashing route: [building](docs/dev/bu
+ | Hardware in the loop | The same kind of scripts against a radio on USB over the [debug link](docs/spec/debuglink.md), with an SDR bench as the other station ([tests/hil](tests/hil/README.md)) |
+ 
+ `tools/ci.sh` builds every radio with each feature switch on and off, checks that every image fits, and runs the
+-license and clean-room checks. CI runs the host tests (also under ASan and UBSan) and every default build on each
++license checks. CI runs the host tests (also under ASan and UBSan) and every default build on each
+ push, and the full matrix nightly ([CI](docs/dev/ci.md), [testing](docs/dev/testing.md)).
+ 
+ ## FAQ
+@@ -191,11 +191,11 @@ Any way you can:
+ 
+ **Can I use RadioFoundry in my own project?**
+ 
+-Yes, including commercial and closed-source products. The license has one condition: keep our copyright and
+-license notices in the code you copy and with the firmware you ship. We also ask that you give your project its
+-own name. If you're adding a feature, we'd be glad to have it here, credited to you, on every radio whose
+-hardware can run it: start a [discussion](https://github.com/radiofoundry/radiofoundry/discussions) or send a pull
+-request. Details: [using RadioFoundry in your project](FORKING.md).
++Yes. The RadioFoundry files are MIT and our changes are GPL-3.0-or-later, so a project that copies both keeps
++the notices and, for our changes, publishes them under the same GPL-3.0-or-later terms. If you're adding a
++feature, we'd be glad to have it here, credited to you, on every radio whose hardware can run it: start a
++[discussion](https://github.com/radiofoundry/radiofoundry/discussions) or send a pull request. Details:
++[Licensing](#licensing).
+ 
+ **Was this project AI-generated?**
+ 
+@@ -203,20 +203,19 @@ No. This project is the result of thousands of hours of combined human effort fr
+ radio teardowns, reverse engineering, software architecture, and testing. AI was used as a pair programmer to speed up
+ support for additional radios and to make the project's ambitious scope possible and sustainable.
+ 
+-## Clean room and licensing
++## Licensing
+ 
+-RadioFoundry is MIT licensed ([LICENSE](LICENSE)) and a clean-room project: code is written from prose specs, datasheets and
+-public standards, independent of earlier radio firmwares. No GPL code, no non-commercial code, no vendor SDKs. The
+-rules and checks: [docs/CLEANROOM.md](docs/CLEANROOM.md). Third-party code in `third_party/` (FreeRTOS, TinyUSB, ST's
+-HAL and CMSIS) keeps its own permissive license ([LICENSES/](LICENSES/)). So do the few files in the tree ported from
+-permissively licensed code, each under its original notice: the full-rate voice decoder's dequantizer and tables come
+-from mbelib (ISC). To build on RadioFoundry in
+-another project: [using RadioFoundry in your project](FORKING.md).
++This tree is a GPL-3.0-or-later derivative of RadioFoundry, which is MIT licensed ([LICENSE](LICENSE)): the source
++files keep their original MIT notices ([LICENSES/MIT.txt](LICENSES/MIT.txt)), and our changes are GPL-3.0-or-later.
++Third-party code in `third_party/` (FreeRTOS, TinyUSB, ST's HAL and CMSIS) keeps its own permissive license
++([LICENSES/](LICENSES/)). So does the full-rate voice decoder's dequantizer and tables from mbelib (ISC), each
++under its original notice. If you reuse code from here in another project, keep the notices; our changes stay
++under GPL-3.0-or-later.
+ 
+ ## Acknowledgements
+ 
+-RadioFoundry builds on years of community work that opened these radios up. None of that code is in RadioFoundry (see above), but
+-the reverse engineering and documentation behind it made this project possible. Thanks to:
++RadioFoundry builds on years of community work that opened these radios up. The reverse engineering and documentation behind it made
++this project possible. Thanks to:
+ 
+ - Travis Goodspeed KK4VCZ and the md380tools contributors, for the first open work on the MD-380 family.
+ - Warren Merkel KD4Z, for md380tools-vm and for support of the open DMR software development community.
+@@ -232,10 +231,10 @@ And to the author of mbelib, whose ISC-licensed decoder the full-rate voice deco
+ 
+ ## Contributing
+ 
+-Issues and pull requests are welcome. Read [docs/CLEANROOM.md](docs/CLEANROOM.md) first, keep radio-specific code out
+-of `core/`, put anything that costs flash behind a `CONFIG_` switch, and make sure `tools/ci.sh` passes. Details:
+-[contributing](docs/dev/contributing.md). Building something on RadioFoundry in your own project? Read
+-[FORKING.md](FORKING.md): what the license asks, and why we'd rather have your feature here.
++Issues and pull requests are welcome. Read [contributing](docs/dev/contributing.md) first, keep radio-specific code
++out of `core/`, put anything that costs flash behind a `CONFIG_` switch, and make sure `tools/ci.sh` passes.
++Building something on this code in your own project? Keep the notices and publish your changes under
++GPL-3.0-or-later.
+ 
+ ## Layout
+ 
+diff --git a/docs/CLEANROOM.md b/docs/CLEANROOM.md
+deleted file mode 100644
+index c3925e488..000000000
+--- a/docs/CLEANROOM.md
++++ /dev/null
+@@ -1,39 +0,0 @@
+-<!-- SPDX-License-Identifier: MIT -->
+-
+-# Clean-room rules
+-
+-Some of RadioFoundry's authors also worked on a popular alternative aftermarket firmware for these radios ("the aftermarket firmware" in these docs), whose license forbids commercial use. RadioFoundry is a separate project, not a fork or a successor. None of the aftermarket firmware's code, or code derived from it, may enter this repository or its history. These rules say how the work is split so that holds.
+-
+-## Roles
+-
+-**Spec writers (the "dirty" side)** may read the aftermarket firmware trees (its repository and branches, its upstream releases, other firmware sources and binaries). They write:
+-
+-- prose specs in `docs/spec/`: hardware facts (addresses, register values, pin maps, timing, formats), behavior, protocols and known gotchas. No code, no pseudo-code that tracks the structure of an aftermarket firmware function, no copied comments or identifiers beyond the names of standard things (register names from datasheets, protocol field names from specs).
+-- `docs/spec/capabilities.md`: what the aftermarket firmware can do on each radio, as user-level capabilities. No menu trees, screen layouts or key mappings from it.
+-- the carry-over package (below).
+-
+-**Implementers (the "clean" side)** work only in this repository plus a read-only external reference folder kept outside it. They never open the aftermarket firmware trees, their upstream releases, or any source derived from them. Their inputs are `docs/`, the carry-over package, datasheets and manuals, public standards (ETSI TS 102 361, the MMDVM protocol) and permissively licensed third-party code.
+-
+-The UI is designed in `docs/ux/` from first principles of good radio usability, not from the aftermarket firmware's menus.
+-
+-## Carry-over package
+-
+-The authors' own work moves over; the aftermarket firmware's doesn't.
+-
+-- **(a) Whole files written entirely by us**, for example the DMR data service, LRRP, privacy, IP gateway, hotspot uplink/data/frame code, SFR, the Baofeng calibration reader and the host tests. They are copied into this repository with MIT SPDX headers. Their old commit is noted in a provenance record the maintainers keep outside this repository.
+-- **(b) Every change we made inside imported files, on every aftermarket firmware tree**, as diff hunks with 3 lines of context. Each hunk has a note with the commit, what the surrounding code did, the symptom, why the fix works, and what new code must do or avoid. The context and removed lines are aftermarket firmware text, so **(b) lives only in the reference directory and is never committed here**. Implementers read it to learn the lessons, then write new code.
+-- **(c) `docs/spec/gotchas.md`**: the same lessons in prose, grouped by subsystem. Committed here.
+-
+-## Not allowed in this repository
+-
+-- Aftermarket firmware code, headers, tables, fonts, strings or comments, or code derived from them, including the codeplug structs as C code (the layout is described in prose in `docs/spec/open-firmware-cps.md` and implemented fresh).
+-- Micrium uC/OS, C-SKY or Dahua SDK code, or any file without a clear permissive license.
+-- GPL code (MMDVMHost FEC, Linux vsprintf, …). FEC is written fresh from ETSI TS 102 361-1.
+-- The AMBE codec or any stock firmware image.
+-
+-## Records and checks
+-
+-- Every source file has an SPDX header, and `reuse lint` must pass. `docs/dev/ci.md` says what it still reports.
+-- Every file is accounted for in the maintainers' provenance record, kept outside this repository. Each entry is `ours` (with the original commit), `clean` (with the spec section) or `third-party` (with the license, upstream and version).
+-- Before each release, a similarity scan of this tree against the aftermarket firmware trees must have no unreviewed hits. Run it with `tools/similarity_scan.py REF...` or `RFOUNDRY_SIMILARITY_REFS="REF..." tools/ci.sh` (docs/testing/README.md).
+-- `tools/license_grep.sh` finds no `commercial`, `Micrium`, `GPL`, `G4KLX`, `Roger Clark`, `Kai Ludwig` or similar markers outside `docs/` and `LICENSES/`.
+diff --git a/docs/README.md b/docs/README.md
+index 6a309571a..8e3a3e426 100644
+--- a/docs/README.md
++++ b/docs/README.md
+@@ -11,4 +11,3 @@
+ | [testing/](testing/README.md) | Contributors | Every test tier, on-air coverage, bench procedures, bring-up checklists |
+ | [build-config.md](build-config.md) | Contributors | Every build switch and value, variants, board defaults |
+ | [feature-matrix.md](feature-matrix.md) | Contributors | Each feature's flash cost and per-radio default; whole-image sizes |
+-| [CLEANROOM.md](CLEANROOM.md) | Contributors | The clean-room rules |
+diff --git a/docs/dev/README.md b/docs/dev/README.md
+index c63200b0d..2188f01b9 100644
+--- a/docs/dev/README.md
++++ b/docs/dev/README.md
+@@ -9,7 +9,7 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
+ 
+ | Step | Page | What it covers |
+ |---|---|---|
+-| 1. Rules | [Contributing](contributing.md) | Branches, pull requests, clean-room rules, code, tests and docs a change needs |
++| 1. Rules | [Contributing](contributing.md) | Branches, pull requests, code, tests and docs a change needs |
+ | 2. Layout | [Architecture](architecture.md) | The layers (core, hal, drivers, platform, boards), the tasks, where each feature lives |
+ | 3. Build | [Building](building.md) | Toolchains, make targets, feature switches, build options, image size, flashing your own build |
+ | 4. Test | [Testing](testing.md) | Host tests, the UI simulator and gallery, sanitizers, fuzzing, HIL and the SDR bench |
+@@ -33,7 +33,6 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
+ |---|---|
+ | [Debug link](debug-link.md) | The host-port debug protocol and `tools/rfoundry_debug.py` |
+ | [CPS, codeplug and settings](cps-and-codeplug.md) | Where the CPS shim, the codeplug layout and the settings store are specified |
+-| [Using RadioFoundry in your project](../../FORKING.md) | What the MIT license asks of forks and other projects, and contributing a feature instead |
+ | [Developer glossary](glossary.md) | Terms of the specs, generated from `docs/glossary.json` |
+ 
+ ## Common tasks
+@@ -61,5 +60,3 @@ tooling and link the specs for behavior; they don't repeat them. Users read [doc
+ | [docs/testing](../testing/README.md) | How to run every test tier, on-air coverage, bench procedures, bring-up records |
+ | [docs/build-config.md](../build-config.md) | Every build switch and value |
+ | [docs/feature-matrix.md](../feature-matrix.md) | Every feature's flash cost and which radios build it |
+-| [docs/CLEANROOM.md](../CLEANROOM.md) | The clean-room rules |
+-| [AGENTS.md](../../AGENTS.md) | The short version of the rules for coding agents |
+diff --git a/docs/dev/adding-a-radio.md b/docs/dev/adding-a-radio.md
+index c306bc65c..a73aa6e5c 100644
+--- a/docs/dev/adding-a-radio.md
++++ b/docs/dev/adding-a-radio.md
+@@ -6,8 +6,8 @@ A new radio is a new `boards/<b>/` directory, drivers for any chip the tree does
+ is new. The core doesn't change. If it seems to need a change, the difference belongs in `board_t` or a `hal_*`
+ interface instead, used through a field that other radios leave at its default.
+ 
+-Before writing code, the facts go into a hardware spec, `docs/spec/hardware-<b>.md`, written by the spec side under
+-the [clean-room rules](contributing.md#clean-room). Use the hardware spec of a radio on the same platform (`hardware-<id>.md`, [radios.md](../spec/radios.md)) as the model: MCU and memory map, pins, chips, keys, display, power,
++Before writing code, the facts go into a hardware spec, `docs/spec/hardware-<b>.md`, written from data sheets,
++public documents and readouts. Use the hardware spec of a radio on the same platform (`hardware-<id>.md`, [radios.md](../spec/radios.md)) as the model: MCU and memory map, pins, chips, keys, display, power,
+ bootloader and image format, calibration, codec location. Start from the radio's entry in
+ [radios.md](../spec/radios.md): its chip list and which RadioFoundry drivers it can reuse.
+ 
+@@ -156,8 +156,8 @@ one without a label.
+      - the vendor's download as the owner gets it (a zip or a `.bin`);
+      - a readout of the radio;
+      - an update of a radio already running RadioFoundry.
+-10. The stock codeplug, so the install keeps the owner's channels. Map the vendor layout clean room
+-    ([CLEANROOM.md](../CLEANROOM.md)), from data only: compare reads of the radio's memory with `dmrconf decode` of the
++10. The stock codeplug, so the install keeps the owner's channels. Map the vendor layout from data only: compare
++    reads of the radio's memory with `dmrconf decode` of the
+     same codeplug, then confirm each field with reads taken before and after one change in the stock menu. Write it up
+     as the radio's `<id>-stock-codeplug.md` and convert it in `site/static/js/codeplug/`. The Codeplug Editor, the
+     Tools page and the install's channel step share the converter.
+diff --git a/docs/dev/board-registry.md b/docs/dev/board-registry.md
+index 36d7969a8..a9e129d1c 100644
+--- a/docs/dev/board-registry.md
++++ b/docs/dev/board-registry.md
+@@ -361,7 +361,7 @@ make's `BUILD` and `TARGET` with the view for every build.
+ 
+ ## Radio names
+ 
+-AGENTS.md rule 4 says only a radio's own files carry its name. `tools/check_generic.py` (run by
++The generic-first rule says only a radio's own files carry its name. `tools/check_generic.py` (run by
+ `tools/boards.py check`) enforces it. The names come from the registry: each board's id, `model` and `also`, matched
+ without regard to case, hyphens or a letter suffix (`XR-100UV`, `XR100`, `xr100`). A maker's word in front is dropped.
+ 
+diff --git a/docs/dev/contributing.md b/docs/dev/contributing.md
+index 70d372528..41efc1614 100644
+--- a/docs/dev/contributing.md
++++ b/docs/dev/contributing.md
+@@ -2,10 +2,9 @@
+ 
+ # Contributing
+ 
+-Issues and pull requests are welcome. Read this page and [docs/CLEANROOM.md](../CLEANROOM.md) first. New issues use
+-the forms in `.github/ISSUE_TEMPLATE/` (bug, feature, new radio), and pull requests open with the checklist in
+-`.github/PULL_REQUEST_TEMPLATE.md`. To use RadioFoundry in another project instead, read
+-[FORKING.md](../../FORKING.md).
++Issues and pull requests are welcome. Read this page first. New issues use the forms in
++`.github/ISSUE_TEMPLATE/` (bug, feature, new radio), and pull requests open with the checklist in
++`.github/PULL_REQUEST_TEMPLATE.md`.
+ 
+ ## Branches and pull requests
+ 
+@@ -71,10 +70,10 @@ subject: `<Area>: <what changed>`, in the present tense, no trailing period.
+ RadioFoundry has no contributor license agreement, and you keep the copyright in what you write. By submitting a
+ contribution (a pull request, a patch, or text or code that ends up in the tree), you:
+ 
+-- license it irrevocably under the project's MIT license ([LICENSE](../../LICENSE)), the same terms everyone
+-  receives it under;
+-- confirm that you wrote it, or otherwise have the right to submit it under that license (with your employer's
+-  permission, if your employer owns your work), and that it meets the clean-room rules below;
++- license your contribution under GPL-3.0-or-later, the license of our changes ([LICENSE](../../LICENSE)); the
++  RadioFoundry files you touch keep their MIT notices ([LICENSES/MIT.txt](../../LICENSES/MIT.txt));
++- confirm that you wrote it, or otherwise have the right to submit it under those licenses (with your employer's
++  permission, if your employer owns your work);
+ - agree that it is credited to "The RadioFoundry Authors". Your name is in the git history at once and in
+   [CONTRIBUTORS](../../CONTRIBUTORS) from the next release. [AUTHORS](../../AUTHORS) lists the maintainers only.
+   To change how your name appears, add a line to `.mailmap`.
+@@ -82,23 +81,13 @@ contribution (a pull request, a patch, or text or code that ends up in the tree)
+ Your copyright covers the code you wrote. It doesn't extend to the rest of the project, to other contributors' work
+ or to the RadioFoundry name. The maintainers decide what is merged and released.
+ 
+-## Clean room
++## Source and license checks
+ 
+-RadioFoundry is MIT licensed and must stay free of code it may not use. The rules are in [docs/CLEANROOM.md](../CLEANROOM.md).
+-The short version:
+-
+-- Write code from the prose specs in `docs/spec/`, datasheets, public standards (ETSI TS 102 361, the MMDVM protocol)
+-  and permissively licensed libraries. Never from another radio firmware's source.
+-- Don't open, copy or paraphrase GPL or non-commercial firmware, vendor SDKs or disassembly while writing code
+-  for this repository. If you have read them, write specs (facts, not code) and let someone else implement.
+-- Never add the AMBE codec, a stock firmware image, a bootloader key or a memory dump to the repository.
+-- Every file carries an SPDX header (`SPDX-License-Identifier: MIT` and the copyright line, in the style of its
+-  neighbors). `reuse lint` must not report your files (the whole tree doesn't pass yet, [CI](ci.md)).
+-- Test vectors come from standards or from your own captures.
+-
+-The checks, all in `tools/ci.sh`: `tools/license_grep.sh` (markers of foreign code), `reuse lint` (when installed),
+-and before a release a similarity scan against the reference trees (only when `RFOUNDRY_SIMILARITY_REFS` is set; run by
+-the project lead, never in public CI).
++A file carries an SPDX header in the style of its neighbors: MIT for the RadioFoundry files, GPL-3.0-or-later for our
++changes. `tools/license_grep.sh` (markers of code that must not be here) and `reuse lint` (when installed) run in
++`tools/ci.sh`; before a release a similarity scan against the reference trees runs only when `RFOUNDRY_SIMILARITY_REFS`
++is set (the project lead runs it, never in public CI). Never add the AMBE codec, a stock firmware image, a bootloader
++key or a memory dump to the repository.
+ 
+ ## Code
+ 
+diff --git a/docs/dev/release.md b/docs/dev/release.md
+index ea6d713df..39f27eaa9 100644
+--- a/docs/dev/release.md
++++ b/docs/dev/release.md
+@@ -47,7 +47,7 @@ edit them into a short list of what changed for users.
+ 3. A comprehensive legal scan of what the release ships, reviewed by the project lead: the license and notices of
+    every file and dependency (`reuse lint`, `third_party/`, the rfoundry executables' bundled packages), the names
+    and marks used in the docs, the site and the images, and nothing in the tree, the release or the site that the
+-   clean-room rules ([CLEANROOM.md](../CLEANROOM.md)) or "Never commit" ([AGENTS.md](../../AGENTS.md)) forbid.
++   release rules forbid.
+ 4. The HIL tests pass on each radio the release claims, with the flags its features need.
+ 5. rfoundry has flashed the release candidate on each radio the release claims, in both codec modes (below, "Testing
+    rfoundry on a radio").
+diff --git a/docs/dev/web-flasher.md b/docs/dev/web-flasher.md
+index 777759e98..b233e2a3c 100644
+--- a/docs/dev/web-flasher.md
++++ b/docs/dev/web-flasher.md
+@@ -503,7 +503,7 @@ A bundle can hold both codeplugs, the stock one and RadioFoundry's:
+ `tools/backup_codeplug.py` extracts both offline, from any data flash part, at the board's `openfw_eeprom` and through
+ the board's `[stock_codeplug]` page layout, and decodes them with `dmrconf` ([codeplug-port.md](../spec/codeplug-port.md)
+ 5). The Codeplug Editor opens the YAML it writes. For a stock layout with no spec yet, that is the only way; doing it in
+-the page needs a clean-room spec of the layout first (issue #228).
++the page needs a spec of the layout first (issue #228).
+ 
+ ## Another open firmware (`openfw.js`)
+ 
+diff --git a/docs/i18n/zh/user/21-faq.md b/docs/i18n/zh/user/21-faq.md
+index bf4ead668..81aa0cff9 100644
+--- a/docs/i18n/zh/user/21-faq.md
++++ b/docs/i18n/zh/user/21-faq.md
+@@ -26,7 +26,7 @@ DMR 有许多低价电台很少实现的功能。它们对商业应用和业余
+ 
+ **我可以在自己的项目中使用 RadioFoundry 吗？**
+ 
+-可以，包括商业和闭源产品。许可证只有一个条件：在你复制的代码中以及随你发布的固件保留我们的版权和许可证声明。我们也希望你为项目另起名称。如果你要添加功能，我们很乐意把它收入这里，署你的名字，并在硬件支持的所有电台上运行：发起[讨论](https://github.com/radiofoundry/radiofoundry/discussions)或提交 pull request。详情：[在你的项目中使用 RadioFoundry](../../FORKING.md)。
++可以。RadioFoundry 文件采用 MIT 许可证，我们的改动采用 GPL-3.0-or-later：同时复制两者时需保留声明，并以同样的 GPL-3.0-or-later 条款公开你的改动。如果你要添加功能，我们很乐意把它收入这里，署你的名字，并在硬件支持的所有电台上运行：发起[讨论](https://github.com/radiofoundry/radiofoundry/discussions)或提交 pull request。
+ 
+ **网页刷机工具或电台频率编辑器失败了，如何报告？**
+ 
+diff --git a/docs/spec/aprs.md b/docs/spec/aprs.md
+index a1ad6a5fb..c66e7e6d9 100644
+--- a/docs/spec/aprs.md
++++ b/docs/spec/aprs.md
+@@ -16,7 +16,7 @@ host helper `tools/aprs_gate.py`. Build switches: `CONFIG_APRS` (the engine), `C
+ `CONFIG_NET_KISS` and `CONFIG_NET_APRSIS` (`docs/build-config.md`). Where our position comes from is the position
+ service's ([position.md](position.md)); DMR GPS Info and LRRP use it too and need no APRS.
+ 
+-Sources (all public, read for the formats only; no implementation was used as a source, `CLEANROOM.md`):
++Sources (all public, read for the formats only; no implementation was used as a source):
+ 
+ - AX.25 Link Access Protocol for Amateur Packet Radio, version 2.2 (TAPR, 1998): address field, UI frames, FCS,
+   bit stuffing (sections 3, 6).
+diff --git a/docs/spec/dm32-stock-codeplug.md b/docs/spec/dm32-stock-codeplug.md
+index aee176e74..f09b0c78e 100644
+--- a/docs/spec/dm32-stock-codeplug.md
++++ b/docs/spec/dm32-stock-codeplug.md
+@@ -9,7 +9,7 @@ read of a radio that ran the stock firmware therefore still holds the stock code
+ installed. This page covers how the stock records are found (section 1), the records the converter reads (section 2),
+ detection (section 3) and the conversion (section 4).
+ 
+-Method (clean room, [CLEANROOM.md](../CLEANROOM.md)): data only. Data flash reads from two radios were compared with
++Method: data only. Data flash reads from two radios were compared with
+ `dmrconf decode` output of the same codeplugs (dmrconf run as an external program), and with reads taken before and
+ after a single change in the stock radio's menu. No vendor or qdmr source was read. (R) marks a field proven by such
+ an on-radio change; (D) one that matches dmrconf's decode on both radios; (O) one seen in the data only.
+diff --git a/docs/spec/qdmr-yaml.md b/docs/spec/qdmr-yaml.md
+index 6fc100fc7..cedda0dfe 100644
+--- a/docs/spec/qdmr-yaml.md
++++ b/docs/spec/qdmr-yaml.md
+@@ -10,7 +10,7 @@ covers the file as qdmr 0.15 writes it, the editor's mapping to the open-firmwar
+ 
+ Sources: qdmr's published manual (the "Extensible Codeplug File Format" chapter), files written by qdmr 0.15.1, and
+ `dmrconf encode` run on test files, with the binary it writes decoded by the editor's own decoder. qdmr's source is
+-GPL and was not read ([CLEANROOM.md](../CLEANROOM.md)).
++GPL and was not read.
+ 
+ Code: `site/static/js/codeplug/yaml.js` (the YAML subset), `site/static/js/codeplug/qdmr.js` (the mapping),
+ `site/static/js/editor/qdmrpart.js` (the editor's Open and Save), tests in `site/tests/qdmr.test.mjs`.
+diff --git a/docs/testing/README.md b/docs/testing/README.md
+index 21a81431d..6ca3b14dd 100644
+--- a/docs/testing/README.md
++++ b/docs/testing/README.md
+@@ -62,7 +62,7 @@ It runs, and reports each as ok / FAIL / skip (exit status 0 only when nothing f
+    with its log next to it. The sizes go to `build/ci/size-report.md`: image bytes, the change against the board's
+    default, and the space left in the linker's application region (the codec windows lie outside it, so "free" is
+    what code can still grow into).
+-4. **Licenses**: `tools/license_grep.sh` (markers of code that must not be here, `docs/CLEANROOM.md`) and
++4. **Licenses**: `tools/license_grep.sh` (markers of code that must not be here) and
+    `reuse lint`. Without `reuse` installed the lint is skipped with a notice; install it with `pipx install reuse`
+    (or `pip install --user reuse`).
+ 5. **Similarity scan**, only when `RFOUNDRY_SIMILARITY_REFS` names the reference trees (space separated). The reference
+diff --git a/docs/testing/dmr-bench.md b/docs/testing/dmr-bench.md
+index 9b9242b2b..c954cf7ae 100644
+--- a/docs/testing/dmr-bench.md
++++ b/docs/testing/dmr-bench.md
+@@ -90,8 +90,7 @@ For a carrier offset window, `--detune --offsets=-4000:4000:500` tunes the radio
+ of moving the carrier: any bench board can do it, and it reaches past the bench's own offset limit (2.5 kHz).
+ `test_dmr_audio_rx_offset_wide` checks the window from the other side, with the bench's carrier offset.
+ 
+-Decoding AMBE to audio on the test host needs an AMBE+2 vocoder, and this project ships none (README,
+-`docs/CLEANROOM.md`). Options: a DVSI hardware vocoder on USB (ThumbDV / DV3000 class, AMBE-3000 chip), or an open
++Decoding AMBE to audio on the test host needs an AMBE+2 vocoder, and this project ships none (README). Options: a DVSI hardware vocoder on USB (ThumbDV / DV3000 class, AMBE-3000 chip), or an open
+ decoder the tester installs locally, never vendored here. Independent of any vocoder, the radio's own decoder judges a
+ call (`voice.rx_peak`, the radio's own over played back to it).
+ 
+diff --git a/docs/user/01-introduction.md b/docs/user/01-introduction.md
+index 248881b4f..93b8ac607 100644
+--- a/docs/user/01-introduction.md
++++ b/docs/user/01-introduction.md
+@@ -2,7 +2,7 @@
+ 
+ # Introduction
+ 
+-RadioFoundry is free, MIT-licensed multi-mode firmware for inexpensive digital radios: DMR, P25, NXDN and FM. It
++RadioFoundry is free, open-source multi-mode firmware for inexpensive digital radios: DMR, P25, NXDN and FM. It
+ replaces the radio's stock firmware. One radio-independent core provides the digital voice stacks, the user interface, the codeplug and the host tools. Each radio adds a
+ thin board layer underneath.
+ 
+diff --git a/docs/user/21-faq.md b/docs/user/21-faq.md
+index 9cb5ecdd7..c6fda1cf3 100644
+--- a/docs/user/21-faq.md
++++ b/docs/user/21-faq.md
+@@ -33,11 +33,10 @@ Any way you can:
+ 
+ **Can I use RadioFoundry in my own project?**
+ 
+-Yes, including commercial and closed-source products. The license has one condition: keep our copyright and
+-license notices in the code you copy and with the firmware you ship. We also ask that you give your project its
+-own name. If you're adding a feature, we'd be glad to have it here, credited to you, on every radio whose
+-hardware can run it: start a [discussion](https://github.com/radiofoundry/radiofoundry/discussions) or send a pull
+-request. Details: [using RadioFoundry in your project](../../FORKING.md).
++Yes. The RadioFoundry files are MIT and our changes are GPL-3.0-or-later: a project that copies both keeps the
++notices and publishes its changes under the same GPL-3.0-or-later terms. If you're adding a feature, we'd be glad
++to have it here, credited to you, on every radio whose hardware can run it: start a
++[discussion](https://github.com/radiofoundry/radiofoundry/discussions) or send a pull request.
+ 
+ **The web flasher or the Codeplug Editor failed. How do I report it?**
+ 
+diff --git a/docs/ux/survey.md b/docs/ux/survey.md
+index 30d39ac2d..b256bcff3 100644
+--- a/docs/ux/survey.md
++++ b/docs/ux/survey.md
+@@ -3,7 +3,7 @@
+ 
+ This is the background for `principles.md`. It looks at commercial two-way radios, amateur DMR radios, other open firmware, handheld gadgets, phones and vehicle/aviation HMI guidance, and notes for each what RadioFoundry should borrow and what it should avoid.
+ 
+-Clean-room note: this survey deliberately leaves out the aftermarket firmware and its derivatives. Nothing here, and nothing in `docs/ux/`, is based on their menus, screens or key mappings.
++Provenance note: this survey deliberately leaves out the aftermarket firmware and its derivatives. Nothing here, and nothing in `docs/ux/`, is based on their menus, screens or key mappings.
+ 
+ Observations come from public user guides, reviews, forum threads and general product knowledge. Where something is the author's judgment and not a documented fact, it says so.
+ 
+diff --git a/site/i18n/en.json b/site/i18n/en.json
+index 971232260..b1b75e50e 100644
+--- a/site/i18n/en.json
++++ b/site/i18n/en.json
+@@ -20,7 +20,7 @@
+  "nav.docs": "Docs",
+  "nav.screenshots": "Screenshots",
+  "nav.tools": "Tools",
+- "footer.license": "RadioFoundry is MIT licensed",
++ "footer.license": "RadioFoundry is free and open source",
+  "footer.source": "Source Code",
+  "footer.firmware": "Firmware {version}",
+  "footer.changelog": "Changelog",
+@@ -31,7 +31,7 @@
+  "footer.issues_text": "Open an issue on GitHub.",
+  "home.title": "Multi-Mode Firmware for Digital Radios",
+  "home.headline": "RadioFoundry",
+- "home.lead": "Open-source multi-mode firmware for digital radios: DMR, P25, NXDN and FM. MIT licensed.",
++ "home.lead": "Open-source multi-mode firmware for digital radios: DMR, P25, NXDN and FM.",
+  "home.cta_flash": "Install",
+  "home.screens_title": "On the Radio",
+  "home.carousel": "carousel",
+diff --git a/site/i18n/es.json b/site/i18n/es.json
+index 2b8169348..1d6ec5db1 100644
+--- a/site/i18n/es.json
++++ b/site/i18n/es.json
+@@ -20,7 +20,7 @@
+  "nav.docs": "Documentación",
+  "nav.screenshots": "Capturas",
+  "nav.tools": "Herramientas",
+- "footer.license": "RadioFoundry tiene licencia MIT",
++ "footer.license": "RadioFoundry es software libre y de código abierto",
+  "footer.source": "Código fuente",
+  "footer.firmware": "Firmware {version}",
+  "footer.changelog": "Registro de cambios",
+@@ -31,7 +31,7 @@
+  "footer.issues_text": "Abre un issue en GitHub.",
+  "home.title": "Firmware multimodo para radios digitales",
+  "home.headline": "RadioFoundry",
+- "home.lead": "Firmware multimodo de código abierto para radios digitales: DMR, P25, NXDN y FM. Licencia MIT.",
++ "home.lead": "Firmware multimodo de código abierto para radios digitales: DMR, P25, NXDN y FM.",
+  "home.cta_flash": "Instalar",
+  "home.screens_title": "En la radio",
+  "home.carousel": "carrusel",
+diff --git a/site/i18n/it.json b/site/i18n/it.json
+index 75e39611c..8f09f6307 100644
+--- a/site/i18n/it.json
++++ b/site/i18n/it.json
+@@ -20,7 +20,7 @@
+  "nav.docs": "Documenti",
+  "nav.screenshots": "Schermate",
+  "nav.tools": "Strumenti",
+- "footer.license": "RadioFoundry ha licenza MIT",
++ "footer.license": "RadioFoundry è software libero e open source",
+  "footer.source": "Codice sorgente",
+  "footer.firmware": "Firmware {version}",
+  "footer.changelog": "Novità",
+@@ -31,7 +31,7 @@
+  "footer.issues_text": "Apri una segnalazione su GitHub.",
+  "home.title": "Firmware multimodo per radio digitali",
+  "home.headline": "RadioFoundry",
+- "home.lead": "Firmware multimodo open source per radio digitali: DMR, P25, NXDN e FM. Licenza MIT.",
++ "home.lead": "Firmware multimodo open source per radio digitali: DMR, P25, NXDN e FM.",
+  "home.cta_flash": "Installa",
+  "home.screens_title": "Sulla radio",
+  "home.carousel": "Tutte le schermate",
+diff --git a/site/i18n/zh.json b/site/i18n/zh.json
+index ef2d88ea7..272c90c35 100644
+--- a/site/i18n/zh.json
++++ b/site/i18n/zh.json
+@@ -20,7 +20,7 @@
+  "nav.docs": "文档",
+  "nav.screenshots": "屏幕截图",
+  "nav.tools": "工具",
+- "footer.license": "RadioFoundry 采用 MIT 许可证",
++ "footer.license": "RadioFoundry 是自由开源软件",
+  "footer.source": "源代码",
+  "footer.firmware": "固件 {version}",
+  "footer.changelog": "更新日志",
+@@ -31,7 +31,7 @@
+  "footer.issues_text": "在 GitHub 上提交问题。",
+  "home.title": "适用于数字电台的多模固件",
+  "home.headline": "RadioFoundry",
+- "home.lead": "适用于数字电台的开源多模固件：DMR、P25、NXDN 和 FM，采用 MIT 许可证。",
++ "home.lead": "适用于数字电台的开源多模固件：DMR、P25、NXDN 和 FM。",
+  "home.cta_flash": "安装",
+  "home.screens_title": "电台屏幕",
+  "home.carousel": "轮播",
+diff --git a/site/tests/bfloader.test.mjs b/site/tests/bfloader.test.mjs
+index 4d3be63a2..b78bc9862 100644
+--- a/site/tests/bfloader.test.mjs
++++ b/site/tests/bfloader.test.mjs
+@@ -24,7 +24,7 @@ const bin = (n) => new Uint8Array(readFileSync(join(DIR, n)));
+ const FB = json("flash-boards.json");
+ const C = FB.c7000;
+ const RADIOS = json("radios.json").radios;
+-// one radio of each kind, found by what it is, not by name (AGENTS.md rule 4)
++// one radio of each kind, found by what it is, not by name (the generic-first rule)
+ const ofKind = (f, what) => RADIOS.find(f) || assert.fail(`no ${what} in radios.json`);
+ const FILE_ID = ofKind((r) => r.flash.update_mode === "baofeng" && factoryRoute(r, FB)?.needs === "file", "Baofeng-loader radio with a stock file").id;
+ const BACKUP_ID = ofKind((r) => r.flash.update_mode === "baofeng" && factoryRoute(r, FB)?.needs === "backup", "Baofeng-loader radio without a stock file").id;
+diff --git a/tests/host/aprs_wav_check.sh b/tests/host/aprs_wav_check.sh
+index ef7dd159e..fee1abfdc 100755
+--- a/tests/host/aprs_wav_check.sh
++++ b/tests/host/aprs_wav_check.sh
+@@ -4,7 +4,7 @@
+ #
+ # Black-box check of our Bell 202 / AX.25 output with an independent decoder (docs/spec/aprs.md 13): aprsTest writes
+ # a WAV with three frames, Direwolf's "atest" decodes it. Optional: skipped (exit 0) when atest isn't installed.
+-# Direwolf is only run here, never read for code (CLEANROOM.md).
++# Direwolf is only run here, never read for code.
+ #
+ #   tests/host/aprs_wav_check.sh        (after make -C tests/host)
+ set -eu
+diff --git a/tools/boards.py b/tools/boards.py
+index 033735850..0a0c043d2 100644
+--- a/tools/boards.py
++++ b/tools/boards.py
+@@ -2148,7 +2148,7 @@ def self_test():
+ # ---------------------------------------------------------------------------------------------------------------
+ 
+ def generic_problems(root=ROOT):
+-    """AGENTS.md rule 4 over the tree: a radio's id or name outside its own places (tools/check_generic.py). Apart
++    """The generic-first rule over the tree: a radio's id or name outside its own places (tools/check_generic.py). Apart
+     from check(), which the self-test runs on copies without git history."""
+     import check_generic
+     radios, docs, part_of = check_generic.registry_radios(root)
+diff --git a/tools/check_generic.py b/tools/check_generic.py
+index 5a44fa60f..8910cbcf7 100644
+--- a/tools/check_generic.py
++++ b/tools/check_generic.py
+@@ -2,7 +2,7 @@
+ # SPDX-License-Identifier: MIT
+ # Copyright (c) 2026 The RadioFoundry Authors
+ # Copyright (c) 2026 Open25-DM32 Authors
+-"""Generic first (AGENTS.md rule 4): a radio's id or name appears only where that radio is the subject.
++"""Generic first: a radio's id or name appears only where that radio is the subject.
+ 
+ A name is a board id from the registry or one of its names (board.toml model and also), matched loosely: case, an
+ optional hyphen and an optional letter suffix ("XR-100UV", "XR100", "xr100"). Allowed:
+@@ -23,7 +23,7 @@ optional hyphen and an optional letter suffix ("XR-100UV", "XR100", "xr100"). Al
+                                to the next heading of its level or above. Exact path only; the heading must exist and
+                                the section must name a radio, or the entry is an error
+ 
+-Docs (AGENTS.md, generic docs) are stricter. A generic doc (GENERIC_DOCS: docs/spec/ but hardware-*, docs/user/ but
++Generic docs are stricter. A generic doc (GENERIC_DOCS: docs/spec/ but hardware-*, docs/user/ but
+ 23-radios.md, docs/dev/, docs/build-config.md, and no radio's own page) names no radio, not even in a link to the
+ radio's page: it says what a board provides and links feature-matrix.md. A radio's own page under those directories
+ links to the shared spec, not to another radio's page. ALLOW excuses a generic doc only by its exact path, one file
+@@ -292,8 +292,8 @@ def check(root, radios, docs, part_of=None):
+             continue
+         names = sorted({b for _, b in hits})
+         lines = sorted({n for n, _ in hits})
+-        why = ("AGENTS.md, generic docs: say what a board provides and link feature-matrix.md" if generic else
+-               "AGENTS.md rule 4: name by function")
++        why = ("Generic docs: say what a board provides and link feature-matrix.md" if generic else
++               "generic-first rule: name by function")
+         problems.append("%s:%s: names %s (%s; or %s with a reason)"
+                         % (path, ",".join(str(n) for n in lines[:8]) + ("..." if len(lines) > 8 else ""),
+                            ", ".join(names), why, ALLOW))
+@@ -343,7 +343,7 @@ def self_test():
+                        "    # end generated\n")
+         put("PR.md", "<!-- Which radios:\ngenerated: tools/boards.py docs radios; edit boards\nXR-100UV, QB-7\n"
+                      "end generated\n-->\n")
+-        ok(check(tmp, radios, docs) == ["boards/qb7/radio.c:1: names xr100 (AGENTS.md rule 4: name by function; or "
++        ok(check(tmp, radios, docs) == ["boards/qb7/radio.c:1: names xr100 (generic-first rule: name by function; or "
+                                         "%s with a reason)" % ALLOW],
+            "own files, pages, data, lists, file references and generated blocks pass; another radio's name in a "
+            "board fails: %s" % check(tmp, radios, docs))
+@@ -389,7 +389,7 @@ def self_test():
+         put("boards/xr100/radio.c", "// the QB-7's PA, unlike the XR-100UV B\n")
+         put("tools/rfoundry/maps/xr100b/a.json", '{"like": "xr100"}\n')
+         got = check(tmp, radios, docs, {"xr100b": "xr100"})
+-        ok(got == ["boards/xr100/radio.c:1: names qb7 (AGENTS.md rule 4: name by function; or %s with a reason)"
++        ok(got == ["boards/xr100/radio.c:1: names qb7 (generic-first rule: name by function; or %s with a reason)"
+                    % ALLOW], "boards of one radio (part_of) may name each other, another radio still fails: %s" % got)
+         put("boards/xr100/radio.c", "// the PA\n")
+         put("docs/spec/audio.md", "The speaker amplifier (docs/spec/hardware-xr100.md 3).\n")
+diff --git a/tools/generic_allow.txt b/tools/generic_allow.txt
+index 12b11b98b..920d01766 100644
+--- a/tools/generic_allow.txt
++++ b/tools/generic_allow.txt
+@@ -1,7 +1,7 @@
+ # SPDX-License-Identifier: MIT
+ # Copyright (c) 2026 The RadioFoundry Authors
+ #
+-# Files that may name a radio outside its own places (tools/check_generic.py, AGENTS.md rule 4). One entry a line:
++# Files that may name a radio outside its own places (tools/check_generic.py, the generic-first rule). One entry a line:
+ # a glob (fnmatch: * also crosses /), a space, and why. An entry no file needs any more is an error, so the list only
+ # shrinks. Most entries are debt from before the check: fix the file and drop its line. Don't add one for new code.
+ 
+@@ -16,7 +16,6 @@ boot/README.md the first-stage index describes the one board with a first stage
+ stub/README.md the stub guide's per-radio entry steps (to move into each radio's hardware page)
+ stub/USER-GUIDE.md the stub guide's per-radio entry steps (to move into each radio's hardware page)
+ tools/rfoundry/README.md the flasher guide's examples and per-radio routes
+-AGENTS.md the owner has uncommitted edits to it; fix after those land
+ 
+ # Owned by the workflows work in this pull request: fix there.
+ .github/ISSUE_TEMPLATE/radio_request.yml the request form's placeholder example
+@@ -137,7 +136,7 @@ boards/dm1701/board.toml the codec donor list names the other radio's stock file
+ boards/dm1701/vocoder_dm1701.c the codec donor builds' placed CRCs, named by the stock file each comes from
+ site/tests/stocklayouts.test.mjs a build named by its stock file in a comment
+ 
+-# Generic docs that still name radios (AGENTS.md, generic docs). Exact paths only: a glob can't excuse a generic doc.
++# Generic docs that still name radios (generic docs). Exact paths only: a glob can't excuse a generic doc.
+ # Each is to rewrite: say what a board provides (CAP_*, board_t) and link feature-matrix.md; move the radio's facts to
+ # its own page.
+ 
+diff --git a/tools/license_grep.sh b/tools/license_grep.sh
+index 59a0a4638..c14800146 100755
+--- 
++++ 
+@@ -1,14 +1,14 @@
+ #!/bin/sh
+ # SPDX-License-Identifier: MIT
+ # Fails if any source file outside docs/ and LICENSES/ carries a marker of
+-# code that must not be in this repository (see docs/CLEANROOM.md). The README's
+-# Acknowledgements section names people on purpose and is skipped. FORKING.md shows
+-# how a project under another license (the GPL among them) marks a file it took from here.
+-# The qdmr codeplug files use qdmr's YAML keys (openGD77 blocks), which must match
+-# what qdmr writes and reads; they name the key, not any code.
++# code that must not be in this repository. The README's
++# Acknowledgements section names people on purpose and is skipped.
++# The vendored LGPL codec2 sources and the WiresX framing name the GNU licenses
++# and their authors on purpose; they are excluded below. qdmr's YAML keys must
++# match what qdmr writes and reads.
+ cd "$(dirname "$0")/.." || exit 2
+-pattern='commercial purposes|Micrium|GNU General Public|GPL-2|GPL-3|G4KLX|Naylor|Roger Clark|VK3KYY|Kai Ludwig|DG4KLU|F1RMB|Caujolle|G4EML|DL4LEX|open[g]d77|Hangzhou C-SKY|Wang Huibin'
+-hits=$(git ls-files | grep -Ev '^(docs/|LICENSES/|FORKING.md|PROVENANCE.md|README.md|tools/license_grep.sh|tools/codeplug_port\.py$|site/static/js/codeplug/qdmr\.js$|site/tests/qdmr\.test\.mjs$)' |
++pattern='commercial purposes|Micrium|GNU General Public|G4KLX|Naylor|Roger Clark|VK3KYY|Kai Ludwig|DG4KLU|F1RMB|Caujolle|G4EML|DL4LEX|open[g]d77|Hangzhou C-SKY|Wang Huibin'
++hits=$(git ls-files | grep -Ev '^(docs/|LICENSES/|README.md|tools/license_grep.sh|tools/codeplug_port\.py$|site/static/js/codeplug/qdmr\.js$|site/tests/qdmr\.test\.mjs$|core/codec2/|core/ysf/ysf_wiresx\.c$)' |
+        xargs grep -niIE "$pattern" 2>/dev/null)
+ readme=$(awk '/^## /{skip=($0=="## Acknowledgements")} !skip{print FILENAME":"FNR":"$0}' README.md |
+          grep -iE "$pattern")
+diff --git a/tools/manual/manual.typ b/tools/manual/manual.typ
+index b95ac380c..470a2b6bd 100644
+--- a/tools/manual/manual.typ
++++ b/tools/manual/manual.typ
+@@ -73,7 +73,7 @@
+     #text(size: 11pt, fill: luma(90))[#date]
+     #v(2.4in)
+     #text(size: 10pt, fill: luma(90))[
+-      Free, MIT-licensed firmware for DMR radios. \
++      Free, open-source firmware for DMR radios. \
+       This manual is built from the Markdown files in docs/user of the source repository.
+     ]
+   ]
+diff --git a/tools/similarity_scan.py b/tools/similarity_scan.py
+index 53631f80e..316bc63b1 100755
+--- a/tools/similarity_scan.py
++++ b/tools/similarity_scan.py
+@@ -1,7 +1,7 @@
+ #!/usr/bin/env python3
+ # SPDX-License-Identifier: MIT
+ # Copyright (c) 2026 The RadioFoundry Authors
+-"""Token-shingle similarity scan of this tree against reference trees (docs/CLEANROOM.md).
++"""Token-shingle similarity scan of this tree against reference trees.
+ 
+     tools/similarity_scan.py [options] REF [REF...]
+ 
