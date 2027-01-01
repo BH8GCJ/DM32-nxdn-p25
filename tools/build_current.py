@@ -803,9 +803,11 @@ def prepare(tree, dstar=False):
 	# a slot interrupt no longer drops the other slot's, and a direct-mode reply 25 to 125 ms after our last burst is
 	# heard (the receive slot sync is released as that burst goes on air).
 	git_apply(tree, 'hrc7000-upstream-2027-01.patch')
+	git_apply(tree, 'hrc7000-late-calls.patch')
 	# Upstream P25 fixes: the control-channel loss check reads the clock inside the follower guard (a newer block can no
 	# longer look like a timeout), and while hunting or holding a control channel voice units are ignored until a grant.
 	git_apply(tree, 'p25-upstream-2027-01.patch')
+	git_apply(tree, 'p25-control-acquisition.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	shutil.copytree(ROOT / 'integration/followups-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	for lang in ('zh', 'es', 'fr', 'it'):

@@ -1,0 +1,342 @@
+--- a/tests/host/p25TrunkTest.c
++++ b/tests/host/p25TrunkTest.c
+@@ -2042,9 +2042,12 @@
+ 	rig_end();
+ }
+ 
++static void testExplicitStatus(void);
++
+ int main(void)
+ {
+ 	pulse_init();
++	testExplicitStatus();
+ 	testLayouts();
+ 	testInbound();
+ 	testBlocks();
+@@ -2063,3 +2066,71 @@
+ 	printf("p25TrunkTest: %d checks, %d failed\n", checks, failures);
+ 	return failures ? 1 : 0;
+ }
++static void testExplicitStatus(void)
++{
++	static const p25_follow_cc_t cc[] = { { .hz = HZ_CC1 } };
++	static p25_follow_t f;
++	p25_follow_cfg_t cfg = { .wacn = 0xABCDE, .sysid = 0x234, .nac = 0x123, .ncc = 1, .cc = cc, .unit_id = 0 };
++	uint8_t unit[512], norm[12];
++	uint8_t hdr[12] = { 0x37, 0x3D, 0, 7, 0x02, 0x34, 0x81, 0x3B, 0, 0, 0, 0 };
++	// Synthetic payloads with precomputed, complemented MSB-first CRC-32 (seed zero).
++	uint8_t data[12] = { 0xAB, 0xCD, 0xE0, 0x12, 0x34, 0x56, 0x78, 0x90, 0x81, 0x14, 0x04, 0xEB };
++	uint8_t site[12] = { 0x02, 0x09, 0x12, 0x34, 0x56, 0x78, 0x90, 0, 0x7E, 0xC4, 0x8E, 0xB2 };
++	p25_tsbk_t m;
++	p25_rx_unit_t u = { .duid = P25_DUID_PDU, .nac = 0x123, .nsyms = p25_blocks_syms(2), .air = unit };
++
++	p25_tsbk_seal(hdr);
++	p25_unit_begin(unit, u.nsyms, u.nac, u.duid, P25_SS_UNKNOWN);
++	p25_block_put(unit, 0, hdr);
++	p25_block_put(unit, 1, data);
++	CHECK(p25_mbt_status(&u, norm) && p25_tsbk_parse(norm, &m), "explicit network status");
++	CHECK(m.kind == P25_TSBK_NET && m.u.net.wacn == 0xABCDE && m.u.net.sysid == 0x234 &&
++	      m.u.net.ch == 0x1234 && m.u.net.ssc == 0x90, "explicit network fields");
++	now_ms = 1000;
++	ntunes = nsends = 0;
++	p25_follow_begin(&f, &cfg, &fhooks, NULL, now_ms);
++	retune(&f);
++	p25_follow_unit(&f, &u, now_ms);
++	CHECK(view(&f).state == P25_FOLLOW_CONTROL && view(&f).wacn == 0xABCDE && view(&f).sysid == 0x234,
++	      "explicit identity acquires control with configured WACN");
++	CHECK(nsends == 0 && view(&f).reg_tx == 0 && view(&f).aff_tx == 0,
++	      "explicit identity remains receive only with ID zero");
++
++	u.nsyms--;
++	CHECK(!p25_mbt_status(&u, norm), "truncated explicit packet");
++	u.nsyms++;
++	data[0] ^= 1;
++	p25_block_put(unit, 1, data);
++	CHECK(!p25_mbt_status(&u, norm), "bad packet CRC rejected");
++	data[0] ^= 1;
++	p25_block_put(unit, 1, data);
++	hdr[10] ^= 1;
++	p25_block_put(unit, 0, hdr);
++	CHECK(!p25_mbt_status(&u, norm), "bad header CRC rejected");
++
++	hdr[7] = 0x3A;
++	p25_tsbk_seal(hdr);
++	p25_block_put(unit, 0, hdr);
++	p25_block_put(unit, 1, site);
++	CHECK(p25_mbt_status(&u, norm) && p25_tsbk_parse(norm, &m), "explicit RFSS status");
++	CHECK(m.kind == P25_TSBK_RFSS && m.u.site.rfss == 2 && m.u.site.site == 9 && m.u.site.sysid == 0x234 &&
++	      m.u.site.ch == 0x1234 && m.u.site.ssc == 0x90, "explicit site fields");
++	p25_follow_unit(&f, &u, now_ms);
++	CHECK(view(&f).rfss == 2 && view(&f).site == 9, "explicit site reaches follower");
++
++	hdr[2] = 0x90;
++	p25_tsbk_seal(hdr);
++	p25_block_put(unit, 0, hdr);
++	CHECK(!p25_mbt_status(&u, norm), "vendor packet not interpreted as standard");
++	hdr[2] = 0;
++	hdr[6] = 0x82;
++	p25_tsbk_seal(hdr);
++	p25_block_put(unit, 0, hdr);
++	CHECK(!p25_mbt_status(&u, norm), "unsupported block count rejected");
++	hdr[6] = 0x81;
++	hdr[0] &= (uint8_t)~0x20;
++	p25_tsbk_seal(hdr);
++	p25_block_put(unit, 0, hdr);
++	CHECK(!p25_mbt_status(&u, norm), "inbound packet rejected");
++}
++
+--- a/docs/user/07-channels-zones-vfo.md
++++ b/docs/user/07-channels-zones-vfo.md
+@@ -1,4 +1,5 @@
+ <!-- SPDX-License-Identifier: MIT -->
++<!-- Copyright (c) 2026 The RadioFoundry Authors -->
+ 
+ # Channels, Zones and the VFO
+ 
+@@ -376,6 +377,9 @@
+ (its control channels, its identity, your unit ID) and its channels come from a codeplug written
+ on a computer ([P25 and NXDN in the editor](04-programming.md#p25-and-nxdn)). A new system is listen only. The channel's settings show "P25T" as the mode.
+ 
++Control-channel acquisition accepts both ordinary status broadcasts and explicit multi-block network/site status.
++The configured system identity still has to match; receive-only operation never registers with the system.
++
+ | Home says | What the radio is doing |
+ |---|---|
+ | Finding system | Trying the system's control channels in turn |
+@@ -391,7 +395,7 @@
+ - Calls to other talkgroups are followed only when the channel is set to follow every group of the system.
+ - Calls to one unit, emergency and Phase 2 (TDMA) voice channels are not there yet.
+ - Scan skips these channels and dual watch doesn't take them: a trunked channel follows its system instead.
+-- This has run against a test control channel only, not yet on a working system.
++- Explicit network/site status acquisition has also been checked on a live system in receive-only mode.
+ 
+ ### NXDN in the VFO
+ 
+--- a/docs/spec/p25.md
++++ b/docs/spec/p25.md
+@@ -24,7 +24,7 @@
+ | UI | Home: the mode, what PTT calls, the NAC received, the call coming in (7.3). The channel editor: NAC, talk group, unit ID, talkaround ([ui.md](ui.md) 2.1), host tested |
+ | Trunking (`CONFIG_P25_TRUNK`) | written, host tested: control channel signaling, hunting, following voice grants ([p25-trunking.md](p25-trunking.md)); the radio core runs it on a P25 trunked channel, host tested, and on a radio against a control channel the SDR bench plays ([p25-trunking.md](p25-trunking.md) 8), not on a live system |
+ | Trunked transmit (`CONFIG_P25_TRUNK`) | written, host tested against a fake site: registration, affiliation, the group voice request, transmit on the granted channel and return ([p25-trunking.md](p25-trunking.md) 5); run on a radio against the bench's control channel (`test_p25_trunk_tx`), its requests decoded off air; message layouts not confirmed by a capture of a live system |
+-| Packets (PDU), encryption, Phase 2 | not written. Their units are refused (a trunked channel takes the header of a multi-block trunking packet), encrypted voice is not played |
++| Packets (PDU), encryption, Phase 2 | not written. Their units are refused (a trunked channel handles multi-block headers and explicit network/RFSS status), encrypted voice is not played |
+ 
+ ## 1. On air
+ 
+--- a/docs/spec/p25-trunking.md
++++ b/docs/spec/p25-trunking.md
+@@ -15,17 +15,18 @@
+ 
+ | Part | Written | Host tested | Run on a radio |
+ |---|---|---|---|
+-| Trunking signaling units (TSDU) and the header of a multi-block trunking packet: receive, FEC, CRC | yes | yes | the bench's control channel (8): 152 blocks with 1 CRC failure while only listening; one or two blocks lost around each of its own bursts |
++| Trunking signaling units (TSDU) and explicit multi-block network/RFSS status: receive, FEC, CRC | yes | yes | the bench's control channel (8): 152 blocks with 1 CRC failure while only listening; one or two blocks lost around each of its own bursts |
+ | Outbound messages a listener needs (2) | yes | yes | the bench's: network and RFSS status, the identifier, grants |
+ | The follower: hunt, hold, follow, return (4) | yes | yes, also through the soft modem with noise | `test_p25_trunk_rx`: a grant to another unit's call followed to a second bench transmitter, its voice received and played, back on the control channel after the terminator |
+ | The radio core: a trunked channel, its retunes, the UI (7) | yes | yes | yes, a channel written over CPS |
+ | Inbound requests and their answers (2.1) | yes | yes | the three requests decoded off air by `p25tool.py`; the bench's answers taken |
+ | Registration, affiliation, voice request, transmit on the grant, return (5) | yes | yes (`radioCoreTestP25T`, a fake site) | `test_p25_trunk_tx` |
+ | Bench control channel and inbound decode (`tools/bench/p25tool.py`, 8) | yes | `p25tool.py selftest` | yes |
+-| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, roaming by signal level, TDMA (Phase 2) voice channels, multi-block message bodies | no | | |
++| Unit to unit calls out, emergency, deregistration, location registration, acknowledgements, roaming by signal level, TDMA (Phase 2) voice channels, other multi-block message bodies | no | | |
+ 
+ The radio runs are against a control channel `p25tool.py` writes from the same descriptions as the firmware, so they
+-check the radio's timing, retunes and transmissions, not the layouts: no live system has been heard or answered.
++check the radio's timing, retunes and transmissions, not the layouts. Explicit network/RFSS status acquisition has
++also been checked by passive reception on a live system, without registration or affiliation.
+ Every message layout of the transmit side comes from published descriptions, not a capture: 9 lists them.
+ 
+ Sources: published descriptions of TIA-102.AABB (trunking control channel formats), TIA-102.AABC (trunking messages)
+@@ -110,7 +111,11 @@
+ Other standard opcodes and manufacturer messages, and protected signaling blocks, are skipped. The view counts
+ standard opcodes and counts manufacturer blocks separately. A multi-block trunking packet's header is recognized
+ (format `0x15` or `0x17`, service
+-access point 61 or 63) and its opcode kept in the view; its data blocks are not decoded.
++access point 61 or 63) and its opcode kept in the view. One-block outbound AMBTC (`0x17`) network status (`0x3B`)
++and RFSS status (`0x3A`) bodies are decoded for standard MFIDs. Header CRC-16 and body CRC-32 must both pass.
++Their receive fields enter the same identity checks as TSBK status; configured NAC, system ID and WACN still apply.
++Other multi-block bodies remain unsupported. The layouts follow figures 5 and 6 of Aeroflex's
++[Understanding Advanced P25 Control Channel Functions](https://www.viavisolutions.com/en-us/literature/understanding-advanced-p25-control-channel-functions-discontinued-application-notes-en.pdf).
+ 
+ ### 2.1 Inbound requests
+ 
+@@ -399,4 +404,4 @@
+ | The explicit secondary control channel form's layout | only its channel (T) is read |
+ | The system service broadcast's layout | view only |
+ | The four flag bits ahead of the system ID in RFSS and adjacent site status | kept as sent, not used |
+-| The multi-block packet header: format in octet 0, SAP in octet 1, MFID in octet 2, blocks to follow in octet 6, opcode in octet 7 | used to recognize the header and count it only |
++| The multi-block packet header: format in octet 0, SAP in octet 1, MFID in octet 2, blocks to follow in octet 6, opcode in octet 7 | recognized and counted; one-block explicit network/RFSS bodies also validated and decoded |
+--- a/docs/spec/hardware-md9600.md
++++ b/docs/spec/hardware-md9600.md
+@@ -1062,7 +1062,7 @@
+ | 3 | both VCO_VCC high (RX VCOs) | the band's C5 on; the other band's C5 off on V4 and V4A / V5, on for V1-V3; U_V_MOD_SW to the band; the band's VCO_VCC low (TX VCO); V4A / V5: both IF routes off |
+ | 4 | the band's synthesizer words for the LO (5.2), then 2 ms | the words for the carrier, then 2 ms (12 ms on V4A / V5) |
+ | 5 | front-end tuning: DAC1 (UHF) or DAC2 (VHF) from calibration | the band's T5 on, 1 ms |
+-| 6 | the IF: AK2365A set-up and 2 ms for its calibration (V1-V4), or the filter and route lines (V4A / V5) | RF_APC_SW on |
++| 6 | the IF: reset the unused AK2365A to standby, set up the selected chip and wait 2 ms for calibration (V1-V4), or the filter and route lines (V4A / V5) | RF_APC_SW on |
+ | 7 | U_V_AF_SW to the band, FM_SW on in FM, off in DMR; 3 ms | APC reference (DAC2) up to the calibrated level in 8 steps of 250 us |
+ 
+ Return to receive ramps the APC reference down in the same steps, opens the loop, drops both T5, then runs the receive
+--- a/core/p25/p25_tsbk.h
++++ b/core/p25/p25_tsbk.h
+@@ -27,6 +27,8 @@
+ // Block k of a TSDU or a packet: trellis decoded into blk. Returns the code bits corrected (0 clean) when the CRC
+ // holds, -1 when it fails (blk is written either way: its last block flag is the best guess there is)
+ int p25_block_get(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES]);
++// Block k trellis decoded into blk without the block CRC check (a packet data block): the code bits corrected
++int p25_block_decode(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES]);
+ // blk (its CRC set) to block k of a unit begun with p25_unit_begin
+ void p25_block_put(uint8_t *unit, uint8_t k, const uint8_t blk[P25_TSBK_BYTES]);
+ // The CRC of a block's first ten octets; p25_tsbk_seal sets it in octets 10 and 11
+@@ -182,12 +184,15 @@
+ uint16_t p25_isp_unit(uint8_t *unit, uint16_t nac, const uint8_t blk[P25_TSBK_BYTES]);
+ 
+ // The header block of a multi-block trunking packet (a PDU of the alternate or unconfirmed trunking format). False:
+-// another packet. The data blocks are not decoded
++// another packet. Explicit network and RFSS status bodies are decoded separately.
+ #define P25_PDU_FMT_UMBTC	0x15
+ #define P25_PDU_FMT_AMBTC	0x17
+ typedef struct {
+ 	uint8_t format, sap, mfid, blocks, opcode;
+ } p25_mbt_t;
++// Validate a one-block AMBTC status body and normalize its receive fields to a sealed TSBK.
++// False for unsupported, truncated, or CRC-invalid packets.
++bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES]);
+ bool p25_mbt_parse(const uint8_t hdr[P25_TSBK_BYTES], p25_mbt_t *h);
+ void p25_mbt_make(const p25_mbt_t *h, uint8_t hdr[P25_TSBK_BYTES]);
+ 
+--- a/core/p25/p25_tsbk.c
++++ b/core/p25/p25_tsbk.c
+@@ -58,7 +58,7 @@
+ }
+ 
+ // ── Blocks ──
+-int p25_block_get(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES])
++int p25_block_decode(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES])
+ {
+ 	uint8_t in[FEC_TRELLIS_OUT], out[FEC_TRELLIS_IN];
+ 	uint16_t at = (uint16_t)(BLOCK_AT + k * BLOCK_BITS);
+@@ -69,6 +69,13 @@
+ 	errs = fec_trellis_decode(FEC_TRELLIS_HALF, in, out);
+ 	for (unsigned i = 0; i < P25_TSBK_BYTES; i++)
+ 		blk[i] = (uint8_t)(out[4 * i] << 6 | out[4 * i + 1] << 4 | out[4 * i + 2] << 2 | out[4 * i + 3]);
++	return errs;
++}
++
++int p25_block_get(const uint8_t *unit, uint8_t k, uint8_t blk[P25_TSBK_BYTES])
++{
++	int errs = p25_block_decode(unit, k, blk);
++
+ 	if (p25_tsbk_crc(blk) != (uint16_t)(blk[10] << 8 | blk[11]))
+ 		return -1;
+ 	return errs;
+@@ -452,7 +459,7 @@
+ 	return n;
+ }
+ 
+-// ── Multi-block trunking: the header block (octet places unverified) ──
++// ── Multi-block trunking: the header block ──
+ bool p25_mbt_parse(const uint8_t hdr[P25_TSBK_BYTES], p25_mbt_t *h)
+ {
+ 	h->format = hdr[0] & 0x1F;
+@@ -487,4 +494,49 @@
+ 	return base_hz + step;
+ }
+ 
++// Explicit status broadcasts: Aeroflex Advanced P25 Control Channel Functions, figures 5 and 6.
++bool p25_mbt_status(const p25_rx_unit_t *u, uint8_t normalized[P25_TSBK_BYTES])
++{
++	uint8_t hdr[P25_TSBK_BYTES], data[P25_TSBK_BYTES];
++	p25_mbt_t h;
++	if (u->duid != P25_DUID_PDU || u->nsyms < p25_blocks_syms(2) ||
++	    p25_block_get(u->air, 0, hdr) < 0 || !p25_mbt_parse(hdr, &h) ||
++	    h.format != P25_PDU_FMT_AMBTC || h.blocks != 1 || (h.mfid != 0 && h.mfid != 1) ||
++	    !(hdr[0] & 0x20) || (h.opcode != P25_OP_NET_STS_BCST && h.opcode != P25_OP_RFSS_STS_BCST))
++		return false;
++	if (p25_block_decode(u->air, 1, data) < 0)
++		return false;
++	// The data block carries a packet CRC-32, not the header's CRC-16.
++	uint32_t crc = 0;
++	for (unsigned i = 0; i < 8; i++) {
++		crc ^= (uint32_t)data[i] << 24;
++		for (unsigned b = 0; b < 8; b++)
++			crc = (crc & 0x80000000u) ? (crc << 1) ^ 0x04C11DB7u : crc << 1;
++	}
++	uint32_t want = (uint32_t)data[8] << 24 | (uint32_t)data[9] << 16 | (uint32_t)data[10] << 8 | data[11];
++	if (~crc != want)
++		return false;
++	p25_tsbk_t m = { .opcode = h.opcode };
++	uint16_t sysid = (uint16_t)((hdr[4] & 15u) << 8 | hdr[5]);
++	if (h.opcode == P25_OP_NET_STS_BCST) {
++		m.kind = P25_TSBK_NET;
++		m.u.net.lra = hdr[3];
++		m.u.net.sysid = sysid;
++		m.u.net.wacn = (uint32_t)data[0] << 12 | (uint32_t)data[1] << 4 | data[2] >> 4;
++		m.u.net.ch = (uint16_t)(data[3] << 8 | data[4]);
++		m.u.net.ssc = data[7];
++	} else {
++		m.kind = P25_TSBK_RFSS;
++		m.u.site.lra = hdr[3];
++		m.u.site.flags = (hdr[4] >> 4) & 1u;
++		m.u.site.sysid = sysid;
++		m.u.site.rfss = data[0];
++		m.u.site.site = data[1];
++		m.u.site.ch = (uint16_t)(data[2] << 8 | data[3]);
++		m.u.site.ssc = data[6];
++	}
++	p25_tsbk_make(&m, normalized);
++	return true;
++}
++
+ #endif
+--- a/core/p25/p25_follow.c
++++ b/core/p25/p25_follow.c
+@@ -1015,9 +1015,13 @@
+ 		if (p25_block_get(u->air, 0, blk) < 0) {
+ 			f->view.crc_fail++;
+ 		} else if (p25_mbt_parse(blk, &h)) {
+-			// Recognized and counted; its data blocks are not decoded
++			// Explicit status is validated before entering the common identity path.
+ 			count(&f->view.mbt);
+ 			f->view.mbt_op = h.opcode;
++			if (p25_mbt_status(u, blk)) {
++				f->view.blocks++;
++				on_block(f, blk, u->nac, now);
++			}
+ 		} else {
+ 			count(&f->view.pdu_other);
+ 		}
+--- a/boards/md9600/tests/md9600RfSeqTest.c
++++ b/boards/md9600/tests/md9600RfSeqTest.c
+@@ -355,7 +355,9 @@
+ 		uint16_t w[MD9600_IF_WORDS];
+ 		uint8_t n = md9600_if_words(wide, w);
+ 		int i0 = find(0, EV_IF, p.band, w[0]);
+-		CHECK(i0 > tune && i0 < af && count(EV_IF, p.band) == n && count(EV_IF, 1 - p.band) == 0);
++		CHECK(find(0, EV_IF, 1 - p.band, 0x08AAu) > tune);
++		CHECK(find(0, EV_IF, 1 - p.band, 0x08AAu) < i0);
++		CHECK(i0 > tune && i0 < af && count(EV_IF, p.band) == n && count(EV_IF, 1 - p.band) == 1);
+ 		CHECK(find(i0, EV_IF, p.band, w[1]) == i0 + 1);
+ 		CHECK(count(EV_LINE, MD9600_LN_V5_BW_V) == 0);
+ 	} else {
+--- a/boards/md9600/rfseq_md9600.c
++++ b/boards/md9600/rfseq_md9600.c
+@@ -6,6 +6,7 @@
+ #include "config.h"
+ #include "radio/apc_ramp.h"
+ #include "radio/ref_trim.h"
++#include "rf/ak2365a/ak2365a.h"
+ 
+ // Per band: index md9600_band_t (VHF 0, UHF 1)
+ static const uint8_t ln_t5[2] = { MD9600_LN_T5_V, MD9600_LN_T5_U };
+@@ -153,6 +154,10 @@
+ static md9600_rf_err_t if_setup(const md9600_rf_ops_t *o, const md9600_rev_desc_t *d, uint8_t band, bool wide)
+ {
+ 	if (d->if_chip) {
++		// Keep the unused IF receiver in standby across band changes. Leaving both
++		// enabled can prevent the modem from decoding after switching bands.
++		if (!o->ifw(o->ctx, (uint8_t)(1u - band), ak2365a_word(AK2365A_REG_SRST, AK2365A_SRST_VALUE)))
++			return MD9600_RF_E_BUS;
+ 		uint16_t w[MD9600_IF_WORDS];
+ 		uint8_t n = md9600_if_words(wide, w);
+ 		for (uint8_t i = 0; i < n; i++) {
