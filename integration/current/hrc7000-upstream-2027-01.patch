@@ -1,0 +1,210 @@
+--- a/drivers/modem/hrc7000/hrc7000_air.c
++++ b/drivers/modem/hrc7000/hrc7000_air.c
+@@ -366,9 +366,9 @@
+ 	}
+ }
+ 
+-AIR_ISR void hrc7000_air_isr_timeslot(hrc7000_air_t *a)
++AIR_ISR void hrc7000_air_isr_timeslot(hrc7000_air_t *a, bool tx_vector)
+ {
+-	w(a, C7_INTERP_CLEAR, C7_INT_TS_TX | C7_INT_TS_RX);
++	w(a, C7_INTERP_CLEAR, tx_vector ? C7_INT_TS_TX : C7_INT_TS_RX);
+ 	if (a->tx != HRC7000_AIR_RX) {
+ 		boundary(a, now(a));
+ 		notify(a);
+--- a/drivers/modem/hrc7000/hrc7000_air.h
++++ b/drivers/modem/hrc7000/hrc7000_air.h
+@@ -157,7 +157,7 @@
+ void hrc7000_air_resume(hrc7000_air_t *a);
+ 
+ void hrc7000_air_isr_sys(hrc7000_air_t *a);
+-void hrc7000_air_isr_timeslot(hrc7000_air_t *a);
++void hrc7000_air_isr_timeslot(hrc7000_air_t *a, bool tx_vector);
+ void hrc7000_air_isr_rftx(hrc7000_air_t *a);
+ // The board's modem task: receive samples through the soft modem, events to the callback, the transmit watchdog
+ void hrc7000_air_poll(hrc7000_air_t *a);
+--- a/drivers/modem/hrc7000/hrc7000_dmr.c
++++ b/drivers/modem/hrc7000/hrc7000_dmr.c
+@@ -650,6 +650,18 @@
+ 	}
+ }
+ 
++// Nothing left to send: the last burst goes on air now. On our own timing in direct mode the receive slot sync is
++// released here. The receiver hears the channel until our first burst's RF switch, and slot timing taken from anything
++// then ran on unseen through the transmission: the hold after it (rx_hold) kept that timing, not ours, and an answer at
++// another phase was lost. Nothing on the channel is heard from here until our burst ends, so none is left to come back.
++// Aligned, or listening while we send, the timing is a sender's we follow: kept. Once a transmission, so from flash
++static void drain_begin(hrc7000_dmr_t *e)
++{
++	bool release = e->tx_timing == DMR_TIMING_OWN && !e->tx_listen && !e->cfg.repeater;
++	w(e, C7_LAYER2_TXRX_CTRL, release ? TXRX_SYNC_RELEASE : TXRX_NONE);
++	e->tx_state = TXS_DRAIN;
++}
++
+ static void tx_tick(hrc7000_dmr_t *e)
+ {
+ 	if (e->tx_abort_req) {
+@@ -700,8 +712,7 @@
+ 			}
+ 			arm(e, &b);
+ 		} else if (e->tx_end_req && e->tx_any) {
+-			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+-			e->tx_state = TXS_DRAIN;
++			drain_begin(e);
+ 			break;
+ 		} else if (e->last_kind == DMR_BURST_VOICE) {
+ 			dmr_tx_burst_t s = { .kind = DMR_BURST_VOICE, .voice_index = e->next_voice, .len = 0 };
+@@ -713,8 +724,7 @@
+ 			arm(e, &h);
+ 		} else if (e->tx_any) {
+ 			// Data or CSBK list ran out: end of the list
+-			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);
+-			e->tx_state = TXS_DRAIN;
++			drain_begin(e);
+ 			break;
+ 		} else {
+ 			w(e, C7_LAYER2_TXRX_CTRL, TXRX_NONE);	// nothing queued yet: keep the turn
+@@ -1053,7 +1063,7 @@
+ 
+ void hrc7000_dmr_isr_timeslot(hrc7000_dmr_t *e, bool tx_vector)
+ {
+-	w(e, C7_INTERP_CLEAR, C7_INT_TS_TX | C7_INT_TS_RX);
++	w(e, C7_INTERP_CLEAR, tx_vector ? C7_INT_TS_TX : C7_INT_TS_RX);
+ 	if (tx_vector) {
+ 		e->st.ts_tx_ints++;
+ 	} else {
+--- a/platform/hrc7000/dmr_glue.c
++++ b/platform/hrc7000/dmr_glue.c
+@@ -164,8 +164,8 @@
+ 
+ #if CONFIG_AIR
+ static void isr_sys(void) { if (air_on) hrc7000_air_isr_sys(AIR); else hrc7000_dmr_isr_sys(&eng); }
+-static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, true); }
+-static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR); else hrc7000_dmr_isr_timeslot(&eng, false); }
++static void isr_ts_tx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, true); else hrc7000_dmr_isr_timeslot(&eng, true); }
++static void isr_ts_rx(void) { if (air_on) hrc7000_air_isr_timeslot(AIR, false); else hrc7000_dmr_isr_timeslot(&eng, false); }
+ static void isr_rftx(void) { if (air_on) hrc7000_air_isr_rftx(AIR); else hrc7000_dmr_isr_rftx(&eng); }
+ #else
+ static void isr_sys(void) { hrc7000_dmr_isr_sys(&eng); }
+--- a/docs/spec/modem-hrc7000.md
++++ b/docs/spec/modem-hrc7000.md
+@@ -496,8 +496,8 @@
+ | Vector (PIC source) | Name | Fires | What it means / what to do | Clear |
+ |---|---|---|---|---|
+ | 61 (29) | System_inter | after the chip deframes a burst (bit 3), on late entry (bit 2), slot abnormalities, FM signaling | read SYS_INTERP_LIST, act, write it back to SYS_INTERP_CLEAR until 0 | SYS_INTERP_CLEAR |
+-| 62 (30) | Time_slot_inter_tx | every 30 ms on the TX slot clock | **decide the next slot**: write TX RAM / voice RAM, SEND_TYPE, then TXRX_CTRL (0x80 = send in the coming slot, 0x00 / 0x40 otherwise). Start the PA one-shot whenever 0x80 is written | INTERP_CLEAR b0 and b1 |
+-| 63 (31) | Time_slot_inter_rx | every 30 ms on the RX slot clock | same decision while receiving (and for the last repeater-wake wait state) | INTERP_CLEAR b0 and b1 |
++| 62 (30) | Time_slot_inter_tx | every 30 ms on the TX slot clock | **decide the next slot**: write TX RAM / voice RAM, SEND_TYPE, then TXRX_CTRL (0x80 = send in the coming slot, 0x00 / 0x40 otherwise). Start the PA one-shot whenever 0x80 is written | INTERP_CLEAR b0 |
++| 63 (31) | Time_slot_inter_rx | every 30 ms on the RX slot clock | same decision while receiving (and for the last repeater-wake wait state) | INTERP_CLEAR b1 |
+ | 64 (32) | Rf_tx_inter | rf_pre_on_tx × 100 us (**3.1 ms** with RF_CONTROL 0x41F1A) before each TX burst | put the RF chip into TX (first burst: full TX set-up; later bursts: idle → TX); note the time | INTERP_CLEAR b2 (first thing) |
+ | 65 (33) | Rf_rx_inter | rf_pre_on_rx before an RX slot | not used; TX is turned off from the next timeslot interrupt once the burst has run ≥ 20 ms | INTERP_CLEAR b3 |
+ | 59 (27) | PCM_rd_data_interp | every 10 ms while AUDIO_CONTROL b5 is set | speaker buffer consumed: write the next 160 bytes of PCM to 0x180000A0 | INTERP_CLEAR b5 |
+@@ -677,6 +677,14 @@
+ | 1 | LAYER2_CONTROL | 0xC0 | passive timing from our active one; the slot syncs stay where our transmission left them |
+ | 2 | LAYER2_TXRX_CTRL | 0x40 | receive the next slot |
+ 
++The slot syncs kept must be ours. From the key-up to our first burst's RF switch the receiver still hears the channel, and
++a sync it takes there starts receive slot timing that runs on, unseen, through the transmission. The hold then kept that
++timing, and an answer at another phase was lost. So on our own timing, without `tx_listen`, the write that ends the
++transmission's last list (the tick at which its last burst goes on air) is LAYER2_TXRX_CTRL = 0x800000, which releases the
++receive slot sync; nothing is heard after it until that burst ends. Released at the key-up instead, it was too early.
++Measured on one radio, the answering SDR keying up just as the radio did, answers 30, 60 and 90 ms after the start of
++our terminator: every answer taken in 36 of 36 sends, against 11 of 36 without the release.
++
+ The software state is reset as at a restart (the polite busy window too). A burst taken holds the receiver as any
+ reception does; with none, the 5.2 restart comes once 5 slots (150 ms) have passed with nothing taken, so a station
+ on a timing of its own is taken after that. Through a repeater the restart stays at once: the next transmission
+--- a/tests/host/hrc7000AirTest.c
++++ b/tests/host/hrc7000AirTest.c
+@@ -177,7 +177,7 @@
+ static void slot(void)
+ {
+ 	now += 30000;
+-	hrc7000_air_isr_timeslot(A);
++	hrc7000_air_isr_timeslot(A, true);
+ }
+ 
+ static const volatile uint8_t *ram_half(int h) { return &buf[C7_TX_RAM + (h == 0 ? 0x00u : 0x24u)]; }
+@@ -462,7 +462,11 @@
+ 	// A boundary before the RF TX interrupt: idle, the queue waits
+ 	REG(C7_LAYER2_TXRX_CTRL) = 0;
+ 	now = t_begin + 10000;
+-	hrc7000_air_isr_timeslot(A);
++	hrc7000_air_isr_timeslot(A, true);
++	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_TX);
++	hrc7000_air_isr_timeslot(A, false);
++	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_RX);
++
+ 	CHECK(half_full(0, NULL) && half_full(1, NULL) && REG(C7_LAYER2_TXRX_CTRL) == 0x80u);
+ 	CHECK(hrc7000_air_tx_space(A) == 0);
+ 
+@@ -826,7 +830,7 @@
+ 				break;
+ 			case 4:
+ 				now += fuzz_below(&f, 40000);
+-				hrc7000_air_isr_timeslot(A);
++				hrc7000_air_isr_timeslot(A, true);
+ 				break;
+ 			case 5:
+ 				now += fuzz_below(&f, 2000);
+--- a/tests/host/hrc7000DmrTest.c
++++ b/tests/host/hrc7000DmrTest.c
+@@ -691,11 +691,12 @@
+ 	// RX vector ticks don't drive a transmission
+ 	uint32_t t = eng.tick;
+ 	tick(false);
+-	CHECK(eng.tick == t);
++	CHECK(eng.tick == t && REG(C7_INTERP_CLEAR) == C7_INT_TS_RX);
+ 
+ 	// Tick 1: the header is armed (TX RAM: 9 LC bytes and 3 zeros), PA one-shot started
+ 	tick(true);
+ 	CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x80 && REG(C7_LAYER2_SEND_TYPE) == 0x10 && pa_arms == 1);
++	CHECK(REG(C7_INTERP_CLEAR) == C7_INT_TS_TX);
+ 	CHECK(buf[C7_TX_RAM + 5] == 9 && buf[C7_TX_RAM + 8] == 1 && buf[C7_TX_RAM + 9] == 0);
+ 	// The RF TX interrupt switches the RF chip to TX
+ 	hrc7000_dmr_isr_rftx(&eng);
+@@ -795,6 +796,36 @@
+ 	}
+ }
+ 
++// The receive slot sync is released as the last burst of an own-timing direct transmission goes on air: timing taken from
++// the channel between the key-up and our first burst came back after it, and the answer was lost. Kept where the timing
++// is a sender's we follow: through a repeater (released at the restart there) and while listening between our bursts
++static void test_tx_end_releases_rx_slot(void)
++{
++	for (int c = 0; c < 3; c++) {
++		bool repeater = c == 1, listen = c == 2;
++		setup();
++		hrc7000_dmr_run(&eng);
++		const dmr_config_t cfg = { .own_id = 1234, .cc = 1, .access = DMR_ACCESS_IMPOLITE, .repeater = repeater };
++		hrc7000_dmr_configure(&eng, &cfg);
++		CHECK(hrc7000_dmr_tx_begin(&eng, DMR_TIMING_OWN, 1, DMR_ACCESS_IMPOLITE));
++		if (listen) {
++			hrc7000_dmr_tx_listen(&eng);
++		}
++		dmr_tx_burst_t d = { .kind = DMR_BURST_DATA_HEADER, .len = 10 };
++		CHECK(hrc7000_dmr_tx_queue(&eng, &d));
++		tick(true);
++		CHECK(REG(C7_LAYER2_TXRX_CTRL) == 0x80);
++		tick(true);
++		CHECK((REG(C7_LAYER2_TXRX_CTRL) & 0x800000u) == 0);
++		tick(true);	// nothing left
++		CHECK(hrc7000_dmr_is_transmitting(&eng));
++		CHECK(REG(C7_LAYER2_TXRX_CTRL) == (repeater || listen ? 0u : 0x800000u));
++		tick(true);
++		CHECK(!hrc7000_dmr_is_transmitting(&eng) && REG(C7_LAYER2_TXRX_CTRL) == 0x40);
++		count_kind(0xFF, NULL);
++	}
++}
++
+ static void test_tx_edges(void)
+ {
+ 	// tx_end with nothing queued and nothing sent finishes at once
+@@ -2139,6 +2170,7 @@
+ 	test_cc_restore();
+ 	test_tx();
+ 	test_tx_end_hold();
++	test_tx_end_releases_rx_slot();
+ 	test_tx_edges();
+ 	test_lost_requests();
+ 	test_tx_sync_and_listen();

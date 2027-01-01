@@ -793,6 +793,16 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'ui-compact-integration.patch')
 	git_apply(tree, 'ui-compact-render-scratch.patch')
 	git_apply(tree, 'pocsag-gb2312.patch')
+	git_apply(tree, 'pocsag-pager-profiles.patch')
+	git_apply(tree, 'menu-options.patch')
+	# Rows whose value is a plain two-state switch (on/off, channel/custom, private/group, 1/2) act on OK again;
+	# rows whose alternatives need names (protocol, pager, byte order, baud, theme) keep the choice list. Also turns
+	# the paging frequency, invert and alert rows into direct toggles, and applies the docs and flow tests.
+	git_apply(tree, 'menu-cycles.patch')
+	# Upstream fixes ported onto the pinned tree: the HR_C7000 timeslot handlers clear their own interrupt request, so
+	# a slot interrupt no longer drops the other slot's, and a direct-mode reply 25 to 125 ms after our last burst is
+	# heard (the receive slot sync is released as that burst goes on air).
+	git_apply(tree, 'hrc7000-upstream-2027-01.patch')
 	shutil.copytree(ROOT / 'integration/rooms-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	shutil.copytree(ROOT / 'integration/followups-gallery/docs/ux/screens', tree / 'docs/ux/screens', dirs_exist_ok=True)
 	for lang in ('zh', 'es', 'fr', 'it'):
