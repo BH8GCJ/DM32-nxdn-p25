@@ -39,10 +39,9 @@ index 9de42e7..027bb77 100644
  		ui_push(SCR_QUICK, 0);
  		return;
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index ec9ecb1..86fd900 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -2266,7 +2266,7 @@ enum { TEXT_NAME, TEXT_MESSAGE, TEXT_CALLSIGN,
+@@ -2266,7 +2266,7 @@
  	TEXT_SATELLITE,
  #endif
  #if UI_KEY_TEXT
@@ -51,7 +50,7 @@ index ec9ecb1..86fd900 100644
  #endif
  #if UI_CHMAP
  	TEXT_VOICE_CH, TEXT_RX_FREQ,
-@@ -2409,6 +2409,7 @@ static void text_draw(void)
+@@ -2409,6 +2409,7 @@
  #endif
  #if UI_KEY_TEXT
  		[TEXT_KEY] = TRN(LABEL_KEY, "Key"),
@@ -59,7 +58,7 @@ index ec9ecb1..86fd900 100644
  #endif
  #if UI_CHMAP
  		[TEXT_VOICE_CH] = TRN(CHMAP_TEXT_NUMBER, "Voice ch no."),
-@@ -3574,7 +3575,9 @@ static void ced_build(void)
+@@ -3575,7 +3576,9 @@
  #endif
  		if (r == CE_NXDN_SCRAMBLER) {
  #if CONFIG_NXDN_SCRAMBLER
@@ -70,7 +69,7 @@ index ec9ecb1..86fd900 100644
  				continue;
  #else
  			continue;
-@@ -4642,6 +4645,180 @@ static void ced_commit(void)
+@@ -4648,6 +4651,180 @@
  	ced_edit = CE_NONE;
  }
  
@@ -251,7 +250,7 @@ index ec9ecb1..86fd900 100644
  static bool chinfo_key(const input_event_t *ev)
  {
  	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
-@@ -4685,6 +4862,12 @@ static bool chinfo_key(const input_event_t *ev)
+@@ -4691,6 +4868,12 @@
  		ui_dirty();
  		return true;
  	}
@@ -264,7 +263,7 @@ index ec9ecb1..86fd900 100644
  	return false;
  }
  #endif
-@@ -4744,19 +4927,29 @@ static void chinfo_select(uint16_t i, bool hold)
+@@ -4750,19 +4933,29 @@
  		ced_edit = r;
  		ced_val = c->dmr_privacy_key;
  		ced_len = 0;
@@ -295,7 +294,7 @@ index ec9ecb1..86fd900 100644
  		break;
  #endif
  	case CE_RX:
-@@ -8714,7 +8907,8 @@ static const ui_scr_def_t tone_scan_screen = {
+@@ -8725,7 +8918,8 @@
  
  typedef enum { ST_TOGGLE, ST_LIST, ST_NUMBER, ST_ACTION } set_type_t;
  enum { SA_DIAG, SA_FIRMWARE, SA_CODEPLUG, SA_RESET, SA_MY_RADIO, SA_CRASH, SA_LANGUAGE, SA_HARDWARE, SA_FIXED_POS, SA_DATA_SERVICES,
@@ -305,7 +304,7 @@ index ec9ecb1..86fd900 100644
  
  typedef struct {
  	tr_id_t name;			// TRN; TR_NONE for a key's row (set_name)
-@@ -9131,9 +9325,14 @@ static const set_item_t s_talk[] = {
+@@ -9142,9 +9336,14 @@
  #endif
  };
  static const set_item_t s_privacy[] = {
@@ -322,18 +321,18 @@ index ec9ecb1..86fd900 100644
  };
  // The key lock's rules: when it locks by itself and what still works while locked
  static const set_item_t s_lock[] = {
-@@ -9409,6 +9608,10 @@ static const char *set_name(const set_item_t *s, bool english)
- #if CONFIG_KEY_ASSIGN
+@@ -9421,6 +9620,10 @@
  	if (s->name == TR_NONE)
  		return key_label[s->id - UI_SET_KEY_FIRST];
-+#endif
+ #endif
 +#if CONFIG_DMR_PRIVACY && CONFIG_CHANNEL_EDIT
 +	if (s->type == ST_ACTION && s->id == SA_CHANNEL_KEY && ui_view()->vfo)
 +		return english ? "The VFO's key" : TR(SET_LABEL_VFO_KEY, "The VFO's key");
- #endif
++#endif
  	return english ? tr_en(s->name) : tr(s->name);
  }
-@@ -9551,9 +9754,114 @@ static bool mic_agc_on(void)
+ 
+@@ -9562,9 +9765,114 @@
  	return vocoder_has(VOCODER_OPT_AGC) && ui_svc_setting_get(UI_SET_MIC_AGC) != 0;
  }
  
@@ -448,7 +447,7 @@ index ec9ecb1..86fd900 100644
  	if (s->type == ST_ACTION)
  		return NULL;
  	switch (s->id) {
-@@ -9628,6 +9936,10 @@ static const char *set_why_not(const set_item_t *s)
+@@ -9639,6 +9947,10 @@
  	case UI_SET_PRIVACY_KEY:
  		if (!(feats() & UI_FEAT_PRIVACY))
  			return TR(WHY_PRIVACY_NOT_IN_BUILD, "Privacy: not in this build");
@@ -459,7 +458,7 @@ index ec9ecb1..86fd900 100644
  		return s->id == UI_SET_PRIVACY_KEY && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0 ?
  			TR(SET_WHY_PICK_KEY_TYPE_FIRST, "Pick a key type first") : NULL;
  	case UI_SET_GPS:
-@@ -9669,6 +9981,16 @@ static void group_item(uint16_t i, ui_item_t *it)
+@@ -9680,6 +9992,16 @@
  		str_copy(it->value, sizeof it->value, lang_name(lang_current()));
  	if (s->id == UI_SET_PRIVACY_KEY && s->type == ST_NUMBER && !edit && ui_svc_setting_get(UI_SET_PRIVACY_TYPE) == 0)
  		strcpy(it->value, "-");
@@ -473,10 +472,10 @@ index ec9ecb1..86fd900 100644
 +			strcpy(it->value, "-");
 +	}
 +#endif
- 	if (s->id == UI_SET_MIC_GAIN && !edit && mic_agc_on())
+ 	if (s->type == ST_NUMBER && s->id == UI_SET_MIC_GAIN && !edit && mic_agc_on())
  		strcpy(it->value, "AGC");
  	if (edit)
-@@ -9759,6 +10081,9 @@ static void group_select(uint16_t i, bool hold)
+@@ -9770,6 +10092,9 @@
  #endif
  		case SA_RESET: ui_push(SCR_CONFIRM, 0); break;
  		case SA_LANGUAGE: ui_push(SCR_LANGUAGE, 0); break;

@@ -5,9 +5,10 @@
  Alan Barrow KM4BA <68825469+pinztrek@users.noreply.github.com>
  lyra XE1POC (DM32-NXDN-P25)
 +BH8GCJ
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -2268,10 +2268,15 @@
+@@ -1911,10 +1911,15 @@
  			if (!lang_built(l))
  				continue;
  			bool where = false, last = false;
@@ -23,7 +24,7 @@
  					where = where || sim_run("expect:shows=github.com/radiofoundry", err, sizeof err);
  					last = sim_run("expect:shows=DVSI", err, sizeof err);
  					sim_run("down", err, sizeof err);
-@@ -2282,9 +2287,14 @@
+@@ -1925,9 +1930,14 @@
  					"the last line");
  				fails++;
  			}
@@ -38,7 +39,7 @@
  }
  
  // Transmitting, at every display class: a private call shows the contact's name, even a 16-character one (the ID
-@@ -3229,15 +3239,16 @@
+@@ -2474,15 +2484,16 @@
              fails++;
              continue;
          }
@@ -58,11 +59,11 @@
              printf("FAIL Classic About maintainer credits [%s]\n", sizes[i]);
              fails++;
              continue;
-@@ -3519,6 +3530,7 @@
- int main(int argc, char **argv)
- {
-     const char *only = argc > 1 && argv[1][0] != '-' ? argv[1] : NULL; (void)argc;
+@@ -2764,6 +2775,7 @@
+ 	about_checks();
+ 	call_screen_checks();
+ 	heard_checks();
 +    if (argc > 1 && !strcmp(argv[1], "--about")) { about_checks(); return fails != 0; }
- #if CONFIG_UI_COLOR
-     if (argc > 1 && !strcmp(argv[1], "--black-orange")) { black_orange_checks(); return fails != 0; }
- #endif
+ 	station_checks();
+ 	vfo_split_dmr_checks();
+ #if CONFIG_CHANNEL_EDIT && CONFIG_DMR_CRC_DIAG

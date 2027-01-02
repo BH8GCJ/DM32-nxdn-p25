@@ -286,6 +286,8 @@ def prepare(tree, dstar=False):
 	git_apply(tree, 'issue105-channel-tx-contact.patch')
 	git_apply(tree, 'fm-mdc-roger.patch')
 	git_apply(tree, 'signaling-tones.patch')
+	# Optional speaker-only startup sequence (key 0x000C), from upstream
+	git_apply(tree, 'custom-tones.patch')
 	git_apply(tree, 'issue117-tx-mic-gain.patch')
 	git_apply(tree, 'dm32-color-startup-image.patch')
 	if dstar:
@@ -1044,12 +1046,11 @@ def main():
 	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, 'all', 'stack-check', cwd=tree)
 
 	# A patch that no longer applies is a silent feature loss: the tree still
-	# builds, so nothing else notices. The two entries below are known no-ops
-	# whose change the tree already carries (their hunks restate lines another
-	# patch has written); anything else must stop a release build.
+	# builds, so nothing else notices, and none of them is a no-op any more — the
+	# two that restated lines another patch had already written lost those hunks
+	# in this round, so a failure here must stop a release build.
 	# RFOUNDRY_PATCH_TOLERANT=1 keeps the old behaviour for archaeology runs.
-	known_noop = {'fork-features.patch', 'power-dot-flag.patch'}
-	unexpected = [name for name in FAILED_PATCHES if name not in known_noop]
+	unexpected = list(FAILED_PATCHES)
 	if unexpected:
 		message = 'patches no longer apply: ' + ', '.join(unexpected)
 		if os.environ.get('RFOUNDRY_PATCH_TOLERANT') == '1':

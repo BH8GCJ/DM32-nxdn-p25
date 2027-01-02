@@ -129,6 +129,7 @@
 +#endif
  
  #endif
+diff --git a/core/ui/cjk_font.h b/core/ui/cjk_font.h
 --- a/core/ui/cjk_font.h
 +++ b/core/ui/cjk_font.h
 @@ -21,6 +21,8 @@
@@ -139,4 +140,4 @@
 +uint16_t cjk_font_codepoint(uint16_t index);
  #endif
  
- #endif
+ // Declared after the face's own block, so a later patch of that block keeps this out of its context.
