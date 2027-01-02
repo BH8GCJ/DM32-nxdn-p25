@@ -1,0 +1,56 @@
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -9982,6 +9982,9 @@
+ 	run(600);
+ 	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
+ 
++#if CONFIG_P25_TRUNK
++	trunk_preempt_test();
++#endif
+ 	// PTT on a trunked channel: refused, nothing keyed
+ 	int keyed = hw.tx_calls;
+ 	req(RREQ_PTT, 1);
+@@ -10555,17 +10558,6 @@
+ static uint8_t dec_next;
+ static uint32_t dec_in_order;
+ static void dec_hook(const uint8_t *bits)
+-	// A provider interrupt between sampling the clock and ticking the follower must not cause a false loss.
+-	radio_p25_trunk_view_t before, after;
+-	radio_p25_trunk_view(&before);
+-	now += 4;	// The preemption advances the clock to the next 5 ms step.
+-	site.preempt = true;
+-	radio_p25_poll(&sm.view.p25);
+-	CHECK(!site.preempt && v->trunk == RADIO_P25_TRUNK_CONTROL);
+-	run(150);
+-	radio_p25_trunk_view(&after);
+-	CHECK(after.v.cc_lost == before.v.cc_lost && after.v.blocks > before.v.blocks);
+-
+ {
+ 	uint8_t want[VOCODER_BITS];
+ 
+@@ -10579,6 +10571,25 @@
+ 	}
+ }
+ 
++#if CONFIG_P25_TRUNK
++// A provider interrupt between sampling the clock and ticking the follower must not cause a false loss.
++static void trunk_preempt_test(void)
++{
++	radio_p25_trunk_view_t before, after;
++	radio_view_t v;
++
++	radio_p25_trunk_view(&before);
++	now += 4;	// The preemption advances the clock to the next 5 ms step.
++	site.preempt = true;
++	radio_p25_poll(&sm.view.p25);
++	radio_get_view(&v);
++	CHECK(!site.preempt && v.trunk == RADIO_P25_TRUNK_CONTROL);
++	run(150);
++	radio_p25_trunk_view(&after);
++	CHECK(after.v.cc_lost == before.v.cc_lost && after.v.blocks > before.v.blocks);
++}
++#endif
++
+ static void nfar_step(void)
+ {
+ 	if (nfar_tx && nxdn_engine_tx_state(&nfar) == AIR_TX_DONE) {

@@ -814,6 +814,9 @@ def prepare(tree, dstar=False):
 	# Upstream P25 fixes: the control-channel loss check reads the clock inside the follower guard (a newer block can no
 	# longer look like a timeout), and while hunting or holding a control channel voice units are ignored until a grant.
 	git_apply(tree, 'p25-upstream-2027-01.patch')
+	# The preemption test of the port lands between a function head and its body, and it names a trunk type
+	# the other mode builds do not have: restore the function and run the check where the trunk is up.
+	git_apply(tree, 'p25-upstream-2027-01-fix.patch')
 	git_apply(tree, 'p25-control-acquisition.patch')
 	# Upstream 2027-01-01: five ID lookups, T_Nosig 10 s, a Tier III system ends dual watch, FM tone burst after a start
 	# tone hold
