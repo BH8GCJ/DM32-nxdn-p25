@@ -22,8 +22,8 @@
  		beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
  		cb_active = true;
 +		cb_path = shared ? 1u : 0u;
-+		// Drops the driver counted before this pattern belong to whatever ran then: starting the pattern's clock
-+		// from them skipped its first notes and finished it early (heard as the beep running fast)
++		// Drops the driver counted before this pattern belong to whatever ran then: the pattern's own count
++		// starts here, so no earlier loss is charged to it
 +		seen_drops_known = false;
 +	} else if (shared) {
 +		cb_path = 1u;	// the voice stream carries it from here on
@@ -32,7 +32,35 @@
  	}
  	if (!cb_active) {
  		if (cb_idle < 255) {
-@@ -584,7 +593,7 @@
+@@ -501,9 +510,9 @@
+ 		}
+ 		return false;
+ 	}
+-	// Blocks the driver skipped while the callback ran late: the tone consumes them as silence here, so it keeps
+-	// its rate (beep_gen reads where it is). Blocks another stream or the radio task ran in between never touch
+-	// this code and need no accounting: the tone simply starts when this callback first runs
++	// Blocks the driver skipped while the callback ran late are counted, never played or skipped over: their
++	// samples never reached the speaker, and advancing the pattern past them took the tone's first notes away and
++	// ran it fast. The tone keeps every note; it merely starts a block or two later when the stream dropped some
+ 	if (aud != NULL && aud->stream_stats != NULL) {
+ 		audio_stream_stats_t s;
+ 		aud->stream_stats(&s);
+@@ -511,13 +520,8 @@
+ 			seen_dropped = s.dropped;	// where the driver counts now: blocks before this were another's
+ 			seen_drops_known = true;
+ 		} else if (s.dropped != seen_dropped) {
+-			uint32_t missed = s.dropped - seen_dropped;
++			stats.skipped += s.dropped - seen_dropped;
+ 			seen_dropped = s.dropped;
+-			int16_t skip_pcm[AUDIO_BLOCK_SAMPLES];
+-			for (uint32_t k = 0; k < missed; k++) {
+-				beep_gen_block(&cb_gen, skip_pcm, AUDIO_BLOCK_SAMPLES);
+-			}
+-			stats.skipped += missed;
+ 		}
+ 	}
+ 	cb_idle = 0;
+@@ -584,7 +588,7 @@
  			return true;
  		}
  	}
@@ -41,7 +69,7 @@
  	echo_count(tone);
  	return tone;
  }
-@@ -616,7 +625,7 @@
+@@ -616,7 +620,7 @@
  		stats.leads++;
  		on = true;	// silence: the route settles before the tone
  	} else {
@@ -50,3 +78,14 @@
  		on = tone || cb_idle < ROUTE_HOLD_BLOCKS;
  	}
  	echo_count(tone);
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -1338,7 +1338,7 @@
+ 	beep_service(false, 1000 + 3 * AUDIO_BLOCK_MS);
+ 	beep_audio_block(mic, blk, NULL);
+ 	beep_get_stats(&sk);
+-	CHECK(sk.skipped == 2);	// played as silence, so the tone is still where the clock says
++	CHECK(sk.skipped == 2);	// counted, not advanced: the tone keeps the notes it never played
+ 	CHECK(sk.blocks == 2);
+ 	beep_service(false, 1000 + 4 * AUDIO_BLOCK_MS);
+ 	beep_audio_block(mic, blk, NULL);
