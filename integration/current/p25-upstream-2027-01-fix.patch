@@ -1,6 +1,32 @@
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -9982,6 +9982,9 @@
+@@ -9922,6 +9922,25 @@
+ 	debuglink_view_p25_trunk(&t);
+ }
+ 
++#if CONFIG_P25_TRUNK
++// A provider interrupt between sampling the clock and ticking the follower must not cause a false loss.
++static void trunk_preempt_test(void)
++{
++	radio_p25_trunk_view_t before, after;
++	radio_view_t v;
++
++	radio_p25_trunk_view(&before);
++	now += 4;	// The preemption advances the clock to the next 5 ms step.
++	site.preempt = true;
++	radio_p25_poll(&sm.view.p25);
++	radio_get_view(&v);
++	CHECK(!site.preempt && v.p25.trunk == RADIO_P25_TRUNK_CONTROL);
++	run(150);
++	radio_p25_trunk_view(&after);
++	CHECK(after.v.cc_lost == before.v.cc_lost && after.v.blocks > before.v.blocks);
++}
++#endif
++
+ static void test_p25_trunk(void)
+ {
+ 	static char buf[2048];
+@@ -9982,6 +10001,9 @@
  	run(600);
  	CHECK(v->trunk == RADIO_P25_TRUNK_CONTROL && sm.view.state == RS_IDLE && !hw.led[LED_GREEN]);
  
@@ -10,7 +36,19 @@
  	// PTT on a trunked channel: refused, nothing keyed
  	int keyed = hw.tx_calls;
  	req(RREQ_PTT, 1);
-@@ -10555,17 +10558,6 @@
+@@ -10016,9 +10038,10 @@
+ 	CHECK(hw.rx_hz == TS_VOICE && v->trunk == RADIO_P25_TRUNK_VOICE && (v->flags & RADIO_P25_PLAYED) && v->dst == 202);
+ 	p25_engine_tx_stop(&far_eng);
+ 	site.grant_tg = 0;
+-	CHECK(!hw.led[LED_GREEN] && !hw.audio);
+ 	run(600);
++	// The call is over when the control channel is back: speaker and receive LED off with it
+ 	CHECK(!far_tx && hw.rx_hz == TS_CC1 && v->trunk == RADIO_P25_TRUNK_CONTROL);
++	CHECK(!hw.led[LED_GREEN] && !hw.audio);
+ 	req(RREQ_ZONE_POS, 0);
+ 	req(RREQ_ZONE_POS, 2);
+ 	run(1500);
+@@ -10555,17 +10578,6 @@
  static uint8_t dec_next;
  static uint32_t dec_in_order;
  static void dec_hook(const uint8_t *bits)
@@ -28,29 +66,21 @@
  {
  	uint8_t want[VOCODER_BITS];
  
-@@ -10579,6 +10571,25 @@
- 	}
- }
- 
-+#if CONFIG_P25_TRUNK
-+// A provider interrupt between sampling the clock and ticking the follower must not cause a false loss.
-+static void trunk_preempt_test(void)
-+{
-+	radio_p25_trunk_view_t before, after;
-+	radio_view_t v;
-+
-+	radio_p25_trunk_view(&before);
-+	now += 4;	// The preemption advances the clock to the next 5 ms step.
-+	site.preempt = true;
-+	radio_p25_poll(&sm.view.p25);
-+	radio_get_view(&v);
-+	CHECK(!site.preempt && v.trunk == RADIO_P25_TRUNK_CONTROL);
-+	run(150);
-+	radio_p25_trunk_view(&after);
-+	CHECK(after.v.cc_lost == before.v.cc_lost && after.v.blocks > before.v.blocks);
-+}
-+#endif
-+
- static void nfar_step(void)
- {
- 	if (nfar_tx && nxdn_engine_tx_state(&nfar) == AIR_TX_DONE) {
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -218,13 +218,13 @@
+ 			echo "$$o: the fixed 3200 codec acquired a floating-point dependency" >&2; exit 1; \
+ 		fi; \
+ 	done
+-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -DCONFIG_M17_HIFI_DEC=1 -o $@ m17VoiceTest.c $(CORE)/m17/m17_voice.c $(C2DSP) out/codec2/*.o -Wl,--gc-sections -lm
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -DCONFIG_M17_HIFI_DEC=1 -o $@ m17VoiceTest.c $(CORE)/m17/m17_voice.c $(CORE)/radio/beep.c $(C2DSP) out/codec2/*.o -Wl,--gc-sections -lm
+ m17VoiceTestUp: m17VoiceTest.c $(CORE)/m17/m17_voice.c $(wildcard $(CORE)/m17/*.h) $(CODEC2) $(wildcard $(CORE)/codec2/*.h) $(C2DSP)
+ 	mkdir -p out/codec2up && cd out/codec2up && $(CC) -I$(abspath $(CORE)) -I$(abspath $(CORE))/codec2 $(C2UPFLAGS) -c $(abspath $(CODEC2))
+ 	@if nm -u out/codec2up/codec2_fixed_3200.o | awk '{print $$NF}' | grep -E $(C2FLOAT); then \
+ 		echo 'fixed 3200 codec acquired a floating-point dependency' >&2; exit 1; \
+ 	fi
+-	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -DCONFIG_M17_HIFI_DEC=0 -o $@ m17VoiceTest.c $(CORE)/m17/m17_voice.c $(C2DSP) out/codec2up/*.o -Wl,--gc-sections -lm
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -DCONFIG_M17_HIFI_DEC=0 -o $@ m17VoiceTest.c $(CORE)/m17/m17_voice.c $(CORE)/radio/beep.c $(C2DSP) out/codec2up/*.o -Wl,--gc-sections -lm
+ # The high-fidelity decoder against the floating-point reference (core/codec2 built a third time, without
+ # codec2_fixed_3200.c)
+ codec2HifiDecTest: codec2HifiDecTest.c $(CODEC2) $(wildcard $(CORE)/codec2/*.h)
