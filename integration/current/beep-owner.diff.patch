@@ -1,0 +1,47 @@
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -140,6 +140,7 @@
+ static uint8_t cb_lead;		// lead-in blocks played since the route turned on
+ static uint8_t mix_lead;	// the voice stream's lead-in blocks for the pending pattern (beep_mix)
+ static uint8_t mix_echo;	// blocks the mic may still hear the last mixed one (beep_mic_echo)
++static uint8_t cb_path;		// who holds the pattern playing: 0 the beep's own stream, 1 the voice stream
+ // The driver's count of blocks it skipped because the callback ran a whole block late: those blocks never reach
+ // this code, so the tone would play through them and stretch. Counted from the driver itself, not from any clock:
+ // the radio task's poll (25 ms) and the audio blocks (20 ms) are different clocks, and a tone measured against the
+@@ -464,7 +465,7 @@
+ }
+ 
+ // The pattern into one block (both streams)
+-static bool tone_mix(int16_t *spk)
++static bool tone_mix(int16_t *spk, bool shared)
+ {
+ 	uint8_t seq = LOAD(req_seq);
+ 	if (seq != cb_seq) {
+@@ -494,6 +495,9 @@
+ 		}
+ 		beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
+ 		cb_active = true;
++		cb_path = shared ? 1u : 0u;
++	} else if (!shared && cb_path == 1u) {
++		return false;	// the voice stream holds it: two streams advancing one generator run the tone at twice its rate
+ 	}
+ 	if (!cb_active) {
+ 		if (cb_idle < 255) {
+@@ -584,7 +588,7 @@
+ 			return true;
+ 		}
+ 	}
+-	bool tone = tone_mix(spk);
++	bool tone = tone_mix(spk, true);
+ 	echo_count(tone);
+ 	return tone;
+ }
+@@ -616,7 +620,7 @@
+ 		stats.leads++;
+ 		on = true;	// silence: the route settles before the tone
+ 	} else {
+-		tone = tone_mix(spk);
++		tone = tone_mix(spk, false);
+ 		on = tone || cb_idle < ROUTE_HOLD_BLOCKS;
+ 	}
+ 	echo_count(tone);
