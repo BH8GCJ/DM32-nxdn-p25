@@ -1,0 +1,178 @@
+--- a/core/radio/beep.h
++++ b/core/radio/beep.h
+@@ -61,7 +61,7 @@
+ 	uint32_t preempted;	// own streams given up: blocks still came, but none routed the speaker (another stream took it)
+ 	uint32_t shared;	// patterns mixed into the voice stream (no lead-in of their own)
+ 	uint32_t leads;		// silent lead-in blocks played on the own stream
+-	uint32_t skipped;	// blocks the driver dropped while the tone played, consumed as silence so it keeps its rate
++	uint32_t skipped;	// blocks the driver dropped while the tone played (counted, never skipped: the tone keeps its notes)
+ 	uint32_t warms;		// times the amplifier was powered up ahead of a sound (hal_audio_t.speaker_warm)
+ 	uint8_t last;		// the last pattern asked for (beep_t), played or dropped
+ } beep_stats_t;
+--- a/core/radio/beep.c
++++ b/core/radio/beep.c
+@@ -129,7 +129,7 @@
+ static bool own_stream;
+ 
+ // Audio side
+-static uint8_t cb_seq;
++static volatile uint8_t cb_seq;	// written by both tasks: beep_busy reads it while they write
+ static uint8_t cb_pattern;
+ static beep_gen_t cb_gen;	// the pattern's steps, taken when it started, and where it is
+ static volatile bool cb_active;
+@@ -643,3 +643,9 @@
+ }
+ 
+ #endif
++
++#if !CONFIG_BEEP
++// Nothing ever plays without the beep engine, so a voice stream that goes away has nothing to stop. The DMR voice
++// path calls this without a guard, the way it always has.
++void beep_stream_lost(void) {}
++#endif
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -391,35 +391,29 @@
+ 	return CONFIG_BEEP && !sm->view.ch.no_beep && sig_out_local(sig_out(sm, ev));
+ }
+ 
++#if CONFIG_SIG_TONES
+ // The record the event's chain comes from on this channel: a P25 channel with its own record uses that one, so DMR and
+ // P25 can have different sequences
+ static const sig_rec_t *sig_record(const radio_sm_t *sm, sig_event_t ev)
+ {
+-#if CONFIG_SIG_TONES
+ 	if (sm->view.ch.mode == RADIO_MODE_P25 && sm->signaling_p25[ev].ms10[0]) {
+ 		return &sm->signaling_p25[ev];
+ 	}
+ 	if (air_mode(sm->view.ch.mode) && sig_air_records(sm, ev)) {
+ 		return &sm->signaling_p25[ev];
+ 	}
+-#endif
+ 	return &sm->signaling[ev];
+ }
++#endif
+ 
+ // The event's tone on the speaker alone, the transmitter off or untouched: a P25 channel's end and idle tones play
+ // after the transmission is done. Its only callers are in the air tick, so it follows that guard
+ #if CONFIG_AIR
++static void sig_local(radio_sm_t *sm, sig_event_t ev);
++
+ static void sig_speaker(radio_sm_t *sm, sig_event_t ev)
+ {
+-#if CONFIG_BEEP && CONFIG_SIG_TONES
+-	beep_seg_t seg[SIG_STEPS];
+-	const sig_rec_t *r = sig_record(sm, ev);
+-	uint8_t n = sig_chain(r->hz, r->ms10, ev, seg);
+-	beep_play_custom(seg, n, beep_level_now(sm), beep_shared_now());
+-#else
+-	(void)sm;
+-	(void)ev;
+-#endif
++	sig_local(sm, ev);	// one tone path: where it sounds is the caller's, not a second implementation's
+ }
+ #endif
+ 
+@@ -2341,6 +2335,19 @@
+ 	if (sm->view.ch.no_beep || !permit_local(sm)) {
+ 		return;
+ 	}
++#if CONFIG_BEEP
++	// The tick reports the permit more than once (a wake, the stack's permit, the state change): the same sound
++	// still playing is one permit, and starting it again would cut it back to its first note
++	beep_stats_t st;
++	beep_get_stats(&st);
++	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
++		if (beep_busy() && st.last == b) {
++			return;
++		}
++	} else if (beep_busy() && st.last == BEEP_CUSTOM) {
++		return;
++	}
++#endif
+ 	if (sig_out(sm, SIG_EV_BEGIN) == SIG_OUT_DEFAULT) {
+ 		beep(sm, b);
+ 	} else {
+@@ -12748,7 +12755,7 @@
+ 				sig_rec_t rec;
+ 				int len = codeplug_kv_get(CODEPLUG_KEY_SIG_STARTUP, data, sizeof data);
+ 				if (len == SIG_REC_LEN && sig_rec_decode(data, len, SIG_EV_IDLE, &rec) &&
+-				    rec.dmr == SIG_OUT_LOCAL && rec.fm == SIG_OUT_LOCAL && rec.ms10[0]) {
++				    sig_out_local(rec.dmr) && sig_out_local(rec.fm) && rec.ms10[0]) {
+ 					beep_seg_t pattern[SIG_STEPS];
+ 					uint8_t n = sig_chain(rec.hz, rec.ms10, SIG_EV_IDLE, pattern);
+ 					beep_play_custom(pattern, n, beep_level_now(sm), beep_shared_now());
+--- a/core/p25/p25Voice.c
++++ b/core/p25/p25Voice.c
+@@ -3,6 +3,7 @@
+ // P25 voice: engine frames <-> full-rate decoder <-> PCM blocks (p25Voice.h)
+ #include "config.h"
+ #include "radio/digital_rx_trim.h"
++#include "radio/beep.h"
+ #if CONFIG_P25 && CONFIG_IMBE	// the whole file
+ #include "p25Voice.h"
+ 
+@@ -391,6 +392,9 @@
+ 	}
+ 	streaming = false;
+ 	cb_speaker = false;
++#if CONFIG_BEEP
++	beep_stream_lost();	// a beep mixed into this stream is over with it, or beep_busy() stays true (beep.h)
++#endif
+ }
+ 
+ void p25VoiceEnd(void)
+--- a/core/m17/m17_voice.c
++++ b/core/m17/m17_voice.c
+@@ -6,6 +6,7 @@
+ #include "m17_voice.h"
+ #include "radio/digital_rx_trim.h"
+ #include "radio/mic_gain_pcm.h"
++#include "radio/beep.h"
+ 
+ #include <stddef.h>
+ #include <string.h>
+@@ -396,6 +397,9 @@
+ 	STORE(c2_failed, false);	// a new PCM stream can retry allocation
+ 	cb_speaker = false;
+ 	STORE(tx_slow, false);
++#if CONFIG_BEEP
++	beep_stream_lost();	// the stream a mixed beep played in is gone (beep.h)
++#endif
+ }
+ 
+ void m17VoiceTx(bool on)
+--- a/core/dstar/radio_dstar.c
++++ b/core/dstar/radio_dstar.c
+@@ -350,6 +350,9 @@
+ 		r->streaming = false;
+ 	}
+ 	speaker(r, false);
++#if CONFIG_BEEP
++	beep_stream_lost();	// the beep's stream ended with ours (beep.h)
++#endif
+ }
+ 
+ static bool callsign(uint8_t dst[8], const char *name)
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -211,7 +211,7 @@
+ TESTS   += m17Test m17VoiceTest m17VoiceTestUp codec2HifiDecTest
+ m17Test: m17Test.c $(M17) $(wildcard $(CORE)/m17/*.h) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC)
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_AIR=1 -DCONFIG_M17=1 -o $@ m17Test.c $(M17) $(CORE)/air/air_session.c $(CORE)/air/air_framer.c $(CORE)/air/air_softmodem.c $(FEC) -lm
+-m17VoiceTest: m17VoiceTest.c $(CORE)/m17/m17_voice.c $(wildcard $(CORE)/m17/*.h) $(CODEC2) $(wildcard $(CORE)/codec2/*.h) $(C2DSP)
++m17VoiceTest: m17VoiceTest.c $(CORE)/m17/m17_voice.c $(CORE)/radio/beep.c $(wildcard $(CORE)/m17/*.h) $(CODEC2) $(wildcard $(CORE)/codec2/*.h) $(C2DSP)
+ 	mkdir -p out/codec2 && cd out/codec2 && $(CC) -I$(abspath $(CORE)) -I$(abspath $(CORE))/codec2 $(C2FLAGS) -c $(abspath $(CODEC2))
+ 	@for o in codec2_fixed_3200 codec2_hifi_3200_dec; do \
+ 		if nm -u out/codec2/$$o.o | awk '{print $$NF}' | grep -E $(C2FLOAT); then \
+@@ -251,8 +251,8 @@
+ 
+ # The P25 voice path: engine frames through the full-rate decoder to PCM blocks (core/p25/p25Voice.c)
+ TESTS   += p25VoiceTest
+-P25VOICE := p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/radio/digital_rx_trim.c $(MBE)
+-p25VoiceTest: $(P25VOICE) $(CORE)/p25/p25Voice.h $(CORE)/radio/digital_rx_trim.h $(wildcard $(CORE)/mbe/*.h)
++P25VOICE := p25VoiceTest.c $(CORE)/p25/p25Voice.c $(CORE)/radio/digital_rx_trim.c $(CORE)/radio/beep.c $(MBE)
++p25VoiceTest: $(P25VOICE) $(CORE)/p25/p25Voice.h $(CORE)/radio/digital_rx_trim.h $(CORE)/radio/beep.h $(wildcard $(CORE)/mbe/*.h)
+ 	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_DIGITAL_RX_TRIM=1 -o $@ $(P25VOICE) -lm
+ 
+ # Digital RX level "Auto": the gain for a quiet voice (core/radio/digital_rx_trim.c)

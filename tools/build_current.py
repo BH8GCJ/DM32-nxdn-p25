@@ -827,6 +827,10 @@ def prepare(tree, dstar=False):
 	# One generator, one stream: the own and the voice streams both read the beep pattern, and two of them advancing
 	# it run the tone at twice its rate (the second tone of a double press came out short and fast).
 	git_apply(tree, 'beep-owner.diff.patch')
+	# Tone audit: a voice stream that stops tells the beep (P25, M17, D-STAR), a permit already sounding is not
+	# restarted by the tick's second event, the startup record may name both outputs, and the speaker-only helper is
+	# the local one.
+	git_apply(tree, 'tone-audit.patch')
 	# Upstream #1170: a refused PTT silences the broadcast station the radio was hearing.
 	git_apply(tree, 'fm-refused-ptt-silence.patch')
 
