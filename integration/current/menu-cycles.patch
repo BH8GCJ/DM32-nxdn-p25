@@ -1,0 +1,359 @@
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index d66999f606781c8ea8ef5943fbfb946dd5acf476..347e1985fbe6c613fac919783c5be6f50e08da54 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2251,6 +2251,11 @@ static void quick_mode_open(bool nxdn_rates)
+ 		mask |= (uint16_t)(1u << i);
+ 		count++;
+ 	}
++	if (count == 2) {
++		uint16_t next = current == UINT16_MAX ? 0u : (uint16_t)((current + 1u) % count);
++		quick_mode_apply(mask, next);
++		return;
++	}
+ 	ui_option_open(nxdn_rates ? TR(QUICK_NXDN_RATE, "NXDN rate") : TR(LABEL_MODE, "Mode"),
+ 		mask, count, current, quick_mode_item, quick_mode_apply);
+ }
+@@ -2267,10 +2272,6 @@ static void quick_option_item(uint16_t kind, uint16_t row, ui_item_t *it)
+ 	const char *name;
+ 	switch (kind) {
+ 	case QT_POWER: name = ui_power_name(quick_power_level(row), radio_tx_frequency(view)); break;
+-	case QT_BANDWIDTH: name = row ? "25 kHz" : "12.5 kHz"; break;
+-#if CONFIG_DMR
+-	case QT_TIMESLOT: name = row ? "TS2" : "TS1"; break;
+-#endif
+ #if CONFIG_NXDN
+ 	case QT_NXDN_TRUNK:
+ 		name = row == RADIO_NXDN_TRUNK_ALL ? TR(CHAN_VALUE_TRUNK_ALL, "All groups") :
+@@ -2302,20 +2303,6 @@ static void quick_option_apply(uint16_t kind, uint16_t row)
+ 		ui_toast(msg);
+ 		break;
+ 	}
+-	case QT_BANDWIDTH:
+-		radio_req_bandwidth(row ? RADIO_BW_25K : RADIO_BW_12K5);
+-		ui_toast(row ? TR(QUICK_TOAST_BANDWIDTH_25_KHZ, "Bandwidth 25 kHz") :
+-			TR(QUICK_TOAST_BANDWIDTH_12_5_KHZ, "Bandwidth 12.5 kHz"));
+-		break;
+-#if CONFIG_DMR
+-	case QT_TIMESLOT:
+-		if (!ui_svc_dmr_timeslot((uint8_t)(row + 1u)))
+-			quick_unavailable(kind);
+-		else
+-			ui_toast(view->vfo ? (row ? TR(QUICK_TOAST_TIMESLOT_2, "Timeslot 2") : TR(QUICK_TOAST_TIMESLOT_1, "Timeslot 1")) :
+-				row ? TR(QUICK_TOAST_TIMESLOT_2_FOR_NOW, "Timeslot 2 for now") : TR(QUICK_TOAST_TIMESLOT_1_FOR_NOW, "Timeslot 1 for now"));
+-		break;
+-#endif
+ #if CONFIG_NXDN
+ 	case QT_NXDN_TRUNK:
+ 		if (!ui_svc_nxdn_trunk((uint8_t)row))
+@@ -2345,10 +2332,13 @@ static void quick_activate(int tile)
+ 		return;
+ 	}
+ 	switch (kind) {
+-	case QT_BANDWIDTH:
+-		ui_option_open(TR(CHAN_LABEL_BANDWIDTH, "Bandwidth"), kind, 2, view->ch.bw == RADIO_BW_25K,
+-			quick_option_item, quick_option_apply);
++	case QT_BANDWIDTH: {
++		bool wide = view->ch.bw != RADIO_BW_25K;
++		radio_req_bandwidth(wide ? RADIO_BW_25K : RADIO_BW_12K5);
++		ui_toast(wide ? TR(QUICK_TOAST_BANDWIDTH_25_KHZ, "Bandwidth 25 kHz") :
++			TR(QUICK_TOAST_BANDWIDTH_12_5_KHZ, "Bandwidth 12.5 kHz"));
+ 		break;
++	}
+ 	case QT_TONE: {
+ #if CONFIG_NXDN
+ 		if (view->vfo && view->ch.mode == RADIO_MODE_NXDN) {
+@@ -2430,7 +2420,13 @@ static void quick_activate(int tile)
+ #if CONFIG_DMR
+ 	case QT_TIMESLOT: {
+ 		uint8_t ts = view->dmr.ts ? view->dmr.ts : view->ch.timeslot;
+-		ui_option_open(TR(LABEL_TIMESLOT, "Timeslot"), kind, 2, ts == 2, quick_option_item, quick_option_apply);
++		if (ui_svc_dmr_timeslot(ts == 2 ? 1 : 2))
++			ui_toast(view->vfo ? (ts == 2 ? TR(QUICK_TOAST_TIMESLOT_1, "Timeslot 1") :
++				TR(QUICK_TOAST_TIMESLOT_2, "Timeslot 2")) :
++				ts == 2 ? TR(QUICK_TOAST_TIMESLOT_1_FOR_NOW, "Timeslot 1 for now") :
++					TR(QUICK_TOAST_TIMESLOT_2_FOR_NOW, "Timeslot 2 for now"));
++		else
++			quick_unavailable(kind);
+ 		break;
+ 	}
+ 	case QT_CC:
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index b57049d3cfbf1710be6fbae129a86db8c9e2c5cf..0ed1179fb53668dd1bf5d931373b14f5c55f2180 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -5547,7 +5547,7 @@ static void chinfo_select(uint16_t i, bool hold)
+ 		break;
+ 	case CE_POWER: ced_options(r, board.power_count + 1, c->power < board.power_count ? c->power : board.power_count); break;
+ 	case CE_RX_ONLY: c->rx_only = !c->rx_only; break;
+-	case CE_BW: ced_options(r, 2, c->bw == RADIO_BW_25K); break;
++	case CE_BW: c->bw = c->bw == RADIO_BW_25K ? RADIO_BW_12K5 : RADIO_BW_25K; break;
+ 	case CE_RX_TONE:
+ 	case CE_TX_TONE:
+ 		if (!CONFIG_SUBTONE) {
+@@ -5561,7 +5561,7 @@ static void chinfo_select(uint16_t i, bool hold)
+ 		break;
+ 	case CE_VOX: c->vox = !c->vox; break;
+ 	case CE_BURST: c->tone_burst = !c->tone_burst; break;
+-	case CE_ANI: ced_options(r, 2, c->ani_type == CODEPLUG_ANI_MDC1200); break;
++	case CE_ANI: c->ani_type = c->ani_type == CODEPLUG_ANI_NONE ? CODEPLUG_ANI_MDC1200 : CODEPLUG_ANI_NONE; ced_build(); break;
+ 	case CE_ANI_DECODE: c->ani_opts ^= CODEPLUG_ANI_DECODE; break;
+ 	case CE_ANI_SEND: ced_options(r, 4, c->ani_opts & (CODEPLUG_ANI_PRE | CODEPLUG_ANI_POST)); break;
+ 	case CE_CC:
+@@ -5627,7 +5627,7 @@ static void chinfo_select(uint16_t i, bool hold)
+ 	case CE_TRUNK: ced_options(r, 3, !ced_air.nxdn.trunk ? 0 : ced_air.nxdn.trunk_all ? 2 : 1); break;
+ #endif
+ #endif
+-	case CE_TS: ced_options(r, 2, c->timeslot == 2); break;
++	case CE_TS: c->timeslot = c->timeslot == 2 ? 1 : 2; break;
+ #if CONFIG_DMR
+ 	case CE_CONTACT: ui_push(SCR_CHPICK, 0); break;
+ 	case CE_LIST: ui_push(SCR_CHPICK, 1); break;
+@@ -5921,7 +5921,7 @@ static void ct_select(uint16_t i, bool hold)
+ 		ced_digits[0] = 0;
+ 		break;
+ 	case CT_TYPE:
+-		ui_option_open(TR(CONTACT_LABEL_TYPE, "Type"), i, 2, ct.type == CONTACT_PRIVATE, ct_option_item, ct_option_apply);
++		ct.type = ct.type == CONTACT_PRIVATE ? CONTACT_GROUP : CONTACT_PRIVATE;
+ 		break;
+ 	case CT_TS:
+ 		ui_option_open(TR(LABEL_TIMESLOT, "Timeslot"), i, 3, ct.timeslot, ct_option_item, ct_option_apply);
+@@ -7004,8 +7004,11 @@ static void info_select(uint16_t i, bool hold)
+ 		uint8_t a = sfr_vfo_a(), role = a & 0x07u;
+ 		if (i == 0)
+ 			ui_option_open(TR(SFR_LABEL_ROLE, "Role"), i, SFR_ROLE_NUM_STORED, role, sfr_option_item, sfr_option_apply);
+-		else if (role != SFR_ROLE_OFF)
+-			ui_option_open(TR(SFR_LABEL_INBOUND_SLOT, "Inbound slot"), i, 2, (a & 0x20u) != 0, sfr_option_item, sfr_option_apply);
++		else if (role != SFR_ROLE_OFF) {
++			a ^= 0x20u;
++			if (!ui_svc_vfo_sfr(a))
++				ui_toast(TR(WHY_SFR_NOT_IN_BUILD, "Single-freq repeater: not in this build"));
++		}
+ 		else
+ 			ui_toast(TR(SFR_TOAST_PICK_ROLE_FIRST, "Pick a role first"));
+ 		return;
+@@ -11921,12 +11924,8 @@ void ui_pocsag_tick(uint32_t now_ms)
+ 
+ static void poc_rx_picked(uint16_t option, uint16_t i)
+ {
+-	switch (option) {
+-	case PO_FREQ: poc_rx_freq_custom = i != 0; break;
+-	case PO_RX_BAUD: ui_svc_setting_set(UI_SET_PAGING_BAUD, poc_rates[i]); break;
+-	case PO_ALERT: ui_svc_setting_set(UI_SET_PAGING_ALERT, i != 0); break;
+-	default: return;
+-	}
++	if (option == PO_RX_BAUD)
++		ui_svc_setting_set(UI_SET_PAGING_BAUD, poc_rates[i]);
+ 	poc_rx_apply();
+ }
+ 
+@@ -11934,7 +11933,8 @@ static void poc_rx_select(uint16_t i, bool hold)
+ {
+ 	(void)hold;
+ 	if (i == POC_RX_FREQ) {
+-		poc_pick(PO_FREQ, poc_rx_freq_custom, poc_rx_picked);
++		poc_rx_freq_custom = !poc_rx_freq_custom;
++		poc_rx_apply();
+ 	} else if (i == POC_RX_CUSTOM_FREQ) {
+ 		if (!poc_rx_freq_custom) {
+ 			ui_toast(TR(POCSAG_TX_FREQ_OFF, "Select Custom first"));
+@@ -11942,11 +11942,12 @@ static void poc_rx_select(uint16_t i, bool hold)
+ 		}
+ 		poc_rx_freq_edit = true;
+ 		poc_rx_freq_len = 0;
+-		poc_rx_freq_digits[0] = '\0';
++		poc_rx_freq_digits[0] = 0;
+ 	} else if (i == POC_RX_BAUD) {
+ 		poc_pick(PO_RX_BAUD, poc_rx_rate_index(), poc_rx_picked);
+ 	} else if (i == POC_RX_ALERT) {
+-		poc_pick(PO_ALERT, ui_svc_setting_get(UI_SET_PAGING_ALERT) != 0, poc_rx_picked);
++		ui_svc_setting_set(UI_SET_PAGING_ALERT, ui_svc_setting_get(UI_SET_PAGING_ALERT) == 0);
++		poc_rx_apply();
+ 	}
+ }
+ 
+@@ -11992,8 +11993,7 @@ enum {
+ #if CONFIG_POCSAG_GB
+ 	POC_TX_PAGER, POC_TX_BYTE_ORDER,
+ #endif
+-	POC_TX_BAUD, POC_TX_INVERT,
+-	POC_TX_FREQ, POC_TX_CUSTOM_FREQ, POC_TX_TEXT, POC_TX_PROTOCOL, POC_TX_REVIEW
++	POC_TX_BAUD, POC_TX_INVERT, POC_TX_FREQ, POC_TX_CUSTOM_FREQ, POC_TX_TEXT, POC_TX_PROTOCOL, POC_TX_REVIEW
+ };
+ static paging_message_t poc_tx_message = { .ric = 0, .baud = 1200, .func = 0, .type = PAGING_ASCII };
+ #if CONFIG_POCSAG_GB
+@@ -12289,6 +12289,14 @@ static void poc_tx_select(uint16_t i, bool hold)
+ 		ui_toast(TR(POCSAG_TX_QUEUED, "Page queued"));
+ 		return;
+ 	}
++	if (i == POC_TX_INVERT) {
++		poc_tx_message.inverted = !poc_tx_message.inverted;
++		return;
++	}
++	if (i == POC_TX_FREQ) {
++		poc_tx_freq_custom = !poc_tx_freq_custom;
++		return;
++	}
+ 	uint16_t option, current;
+ 	if (poc_tx_option(i, &option, &current)) {
+ 		if (poc_tx_option_available(i))
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index 6db3f7638565c797f1a63b267201553d01b68253..56ced929488a400f72037aa7c7afebb816f69ab5 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -493,8 +493,8 @@ shown as it is. The tables are built by `tools/i18n.py` from the marks and `core
+ With `CONFIG_POCSAG`, Tools > Paging (`paging`) offers Receive pages and Send pages.
+ Receive pages (`paging-rx`) requests the [baseband receiver](pocsag.md) on entry. It uses the same
+ numbered-list layout as the send form, with two frequency fields, a Baud row, an Alert toggle and
+-three read-only page summaries. Frequency, Baud (512, 1200 or 2400) and Alert each open a choice
+-list. Custom freq opens the digits editor. Baud and Alert
++three read-only page summaries. Frequency and Alert toggle directly; Baud opens a choice list
++(512, 1200 or 2400). Custom freq opens the digits editor. Baud and Alert
+ apply when the screen opens and when changed, and are saved settings. Channel requires an FM channel;
+ Custom uses the entered receive frequency regardless of the selected channel mode. An unset custom
+ frequency does not start reception. A new accepted page sounds the message beep once unless Alert is
+@@ -502,8 +502,10 @@ Off. The footer shows Listening, Set frequency first, No baseband or Can't recei
+ to Paging and stops listening; going Home also clears the request. Back inside the digits editor
+ removes a digit or closes the empty editor.
+ Send pages (`paging-tx`) opens an editable numbered list when transmit is enabled in this build. The
+-user selects a RIC, function (F0 to F3), text type, rate, inversion and frequency, edits the message
+-and explicitly confirms on a separate screen before the radio can transmit. The Frequency row switches
++user selects a RIC, function (F0 to F3), text type, pager choice and byte order (Simplified Chinese
++builds), rate, inversion and frequency, edits the message and explicitly confirms on a separate screen
++before the radio can transmit. Function, text type, pager, byte order and Baud open a choice list;
++Invert and Frequency toggle directly. The Frequency row switches
+ between Channel (the channel's TX frequency) and Custom; Custom freq opens an inline digits editor
+ (MHz digits, Back removes a digit and with none left closes the editor, OK checks the radio's transmit
+ bands and stores the frequency). Transmission supports 1200 and 2400 baud; 512 baud transmit is not
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 92258694313a1199e4fcab8d6a2521f8d7a33122..c9edccfeee7435374f99b5edfc60a4a3d9dad0fe 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -630,7 +630,7 @@ static const flow_t flows[] = {
+ 	{ "11 dual watch: a save's channel, receiver on B", "quick 7 ctx 3 5 ok", "tune:b wait:100", "dual=1 sel=A savepos=3", 0, false },
+ 	{ "11 dual watch: a save's channel after it stops", "quick 7 ctx 3 5 ok", "quick 7 wait:100", "dual=0 savepos=0", 2, false },
+ 	{ "11 dual watch: quick 7 stops it", "quick 7 ctx 3 5 ok", "quick 7", "dual=0 pos=3", 2, false },
+-	{ "11 dual watch: a quick setting keeps it on", "down quick 7 ctx 3 5 ok", "quick 8 up ok back", "dual=1 sel=A", 5, false },
++	{ "11 dual watch: a quick setting keeps it on", "down quick 7 ctx 3 5 ok", "quick 8 back", "dual=1 sel=A toast=Bandwidth", 3, false },
+ 	{ "11 dual watch, two receivers: a call on each", "receivers:2 quick 7 ctx 3 5 ok",
+ 	  "rxa:9991234,91,g wait:300 rxb:9997777,3100,g wait:300", "dual=1 sel=A rx=A calls=0", 0, false },
+ 	{ "11 dual watch, two receivers: A's call ends", "receivers:2 quick 7 ctx 3 5 ok",
+@@ -672,7 +672,7 @@ static const flow_t flows[] = {
+ 	{ "Paging receive offers all three baud rates", "paging ok", "3", "screen=options focus=1200 shows=512 shows=2400", 1, false },
+ 	{ "Paging receive picks 512 baud", "paging ok", "3 1", "screen=paging-rx shows=512", 2, false },
+ 	{ "Paging receive picks 2400 baud", "paging ok", "3 3", "screen=paging-rx shows=2400", 2, false },
+-	{ "Paging receive picks the page alert", "paging ok", "4 1", "screen=paging-rx shows=Alert shows=Off", 2, false },
++	{ "Paging receive picks the page alert", "paging ok", "4", "screen=paging-rx shows=Alert shows=Off", 1, false },
+ 	{ "Paging receive scrolls to the read-only page rows", "paging ok", "down down down down down down",
+ 	  "screen=paging-rx shows=Pages hides=Words", 6, false },
+ 	{ "Paging receive option blocks PTT until release", "dlmode:fm paging-tap paging ok 3", "pttdown back wait:300 pttup expect:tx=0 ptt",
+@@ -708,9 +708,9 @@ static const flow_t flows[] = {
+ 	// The composer keeps its draft when reopened. Exercise both frequency sources in one flow rather than
+ 	// relying on another flow to leave it set to Custom or to store a valid frequency first.
+ 	{ "Paging custom frequency edits, refuses a receive-only band and returns to Channel", "paging down ok",
+-	  PAGE_FREQ " 2 expect:shows=Custom " PAGE_CUSTOM " 4 3 3 ok expect:shows=433.000 "
++	  PAGE_FREQ " expect:shows=Custom " PAGE_CUSTOM " 4 3 3 ok expect:shows=433.000 "
+ 	  PAGE_CUSTOM " 4 back back expect:shows=433.000 " PAGE_CUSTOM " 1 0 8 ok expect:toast=Can't_transmit_on_this_frequency "
+-	  "back back back back wait:2100 expect:shows=433.000 " PAGE_FREQ " 1",
++	  "back back back back wait:2100 expect:shows=433.000 " PAGE_FREQ,
+ 	  "screen=paging-tx shows=Frequency shows=Channel", 22, false },
+ 	{ "Paging send returns to its row", "paging down ok", "back", "screen=paging focus=Send_pages", 1, false },
+ #else
+@@ -944,14 +944,14 @@ static const flow_t flows[] = {
+ #endif
+ #if CONFIG_CHANNEL_EDIT
+ 	// task-flows.md 21 and 22 (ui.md 2.1). On channel 3 (DMR) the timeslot is the ninth row, the TX contact the tenth
+-	{ "21 timeslot of the channel in use, saved", "", "ok 5 ok down down down down down down down down ok down ok long:ok", "writes=1 toast=Saved_channel_3",
+-	  15, true },
+-	{ "21 cancel a timeslot choice", "ok 5 ok down down down down down down down down", "ok expect:screen=options down back long:ok",
+-	  "screen=channel focus=Timeslot toast=No_changes_to_save writes=0", 4, false },
++	{ "21 timeslot of the channel in use, saved", "", "ok 5 ok down down down down down down down down ok long:ok", "writes=1 toast=Saved_channel_3",
++	  13, true },
++	{ "21 toggle a timeslot back", "ok 5 ok down down down down down down down down", "ok ok long:ok",
++	  "screen=channel focus=Timeslot toast=No_changes_to_save writes=0", 3, false },
+ 	{ "21 TX contact opens the picker", "ok 5 ok down down down down down down down down down", "ok", "screen=chpick shows=TX_Contact", 1, false },
+-	{ "21 a change asks before discarding", "ok 5 ok down down down down down down down down ok down ok", "back", "screen=discard shows=Unsaved_Changes", 1, false },
+-	{ "21 keep editing", "ok 5 ok down down down down down down down down ok down ok back", "ok", "screen=channel", 1, false },
+-	{ "21 discard goes back to Channels", "ok 5 ok down down down down down down down down ok down ok back", "down ok", "screen=channels", 2, false },
++	{ "21 a change asks before discarding", "ok 5 ok down down down down down down down down ok", "back", "screen=discard shows=Unsaved_Changes", 1, false },
++	{ "21 keep editing", "ok 5 ok down down down down down down down down ok back", "ok", "screen=channel", 1, false },
++	{ "21 discard goes back to Channels", "ok 5 ok down down down down down down down down ok back", "down ok", "screen=channels", 2, false },
+ 	{ "21 the name opens text entry", "ok 5 ok", "ok", "screen=text", 1, false },
+ 	// Back deletes in text entry, and leaves once the field is empty (principles 4's one exception)
+ 	{ "21 Back deletes in text entry", "ok 5 ok ok 4 6", "back", "screen=text focus=COUNTY_DMRG", 1, false },
+@@ -1422,7 +1422,7 @@ static const flow_t flows[] = {
+ 	{ "S a group's title in Title Case", "", "ok 7 3", "screen=group shows=Talk_&_Listen hides=Talk_&_listen", 3, false },
+ 	{ "S the group's row as it was", "", "ok 7", "screen=settings shows=Talk_&_listen", 2, false },
+ 	// Quick settings in the FM VFO: tile 8 is Width, as on a channel
+-	{ "Q FM VFO: Width on 8", "vfokey", "quick 8 up ok", "toast=Bandwidth", 4, false },
++	{ "Q FM VFO: Width on 8", "vfokey", "quick 8", "toast=Bandwidth", 2, false },
+ 	{ "S VFO mode back to FM", "ok 4 up ok quick 4 down ok back", "quick 4 up ok", "toast=VFO:_FM mode=fm temporary=0", 4, false },
+ 	// Only built modes with a board capability belong in the list.
+ #if CONFIG_P25
+@@ -1895,9 +1895,9 @@ static const flow_t flows[] = {
+ 	  "screen=actions writes=1 toast=Saved_contact_9991999", 3, true },
+ 	{ "C the saved contact is found", "9 9 9 9 8 7 6 down down ok long:ok", "9 9 9 9 8 7 6",
+ 	  "screen=find focus=9999876_9999876 hides=Create_contact", 7, true },
+-	{ "C cancel a contact type choice", "9 9 9 9 8 7 6 down down ok down down",
+-	  "ok expect:screen=options expect:focus=Private up back", "screen=contactedit focus=Type shows=Private writes=0", 3, false },
+-	{ "C choose contact type", "9 9 9 9 8 7 6 down down ok", "down down ok up ok", "shows=Talkgroup hides=Private", 5, false },
++	{ "C contact type flips both ways", "9 9 9 9 8 7 6 down down ok",
++	  "down down ok expect:shows=Talkgroup ok expect:shows=Private", "screen=contactedit focus=Type shows=Private writes=0", 4, false },
++	{ "C choose contact type", "9 9 9 9 8 7 6 down down ok", "down down ok", "screen=contactedit focus=Type shows=Talkgroup hides=Private", 3, false },
+ 	{ "C a short number starts as a talkgroup", "", "8 8 8 8 down down ok", "screen=contactedit shows=TG_8888 shows=Talkgroup",
+ 	  7, false },
+ 	{ "C choose contact timeslot", "9 9 9 9 8 7 6 down down ok", "up up ok down ok", "shows=TS_1", 5, false },
+@@ -3246,14 +3246,14 @@ static void paging_frame_checks(void)
+ 	}
+ 	if (paging_wanted || !sim_run("back paging-tap ok expect:screen=paging-rx expect:shows=Frequency "
+ 				      "expect:shows=Channel expect:shows=Pages expect:hides=Words", err, sizeof err) || !paging_wanted ||
+-	    !sim_run("2 expect:toast=Select_Custom_first wait:2100 1 down back", err, sizeof err) || !paging_wanted || paging_rx_custom ||
++	    !sim_run("2 expect:toast=Select_Custom_first wait:2100", err, sizeof err) || !paging_wanted || paging_rx_custom ||
+ 	    !sim_run("1 2 expect:shows=Custom", err, sizeof err) ||
+ 	    !paging_rx_custom || paging_wanted ||
+ 	    !sim_run("2 4 3 3 ok expect:shows=433.000", err, sizeof err) ||
+ 	    !paging_wanted || paging_rx_hz != 433000000u ||
+ 	    !sim_run("am 2 1 0 8 ok expect:toast=Can't_receive_on_this_frequency back back back back wait:2100 "
+ 		     "expect:shows=433.000", err, sizeof err) || paging_rx_hz != 433000000u ||
+-	    !sim_run("1 1 expect:shows=Channel", err, sizeof err) || paging_rx_custom || !paging_wanted ||
++	    !sim_run("1 expect:shows=Channel", err, sizeof err) || paging_rx_custom || !paging_wanted ||
+ #if CONFIG_POCSAG_TX
+ 	    !sim_run("back down ok expect:screen=paging-tx", err, sizeof err) || paging_wanted ||
+ #else
+@@ -3328,13 +3328,13 @@ static void paging_tx_checks(void)
+ 	test_paging_hz = 0;
+ 	err[0] = 0;
+ 	// Choose non-default F2, 2400 baud and inverted polarity. Refusing FLEX must not alter this draft.
+-	if (!sim_run("dlmode:fm paging down ok 2 3 " PAGE_BAUD " 2 down ok 2 " PAGE_BODY " 2 ok "
++	if (!sim_run("dlmode:fm paging down ok 2 3 " PAGE_BAUD " 2 down ok " PAGE_BODY " 2 ok "
+ 		     "down ok 2 expect:toast=Coming_soon ok expect:focus=POCSAG back", err, sizeof err) ||
+ 	    test_paging_hz != 0 || test_paging_status != RADIO_PAGING_IDLE) {
+ 		printf("FAIL paging FLEX selection submitted a page or changed protocol: %s\n", err);
+ 		fails++;
+ 	}
+-	if (!sim_run(PAGE_FREQ " 2 " PAGE_CUSTOM " 4 3 3 ok down down down ok down ok", err, sizeof err) ||
++	if (!sim_run(PAGE_FREQ " " PAGE_CUSTOM " 4 3 3 ok down down down ok down ok", err, sizeof err) ||
+ 	    test_paging_hz != 433000000u || !test_paging_custom || test_paging_message.baud != 2400 ||
+ 	    !test_paging_message.inverted || test_paging_message.func != 2 || test_paging_message.type != PAGING_ASCII) {
+ 		printf("FAIL paging custom frequency/draft submission: %s (sent on %lu Hz)\n", err, (unsigned long)test_paging_hz);
+@@ -3346,7 +3346,7 @@ static void paging_tx_checks(void)
+ 	test_paging_hz = 0;
+ 	uint32_t ch_hz = radio_tx_frequency(sim_view());
+ 	err[0] = 0;
+-	if (!sim_run("dlmode:fm paging down ok 2 1 " PAGE_BAUD " 1 down ok 1 " PAGE_FREQ " 1 "
++	if (!sim_run("dlmode:fm paging down ok 2 1 " PAGE_BAUD " 1 down ok " PAGE_FREQ " "
+ 		     PAGE_BODY " 2 ok down down ok down ok", err, sizeof err) ||
+ 	    ch_hz == 0 || test_paging_hz != ch_hz || test_paging_custom || test_paging_message.baud != 1200 ||
+ 	    test_paging_message.inverted || test_paging_message.func != 0) {
+@@ -3769,8 +3769,9 @@ static void sfr_option_checks(void)
+ 	// This build hides the SFR tool; open its existing Info page (INFO_SFR) directly.
+ 	ui_push(SCR_INFO, 6);
+ 	if (!sim_run("expect:focus=Role ok expect:screen=options expect:focus=Off down back "
+-		     "down ok expect:toast=Pick_a_role_first up ok down down ok down ok down ok "
+-		     "up ok expect:focus=User_(ERDM) down ok down ok expect:focus=TS2 back", err, sizeof err)) {
++		     "down ok expect:toast=Pick_a_role_first "
++		     "up ok down down ok down ok expect:shows=TS2 ok expect:shows=TS1 "
++		     "up ok expect:focus=User_(ERDM) back", err, sizeof err)) {
+ 		printf("FAIL SFR role and inbound slot: %s\n", err);
+ 		fails++;
+ 	}

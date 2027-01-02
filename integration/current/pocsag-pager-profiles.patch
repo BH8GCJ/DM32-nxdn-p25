@@ -1,0 +1,545 @@
+# SPDX-License-Identifier: MIT
+# Copyright (c) 2026 The RadioFoundry Authors
+# Receiver profiles for paging text and their host regression tests.
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -11626,12 +11626,17 @@
+ 
+ #if CONFIG_POCSAG_TX
+ enum {
+-	POC_TX_RIC, POC_TX_FUNCTION, POC_TX_TYPE, POC_TX_BAUD, POC_TX_INVERT,
++	POC_TX_RIC, POC_TX_FUNCTION, POC_TX_TYPE,
++#if CONFIG_POCSAG_GB
++	POC_TX_PAGER,		// a Chinese pager (GB2312 pairs) or a standard alphanumeric one
++#endif
++	POC_TX_BAUD, POC_TX_INVERT,
+ 	POC_TX_FREQ, POC_TX_CUSTOM_FREQ, POC_TX_TEXT, POC_TX_REVIEW
+ };
+ static paging_message_t poc_tx_message = { .ric = 0, .baud = 1200, .func = 0, .type = PAGING_ASCII };
+ #if CONFIG_POCSAG_GB
+-static char poc_tx_gb_encoded[81];	// the body as the page carries it (poc_tx_gb_encode)
++static bool poc_tx_pager_cn = true;
++static bool poc_tx_panasonic;
+ #endif
+ static char poc_tx_ric[8] = "0";
+ static uint8_t poc_tx_seen_status = RADIO_PAGING_IDLE;
+@@ -11643,38 +11648,65 @@
+ static uint8_t poc_tx_freq_len;
+ 
+ #if CONFIG_POCSAG_GB
+-// POCSAG Chinese (docs/spec/pocsag.md 4): a GB2312 pager rebuilds each pair of 7-bit characters it
+-// receives into the double byte it looks up, so a character of the body goes out as its GB2312 pair
+-// with the high bit of each byte stripped, high byte first; ASCII passes through. The editor keeps
+-// the UTF-8 original for display. Returns the encoded length, or 0 when a character has no glyph in
+-// the face (the GB table has no entry for it) or the text does not decode.
+-static uint8_t poc_tx_gb_encode(const char *utf8, char *out, uint8_t max)
+-{
+-	uint8_t n = 0;
+-	for (const unsigned char *p = (const unsigned char *)utf8; *p; ) {
+-		if (*p < 0x80u) {
+-			if (*p < 0x20u || *p > 0x7eu || n >= max)
++// Keep the UTF-8 draft intact. SO/SI delimit runs so ASCII "VP" is distinct from the pair for 中.
++// Return -1 for an unmapped character or 0 for a body that does not fit, including the closing SI.
++static int poc_tx_gb_encode(const char *s, char *out, size_t cap)
++{
++	size_t n = 0;
++	bool shifted = false;
++	while (*s) {
++		unsigned c = (unsigned char)*s++;
++		if (c < 0x80u) {
++			if (c < 0x20u || c > 0x7eu)
++				return -1;
++			if (n + shifted + 1u >= cap)
+ 				return 0;
+-			out[n++] = (char)*p++;
+-			continue;
+-		}
+-		if (p[0] < 0xE0u || p[1] < 0x80u || p[1] > 0xBFu || p[2] < 0x80u || p[2] > 0xBFu || n + 2u > max)
+-			return 0;	// the face only has 3-byte characters: a Latin-1 or 4-byte one has no pair
+-		uint32_t cp = ((uint32_t)(p[0] & 0x0Fu) << 12) | ((uint32_t)(p[1] & 0x3Fu) << 6) | (p[2] & 0x3Fu);
+-		uint16_t gb;
+-		if (!cjk_font_gb2312(cp, &gb))
+-			return 0;
+-		out[n++] = (char)((gb >> 8) & 0x7Fu);
+-		out[n++] = (char)(gb & 0x7Fu);
+-		p += 3;
+-	}
+-	return n;
++			if (shifted)
++				out[n++] = 0x0f;
++			shifted = false;
++			out[n++] = (char)c;
++		} else {
++			unsigned cp;
++			if (c >= 0xc2u && c <= 0xdfu && ((unsigned char)s[0] & 0xc0u) == 0x80u) {
++				cp = ((c & 31u) << 6) | ((unsigned char)*s++ & 63u);
++			} else if (c >= 0xe0u && c <= 0xefu && ((unsigned char)s[0] & 0xc0u) == 0x80u &&
++			           ((unsigned char)s[1] & 0xc0u) == 0x80u) {
++				cp = ((c & 15u) << 12) | (((unsigned char)s[0] & 63u) << 6) | ((unsigned char)s[1] & 63u);
++				if (cp < 0x800u)
++					return -1;
++				s += 2;
++			} else {
++				return -1;
++			}
++			uint16_t gb;
++			if (!cjk_font_gb2312(cp, &gb))
++				return -1;
++			if (n + !shifted + 3u >= cap) // two bytes and room for SI
++				return 0;
++			if (!shifted)
++				out[n++] = 0x0e;
++			shifted = true;
++			out[n++] = (char)((poc_tx_panasonic ? gb : gb >> 8) & 0x7fu);
++			out[n++] = (char)((poc_tx_panasonic ? gb >> 8 : gb) & 0x7fu);
++		}
++	}
++	if (shifted)
++		out[n++] = 0x0f;
++	out[n] = 0;
++	return (int)n;
++}
++
++static void poc_tx_pager_name(sbuf_t *b)
++{
++	sb_str(b, tr(poc_tx_pager_cn ? TRN(POCSAG_TX_PAGER_CN, "Chinese") : TRN(POCSAG_TX_PAGER_ASCII, "Alphanumeric")));
++	if (poc_tx_pager_cn)
++		sb_str(b, poc_tx_panasonic ? " Panasonic" : " Motorola");
+ }
+ #endif
+ 
+ static uint16_t poc_tx_count(void)
+ {
+-	return ui_frame()->arg == 1u ? 1u : ui_frame()->arg == 2u ? 2u : ui_frame()->arg == 3u ? 4u : 9u;
++	return ui_frame()->arg == 1u ? 1u : ui_frame()->arg == 2u ? 2u : ui_frame()->arg == 3u ? 4u : POC_TX_REVIEW + 1u;
+ }
+ 
+ static void poc_tx_item(uint16_t i, ui_item_t *it)
+@@ -11690,7 +11722,7 @@
+ 			it->flags |= UI_ITEM_WARN;
+ 		return;
+ 	}
+-	it->num = (char)('1' + i);
++	item_num(it, i + 1u);
+ 	if (ui_frame()->arg == 3u) {
+ 		it->label[0] = 'F';
+ 		it->label[1] = (char)('0' + i);
+@@ -11718,6 +11750,14 @@
+ 		str_copy(it->value, sizeof it->value, tr(poc_tx_message.type == PAGING_TONE ? TRN(POCSAG_TX_TONE, "Tone") :
+ 			poc_tx_message.type == PAGING_NUMERIC ? TRN(POCSAG_TX_NUMERIC, "Numeric") : TRN(POCSAG_TX_ASCII, "Text")));
+ 		break;
++#if CONFIG_POCSAG_GB
++	case POC_TX_PAGER:
++		sb_str(&b, TR(POCSAG_TX_PAGER, "Pager"));
++		poc_tx_pager_name(&v);
++		if (poc_tx_message.type != PAGING_ASCII)
++			it->flags |= UI_ITEM_DIM;	// numeric and tone pages do not use a text encoding
++		break;
++#endif
+ 	case POC_TX_BAUD:
+ 		sb_str(&b, TR(POCSAG_TX_BAUD, "Baud"));
+ 		sb_u32(&v, poc_tx_message.baud, 1);
+@@ -11780,39 +11820,6 @@
+ 	}
+ }
+ 
+-static bool poc_tx_message_valid(void)
+-{
+-	if (poc_tx_ric[0] == 0 || poc_tx_message.type > PAGING_ASCII)
+-		return false;
+-	if (poc_tx_message.type == PAGING_TONE)
+-		return true;
+-	if (poc_tx_message.text[0] == 0 || strlen(poc_tx_message.text) > 80u)
+-		return false;
+-	for (const unsigned char *p = (const unsigned char *)poc_tx_message.text; *p; p++) {
+-		if (poc_tx_message.type == PAGING_NUMERIC) {
+-			if (strchr("0123456789?U -()", *p) == NULL)
+-				return false;
+-		}
+-#if CONFIG_POCSAG_GB
+-		// Chinese rides in the same alphanumeric format (docs/spec/pocsag.md 4): the UTF-8 bytes of a
+-		// character pass this scan and the pair check below decides the page.
+-		else if (*p < 0x20u || (*p > 0x7eu && *p < 0x80u)) {
+-			return false;
+-		}
+-#else
+-		else if (*p < 0x20u || *p > 0x7eu) {
+-			return false;
+-		}
+-#endif
+-	}
+-#if CONFIG_POCSAG_GB
+-	if (poc_tx_message.type == PAGING_ASCII)
+-		return poc_tx_gb_encode(poc_tx_message.text, poc_tx_gb_encoded,
+-			(uint8_t)(sizeof poc_tx_gb_encoded - 1u)) != 0u;
+-#endif
+-	return true;
+-}
+-
+ static const char *poc_tx_review_body(void)
+ {
+ 	static char body[160];
+@@ -11827,6 +11834,12 @@
+ 	sb_str(&b, tr(poc_tx_message.type == PAGING_TONE ? TRN(POCSAG_TX_TONE, "Tone") :
+ 		poc_tx_message.type == PAGING_NUMERIC ? TRN(POCSAG_TX_NUMERIC, "Numeric") : TRN(POCSAG_TX_ASCII, "Text")));
+ 	sb_chr(&b, ' '); sb_u32(&b, poc_tx_message.baud, 1); sb_str(&b, TR(POCSAG_TX_BAUD_SUFFIX, "baud"));
++#if CONFIG_POCSAG_GB
++	if (poc_tx_message.type == PAGING_ASCII) {
++		sb_chr(&b, ' ');
++		poc_tx_pager_name(&b);
++	}
++#endif
+ 	if (poc_tx_message.inverted)
+ 		sb_str(&b, TR(POCSAG_TX_INVERTED_SUFFIX, " Inverted"));
+ 	if (poc_tx_message.type != PAGING_TONE) {
+@@ -11858,36 +11871,46 @@
+ 			ui_toast(TR(POCSAG_TX_NOT_READY, "Can't send on this channel"));
+ 			return;
+ 		}
+-		uint32_t ric = 0;
+-		for (const char *p = poc_tx_ric; *p >= '0' && *p <= '9'; p++)
+-			ric = ric * 10u + (uint32_t)(*p - '0');
++		paging_message_t page = poc_tx_message;
++		page.ric = 0;
++		bool valid = poc_tx_ric[0] != 0;
++		for (const char *p = poc_tx_ric; *p && valid; p++) {
++			valid = *p >= '0' && *p <= '9';
++			if (valid)
++				page.ric = page.ric * 10u + (unsigned)(*p - '0');
++		}
++		valid = valid && page.ric <= POCSAG_RIC_MAX && (page.type == PAGING_TONE || page.text[0]);
++		if (valid && page.type == PAGING_NUMERIC) {
++			for (const char *p = page.text; *p && valid; p++)
++				valid = strchr("0123456789?U -()", *p) != NULL;
++		} else if (valid && page.type == PAGING_ASCII) {
+ #if CONFIG_POCSAG_GB
+-		// A character the face has no glyph for gets its own message, before the general check of the
+-		// form: the pairs are what the page carries (docs/spec/pocsag.md 4).
+-		if (poc_tx_message.type == PAGING_ASCII) {
+-			uint8_t len = poc_tx_gb_encode(poc_tx_message.text, poc_tx_gb_encoded,
+-				(uint8_t)(sizeof poc_tx_gb_encoded - 1u));
+-			if (len == 0u) {
+-				ui_toast(TR(POCSAG_TX_GB_UNFIT, "A character is missing from the font"));
+-				return;
++			if (poc_tx_pager_cn) {
++				int len = poc_tx_gb_encode(poc_tx_message.text, page.text, sizeof page.text);
++				if (len < 0) {
++					ui_toast(TR(POCSAG_TX_GB_UNFIT, "A character is missing from the font"));
++					return;
++				}
++				valid = len > 0;
++			} else
++#endif
++			for (const unsigned char *p = (const unsigned char *)page.text; *p; p++) {
++				if (*p < 0x20u || *p > 0x7eu) {
++#if CONFIG_POCSAG_GB
++					ui_toast(TR(POCSAG_TX_PAGER_PLAIN, "This pager takes plain text only"));
++					return;
++#else
++					valid = false;
++					break;
++#endif
++				}
+ 			}
+-			poc_tx_gb_encoded[len] = '\0';
+-		}
+-#endif
+-		if (ric > POCSAG_RIC_MAX || !poc_tx_message_valid()) {
++		}
++		if (!valid) {
+ 			ui_toast(TR(POCSAG_TX_INVALID, "Check the ID and message text"));
+ 			return;
+ 		}
+-		poc_tx_message.ric = ric;
+-#if CONFIG_POCSAG_GB
+-		// The queued page carries the encoded pairs; the editor and the review keep the UTF-8 original.
+-		paging_message_t page = poc_tx_message;
+-		if (page.type == PAGING_ASCII)
+-			str_copy(page.text, sizeof page.text, poc_tx_gb_encoded);
+ 		if (!radio_paging_submit(&page, hz, poc_tx_freq_custom)) {
+-#else
+-		if (!radio_paging_submit(&poc_tx_message, hz, poc_tx_freq_custom)) {
+-#endif
+ 			ui_toast(TR(POCSAG_TX_BUSY, "A page is already being sent"));
+ 			return;
+ 		}
+@@ -11913,6 +11936,16 @@
+ 	case POC_TX_TYPE:
+ 		poc_tx_message.type = (uint8_t)((poc_tx_message.type + 1u) % 3u);
+ 		break;
++#if CONFIG_POCSAG_GB
++	case POC_TX_PAGER:
++		if (poc_tx_message.type == PAGING_ASCII) {
++			if (!hold)
++				poc_tx_pager_cn = !poc_tx_pager_cn;
++			else if (poc_tx_pager_cn)
++				poc_tx_panasonic = !poc_tx_panasonic;
++		}
++		break;
++#endif
+ 	case POC_TX_BAUD:
+ 		poc_tx_message.baud = poc_tx_message.baud == 1200u ? 2400u : 1200u;
+ 		break;
+--- a/core/ui/cjk_font.c
++++ b/core/ui/cjk_font.c
+@@ -195,7 +195,9 @@
+ 	while (lo < hi) {
+ 		uint16_t mid = (uint16_t)((lo + hi) / 2u);
+ 		uint16_t at = cjk_font_codepoint(mid);
+-		if (at == (uint16_t)cp) {
++		if (at == cp) {
++			if (cjk_font_gb[mid] == 0)
++				return false;
+ 			*gb = cjk_font_gb[mid];
+ 			return true;
+ 		}
+--- a/docs/spec/pocsag.md
++++ b/docs/spec/pocsag.md
+@@ -94,16 +94,17 @@
+ 
+ ## 5. Chinese pages
+ 
+-A GB2312 pager that receives an alphanumeric page reassembles each pair of 7-bit characters it
+-gets into one double byte and looks that up in its character ROM, so a Chinese page carries each
+-character's GB2312 code as the pair of 7-bit characters the code's bytes make with their high
+-bits stripped, high byte first; ASCII passes through as itself. The composer (`poc_tx_gb_encode`,
+-`core/ui/ui_menus.c`) makes the pairs from the body's UTF-8: a character the Simplified face has
+-a glyph for maps through its GB2312 table (`cjk_font_gb2312`, `core/ui/cjk_font.c`; the table is
+-`core/ui/cjk_font_gb_data.c`, built by `DontTellMeImCute/tools/gb2312_data.py` from the GB2312
+-standard and kept index-aligned with the face), and a character the face has no glyph for
+-refuses the page before it queues. The editor and the review keep the UTF-8 original; only the
+-queued page carries the pairs.
++The Chinese pager profile starts in ASCII mode. The composer emits SO (`0E`) before a run of
++GB2312 characters and SI (`0F`) when returning to ASCII or ending a Chinese run at the end of
++the page. Each pair carries the GB2312 bytes with both high bits cleared: high byte first for
++Motorola, low byte first for Panasonic. For example, `A中B` becomes `41 0E 56 50 0F 42` for
++Motorola or `41 0E 50 56 0F 42` for Panasonic. Literal `VP` stays `56 50` without shifts.
++
++`tools/gb2312_data.py` checks the hanzi and symbol CSVs and generates an index-aligned table
++for the Simplified face. Unsupported characters and payloads over 80 bytes (including shifts)
++are refused before queueing. The draft has its own limit of 80 UTF-8 bytes. The editor and review
++retain the original UTF-8; only the queue receives the encoded body. The standard alphanumeric
++profile bypasses this mapping and takes printable ASCII. Numeric and tone pages are unchanged.
+ 
+ | Character | GB2312 | pair carried |
+ |---|---|---|
+--- a/docs/user/10-messages-and-signaling.md
++++ b/docs/user/10-messages-and-signaling.md
+@@ -33,6 +33,12 @@
+ refuses to send, for example when the frequency is outside the transmit bands. PTT does not key the
+ radio there.
+ 
++For a text page on a Simplified Chinese build, select **Pager** and press OK to switch between
++**Chinese** and **Alphanumeric**. Chinese starts in Motorola byte order; hold OK on the Chinese
++pager row to switch to Panasonic order or back. The confirmation shows the chosen receiver and
++keeps your draft readable. Alphanumeric takes printable ASCII only. For a numeric-only receiver,
++select **Type > Numeric** instead; numeric and tone pages do not use the text encoding setting.
++
+ ## Receiving a message
+ 
+ When a message arrives, the radio shows a banner with the sender and the first words for 8 s. Press **#** while the
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -59,16 +59,33 @@
+ static radio_paging_status_t test_paging_status;
+ static uint32_t test_paging_ms;
+ static uint32_t test_paging_hz;
++static bool test_paging_custom;
++#if CONFIG_POCSAG_GB
++static paging_message_t test_paging_message;
++// The extra Pager row is between Type and Baud; 0 picks the tenth row.
++#define PAGE_FREQ "7"
++#define PAGE_CUSTOM "8"
++#define PAGE_BODY "9"
++#define PAGE_REVIEW "0"
++#else
++#define PAGE_FREQ "6"
++#define PAGE_CUSTOM "7"
++#define PAGE_BODY "8"
++#define PAGE_REVIEW "9"
++#endif
+ 
+ bool radio_paging_submit(const paging_message_t *message, uint32_t tx_hz, bool custom_frequency)
+ {
+-	(void)custom_frequency;
+ 	if (message == NULL || tx_hz == 0 || test_paging_status == RADIO_PAGING_QUEUED ||
+ 	    test_paging_status == RADIO_PAGING_ACTIVE)
+ 		return false;
+ 	test_paging_status = RADIO_PAGING_QUEUED;
+ 	test_paging_ms = hal_millis();
+ 	test_paging_hz = tx_hz;
++	test_paging_custom = custom_frequency;
++#if CONFIG_POCSAG_GB
++	test_paging_message = *message;
++#endif
+ 	return true;
+ }
+ 
+@@ -652,30 +669,31 @@
+ 	  "screen=paging-rx shows=Pages hides=Words", 6, false },
+ 	{ "Paging receive exits with Back", "paging ok", "back", "screen=paging", 1, false },
+ #if CONFIG_POCSAG_TX
++#if CONFIG_POCSAG_GB
++	{ "Paging pager row is between Type and Baud", "paging down ok", "down down down expect:focus=Pager down",
++	  "screen=paging-tx focus=Baud", 4, false },
++#endif
+ 	{ "Paging send opens the editable form", "paging", "down ok", "screen=paging-tx", 2, false },
+ 	{ "Paging editor uses APRS-style numbered rows", "paging down ok", "2", "screen=paging-tx shows=Function", 1, false },
+ 	{ "Paging Function opens a second-level menu", "paging down ok", "down ok", "screen=paging-tx shows=F0 shows=F3", 2, false },
+ 	{ "Paging Function selects F2", "paging down ok", "down ok down down ok", "screen=paging-tx shows=F2", 5, false },
+ 	{ "Paging Function number shortcut selects F2", "paging down ok down ok", "3", "screen=paging-tx shows=F2", 1, false },
+-	{ "Paging Function Back keeps the current value", "paging down ok", "down ok down back", "screen=paging-tx shows=F2", 4, false },
+-	{ "Paging send opens the separate confirmation", "paging down ok", "down down down down down down down down ok", "screen=paging-tx shows=Confirm_page shows=Send_this_page", 9, false },
+-	{ "Paging send shows done at the bottom without changing the send row", "dlmode:fm paging down ok", "8 2 ok 9 down ok wait:2100",
++	{ "Paging Function Back keeps the current value", "paging down ok 2 3", "2 down back", "screen=paging-tx shows=F2", 3, false },
++	{ "Paging send opens the separate confirmation", "paging down ok", PAGE_REVIEW, "screen=paging-tx shows=Confirm_page shows=Send_this_page", 1, false },
++	{ "Paging send shows done at the bottom without changing the send row", "dlmode:fm paging down ok", PAGE_BODY " 2 ok " PAGE_REVIEW " down ok wait:2100",
+ 	  "screen=paging-tx shows=Review_and_send shows=Page_sent hides=Page_failed hides=Confirm_page", 6, false },
+-	{ "Paging can send again after a completed page", "dlmode:fm paging down ok 8 2 ok 9 down ok wait:2100", "9 down ok",
+-	  "screen=paging-tx toast=Page_queued shows=Review_and_send", 4, false },
++	{ "Paging can send again after a completed page", "dlmode:fm paging down ok " PAGE_BODY " 2 ok " PAGE_REVIEW " down ok wait:2100", PAGE_REVIEW " down ok",
++	  "screen=paging-tx toast=Page_queued shows=Review_and_send", 3, false },
++	// The composer keeps its draft when reopened. Exercise both frequency sources in one flow rather than
++	// relying on another flow to leave it set to Custom or to store a valid frequency first.
++	{ "Paging custom frequency edits, refuses a receive-only band and returns to Channel", "paging down ok",
++	  PAGE_FREQ " expect:shows=Custom " PAGE_CUSTOM " 4 3 3 ok expect:shows=433.000 "
++	  PAGE_CUSTOM " 4 back back expect:shows=433.000 " PAGE_CUSTOM " 1 0 8 ok expect:toast=Can't_transmit_on_this_frequency "
++	  "back back back back wait:2100 expect:shows=433.000 " PAGE_FREQ,
++	  "screen=paging-tx shows=Frequency shows=Channel", 20, false },
++	{ "Paging send returns to its row", "paging down ok", "back", "screen=paging focus=Send_pages", 1, false },
+ #else
+ 	{ "Paging send is unavailable when TX is disabled", "paging", "down ok", "screen=paging toast=Sending_pages_isn't_available_in_this_build", 2, false },
+-#endif
+-#if CONFIG_POCSAG_TX
+-	{ "Paging Frequency swaps to a custom one", "paging down ok", "6", "screen=paging-tx shows=Frequency shows=Custom", 1, false },
+-	{ "Paging custom frequency accepts digits and OK stores", "paging down ok 7", "4 3 3 ok", "screen=paging-tx shows=433.000", 4, false },
+-	{ "Paging custom frequency cancels without changing the stored one", "paging down ok 7 4", "back back", "screen=paging-tx shows=433.000", 2, false },
+-	{ "Paging custom frequency refuses a receive-only band", "paging down ok 7 1 0 8", "ok",
+-	  "screen=paging-tx toast=Can't_transmit_on_this_frequency", 1, false },
+-	{ "Paging custom frequency keeps the stored one after a refusal", "paging down ok", "back back back back",
+-	  "screen=paging-tx", 4, false },
+-	{ "Paging Frequency swaps back to the channel", "paging down ok", "6", "screen=paging-tx shows=Frequency shows=Channel", 1, false },
+-	{ "Paging send returns to its row", "paging down ok", "back", "screen=paging focus=Send_pages", 1, false },
+ #endif
+ 	{ "Paging returns to Tools", "ok 6 up ok", "back", "screen=tools focus=Paging", 1, false },
+ #endif
+@@ -3259,6 +3277,51 @@
+ #endif
+ }
+ 
++#if CONFIG_POCSAG_TX && CONFIG_POCSAG_GB
++// Type A啊啊B啊 on the real composer. In Pinyin, 'a' offers 啊 (GB2312 B0 A1) first; # returns to ABC.
++// Use a tall screen for the full review and assert the actual submitted bytes, not a second encoder.
++static void paging_gb_checks(void)
++{
++	char err[256] = "";
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	test_paging_status = RADIO_PAGING_IDLE;
++	if (!sim_run("dlmode:fm paging down ok 0 down ok expect:toast=Check_the_ID_and_message_text back "
++		     "9 2 ctx ctx ctx 2 ok 2 ok ctx 2 2 ctx ctx ctx 2 ok ctx ok "
++		     "0 expect:shows=Motorola expect:shows=A啊啊B啊 down ok expect:toast=Page_queued", err, sizeof err) ||
++	    test_paging_status != RADIO_PAGING_QUEUED || strcmp(test_paging_message.text, "A\x0e" "0!0!" "\x0f" "B\x0e" "0!\x0f")) {
++		printf("FAIL paging GB Motorola mixed text: %s\n", err);
++		fails++;
++		return;
++	}
++	// From the form, shortcut 4 changes to Alphanumeric immediately. A Chinese draft must not queue in that mode.
++	if (!sim_run("wait:2100 4 0 expect:shows=Alphanumeric expect:shows=A啊啊B啊 down ok expect:toast=This_pager_takes_plain_text_only",
++		     err, sizeof err) || radio_paging_status() != RADIO_PAGING_DONE) {
++		printf("FAIL paging alphanumeric pager accepted Chinese text or changed the draft: %s\n", err);
++		fails++;
++		return;
++	}
++	if (!sim_run("back 4 long:ok 0 expect:shows=Panasonic expect:shows=A啊啊B啊 down ok expect:toast=Page_queued",
++		     err, sizeof err) || test_paging_status != RADIO_PAGING_QUEUED || strcmp(test_paging_message.text, "A\x0e" "!0!0" "\x0f" "B\x0e" "!0\x0f")) {
++		printf("FAIL paging GB Panasonic mixed text: %s\n", err);
++		fails++;
++		return;
++	}
++	// In Alphanumeric mode replace the body with printable ASCII; review and handoff must agree.
++	if (!sim_run("wait:2100 4 9 back back back back back 4 4 ok 0 expect:shows=Alphanumeric down ok expect:toast=Page_queued",
++		     err, sizeof err) || test_paging_status != RADIO_PAGING_QUEUED || strcmp(test_paging_message.text, "H")) {
++		printf("FAIL paging alphanumeric ASCII handoff: %s\n", err);
++		fails++;
++		return;
++	}
++	// Restore Chinese/Motorola. The dimmed pager field on tone/numeric pages must ignore both shortcuts and holds.
++	if (!sim_run("wait:2100 4 long:ok 3 4 long:ok 3 3 0 expect:shows=Motorola back "
++		     "3 3 4 long:ok 3 0 expect:shows=Motorola", err, sizeof err)) {
++		printf("FAIL paging non-text type changed the pager: %s\n", err);
++		fails++;
++	}
++}
++#endif
++
+ #if CONFIG_POCSAG_TX
+ // The page goes out on the custom frequency when Frequency is Custom, and on the channel's TX frequency otherwise.
+ static void paging_tx_checks(void)
+@@ -3269,8 +3332,8 @@
+ 	test_paging_ms = 0;
+ 	test_paging_hz = 0;
+ 	err[0] = 0;
+-	if (!sim_run("dlmode:fm paging down ok 6 7 4 3 3 ok 8 2 ok 9 down ok", err, sizeof err) ||
+-	    test_paging_hz != 433000000u) {
++	if (!sim_run("dlmode:fm paging down ok " PAGE_FREQ " " PAGE_CUSTOM " 4 3 3 ok " PAGE_BODY " 2 ok " PAGE_REVIEW " down ok", err, sizeof err) ||
++	    test_paging_hz != 433000000u || !test_paging_custom) {
+ 		printf("FAIL paging custom frequency submission: %s (sent on %lu Hz)\n", err, (unsigned long)test_paging_hz);
+ 		fails++;
+ 	}
+@@ -3280,8 +3343,8 @@
+ 	test_paging_hz = 0;
+ 	uint32_t ch_hz = radio_tx_frequency(sim_view());
+ 	err[0] = 0;
+-	if (!sim_run("dlmode:fm paging down ok 6 8 2 ok 9 down ok", err, sizeof err) ||
+-	    ch_hz == 0 || test_paging_hz != ch_hz) {
++	if (!sim_run("dlmode:fm paging down ok " PAGE_FREQ " " PAGE_BODY " 2 ok " PAGE_REVIEW " down ok", err, sizeof err) ||
++	    ch_hz == 0 || test_paging_hz != ch_hz || test_paging_custom) {
+ 		printf("FAIL paging channel frequency submission: %s (sent on %lu Hz, channel %lu Hz)\n", err,
+ 		       (unsigned long)test_paging_hz, (unsigned long)ch_hz);
+ 		fails++;
+@@ -3987,6 +4050,9 @@
+ 	plasma_checks();
+ 	p1_checks();
+ 	paging_frame_checks();
++#if CONFIG_POCSAG_TX && CONFIG_POCSAG_GB
++	paging_gb_checks();
++#endif
+ #if CONFIG_POCSAG_TX
+ 	paging_tx_checks();
+ #endif
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -566,11 +566,6 @@
+ pagingTxTest: pagingTxTest.c $(CORE)/pocsag/paging_tx.c $(CORE)/pocsag/paging_tx.h $(CORE)/pocsag/pocsag.c
+ 	$(CC) $(CFLAGS) -DCONFIG_POCSAG_TX=1 -DCONFIG_P25=1 -o $@ pagingTxTest.c $(CORE)/pocsag/paging_tx.c $(CORE)/pocsag/pocsag.c
+ 
+-# POCSAG Chinese (docs/spec/pocsag.md 4): the pairs the composer sends survive the codec. Runs against
+-# the real generated table, so it needs the zh tree's cjk_font_data.c and cjk_font_gb_data.c.
+-pocsagGbTest: pocsagGbTest.c $(CORE)/pocsag/pocsag.c $(CJK) $(CORE)/ui/cjk_font.h
+-	$(CC) $(CFLAGS) -DCONFIG_POCSAG_TX=1 -DCONFIG_P25=1 -DCONFIG_POCSAG_GB=1 -DCONFIG_LANG_CJK=1 -DCONFIG_LANG_ZH=1 -DCONFIG_UI_COMPACT_TABLES=0 -I. -o $@ pocsagGbTest.c $(CORE)/pocsag/pocsag.c $(CJK) $(CORE)/ui/cjk_font_gb_data.c
+-
+ # CW must take and return the same sample capture used by APRS and MDC-1200.
+ TESTS += radioCoreTestCwAprs
+ RCCWAPRS := $(RCAPRS) $(CORE)/radio/cw_rx.c $(CORE)/radio/cw_audio.c $(CORE)/mdc/mdc1200.c
+@@ -1021,10 +1016,20 @@
+ uiFlowTestPocsagRxOnly: uiFlowTest.c $(UIDEPS)
+ 	$(CC) $(UIFLAGS) -DCONFIG_POCSAG=1 -DCONFIG_POCSAG_TX=0 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) -lz -lm
+ 
++# Chinese paging uses the generated GB2312 table, both for the codec fixtures and for the real UI composer.
++POCSAG_GB_DATA := $(CORE)/ui/cjk_font_gb_data.c
++pocsagGbTest: pocsagGbTest.c $(CORE)/pocsag/pocsag.c $(CORE)/pocsag/pocsag.h $(CJK) $(POCSAG_GB_DATA) $(CORE)/ui/cjk_font.h
++	$(CC) $(CFLAGS) -DCONFIG_POCSAG_TX=1 -DCONFIG_P25=1 -DCONFIG_POCSAG_GB=1 -DCONFIG_LANG_ZH=1 -o $@ $(filter %.c,$^)
++
++TESTS += uiFlowTestPocsagGb
++uiFlowTestPocsagGb: uiFlowTest.c $(UIDEPS) $(UI_ZH) $(POCSAG_GB_DATA)
++	$(CC) $(UIFLAGS) -DCONFIG_POCSAG=1 -DCONFIG_POCSAG_TX=1 -DCONFIG_POCSAG_GB=1 -DCONFIG_LANG_ZH=1 -DCONFIG_P25=1 -DCONFIG_P25_TRUNK=1 -DCONFIG_NXDN=1 -DCONFIG_YSF=1 -o $@ uiFlowTest.c $(UIAPP) $(UI_ZH) $(POCSAG_GB_DATA) -lz -lm
++
+ run: run-paging-ui
+-run-paging-ui: uiFlowTestPocsagTx uiFlowTestPocsagRxOnly
++run-paging-ui: uiFlowTestPocsagTx uiFlowTestPocsagRxOnly uiFlowTestPocsagGb
+ 	./uiFlowTestPocsagTx
+ 	./uiFlowTestPocsagRxOnly
++	./uiFlowTestPocsagGb
+ .PHONY: run-paging-ui
+ 
+ # Classic is an opt-in color style; test it using the same font options as the DM32.
