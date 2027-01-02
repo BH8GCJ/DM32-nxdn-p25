@@ -1,0 +1,204 @@
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -286,7 +286,10 @@
+ 	uint8_t rs_led_blink;		// RADIO_LED_BLINK_*: the idle light (0 in an older record: off, 1: flash)
+ 	uint8_t rs_led_brightness;	// percent of their on brightness, 0 (an older record) the full one
+ 	uint8_t aprs_cp_freq;		// appended: frequency last seen in the APRS codeplug record; 0 = none yet
+-	uint8_t reserved_aprs_freq[3];	// keep the record aligned; written as 0
++	// Which tone records the air modes other than P25 follow (docs/spec/radio-features.md 4.3.3): 0 the DMR records, as
++	// a record from before the setting reads, 1 the air records a P25 channel uses
++	uint8_t rs_digital_tones;
++	uint8_t reserved_aprs_freq[2];	// keep the record aligned; written as 0
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -143,6 +143,8 @@
+ 	uint8_t permit_style;	// radio_permit_style_t
+ 	uint8_t tones_off;	// Settings > Sound tones off, bit n for radio_tone_rows[n] (radio_keys.h); a key of the
+ 				// codeplug's settings area holds over it (docs/spec/codeplug-settings.md 5.2)
++	uint8_t digital_tones;	// 0: NXDN, YSF, D-STAR and M17 follow the DMR records; 1: the air records P25 uses
++				// (docs/spec/radio-features.md 4.3.3)
+ 	// VOX (CONFIG_VOX)
+ 	uint8_t vox;		// radio_vox_t
+ 	int8_t p25_tx_offset_steps;	// P25 RF transmit only, in 50 Hz steps
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -358,6 +358,13 @@
+ 
+ 
+ // Where the event's tone goes on this channel's mode (sig_out_t)
++// Whether an air-framed mode other than P25 follows the air records: the setting says so and the event has a chain there
++// (docs/spec/radio-features.md 4.3.3)
++static inline bool sig_air_records(const radio_sm_t *sm, sig_event_t ev)
++{
++	return sm->set.digital_tones != 0 && sm->signaling_p25[ev].ms10[0];
++}
++
+ static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
+ {
+ #if CONFIG_SIG_TONES
+@@ -365,6 +372,10 @@
+ 		// A P25 channel plays only its own records: no record, and the radio's own sounds stay
+ 		return sm->signaling_p25[ev].ms10[0] ? sm->signaling_p25[ev].dmr : SIG_OUT_DEFAULT;
+ 	}
++	// NXDN, YSF, D-STAR and M17 follow the DMR records, or the air records when the setting picks them
++	if (air_mode(sm->view.ch.mode)) {
++		return sig_air_records(sm, ev) ? sm->signaling_p25[ev].dmr : sm->signaling[ev].dmr;
++	}
+ 	return sm->view.ch.mode == RADIO_MODE_DMR ? sm->signaling[ev].dmr : sm->signaling[ev].fm;
+ #else
+ 	(void)sm;
+@@ -388,6 +399,9 @@
+ 	if (sm->view.ch.mode == RADIO_MODE_P25 && sm->signaling_p25[ev].ms10[0]) {
+ 		return &sm->signaling_p25[ev];
+ 	}
++	if (air_mode(sm->view.ch.mode) && sig_air_records(sm, ev)) {
++		return &sm->signaling_p25[ev];
++	}
+ #endif
+ 	return &sm->signaling[ev];
+ }
+@@ -8672,22 +8686,21 @@
+ 		if (sm->air_tx) {
+ 			return;		// the last transmission is still ending: air_tick keys again once it is done
+ 		}
+-		if (permit_on_air_mode(sm)) {
+-			beep(sm, permit_sound(sm, BEEP_TX_PERMIT_DV));	// air_permit_poll keys once it has played
+-			sm->air_permit_ms = now_ms != 0 ? now_ms : 1;
+-			return;
+-		}
+ #if CONFIG_SIG_TONES
+-		if (sm->view.ch.mode == RADIO_MODE_P25)
+-			// The start tone is the speaker's on a P25 channel, and it plays before keying: the beep engine's audio mixes
+-		// into the P25 voice once it transmits. air_permit_poll keys once it has played
+-		if (sm->view.ch.mode == RADIO_MODE_P25 && !sm->host_audio && !sm->view.ch.no_beep &&
+-		    sig_local_on(sm, SIG_EV_BEGIN)) {
++		// The start tone that is set wins over the radio's own permit sound: it plays on the speaker and air_permit_poll
++		// keys once it has played, whichever output the record names. Without one the permit sound, if on, plays as
++		// before (docs/spec/radio-features.md 4.3.3)
++		if (!sm->host_audio && !sm->view.ch.no_beep && sig_local_on(sm, SIG_EV_BEGIN)) {
+ 			sig_local(sm, SIG_EV_BEGIN);
+ 			sm->air_permit_ms = now_ms != 0 ? now_ms : 1;
+ 			return;
+ 		}
+ #endif
++		if (permit_on_air_mode(sm)) {
++			beep(sm, permit_sound(sm, BEEP_TX_PERMIT_DV));	// air_permit_poll keys once it has played
++			sm->air_permit_ms = now_ms != 0 ? now_ms : 1;
++			return;
++		}
+ 		air_key(sm, now_ms, sm->view.ch.tx_hz);
+ 		return;
+ 	}
+@@ -9713,6 +9726,8 @@
+ 	s->scan_lo_hz = st->rs_scan_lo_hz;
+ 	s->scan_hi_hz = st->rs_scan_hi_hz;
+ 	s->permit_style = st->rs_permit_style <= RADIO_PERMIT_TRIPLE ? st->rs_permit_style : RADIO_PERMIT_DEFAULT;
++	// 0 is a record from before the setting: the air modes other than P25 follow the DMR records
++	s->digital_tones = st->rs_digital_tones <= 1 ? st->rs_digital_tones : 0;
+ 	s->tones_off = settings_tones_off(st) & RADIO_TONES_MASK;	// 0, all on, in a record from before it
+ 	if (st->rs_stored != 1) {
+ 		return;
+@@ -9774,6 +9789,7 @@
+ 	st->rs_scan_lo_hz = s->scan_lo_hz;
+ 	st->rs_scan_hi_hz = s->scan_hi_hz;
+ 	st->rs_permit_style = s->permit_style;
++	st->rs_digital_tones = s->digital_tones;
+ 	st->rs_fm_roger_mdc = s->roger_beep == RADIO_FM_ROGER_MDC;
+ 	st->rs_fm_roger_mdc_id = s->fm_roger_mdc_id;
+ 	st->rs_fm_mdc_when = s->fm_mdc_when;
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -533,7 +533,7 @@
+ 	UI_SET_RADIO_LED_BLINK,	// 1: both LEDs for a moment every few seconds while idle
+ 	UI_SET_RADIO_LED_BRIGHT,	// percent of their on brightness, 0 = the full one
+ 	UI_SET_VFO_SCAN_LOW, UI_SET_VFO_SCAN_HIGH,	// saved VFO bounds in Hz
+-	UI_SET_PERMIT_STYLE, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
++	UI_SET_PERMIT_STYLE, UI_SET_DIGITAL_TONES, UI_SET_ROGER_BEEP,	// radio_settings_t (Settings > Sound)
+ 	UI_SET_HOME_ZONE, UI_SET_HOME_TEXT_COLOR, UI_SET_HOME_COMPACT_DUAL,
+ 	UI_SET_CLOCK, UI_SET_CLOCK_24H, UI_SET_CLOCK_HOUR, UI_SET_CLOCK_MIN, UI_SET_BATT_STYLE, UI_SET_SIG_STYLE,
+ 	UI_SET_TZ,	// the strip (CONFIG_RTC)
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -10389,6 +10389,11 @@
+ static const int16_t v_permit[] = { RADIO_PERMIT_DEFAULT, RADIO_PERMIT_CHIRP, RADIO_PERMIT_TRIPLE };
+ static const tr_id_t n_permit[] = { TRN(VALUE_DEFAULT, "Default"), TRN(SET_VALUE_PERMIT_CHIRP, "Chirp"),
+ 	TRN(SET_VALUE_PERMIT_TRIPLE, "Triple beep") };
++#if CONFIG_SIG_TONES
++// Which records the air modes other than P25 follow (radio_settings_t.digital_tones, docs/spec/radio-features.md 4.3.3)
++static const int16_t v_digital_tones[] = { 0, 1 };
++static const tr_id_t n_digital_tones[] = { TRN(SET_VALUE_TONE_SOURCE_DMR, "DMR"), TRN(SET_VALUE_TONE_SOURCE_P25, "P25") };
++#endif
+ #if CONFIG_DIGITAL_RX_TRIM
+ static const int16_t v_digital_rx_level[] = { 0, 6, 12, -6, -12, -18, DIGITAL_RX_AUTO_VALUE, DIGITAL_RX_AUTO_LEVEL_VALUE };
+ static const tr_id_t n_digital_rx_level[] = {
+@@ -10423,6 +10428,10 @@
+ 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
+ #endif
+ 	LIST(TRN(SET_LABEL_TALK_PERMIT_SOUND, "Talk permit"), "FM analog chirp", UI_SET_PERMIT_STYLE, v_permit, n_permit),
++#if CONFIG_SIG_TONES
++	LIST(TRN(SET_LABEL_DIGITAL_TONE_SOURCE, "Digital tone source"), "P25 YSF D-STAR NXDN M17 air",
++	     UI_SET_DIGITAL_TONES, v_digital_tones, n_digital_tones),
++#endif
+ #if CONFIG_MDC1200
+ 	LIST(TRN(SET_LABEL_ROGER_BEEP, "FM roger beep"), "transmit end tone MDC Motorola",
+ 	     UI_SET_ROGER_BEEP, v_fm_roger, n_fm_roger),
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -712,6 +712,10 @@
+ 	case UI_SET_PERMIT_STYLE:
+ 		rs.permit_style = (uint8_t)v16;
+ 		break;
++	case UI_SET_DIGITAL_TONES:
++		if (v16 <= 1)
++			rs.digital_tones = (uint8_t)v16;
++		break;
+ 	case UI_SET_ROGER_BEEP:
+ 		if (v16 <= (CONFIG_MDC1200 ? RADIO_FM_ROGER_MDC : RADIO_FM_ROGER_CLASSIC))
+ 			rs.roger_beep = (uint8_t)v16;
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -436,6 +436,9 @@
+ 	case UI_SET_PERMIT_STYLE:
+ 		radio_get_settings(&rs);
+ 		return rs.permit_style;
++	case UI_SET_DIGITAL_TONES:
++		radio_get_settings(&rs);
++		return rs.digital_tones;
+ 	case UI_SET_ROGER_BEEP:
+ 		radio_get_settings(&rs);
+ 		return !CONFIG_MDC1200 && rs.roger_beep == RADIO_FM_ROGER_MDC ? RADIO_FM_ROGER_OFF : rs.roger_beep;
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -769,6 +769,29 @@
+ (`volume_bar_checks`, every display class, a seeded property run), `radioCoreTest` (`test_volume_step_of`), gallery
+ `volume_bar`, `volume_bar_call`.
+ 
++### 4.3 Signaling tone records across modes
++
++The tone keys of the codeplug's settings area (`codeplug-settings.md` 3.3) are one set per event, at 0x0001–0x0005 for
++DMR and 0x0007–0x000B for FM, and the air records at 0x000D–0x0011 that a P25 channel plays. The mode picks the set:
++
++| Mode | Records |
++|---|---|
++| DMR | 0x0001–0x0005 |
++| FM | 0x0007–0x000B (the `fm` column) |
++| P25 | 0x000D–0x0011 |
++| NXDN, YSF, D-STAR, M17 | Settings > Sound > Digital tone source: **DMR** (the default) follows 0x0001–0x0005, **P25** follows 0x000D–0x0011 |
++
++**A set start tone replaces the radio's own permit sound.** On a channel whose start record names an output (speaker,
++air, or both), pressing PTT plays that chain and the keying waits for it; the talk-permit sound of Settings > Sound
++(and its style) does not play, whatever the setting says. Without a start record, or with its output Off, the radio's
++own permit sound plays as before. A P25 channel with a record of its own already did this; the other air-framed modes
++do now too. The `air_permit_poll` hold still keys the transmitter once the chain has played, and the recording of an
++after-transmission event is unchanged.
++
++The choice is saved as `settings_t.rs_digital_tones` (0 = DMR, 1 = P25; an older record reads 0) and copied into
++`radio_settings_t.digital_tones`. `air_tones()` in the radio core does the mapping, so the debug link and the host tests
++see the same answer the transmitter plays.
++
+ ## 5. Power
+ 
+ ### 5.1 Battery

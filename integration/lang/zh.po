@@ -29,7 +29,7 @@ msgctxt "STUB_HINT_POWER_CYCLE"
 msgid "Power-cycle to exit"
 msgstr "断电重启退出"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "关"
@@ -53,6 +53,21 @@ msgstr "OK 菜单 长按OK 快捷"
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "未保存"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "LANG_VALUE_IN_USE"
+msgid "In use"
+msgstr "使用中"
+
+#: core/ui/ui_app.c core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "HINT_OK_PICK_BACK"
+msgid "OK pick  Back"
+msgstr "OK 选  返回"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "此处未使用"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ALL_CALL"
@@ -514,6 +529,31 @@ msgctxt "WHY_VOX_NOT_ON_RADIO_YET"
 msgid "VOX: not on this radio yet"
 msgstr "VOX：本机尚未支持"
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "QUICK_NXDN_RATE"
+msgid "NXDN rate"
+msgstr ""
+
+#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "LABEL_MODE"
+msgid "Mode"
+msgstr "模式"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TRUNK_ALL"
+msgid "All groups"
+msgstr "所有组"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TRUNK_GROUP"
+msgid "Group"
+msgstr "本组"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_POWER"
+msgid "Power "
+msgstr "功率 "
+
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
@@ -523,6 +563,46 @@ msgstr "带宽 25 kHz"
 msgctxt "QUICK_TOAST_BANDWIDTH_12_5_KHZ"
 msgid "Bandwidth 12.5 kHz"
 msgstr "带宽 12.5 kHz"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_2"
+msgid "Timeslot 2"
+msgstr "时隙 2"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_1"
+msgid "Timeslot 1"
+msgstr "时隙 1"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
+msgid "Timeslot 2 for now"
+msgstr "暂时时隙 2"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_1_FOR_NOW"
+msgid "Timeslot 1 for now"
+msgstr "暂时时隙 1"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TRUNK_ALL"
+msgid "Trunk: every group"
+msgstr "集群：所有组"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TRUNK_GROUP"
+msgid "Trunk: this group"
+msgstr "集群：本组"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TRUNK_OFF"
+msgid "Trunk off"
+msgstr "集群关闭"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_BANDWIDTH"
+msgid "Bandwidth"
+msgstr "带宽"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TONE_KEYS"
@@ -554,20 +634,10 @@ msgctxt "WHY_AIR_BAND_RX_ONLY"
 msgid "Air band: receive only"
 msgstr "航空波段：仅接收"
 
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TRUNK_ALL"
-msgid "Trunk: every group"
-msgstr "集群：所有组"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TRUNK_GROUP"
-msgid "Trunk: this group"
-msgstr "集群：本组"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TRUNK_OFF"
-msgid "Trunk off"
-msgstr "集群关闭"
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TRUNK"
+msgid "Trunk"
+msgstr "集群"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_VOX_OFF"
@@ -579,25 +649,10 @@ msgctxt "QUICK_TOAST_VOX_ON"
 msgid "VOX on: speak to transmit"
 msgstr "VOX 开：说话即发射"
 
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_1"
-msgid "Timeslot 1"
-msgstr "时隙 1"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_2"
-msgid "Timeslot 2"
-msgstr "时隙 2"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_1_FOR_NOW"
-msgid "Timeslot 1 for now"
-msgstr "暂时时隙 1"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
-msgid "Timeslot 2 for now"
-msgstr "暂时时隙 2"
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "LABEL_TIMESLOT"
+msgid "Timeslot"
+msgstr "时隙"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
@@ -624,10 +679,15 @@ msgctxt "QUICK_TOAST_YSF_GPS_ON"
 msgid "YSF GPS on"
 msgstr "YSF 定位开"
 
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_POWER"
-msgid "Power "
-msgstr "功率 "
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_VOICE"
+msgid "Voice"
+msgstr "语音"
+
+#: core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "LABEL_POWER"
+msgid "Power"
+msgstr "功率"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_ALL_DIGITS_TYPED"
@@ -739,6 +799,11 @@ msgctxt "LOCK_TOAST_PTT_OFF_HOLD_BACK"
 msgid "PTT is off while locked: hold Back to unlock"
 msgstr "锁定时 PTT 关：长按返回解锁"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "POCSAG_TX_REVIEW"
+msgid "Review and send"
+msgstr "确认并发送"
+
 #: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_UNLOCKED"
 msgid "Keys unlocked"
@@ -783,11 +848,6 @@ msgstr "音量：请用旋钮"
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
 msgstr "语音提示：本版本无"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "此处未使用"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
@@ -1103,11 +1163,6 @@ msgstr "标志"
 msgctxt "APRS_LABEL_COMMENT"
 msgid "Comment"
 msgstr "注释"
-
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
-msgctxt "LABEL_POWER"
-msgid "Power"
-msgstr "功率"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_PATH"
@@ -1733,11 +1788,6 @@ msgstr "{OK 守候  0-9 查找  返回|OK 守候  返回}"
 msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "区域为"
-
-#: core/ui/ui_dual.c core/ui/ui_menus.c
-msgctxt "HINT_OK_PICK_BACK"
-msgid "OK pick  Back"
-msgstr "OK 选  返回"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_CONTACTS"
@@ -2805,14 +2855,24 @@ msgid "Radio's"
 msgstr "电台默认"
 
 #: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "开始时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "结束时"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "开始和结束"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_NUMBER"
 msgid "Number"
 msgstr "编号"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "LABEL_MODE"
-msgid "Mode"
-msgstr "模式"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
@@ -2833,11 +2893,6 @@ msgstr "集群"
 msgctxt "WORD_RX_ONLY"
 msgid "RX only"
 msgstr "仅接收"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_BANDWIDTH"
-msgid "Bandwidth"
-msgstr "带宽"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RX_TONE"
@@ -2883,11 +2938,6 @@ msgstr "解码 ID"
 msgctxt "CHAN_LABEL_COLOR_CODE"
 msgid "Color code"
 msgstr "色码"
-
-#: core/ui/ui_menus.c
-msgctxt "LABEL_TIMESLOT"
-msgid "Timeslot"
-msgstr "时隙"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TX_CONTACT"
@@ -2985,16 +3035,6 @@ msgid "Data type"
 msgstr "数据类型"
 
 #: core/ui/ui_menus.c
-msgctxt "CHAN_VALUE_TRUNK_ALL"
-msgid "All groups"
-msgstr "所有组"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_VALUE_TRUNK_GROUP"
-msgid "Group"
-msgstr "本组"
-
-#: core/ui/ui_menus.c
 msgctxt "VALUE_YES"
 msgid "Yes"
 msgstr "是"
@@ -3003,21 +3043,6 @@ msgstr "是"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "否"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_AT_START"
-msgid "At start"
-msgstr "开始时"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_AT_END"
-msgid "At end"
-msgstr "结束时"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_START_AND_END"
-msgid "Start and end"
-msgstr "开始和结束"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_CRC_UNCHECKED"
@@ -3225,11 +3250,6 @@ msgid "{OK choose  Back keep editing|OK choose  Back}"
 msgstr "{OK 选  返回继续编辑|OK 选  返回}"
 
 #: core/ui/ui_menus.c
-msgctxt "CONTACT_LABEL_TYPE"
-msgid "Type"
-msgstr "类型"
-
-#: core/ui/ui_menus.c
 msgctxt "CONTACT_VALUE_TALKGROUP"
 msgid "Talkgroup"
 msgstr "通话组"
@@ -3238,6 +3258,11 @@ msgstr "通话组"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "跟随信道"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_LABEL_TYPE"
+msgid "Type"
+msgstr "类型"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -3570,6 +3595,11 @@ msgid "Repeater (ERDM style)"
 msgstr "中继台（ERDM 式）"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_SFR_NOT_IN_BUILD"
+msgid "Single-freq repeater: not in this build"
+msgstr "单频中继：本版本无"
+
+#: core/ui/ui_menus.c
 msgctxt "TITLE_SUPPLY"
 msgid "Supply"
 msgstr "供电"
@@ -3728,11 +3758,6 @@ msgstr "，收听时隙"
 msgctxt "SFR_BODY_AND_TS"
 msgid " and TS"
 msgstr " 和时隙"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_SFR_NOT_IN_BUILD"
-msgid "Single-freq repeater: not in this build"
-msgstr "单频中继：本版本无"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_LABEL_ROLE"
@@ -4225,6 +4250,11 @@ msgid "Not now"
 msgstr "暂不"
 
 #: core/ui/ui_menus.c
+msgctxt "CRASH_TOAST_PICK_SEND_TO_AS_WELL"
+msgid "Pick Send to as well"
+msgstr "还需选择发送至"
+
+#: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_NONE"
 msgid "No crash recorded"
 msgstr "无崩溃记录"
@@ -4238,11 +4268,6 @@ msgstr "请先选发送至"
 msgctxt "CRASH_TOAST_SENDING"
 msgid "Sending crash report"
 msgstr "正在发送崩溃报告"
-
-#: core/ui/ui_menus.c
-msgctxt "CRASH_TOAST_PICK_SEND_TO_AS_WELL"
-msgid "Pick Send to as well"
-msgstr "还需选择发送至"
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_CLEARED"
@@ -4305,11 +4330,6 @@ msgid "Nearest first; OK to select"
 msgstr ""
 
 #: core/ui/ui_menus.c
-msgctxt "NEARBY_SCOPE"
-msgid "Search scope"
-msgstr ""
-
-#: core/ui/ui_menus.c
 msgctxt "NEARBY_ALL"
 msgid "All zones"
 msgstr ""
@@ -4317,6 +4337,11 @@ msgstr ""
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_ZONE"
 msgid "Current zone"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "NEARBY_SCOPE"
+msgid "Search scope"
 msgstr ""
 
 #: core/ui/ui_menus.c
@@ -4549,6 +4574,16 @@ msgctxt "MSCAN_WRONG_RANGE"
 msgid "Frequency outside sweep band"
 msgstr "频率超出范围"
 
+#: core/ui/ui_menus.c
+msgctxt "MORSE_SOURCE_ENVELOPE"
+msgid "RF envelope"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "MORSE_SOURCE_AUDIO"
+msgid "FM audio"
+msgstr ""
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "DENY_WHY_NO_TX_FREQ"
 msgid "No TX frequency set"
@@ -4665,16 +4700,6 @@ msgid "Send message (FM)"
 msgstr "发送消息"
 
 #: core/ui/ui_menus.c
-msgctxt "MORSE_SOURCE_ENVELOPE"
-msgid "RF envelope"
-msgstr ""
-
-#: core/ui/ui_menus.c
-msgctxt "MORSE_SOURCE_AUDIO"
-msgid "FM audio"
-msgstr ""
-
-#: core/ui/ui_menus.c
 msgctxt "MORSE_TOOL_PLAY_FAILED"
 msgid "Couldn't play Morse message"
 msgstr "无法播放 Morse"
@@ -4778,11 +4803,6 @@ msgstr "高对比度"
 msgctxt "SET_VALUE_THEME_NIGHT"
 msgid "Night (red)"
 msgstr "晚间（红色）"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_THEME_BLACK_ORANGE"
-msgid "Black/orange"
-msgstr "黑橙"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_PLASMA"
@@ -5795,11 +5815,6 @@ msgid "Colors are for color screens"
 msgstr "颜色仅用于彩屏"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_WHY_BLACK_ORANGE_PALETTE"
-msgid "Black/orange sets these colors"
-msgstr "黑橙主题固定这套颜色"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_WHY_NIGHT_RED_ONLY"
 msgid "Night theme: red only"
 msgstr "晚间主题：仅红色"
@@ -5955,6 +5970,46 @@ msgid "Frequency"
 msgstr "频率"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD"
+msgid "Baud"
+msgstr "波特率"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_ALERT"
+msgid "Alert"
+msgstr "提醒"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FUNCTION"
+msgid "Function"
+msgstr "功能码"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TYPE"
+msgid "Type"
+msgstr "类型"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVERT"
+msgid "Invert"
+msgstr "反相"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PROTOCOL"
+msgid "TX protocol"
+msgstr "发射协议"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER"
+msgid "Pager"
+msgstr "机型"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BYTE_ORDER"
+msgid "Byte order"
+msgstr "字节顺序"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_FREQ_CUSTOM"
 msgid "Custom"
 msgstr "自定义"
@@ -5965,19 +6020,44 @@ msgid "Channel"
 msgstr "信道"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TONE"
+msgid "Tone"
+msgstr "音调"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_NUMERIC"
+msgid "Numeric"
+msgstr "数字"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_ASCII"
+msgid "Text"
+msgstr "文本"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER_CN"
+msgid "Chinese"
+msgstr "汉字机"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER_ASCII"
+msgid "Alphanumeric"
+msgstr "字母机"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_LOW_FIRST"
+msgid "Low byte first"
+msgstr "低字节在前"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_HIGH_FIRST"
+msgid "High byte first"
+msgstr "高字节在前"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_CUSTOM_FREQ"
 msgid "Custom freq"
 msgstr "自定义频率"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_BAUD"
-msgid "Baud"
-msgstr "波特率"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_ALERT"
-msgid "Alert"
-msgstr "提醒"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
@@ -6040,41 +6120,6 @@ msgid "Send this page"
 msgstr "发送此寻呼"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FUNCTION"
-msgid "Function"
-msgstr "功能码"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_TYPE"
-msgid "Type"
-msgstr "类型"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_TONE"
-msgid "Tone"
-msgstr "音调"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_NUMERIC"
-msgid "Numeric"
-msgstr "数字"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_ASCII"
-msgid "Text"
-msgstr "文本"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_INVERT"
-msgid "Invert"
-msgstr "反相"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_REVIEW"
-msgid "Review and send"
-msgstr "确认并发送"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_BAUD_SUFFIX"
 msgid "baud"
 msgstr "波特"
@@ -6083,6 +6128,11 @@ msgstr "波特"
 msgctxt "POCSAG_TX_INVERTED_SUFFIX"
 msgid " Inverted"
 msgstr " 已反相"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TOAST_COMING_SOON"
+msgid "Coming soon"
+msgstr "即将推出"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_FREQ_REQUIRED"
@@ -6095,14 +6145,19 @@ msgid "Can't send on this channel"
 msgstr "当前信道无法发送"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_INVALID"
-msgid "Check the ID and message text"
-msgstr "请检查地址码和消息文本"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_GB_UNFIT"
 msgid "A character is missing from the font"
 msgstr "有字不在字库里"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER_PLAIN"
+msgid "This pager takes plain text only"
+msgstr "标准字母机只支持普通文本"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVALID"
+msgid "Check the ID and message text"
+msgstr "请检查地址码和消息文本"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_BUSY"
@@ -6243,11 +6298,6 @@ msgstr "扫描停在此处"
 msgctxt "SCAN_TOAST_LISTS_USE_QDMR"
 msgid "Edit scan lists in qdmr"
 msgstr "在 qdmr 中编辑扫描列表"
-
-#: core/ui/ui_menus.c
-msgctxt "LANG_VALUE_IN_USE"
-msgid "In use"
-msgstr "使用中"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ROW_CANCEL"
@@ -7460,11 +7510,6 @@ msgid "{Talkaround|TalkAr}"
 msgstr "{直通模式|直通}"
 
 #: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_TRUNK"
-msgid "Trunk"
-msgstr "集群"
-
-#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_YSF_RX_DGID"
 msgid "RX DG"
 msgstr "接收组"
@@ -7483,16 +7528,6 @@ msgstr "{发送定位|定位}"
 msgctxt "QUICK_LABEL_YSF_ROOMS"
 msgid "Rooms"
 msgstr "房间"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_YSF_VOICE"
-msgid "Voice"
-msgstr "语音"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_NXDN_RATE"
-msgid "NXDN rate"
-msgstr ""
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
@@ -7658,3 +7693,16 @@ msgstr "本机无法识别该区域"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "该邀请已失效"
+
+msgctxt "SET_LABEL_DIGITAL_TONE_SOURCE"
+msgid "Digital tone source"
+msgstr "数字提示音来源"
+
+msgctxt "SET_VALUE_TONE_SOURCE_DMR"
+msgid "DMR"
+msgstr "DMR"
+
+msgctxt "SET_VALUE_TONE_SOURCE_P25"
+msgid "P25"
+msgstr "P25"
+

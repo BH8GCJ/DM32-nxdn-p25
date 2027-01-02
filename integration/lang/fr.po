@@ -27,7 +27,7 @@ msgctxt "STUB_HINT_POWER_CYCLE"
 msgid "Power-cycle to exit"
 msgstr "Redémarrer pr sortir"
 
-#: core/ui/fmt.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
+#: core/ui/fmt.c core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_menus.c core/ui/ui_satellite.c core/ui/ui_screens.c
 msgctxt "VALUE_OFF"
 msgid "Off"
 msgstr "Désactivé"
@@ -51,6 +51,21 @@ msgstr "OK Menu Main.OK Rap."
 msgctxt "CPLUG_TOAST_NOT_SAVED"
 msgid "Not saved"
 msgstr "Non enregistré"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "LANG_VALUE_IN_USE"
+msgid "In use"
+msgstr "En utilisation"
+
+#: core/ui/ui_app.c core/ui/ui_dual.c core/ui/ui_menus.c
+msgctxt "HINT_OK_PICK_BACK"
+msgid "OK pick  Back"
+msgstr "OK choix  Retour"
+
+#: core/ui/ui_app.c
+msgctxt "HOME_TOAST_KEY_NOT_USED"
+msgid "Not used here"
+msgstr "Non utilisé ici"
 
 #: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "VALUE_ALL_CALL"
@@ -512,6 +527,31 @@ msgctxt "WHY_VOX_NOT_ON_RADIO_YET"
 msgid "VOX: not on this radio yet"
 msgstr "VOX : non disponible"
 
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "QUICK_NXDN_RATE"
+msgid "NXDN rate"
+msgstr ""
+
+#: core/ui/ui_app.c core/ui/ui_menus.c core/ui/ui_screens.c
+msgctxt "LABEL_MODE"
+msgid "Mode"
+msgstr "Mode"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TRUNK_ALL"
+msgid "All groups"
+msgstr "Tous les groupes"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "CHAN_VALUE_TRUNK_GROUP"
+msgid "Group"
+msgstr "Groupe"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_POWER"
+msgid "Power "
+msgstr "Puissance "
+
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_BANDWIDTH_25_KHZ"
 msgid "Bandwidth 25 kHz"
@@ -521,6 +561,46 @@ msgstr "Bande 25 kHz"
 msgctxt "QUICK_TOAST_BANDWIDTH_12_5_KHZ"
 msgid "Bandwidth 12.5 kHz"
 msgstr "Bande 12,5 kHz"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_2"
+msgid "Timeslot 2"
+msgstr "TS 2"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_1"
+msgid "Timeslot 1"
+msgstr "TS 1"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
+msgid "Timeslot 2 for now"
+msgstr "TS2 actuellement"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TIMESLOT_1_FOR_NOW"
+msgid "Timeslot 1 for now"
+msgstr "TS1 actuellement"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TRUNK_ALL"
+msgid "Trunk: every group"
+msgstr "Trunk : tous les groupes"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TRUNK_GROUP"
+msgid "Trunk: this group"
+msgstr "Trunk : ce groupe"
+
+#: core/ui/ui_app.c
+msgctxt "QUICK_TOAST_TRUNK_OFF"
+msgid "Trunk off"
+msgstr "Trunk désactivé"
+
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "CHAN_LABEL_BANDWIDTH"
+msgid "Bandwidth"
+msgstr "Bande passante"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_TONE_KEYS"
@@ -552,20 +632,10 @@ msgctxt "WHY_AIR_BAND_RX_ONLY"
 msgid "Air band: receive only"
 msgstr "Bande Air: RX seule"
 
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TRUNK_ALL"
-msgid "Trunk: every group"
-msgstr "Trunk : tous les groupes"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TRUNK_GROUP"
-msgid "Trunk: this group"
-msgstr "Trunk : ce groupe"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TRUNK_OFF"
-msgid "Trunk off"
-msgstr "Trunk désactivé"
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_TRUNK"
+msgid "Trunk"
+msgstr "Trunk"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_VOX_OFF"
@@ -577,25 +647,10 @@ msgctxt "QUICK_TOAST_VOX_ON"
 msgid "VOX on: speak to transmit"
 msgstr "VOX on: parler p/ TX"
 
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_1"
-msgid "Timeslot 1"
-msgstr "TS 1"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_2"
-msgid "Timeslot 2"
-msgstr "TS 2"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_1_FOR_NOW"
-msgid "Timeslot 1 for now"
-msgstr "TS1 actuellement"
-
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_TIMESLOT_2_FOR_NOW"
-msgid "Timeslot 2 for now"
-msgstr "TS2 actuellement"
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "LABEL_TIMESLOT"
+msgid "Timeslot"
+msgstr "Timeslot"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_PRIVACY_ON_FOR_NOW"
@@ -622,10 +677,15 @@ msgctxt "QUICK_TOAST_YSF_GPS_ON"
 msgid "YSF GPS on"
 msgstr "GPS YSF activé"
 
-#: core/ui/ui_app.c
-msgctxt "QUICK_TOAST_POWER"
-msgid "Power "
-msgstr "Puissance "
+#: core/ui/ui_app.c core/ui/ui_screens.c
+msgctxt "QUICK_LABEL_YSF_VOICE"
+msgid "Voice"
+msgstr "Voix"
+
+#: core/ui/ui_app.c core/ui/ui_aprs.c core/ui/ui_menus.c
+msgctxt "LABEL_POWER"
+msgid "Power"
+msgstr "Puissance"
 
 #: core/ui/ui_app.c
 msgctxt "QUICK_TOAST_ALL_DIGITS_TYPED"
@@ -737,6 +797,11 @@ msgctxt "LOCK_TOAST_PTT_OFF_HOLD_BACK"
 msgid "PTT is off while locked: hold Back to unlock"
 msgstr "Verrou : mtn Retour"
 
+#: core/ui/ui_app.c core/ui/ui_menus.c
+msgctxt "POCSAG_TX_REVIEW"
+msgid "Review and send"
+msgstr "Vérifier et envoyer"
+
 #: core/ui/ui_app.c
 msgctxt "LOCK_TOAST_UNLOCKED"
 msgid "Keys unlocked"
@@ -781,11 +846,6 @@ msgstr "Volume : via bouton"
 msgctxt "WHY_VOICE_PROMPTS_NOT_IN_BUILD"
 msgid "Voice prompts: not in this build"
 msgstr "Voix non disponible"
-
-#: core/ui/ui_app.c
-msgctxt "HOME_TOAST_KEY_NOT_USED"
-msgid "Not used here"
-msgstr "Non utilisé ici"
 
 #: core/ui/ui_app.c
 msgctxt "AUTOOFF_BANNER_IN_1_MIN"
@@ -1101,11 +1161,6 @@ msgstr "Symbole"
 msgctxt "APRS_LABEL_COMMENT"
 msgid "Comment"
 msgstr "Commentaire"
-
-#: core/ui/ui_aprs.c core/ui/ui_menus.c
-msgctxt "LABEL_POWER"
-msgid "Power"
-msgstr "Puissance"
 
 #: core/ui/ui_aprs.c
 msgctxt "APRS_LABEL_PATH"
@@ -1731,11 +1786,6 @@ msgstr "{OK écouter 0-9|OK écouter Ret.}"
 msgctxt "DUAL_TITLE_ZONE_FOR"
 msgid "Zone for"
 msgstr "Zone pour"
-
-#: core/ui/ui_dual.c core/ui/ui_menus.c
-msgctxt "HINT_OK_PICK_BACK"
-msgid "OK pick  Back"
-msgstr "OK choix  Retour"
 
 #: core/ui/ui_find.c core/ui/ui_menus.c
 msgctxt "TITLE_CONTACTS"
@@ -2803,14 +2853,24 @@ msgid "Radio's"
 msgstr "De la radio"
 
 #: core/ui/ui_menus.c
+msgctxt "VALUE_AT_START"
+msgid "At start"
+msgstr "Au début"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_AT_END"
+msgid "At end"
+msgstr "À la fin"
+
+#: core/ui/ui_menus.c
+msgctxt "VALUE_START_AND_END"
+msgid "Start and end"
+msgstr "Début et fin"
+
+#: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_NUMBER"
 msgid "Number"
 msgstr "Numéro"
-
-#: core/ui/ui_menus.c core/ui/ui_screens.c
-msgctxt "LABEL_MODE"
-msgid "Mode"
-msgstr "Mode"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RATE"
@@ -2831,11 +2891,6 @@ msgstr "Trunking"
 msgctxt "WORD_RX_ONLY"
 msgid "RX only"
 msgstr "Réception seule"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_LABEL_BANDWIDTH"
-msgid "Bandwidth"
-msgstr "Bande passante"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_RX_TONE"
@@ -2881,11 +2936,6 @@ msgstr "Décoder les ID"
 msgctxt "CHAN_LABEL_COLOR_CODE"
 msgid "Color code"
 msgstr "Code couleur"
-
-#: core/ui/ui_menus.c
-msgctxt "LABEL_TIMESLOT"
-msgid "Timeslot"
-msgstr "Timeslot"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_LABEL_TX_CONTACT"
@@ -2983,16 +3033,6 @@ msgid "Data type"
 msgstr "Type de données"
 
 #: core/ui/ui_menus.c
-msgctxt "CHAN_VALUE_TRUNK_ALL"
-msgid "All groups"
-msgstr "Tous les groupes"
-
-#: core/ui/ui_menus.c
-msgctxt "CHAN_VALUE_TRUNK_GROUP"
-msgid "Group"
-msgstr "Groupe"
-
-#: core/ui/ui_menus.c
 msgctxt "VALUE_YES"
 msgid "Yes"
 msgstr "Oui"
@@ -3001,21 +3041,6 @@ msgstr "Oui"
 msgctxt "VALUE_NO"
 msgid "No"
 msgstr "Non"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_AT_START"
-msgid "At start"
-msgstr "Au début"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_AT_END"
-msgid "At end"
-msgstr "À la fin"
-
-#: core/ui/ui_menus.c
-msgctxt "VALUE_START_AND_END"
-msgid "Start and end"
-msgstr "Début et fin"
 
 #: core/ui/ui_menus.c
 msgctxt "CHAN_VALUE_CRC_UNCHECKED"
@@ -3223,11 +3248,6 @@ msgid "{OK choose  Back keep editing|OK choose  Back}"
 msgstr "{OK choix  Ret continu|OK choix  Retour}"
 
 #: core/ui/ui_menus.c
-msgctxt "CONTACT_LABEL_TYPE"
-msgid "Type"
-msgstr "Type"
-
-#: core/ui/ui_menus.c
 msgctxt "CONTACT_VALUE_TALKGROUP"
 msgid "Talkgroup"
 msgstr "Groupe (TG)"
@@ -3236,6 +3256,11 @@ msgstr "Groupe (TG)"
 msgctxt "CONTACT_VALUE_CHANNEL_DEFAULT"
 msgid "Channel's"
 msgstr "Du canal"
+
+#: core/ui/ui_menus.c
+msgctxt "CONTACT_LABEL_TYPE"
+msgid "Type"
+msgstr "Type"
 
 #: core/ui/ui_menus.c
 msgctxt "CONTACT_WHY_ID_FIRST"
@@ -3568,6 +3593,11 @@ msgid "Repeater (ERDM style)"
 msgstr "Répéteur (ERDM)"
 
 #: core/ui/ui_menus.c
+msgctxt "WHY_SFR_NOT_IN_BUILD"
+msgid "Single-freq repeater: not in this build"
+msgstr "Répéteur SFR indispo"
+
+#: core/ui/ui_menus.c
 msgctxt "TITLE_SUPPLY"
 msgid "Supply"
 msgstr ""
@@ -3726,11 +3756,6 @@ msgstr ", écoute TS"
 msgctxt "SFR_BODY_AND_TS"
 msgid " and TS"
 msgstr " et TS"
-
-#: core/ui/ui_menus.c
-msgctxt "WHY_SFR_NOT_IN_BUILD"
-msgid "Single-freq repeater: not in this build"
-msgstr "Répéteur SFR indispo"
 
 #: core/ui/ui_menus.c
 msgctxt "SFR_LABEL_ROLE"
@@ -4223,6 +4248,11 @@ msgid "Not now"
 msgstr "Pas maintenant"
 
 #: core/ui/ui_menus.c
+msgctxt "CRASH_TOAST_PICK_SEND_TO_AS_WELL"
+msgid "Pick Send to as well"
+msgstr "Sélectionner destin."
+
+#: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_NONE"
 msgid "No crash recorded"
 msgstr "Aucun plantage"
@@ -4236,11 +4266,6 @@ msgstr "Choisir Envoyer à"
 msgctxt "CRASH_TOAST_SENDING"
 msgid "Sending crash report"
 msgstr "Envoi rapport crash"
-
-#: core/ui/ui_menus.c
-msgctxt "CRASH_TOAST_PICK_SEND_TO_AS_WELL"
-msgid "Pick Send to as well"
-msgstr "Sélectionner destin."
 
 #: core/ui/ui_menus.c
 msgctxt "CRASH_TOAST_CLEARED"
@@ -4303,11 +4328,6 @@ msgid "Nearest first; OK to select"
 msgstr ""
 
 #: core/ui/ui_menus.c
-msgctxt "NEARBY_SCOPE"
-msgid "Search scope"
-msgstr ""
-
-#: core/ui/ui_menus.c
 msgctxt "NEARBY_ALL"
 msgid "All zones"
 msgstr ""
@@ -4315,6 +4335,11 @@ msgstr ""
 #: core/ui/ui_menus.c
 msgctxt "NEARBY_ZONE"
 msgid "Current zone"
+msgstr ""
+
+#: core/ui/ui_menus.c
+msgctxt "NEARBY_SCOPE"
+msgid "Search scope"
 msgstr ""
 
 #: core/ui/ui_menus.c
@@ -4547,6 +4572,16 @@ msgctxt "MSCAN_WRONG_RANGE"
 msgid "Frequency outside sweep band"
 msgstr "Fréquence hors bande"
 
+#: core/ui/ui_menus.c
+msgctxt "MORSE_SOURCE_ENVELOPE"
+msgid "RF envelope"
+msgstr "Enveloppe RF"
+
+#: core/ui/ui_menus.c
+msgctxt "MORSE_SOURCE_AUDIO"
+msgid "FM audio"
+msgstr "Audio FM"
+
 #: core/ui/ui_menus.c core/ui/ui_screens.c
 msgctxt "DENY_WHY_NO_TX_FREQ"
 msgid "No TX frequency set"
@@ -4663,16 +4698,6 @@ msgid "Send message (FM)"
 msgstr "Émettre message"
 
 #: core/ui/ui_menus.c
-msgctxt "MORSE_SOURCE_ENVELOPE"
-msgid "RF envelope"
-msgstr "Enveloppe RF"
-
-#: core/ui/ui_menus.c
-msgctxt "MORSE_SOURCE_AUDIO"
-msgid "FM audio"
-msgstr "Audio FM"
-
-#: core/ui/ui_menus.c
 msgctxt "MORSE_TOOL_PLAY_FAILED"
 msgid "Couldn't play Morse message"
 msgstr "Lecture du Morse impossible"
@@ -4776,11 +4801,6 @@ msgstr "Contraste élevé"
 msgctxt "SET_VALUE_THEME_NIGHT"
 msgid "Night (red)"
 msgstr "Nuit (rouge)"
-
-#: core/ui/ui_menus.c
-msgctxt "SET_VALUE_THEME_BLACK_ORANGE"
-msgid "Black/orange"
-msgstr "Noir/orange"
 
 #: core/ui/ui_menus.c
 msgctxt "SET_VALUE_THEME_PLASMA"
@@ -5793,11 +5813,6 @@ msgid "Colors are for color screens"
 msgstr "Écran couleur requis"
 
 #: core/ui/ui_menus.c
-msgctxt "SET_WHY_BLACK_ORANGE_PALETTE"
-msgid "Black/orange sets these colors"
-msgstr "Noir/orange fixe ces couleurs"
-
-#: core/ui/ui_menus.c
 msgctxt "SET_WHY_NIGHT_RED_ONLY"
 msgid "Night theme: red only"
 msgstr "Thème nuit : rouge seul"
@@ -5953,6 +5968,46 @@ msgid "Frequency"
 msgstr "Fréquence"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BAUD"
+msgid "Baud"
+msgstr "Débit"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_RX_ALERT"
+msgid "Alert"
+msgstr "Alerte"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_FUNCTION"
+msgid "Function"
+msgstr "Fonction"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TYPE"
+msgid "Type"
+msgstr "Type"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVERT"
+msgid "Invert"
+msgstr "Inverser"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PROTOCOL"
+msgid "TX protocol"
+msgstr "Protocole TX"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER"
+msgid "Pager"
+msgstr "Pager"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_BYTE_ORDER"
+msgid "Byte order"
+msgstr "Ordre des octets"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_FREQ_CUSTOM"
 msgid "Custom"
 msgstr "Personnalisé"
@@ -5963,19 +6018,44 @@ msgid "Channel"
 msgstr "Canal"
 
 #: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_TONE"
+msgid "Tone"
+msgstr "Tonalité"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_NUMERIC"
+msgid "Numeric"
+msgstr "Numérique"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_ASCII"
+msgid "Text"
+msgstr "Texte"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER_CN"
+msgid "Chinese"
+msgstr "Chinois"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER_ASCII"
+msgid "Alphanumeric"
+msgstr "Alphanumérique"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_LOW_FIRST"
+msgid "Low byte first"
+msgstr "Octet faible en premier"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_HIGH_FIRST"
+msgid "High byte first"
+msgstr "Octet fort en premier"
+
+#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_CUSTOM_FREQ"
 msgid "Custom freq"
 msgstr "Fréq. propre"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_BAUD"
-msgid "Baud"
-msgstr "Débit"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_RX_ALERT"
-msgid "Alert"
-msgstr "Alerte"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_ID"
@@ -6038,41 +6118,6 @@ msgid "Send this page"
 msgstr "Envoyer cette page"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_FUNCTION"
-msgid "Function"
-msgstr "Fonction"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_TYPE"
-msgid "Type"
-msgstr "Type"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_TONE"
-msgid "Tone"
-msgstr "Tonalité"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_NUMERIC"
-msgid "Numeric"
-msgstr "Numérique"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_ASCII"
-msgid "Text"
-msgstr "Texte"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_INVERT"
-msgid "Invert"
-msgstr "Inverser"
-
-#: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_REVIEW"
-msgid "Review and send"
-msgstr "Vérifier et envoyer"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_BAUD_SUFFIX"
 msgid "baud"
 msgstr "bauds"
@@ -6081,6 +6126,11 @@ msgstr "bauds"
 msgctxt "POCSAG_TX_INVERTED_SUFFIX"
 msgid " Inverted"
 msgstr " Inversée"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TOAST_COMING_SOON"
+msgid "Coming soon"
+msgstr "Bientôt disponible"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_FREQ_REQUIRED"
@@ -6093,14 +6143,19 @@ msgid "Can't send on this channel"
 msgstr "Envoi impossible sur ce canal"
 
 #: core/ui/ui_menus.c
-msgctxt "POCSAG_TX_INVALID"
-msgid "Check the ID and message text"
-msgstr "Vérifiez l'adresse et le texte du message"
-
-#: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_GB_UNFIT"
 msgid "A character is missing from the font"
 msgstr "Un caractère manque dans la police"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_PAGER_PLAIN"
+msgid "This pager takes plain text only"
+msgstr "Ce pager n'accepte que du texte simple"
+
+#: core/ui/ui_menus.c
+msgctxt "POCSAG_TX_INVALID"
+msgid "Check the ID and message text"
+msgstr "Vérifiez l'adresse et le texte du message"
 
 #: core/ui/ui_menus.c
 msgctxt "POCSAG_TX_BUSY"
@@ -6241,11 +6296,6 @@ msgstr "Balayage stoppé ici"
 msgctxt "SCAN_TOAST_LISTS_USE_QDMR"
 msgid "Edit scan lists in qdmr"
 msgstr "Éditer balayage qdmr"
-
-#: core/ui/ui_menus.c
-msgctxt "LANG_VALUE_IN_USE"
-msgid "In use"
-msgstr "En utilisation"
 
 #: core/ui/ui_menus.c
 msgctxt "CPLUG_ROW_CANCEL"
@@ -7458,11 +7508,6 @@ msgid "{Talkaround|TalkAr}"
 msgstr "{Mode direct|Direct}"
 
 #: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_TRUNK"
-msgid "Trunk"
-msgstr "Trunk"
-
-#: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_YSF_RX_DGID"
 msgid "RX DG"
 msgstr "DG RX"
@@ -7481,16 +7526,6 @@ msgstr "{Envoyer GPS|GPS}"
 msgctxt "QUICK_LABEL_YSF_ROOMS"
 msgid "Rooms"
 msgstr "Salons"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_LABEL_YSF_VOICE"
-msgid "Voice"
-msgstr "Voix"
-
-#: core/ui/ui_screens.c
-msgctxt "QUICK_NXDN_RATE"
-msgid "NXDN rate"
-msgstr ""
 
 #: core/ui/ui_screens.c
 msgctxt "QUICK_LABEL_TONE_TX"
@@ -7656,3 +7691,16 @@ msgstr "Zone non lue radio"
 msgctxt "SHARE_ERR_OFFER_GONE"
 msgid "The offer is gone"
 msgstr "L'offre a expiré"
+
+msgctxt "SET_LABEL_DIGITAL_TONE_SOURCE"
+msgid "Digital tone source"
+msgstr "Source des tonalités numériques"
+
+msgctxt "SET_VALUE_TONE_SOURCE_DMR"
+msgid "DMR"
+msgstr "DMR"
+
+msgctxt "SET_VALUE_TONE_SOURCE_P25"
+msgid "P25"
+msgstr "P25"
+
