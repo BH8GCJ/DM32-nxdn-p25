@@ -1,0 +1,35 @@
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -590,6 +590,9 @@
+ 	bool power_off_req;		// RREQ_POWER_OFF seen
+ 	bool power_off_busy;		// still sending what has to go out before the supply drops
+ 	bool standby;		// soft off (RREQ_STANDBY): the receiver is asleep, no transmission until woken
++#if CONFIG_SIG_TONES
++	sig_rec_t signaling_p25[SIG_EV_COUNT];	// the P25 records (0x000D-0x000F); zero when the codeplug has none, and the DMR tones then apply
++#endif
+ #if CONFIG_DMR
+ 	uint8_t dmr_wake_admits;	// the stack's wake_admits at the last tick (the permit tone for a short press)
+ 	uint8_t dmr_permit_seq;		// the stack's permit_seq at the last tick (the permit tone before keying)
+@@ -629,7 +632,6 @@
+ 	bool hear_all_latch;
+ 	uint16_t latch_ch;
+ 	bool latch_vfo;
+-	sig_rec_t signaling_p25[SIG_EV_COUNT];	// the P25 records (0x000D-0x000F); zero when the codeplug has none, and the DMR tones then apply
+ 	bool scan_hear_all;	// ... and carried by a scan (not dual watch) started with it on: on at every stop
+ 	// The focused row's target (RREQ_DMR_FOCUS) and the one-shot target PTT took from it: the talk target until
+ 	// one_shot_until (0 = while the call goes on), on channel one_shot_ch
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -360,10 +360,12 @@
+ // Where the event's tone goes on this channel's mode (sig_out_t)
+ // Whether an air-framed mode other than P25 follows the air records: the setting says so and the event has a chain there
+ // (docs/spec/radio-features.md 4.3.3)
++#if CONFIG_SIG_TONES
+ static inline bool sig_air_records(const radio_sm_t *sm, sig_event_t ev)
+ {
+ 	return sm->set.digital_tones != 0 && sm->signaling_p25[ev].ms10[0];
+ }
++#endif
+ 
+ static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
+ {

@@ -831,6 +831,9 @@ def prepare(tree, dstar=False):
 	# restarted by the tick's second event, the startup record may name both outputs, and the speaker-only helper is
 	# the local one.
 	git_apply(tree, 'tone-audit.patch')
+	# The P25 records belong to the signaling tone sets, not to DMR: with DMR off and the tones on, the
+	# struct member and its helper must still exist.
+	git_apply(tree, 'tone-guards.patch')
 	# Upstream #1170: a refused PTT silences the broadcast station the radio was hearing.
 	git_apply(tree, 'fm-refused-ptt-silence.patch')
 
