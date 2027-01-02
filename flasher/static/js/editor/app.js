@@ -567,7 +567,11 @@ function signalingTones(general) {
 		const put = (value) => change(t("editor.undo.edit"), () => {
 			S.model.general = { ...S.model.general, [row.name]: value };
 		});
-		const title = t(`editor.sig.${row.name.slice(3).toLowerCase()}`);
+		// P25 voice tones play through the radio's speaker only, so they have no DMR or FM output
+		if (row.name.startsWith("sigP25")) tone.dmr = tone.fm = 2;
+		const key = `editor.sig.${row.name.slice(3).toLowerCase()}`;
+		const title = t(key) === key ? ({ sigP25Begin: "P25 start tone", sigP25End: "P25 end tone",
+			sigP25Idle: "P25 idle tone" }[row.name] ?? t(key)) : t(key);
 		const summary = h("span", { class: "small muted sig-summary" });
 		const graphic = h("div", { class: "sig-track", "aria-hidden": "true" });
 		const help = h("p", { class: "small", "aria-live": "polite" });

@@ -47,6 +47,10 @@ export const RECORD_KEYS = [
 	{ name: "sigBegin", key: 0x0007, type: "record", air: true, fmAir: true },
 	{ name: "sigEnd", key: 0x0008, type: "record", air: true, fmAir: true },
 	{ name: "sigIdle", key: 0x0009, type: "record", air: false, fmAir: false },
+	// P25 voice tones: the radio plays these itself (its speaker), never over the air
+	{ name: "sigP25Begin", key: 0x000D, type: "record", air: false, fmAir: false },
+	{ name: "sigP25End", key: 0x000E, type: "record", air: false, fmAir: false },
+	{ name: "sigP25Idle", key: 0x000F, type: "record", air: false, fmAir: false },
 ];
 const SCALAR_MAX = 8;	// a scalar's widest value
 
