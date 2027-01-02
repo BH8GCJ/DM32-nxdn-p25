@@ -17,17 +17,22 @@
  {
  	uint8_t seq = LOAD(req_seq);
  	if (seq != cb_seq) {
-@@ -494,6 +495,9 @@
+@@ -494,6 +495,14 @@
  		}
  		beep_gen_start(&cb_gen, segs, count, (int32_t)req_level * AMP_PER_LEVEL);
  		cb_active = true;
 +		cb_path = shared ? 1u : 0u;
-+	} else if (!shared && cb_path == 1u) {
-+		return false;	// the voice stream holds it: two streams advancing one generator run the tone at twice its rate
++		// Drops the driver counted before this pattern belong to whatever ran then: starting the pattern's clock
++		// from them skipped its first notes and finished it early (heard as the beep running fast)
++		seen_drops_known = false;
++	} else if (shared) {
++		cb_path = 1u;	// the voice stream carries it from here on
++	} else if (!shared && (cb_path == 1u || !own_stream)) {
++		return false;	// another stream carries it: two of them advancing one generator run the tone at twice its rate
  	}
  	if (!cb_active) {
  		if (cb_idle < 255) {
-@@ -584,7 +588,7 @@
+@@ -584,7 +593,7 @@
  			return true;
  		}
  	}
@@ -36,7 +41,7 @@
  	echo_count(tone);
  	return tone;
  }
-@@ -616,7 +620,7 @@
+@@ -616,7 +625,7 @@
  		stats.leads++;
  		on = true;	// silence: the route settles before the tone
  	} else {
