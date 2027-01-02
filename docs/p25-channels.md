@@ -64,6 +64,24 @@ PTT on a P25 channel goes through the radio core's `tx_check` like FM and DMR:
 | PTT release | The current LDU is finished with encoded silence, the TDU goes out, the PA drops. At most one LDU (180 ms) plus the queued blocks (up to 210 ms) |
 | Any fault | A modem, timing, lease or battery fault drops the PA at once (`nt_fault` quiets the modem and the PA before anything else) and is shown until PTT is released |
 
+## Voice tones
+
+A P25 channel plays its own signaling tones, from records 0x000D (start), 0x000E (end) and 0x000F (idle). They are
+apart from the FM/DMR tone records 0x0007-0x0009:
+
+| Event | Record | When it plays |
+|---|---|---|
+| Start | 0x000D | On the speaker as PTT starts, before the first LDU |
+| End | 0x000E | On the speaker at PTT release |
+| Idle | 0x000F | On the speaker when a received call ends |
+
+A record holds the same 32 bytes as the FM/DMR ones (`sigtone.h` `SIG_REC_LEN`), with internal speaker only. A P25
+channel plays its own record when it has one and the FM/DMR record's FM column otherwise. The radio plays these
+tones itself; none of them goes out in the transmitted C4FM stream.
+
+The web Codeplug Editor shows the three records as P25 start tone, P25 end tone and P25 idle tone in the tone
+section of the radio tab, with the same step editor as the other tones.
+
 ## Scan
 
 On a P25 channel a zone scan stops on frames with our NAC (or any NAC on a channel that hears every NAC) and holds

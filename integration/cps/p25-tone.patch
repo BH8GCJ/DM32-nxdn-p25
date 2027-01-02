@@ -1,0 +1,37 @@
+--- a/static/js/codeplug/kv.js	2027-01-02 15:09:22.152703377 +0800
++++ b/static/js/codeplug/kv.js	2027-01-02 15:07:34.098651403 +0800
+@@ -48,6 +48,10 @@
+ 	{ name: "sigEnd", key: 0x0008, type: "record", air: true, fmAir: true },
+ 	{ name: "sigIdle", key: 0x0009, type: "record", air: false, fmAir: false },
+ 	{ name: "sigStartup", key: 0x000C, type: "record", air: false, fmAir: false },
++	// P25 voice tones: the radio plays these itself (its speaker), never over the air, so no DMR/FM output
++	{ name: "sigP25Begin", key: 0x000D, type: "record", air: false, fmAir: false },
++	{ name: "sigP25End", key: 0x000E, type: "record", air: false, fmAir: false },
++	{ name: "sigP25Idle", key: 0x000F, type: "record", air: false, fmAir: false },
+ ];
+ const SCALAR_MAX = 8;	// a scalar's widest value
+ 
+--- a/static/js/editor/app.js	2027-01-02 15:09:22.152703377 +0800
++++ b/static/js/editor/app.js	2027-01-02 15:08:54.889146757 +0800
+@@ -586,14 +586,19 @@
+ // past the limit is marked. Numbers only, so it is safe to set as markup
+ function signalingTones(general) {
+ 	const cards = RECORD_KEYS.map((row) => {
++		// English titles for a record the page's catalog does not name yet
++		const fallbackTitles = { sigP25Begin: "P25 start tone", sigP25End: "P25 end tone",
++			sigP25Idle: "P25 idle tone" };
+ 		const current = general[row.name];
+ 		const tone = structuredClone(current ?? { dmr: 0, fm: 0,
+ 			hz: Array(SIG_STEPS).fill(0), ms: Array(SIG_STEPS).fill(0) });
+ 		const put = (value) => change(t("editor.undo.edit"), () => {
+ 			S.model.general = { ...S.model.general, [row.name]: value };
+ 		});
+-		const startup = row.name === "sigStartup";
+-		const title = t(`editor.sig.${row.name.slice(3).toLowerCase()}`);
++		// The speaker-only records: the radio plays them itself, so they have no DMR/FM output
++		const startup = row.name === "sigStartup" || row.name.startsWith("sigP25");
++		const key = `editor.sig.${row.name.slice(3).toLowerCase()}`;
++		const title = t(key) === key ? fallbackTitles[row.name] ?? t(key) : t(key);
+ 		if (startup) tone.dmr = tone.fm = 2; // internal speaker only
+ 		const summary = h("span", { class: "small muted sig-summary" });
+ 		const graphic = h("div", { class: "sig-track", "aria-hidden": "true" });

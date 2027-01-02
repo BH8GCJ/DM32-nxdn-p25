@@ -1,0 +1,481 @@
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -27,6 +27,10 @@
+ #define CODEPLUG_KEY_SIG_BEGIN	0x0007u		// record: the signaling tone of a transmission's start (radio/sigtone.h SIG_REC_LEN)
+ #define CODEPLUG_KEY_SIG_END	0x0008u		// record: ... of its end
+ #define CODEPLUG_KEY_SIG_IDLE	0x0009u		// record: ... of a reception's end
++#define CODEPLUG_KEY_SIG_STARTUP 0x000Cu	// record: the speaker-only sequence at startup, SIG_REC_LEN
++#define CODEPLUG_KEY_SIG_P25_BEGIN 0x000Du	// record: the signaling tone of a P25 transmission's start, SIG_REC_LEN
++#define CODEPLUG_KEY_SIG_P25_END 0x000Eu	// record: ... of its end
++#define CODEPLUG_KEY_SIG_P25_IDLE 0x000Fu	// record: ... of a P25 reception's end
+ 
+ // Key families (record lists): record n is base + n (docs/spec/channel-modes.md 3). Every range is reserved whole,
+ // so a later mode never renumbers
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -19,6 +19,7 @@
+ #include "ui_svc.h"
+ #include "input/input.h"
+ #include "radio/radio.h"
++#include "radio/beep.h"
+ #include "config.h"
+ 
+ #ifndef RFOUNDRY_RELEASE
+@@ -137,6 +138,10 @@
+ 	ui_app_init();
+ 	set_backlight(ui_app_brightness());
+ 	vTaskDelay(pdMS_TO_TICKS(SPLASH_MS));
++#if CONFIG_SIG_TONES
++	// The startup sequence is speaker only: a codeplug record says the radio is up without keying it.
++	radio_req_beep(BEEP_CUSTOM);
++#endif
+ 	while (input_next(&ev, 0))
+ 		;	// keys pressed during the splash are dropped
+ 	radio_get_view(&view);
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -493,6 +493,7 @@
+ 	bool hear_all_latch;
+ 	uint16_t latch_ch;
+ 	bool latch_vfo;
++	sig_rec_t signaling_p25[SIG_EV_COUNT];	// the P25 records (0x000D-0x000F); zero when the codeplug has none, and the DMR tones then apply
+ 	bool scan_hear_all;	// ... and carried by a scan (not dual watch) started with it on: on at every stop
+ 	// The focused row's target (RREQ_DMR_FOCUS) and the one-shot target PTT took from it: the talk target until
+ 	// one_shot_until (0 = while the call goes on), on channel one_shot_ch
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -323,6 +323,10 @@
+ static uint8_t sig_out(const radio_sm_t *sm, sig_event_t ev)
+ {
+ #if CONFIG_SIG_TONES
++	if (sm->view.ch.mode == RADIO_MODE_P25) {
++		// A P25 channel plays only its own records: no record, and the radio's own sounds stay
++		return sm->signaling_p25[ev].ms10[0] ? sm->signaling_p25[ev].dmr : SIG_OUT_DEFAULT;
++	}
+ 	return sm->view.ch.mode == RADIO_MODE_DMR ? sm->signaling[ev].dmr : sm->signaling[ev].fm;
+ #else
+ 	(void)sm;
+@@ -338,18 +342,48 @@
+ 	return CONFIG_BEEP && !sm->view.ch.no_beep && sig_out_local(sig_out(sm, ev));
+ }
+ 
+-// The event's tone on the speaker
+-static void sig_local(radio_sm_t *sm, sig_event_t ev)
++// The record the event's chain comes from on this channel: a P25 channel with its own record uses that one, so DMR and
++// P25 can have different sequences
++static const sig_rec_t *sig_record(const radio_sm_t *sm, sig_event_t ev)
++{
++#if CONFIG_SIG_TONES
++	if (sm->view.ch.mode == RADIO_MODE_P25 && sm->signaling_p25[ev].ms10[0]) {
++		return &sm->signaling_p25[ev];
++	}
++#endif
++	return &sm->signaling[ev];
++}
++
++// The event's tone on the speaker alone, the transmitter off or untouched: a P25 channel's end and idle tones play
++// after the transmission is done. Its only callers are in the air tick, so it follows that guard
++#if CONFIG_AIR
++static void sig_speaker(radio_sm_t *sm, sig_event_t ev)
+ {
+ #if CONFIG_BEEP && CONFIG_SIG_TONES
+ 	beep_seg_t seg[SIG_STEPS];
+-	uint8_t n = sig_chain(sm->signaling[ev].hz, sm->signaling[ev].ms10, ev, seg);
++	const sig_rec_t *r = sig_record(sm, ev);
++	uint8_t n = sig_chain(r->hz, r->ms10, ev, seg);
+ 	beep_play_custom(seg, n, beep_level_now(sm), beep_shared_now());
+ #else
+ 	(void)sm;
+ 	(void)ev;
+ #endif
+ }
++#endif
++
++// The event's tone on the speaker
++static void sig_local(radio_sm_t *sm, sig_event_t ev)
++{
++#if CONFIG_BEEP && CONFIG_SIG_TONES
++	beep_seg_t seg[SIG_STEPS];
++	const sig_rec_t *r = sig_record(sm, ev);
++	uint8_t n = sig_chain(r->hz, r->ms10, ev, seg);
++	beep_play_custom(seg, n, beep_level_now(sm), beep_shared_now());
++#else
++	(void)sm;
++	(void)ev;
++#endif
++}
+ 
+ #if CONFIG_DMR_DATA_CORE
+ static void data_kv_load(void);
+@@ -375,23 +409,32 @@
+ }
+ 
+ #if CONFIG_SIG_TONES
+-// The CPS owns these records. Reloading an absent or invalid record restores the radio defaults.
+-static void sig_apply(radio_sm_t *sm)
++// One key per event, SIG_EV_COUNT keys in all, into rows: an absent or invalid record stays zero, so the event keeps
++// its standard sound
++static void sig_load(uint16_t first, sig_rec_t rows[SIG_EV_COUNT])
+ {
+ 	codeplug_kv_cursor_t c;
+ 	uint16_t key;
+ 	uint8_t value[SIG_REC_LEN];
+ 	int len;
+ 
+-	memset(sm->signaling, 0, sizeof(sm->signaling));
+-	codeplug_kv_begin(&c, CODEPLUG_KEY_SIG_BEGIN, CODEPLUG_KEY_SIG_IDLE);
++	memset(rows, 0, SIG_EV_COUNT * sizeof rows[0]);
++	codeplug_kv_begin(&c, first, (uint16_t)(first + SIG_EV_COUNT - 1));
+ 	while ((len = codeplug_kv_next(&c, &key, value, sizeof(value))) >= 0) {
+-		sig_event_t event = (sig_event_t)(key - CODEPLUG_KEY_SIG_BEGIN);
++		sig_event_t event = (sig_event_t)(key - first);
+ 		sig_rec_t record;
+ 		if (sig_rec_decode(value, len, event, &record)) {
+-			sm->signaling[event] = record;
+-		}
+-	}
++			rows[event] = record;
++		}
++	}
++}
++
++// The CPS owns these records. Reloading an absent or invalid record restores the radio defaults. The P25 records come
++// second: a P25 channel plays those when it has one (0x000D-0x000F), and the DMR records' FM column otherwise
++static void sig_apply(radio_sm_t *sm)
++{
++	sig_load(CODEPLUG_KEY_SIG_BEGIN, sm->signaling);
++	sig_load(CODEPLUG_KEY_SIG_P25_BEGIN, sm->signaling_p25);
+ }
+ #endif
+ 
+@@ -2718,7 +2761,8 @@
+ 		return;
+ 	}
+ 	beep_seg_t seg[SIG_AIR_STEPS];
+-	uint8_t n = sig_chain(sm->signaling[ev].hz, sm->signaling[ev].ms10, ev, seg);
++	const sig_rec_t *r = sig_record(sm, ev);
++	uint8_t n = sig_chain(r->hz, r->ms10, ev, seg);
+ 	// A guard of silence on the outer side: before a start tone (the transmission's first frames), after an end tone
+ 	// (its last), where a lossy link such as a hotspot has been seen to clip
+ 	const beep_seg_t guard = { 0, ev == SIG_EV_END ? SIG_AIR_END_GUARD_MS : SIG_AIR_GUARD_MS };
+@@ -6629,7 +6673,8 @@
+ 		g[1] = (beep_seg_t){ RADIO_ROGER_HZ2, RADIO_ROGER_STEP_MS };
+ 		n = 2;
+ 	} else if (sig_out_air(out, SIG_EV_END)) {
+-		n = sig_chain(sm->signaling[SIG_EV_END].hz, sm->signaling[SIG_EV_END].ms10, SIG_EV_END, g);
++		const sig_rec_t *r = sig_record(sm, SIG_EV_END);
++		n = sig_chain(r->hz, r->ms10, SIG_EV_END, g);
+ 	} else {
+ 		return false;
+ 	}
+@@ -6730,7 +6775,8 @@
+ 		return;
+ 	}
+ 	beep_seg_t *g = sm->roger_seg;
+-	uint8_t n = sig_chain(sm->signaling[SIG_EV_BEGIN].hz, sm->signaling[SIG_EV_BEGIN].ms10, SIG_EV_BEGIN, g);
++	const sig_rec_t *r = sig_record(sm, SIG_EV_BEGIN);
++	uint8_t n = sig_chain(r->hz, r->ms10, SIG_EV_BEGIN, g);
+ 	if (!chain_tone(g, n, 0)) {
+ 		return;
+ 	}
+@@ -7288,6 +7334,11 @@
+ 		air_apply(sm);
+ 		if (sm->view.state == RS_TX) {
+ 			fm_tx_end(sm, true, now_ms);	// (the transmitter is off already)
++			// The end of transmission tone on the speaker, when a P25 record asks for it: the transmitter is off, so
++			// nothing of it goes out
++			if (sm->view.ch.mode == RADIO_MODE_P25 && sig_local_on(sm, SIG_EV_END)) {
++				sig_speaker(sm, SIG_EV_END);
++			}
+ 			if (sm->ptt) {
+ 				sm->ptt = false;	// pressed again while the last one ended: a new transmission
+ 				ptt_down(sm, now_ms);
+@@ -7311,6 +7362,12 @@
+ 		changed(sm);
+ 	} else if (!rx && sm->view.state == RS_RX) {
+ 		end_reception(sm, now_ms);
++		// The channel is free again: the idle tone, when a P25 record asks for it (the FM path plays its own). Not within
++		// a second of our own transmission, as there
++		if (sm->view.ch.mode == RADIO_MODE_P25 && now_ms - sm->tx_end_ms > 1000u &&
++		    sig_local_on(sm, SIG_EV_IDLE)) {
++			sig_speaker(sm, SIG_EV_IDLE);
++		}
+ 		changed(sm);
+ 	}
+ 	outputs(sm);
+@@ -7525,6 +7582,17 @@
+ 			sm->air_permit_ms = now_ms != 0 ? now_ms : 1;
+ 			return;
+ 		}
++#if CONFIG_SIG_TONES
++		if (sm->view.ch.mode == RADIO_MODE_P25)
++			// The start tone is the speaker's on a P25 channel, and it plays before keying: the beep engine's audio mixes
++		// into the P25 voice once it transmits. air_permit_poll keys once it has played
++		if (sm->view.ch.mode == RADIO_MODE_P25 && !sm->host_audio && !sm->view.ch.no_beep &&
++		    sig_local_on(sm, SIG_EV_BEGIN)) {
++			sig_local(sm, SIG_EV_BEGIN);
++			sm->air_permit_ms = now_ms != 0 ? now_ms : 1;
++			return;
++		}
++#endif
+ 		air_key(sm, now_ms, sm->view.ch.tx_hz);
+ 		return;
+ 	}
+@@ -9740,6 +9808,24 @@
+ 		break;
+ #endif
+ 	case RREQ_BEEP:
++#if CONFIG_SIG_TONES
++		// The startup sequence, posted by the UI once after the splash (BEEP_CUSTOM): speaker only, and only on an idle
++		// channel whose beeps are on and that does not hand its audio to the host
++		if (req->arg == BEEP_CUSTOM) {
++			if (sm->view.state == RS_IDLE && !sm->view.ch.no_beep && !sm->host_audio) {
++				uint8_t data[SIG_REC_LEN];
++				sig_rec_t rec;
++				int len = codeplug_kv_get(CODEPLUG_KEY_SIG_STARTUP, data, sizeof data);
++				if (len == SIG_REC_LEN && sig_rec_decode(data, len, SIG_EV_IDLE, &rec) &&
++				    rec.dmr == SIG_OUT_LOCAL && rec.fm == SIG_OUT_LOCAL && rec.ms10[0]) {
++					beep_seg_t pattern[SIG_STEPS];
++					uint8_t n = sig_chain(rec.hz, rec.ms10, SIG_EV_IDLE, pattern);
++					beep_play_custom(pattern, n, beep_level_now(sm), beep_shared_now());
++				}
++			}
++			break;
++		}
++#endif
+ 		if (req->arg == BEEP_KEY && !sm->set.key_beep) {
+ 			break;
+ 		}
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -668,20 +668,27 @@
+ 	kv_t3_n = 0;
+ 	kv_serial++;
+ }
+-// The signaling tones' records (sigtone.h): one per event, kv_sig_len -1 when the key is absent
++// The signaling tones' records (sigtone.h): one per event, kv_sig_len -1 when the key is absent. The P25 records
++// (0x000D-0x000F) are a set of their own
+ static int16_t kv_sig_len[SIG_EV_COUNT] = { -1, -1, -1 };
+ static uint8_t kv_sig[SIG_EV_COUNT][SIG_REC_LEN];
++static int16_t kv_sig_p25_len[SIG_EV_COUNT] = { -1, -1, -1 };
++static uint8_t kv_sig_p25[SIG_EV_COUNT][SIG_REC_LEN];
+ static bool kv_is_sig(uint16_t key) { return key >= CODEPLUG_KEY_SIG_BEGIN && key <= CODEPLUG_KEY_SIG_IDLE; }
++static bool kv_is_sig_p25(uint16_t key) { return key >= CODEPLUG_KEY_SIG_P25_BEGIN && key <= CODEPLUG_KEY_SIG_P25_IDLE; }
+ static bool kv_is_tone(uint16_t key) { return key >= CODEPLUG_KEY_CALL_END_TONE && key <= CODEPLUG_KEY_TX_DENY_TONE; }
+ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+ {
+-	if (kv_is_sig(key)) {
+-		int e = key - CODEPLUG_KEY_SIG_BEGIN;
+-		if (kv_sig_len[e] < 0) {
++	if (kv_is_sig(key) || kv_is_sig_p25(key)) {
++		bool p25 = kv_is_sig_p25(key);
++		int e = (int)(key - (p25 ? CODEPLUG_KEY_SIG_P25_BEGIN : CODEPLUG_KEY_SIG_BEGIN));
++		int16_t l = p25 ? kv_sig_p25_len[e] : kv_sig_len[e];
++		const uint8_t *src = p25 ? kv_sig_p25[e] : kv_sig[e];
++		if (l < 0) {
+ 			return -1;
+ 		}
+-		memcpy(buf, kv_sig[e], max < (uint16_t)kv_sig_len[e] ? max : (uint16_t)kv_sig_len[e]);
+-		return kv_sig_len[e];
++		memcpy(buf, src, max < (uint16_t)l ? max : (uint16_t)l);
++		return l;
+ 	}
+ 	for (uint8_t i = 0; i < kv_t3_n; i++) {
+ 		if (kv_t3[i].key == key) {
+@@ -707,21 +714,24 @@
+ // One set: the ARS server as a u32, a tone as one byte
+ static bool kv_set(uint16_t key, const uint8_t *v, uint16_t len)
+ {
+-	if (kv_is_sig(key)) {
++	if (kv_is_sig(key) || kv_is_sig_p25(key)) {
+ 		// A record is set from the front (CODEPLUG_KV_HEAD): the bytes after it stay
+-		int e = key - CODEPLUG_KEY_SIG_BEGIN;
++		bool p25 = kv_is_sig_p25(key);
++		int e = (int)(key - (p25 ? CODEPLUG_KEY_SIG_P25_BEGIN : CODEPLUG_KEY_SIG_BEGIN));
++		int16_t *l = p25 ? &kv_sig_p25_len[e] : &kv_sig_len[e];
++		uint8_t *rec = p25 ? kv_sig_p25[e] : kv_sig[e];
+ 		bool head = (len & CODEPLUG_KV_HEAD) != 0;
+ 		len &= (uint16_t)~CODEPLUG_KV_HEAD;
+ 		if (len > SIG_REC_LEN) {
+ 			return false;
+ 		}
+-		if (!head || kv_sig_len[e] < 0) {
+-			memset(kv_sig[e], 0, SIG_REC_LEN);
+-			kv_sig_len[e] = (int16_t)len;
+-		} else if (len > kv_sig_len[e]) {
+-			kv_sig_len[e] = (int16_t)len;
++		if (!head || *l < 0) {
++			memset(rec, 0, SIG_REC_LEN);
++			*l = (int16_t)len;
++		} else if (len > *l) {
++			*l = (int16_t)len;
+ 		}
+-		memcpy(kv_sig[e], v, len);
++		memcpy(rec, v, len);
+ 		kv_serial++;
+ 		return true;
+ 	}
+@@ -745,6 +755,34 @@
+ {
+ 	return !kv_held && kv_set(key, value, len);
+ }
++// A P25 tone record for the tests, or none (the tests that use it are P25, SIG_TONES and BEEP builds)
++#if CONFIG_P25 && CONFIG_SIG_TONES && CONFIG_BEEP
++static void kv_sig_p25_put(sig_event_t ev, const sig_rec_t *r)
++{
++	if (r == NULL) {
++		kv_sig_p25_len[ev] = -1;
++	} else {
++		sig_rec_encode(r, kv_sig_p25[ev]);
++		kv_sig_p25_len[ev] = SIG_REC_LEN;
++	}
++	kv_serial++;
++}
++#endif
++
++// A DMR tone record for the tests, or none (its only caller is the P25 tone test)
++#if CONFIG_P25 && CONFIG_SIG_TONES && CONFIG_BEEP
++static void kv_sig_set(sig_event_t ev, const sig_rec_t *r)
++{
++	if (r == NULL) {
++		kv_sig_len[ev] = -1;
++	} else {
++		sig_rec_encode(r, kv_sig[ev]);
++		kv_sig_len[ev] = SIG_REC_LEN;
++	}
++	kv_serial++;
++}
++#endif
++
+ bool codeplug_kv_remove(uint16_t key)
+ {
+ 	if (kv_held) {
+@@ -771,7 +809,7 @@
+ }
+ int codeplug_kv_next(codeplug_kv_cursor_t *c, uint16_t *key, void *buf, uint16_t max)
+ {
+-	for (; !c->done && c->at <= c->hi && c->at <= CODEPLUG_KEY_SIG_IDLE; c->at++) {
++	for (; !c->done && c->at <= c->hi; c->at++) {	// every single key in range: the absent ones read -1
+ 		int n = codeplug_kv_get(c->at, buf, max);
+ 		if (n >= 0) {
+ 			*key = c->at++;
+@@ -8566,6 +8604,71 @@
+ 
+ #endif
+ 
++#if CONFIG_P25 && CONFIG_SIG_TONES && CONFIG_BEEP
++// A P25 channel's own tones (sigtone.h, keys 0x000D-0x000F): with none set, PTT keys at once and none plays; a start
++// record set to the speaker plays before keying (the beep engine's audio would mix into the P25 voice once the engine
++// transmits), and the end record plays after the transmitter is off. The DMR records are not a P25 channel's
++static void test_sig_p25(void)
++{
++	beep_stats_t b0, b1;
++	const sig_rec_t begin_rec = { .dmr = SIG_OUT_LOCAL, .fm = SIG_OUT_DEFAULT, .hz = { 900 }, .ms10 = { 5 } };
++	const sig_rec_t end_rec = { .dmr = SIG_OUT_LOCAL, .fm = SIG_OUT_DEFAULT, .hz = { 1300, 1100 }, .ms10 = { 6, 6 } };
++	const sig_rec_t dmr = { .dmr = SIG_OUT_LOCAL, .fm = SIG_OUT_LOCAL, .hz = { 700 }, .ms10 = { 5 } };
++
++	setup_codeplug_p25();
++	start();
++	p25_defaults();
++	req(RREQ_ZONE_POS, 2);
++	CHECK(sm.view.ch.mode == RADIO_MODE_P25);
++	beep_get_stats(&b0);
++
++	// Neither set: the key goes at once and the beep engine plays none of ours
++	req(RREQ_PTT, 1);
++	CHECK(sm.view.state == RS_TX && sm.air_permit_ms == 0);
++	req(RREQ_PTT, 0);
++	run(600);
++	CHECK(sm.view.state == RS_IDLE);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played && b1.shared == b0.shared);
++
++	// A start record to the speaker: the tone plays first, and the key waits for it
++	kv_sig_p25_put(SIG_EV_BEGIN, &begin_rec);
++	run(10);	// the radio reloads its tone records on a codeplug key change
++	req(RREQ_PTT, 1);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_CUSTOM);
++	run(700);
++	CHECK(sm.view.state == RS_TX && hw.keyed && sm.air_permit_ms == 0);
++
++	// An end record to the speaker: after the transmission ends, the tone plays
++	kv_sig_p25_put(SIG_EV_END, &end_rec);
++	run(10);
++	beep_get_stats(&b0);
++	req(RREQ_PTT, 0);
++	run(700);
++	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played + 1 && b1.last == BEEP_CUSTOM);
++
++	// The DMR records leave a P25 channel alone: its tones are its own
++	kv_sig_p25_put(SIG_EV_BEGIN, NULL);
++	kv_sig_p25_put(SIG_EV_END, NULL);
++	kv_sig_set(SIG_EV_BEGIN, &dmr);
++	kv_sig_set(SIG_EV_END, &dmr);
++	run(10);
++	beep_get_stats(&b0);
++	req(RREQ_PTT, 1);
++	CHECK(sm.view.state == RS_TX && sm.air_permit_ms == 0);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played && b1.shared == b0.shared);
++	req(RREQ_PTT, 0);
++	run(600);
++	kv_sig_set(SIG_EV_BEGIN, NULL);
++	kv_sig_set(SIG_EV_END, NULL);
++	p25_defaults();
++}
++#endif
++
+ static void test_p25(void)
+ {
+ #if CONFIG_P25_TRUNK
+@@ -8576,6 +8679,9 @@
+ 	test_p25_monitor();
+ #if CONFIG_BEEP
+ 	test_air_permit();
++#endif
++#if CONFIG_SIG_TONES
++	test_sig_p25();
+ #endif
+ #if CONFIG_AIR_AES
+ 	test_p25_aes();
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -414,9 +414,13 @@
+ // The settings area holds only the Settings > Sound tone keys here: one-byte bools, -1 absent (kv_tone_set)
+ static int16_t kv_tone[CODEPLUG_KEY_TX_DENY_TONE - CODEPLUG_KEY_CALL_END_TONE + 1] = { -1, -1, -1, -1 };
+ static uint8_t kv_serial;
+-static sig_rec_t kv_sig[SIG_EV_COUNT];
++static sig_rec_t kv_sig[SIG_EV_COUNT], startup;
+ int codeplug_kv_get(uint16_t key, void *buf, uint16_t max)
+ {
++	if (key == CODEPLUG_KEY_SIG_STARTUP && startup.ms10[0] && max >= SIG_REC_LEN) {
++		sig_rec_encode(&startup, buf);
++		return SIG_REC_LEN;
++	}
+ 	if (key >= CODEPLUG_KEY_SIG_BEGIN && key <= CODEPLUG_KEY_SIG_IDLE) {
+ 		const sig_rec_t *record = &kv_sig[key - CODEPLUG_KEY_SIG_BEGIN];
+ 		uint8_t value[SIG_REC_LEN];
+@@ -4141,6 +4145,19 @@
+ 	settings(set_tot);
+ 	req(RREQ_ZONE_POS, 0);
+ 	CHECK(sm.view.tot_s == 60);
++	// An absent startup record stays silent; a local chain plays once per request.
++#if CONFIG_SIG_TONES
++	beep_get_stats(&b0);
++	req(RREQ_BEEP, BEEP_CUSTOM);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played);
++	startup = (sig_rec_t){ .dmr = SIG_OUT_LOCAL, .fm = SIG_OUT_LOCAL, .hz = { 800 }, .ms10 = { 5 } };
++	req(RREQ_BEEP, BEEP_CUSTOM);
++	beep_get_stats(&b1);
++	CHECK(b1.played == b0.played + 1);
++	memset(&startup, 0, sizeof startup);
++	run(500);
++#endif
+ 	// Key beeps only when enabled
+ 	beep_get_stats(&b0);
+ 	req(RREQ_BEEP, BEEP_KEY);

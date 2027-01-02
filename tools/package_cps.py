@@ -48,6 +48,8 @@ def package(out, source=URL, firmware_dir=ROOT / "dist"):
         git("apply", str(ASSETS / "ysf-auto-deviation.patch"))
         git("apply", str(ASSETS / "p25-csv-clone-theme.patch"))
         git("apply", str(ASSETS / "privacy-workflow.patch"))
+        git("apply", str(ASSETS / "startup-tone.patch"))
+        git("apply", str(ASSETS / "p25-tone.patch"))
         for name in ("static/js/codeplug/protected-backup.js", "static/js/editor/protectedpart.js"):
             shutil.copyfile(editor_source / name, tree / name)
         # The matching package uses the same default signal tools as this firmware.
@@ -89,9 +91,13 @@ def package(out, source=URL, firmware_dir=ROOT / "dist"):
         transfer_test.write_bytes((ASSETS / transfer_test.name).read_bytes())
         tools_test = tree / "tests/signal-tools.test.mjs"
         tools_test.write_bytes((ASSETS / tools_test.name).read_bytes())
+        startup_test = tree / "tests/startup-tone.test.mjs"
+        startup_test.write_bytes((ASSETS / startup_test.name).read_bytes())
+        p25_tone_test = tree / "tests/p25-tone.test.mjs"
+        p25_tone_test.write_bytes((ASSETS / p25_tone_test.name).read_bytes())
         ysf_test = tree / "tests/ysf-deviation.test.mjs"
         ysf_test.write_bytes((editor_source / "tests" / ysf_test.name).read_bytes())
-        subprocess.run(["node", "--test", str(test_path), str(write_test), str(auto_test), str(transfer_test), str(ysf_test), str(tools_test),
+        subprocess.run(["node", "--test", str(test_path), str(write_test), str(auto_test), str(transfer_test), str(ysf_test), str(tools_test), str(startup_test), str(p25_tone_test),
                         str(tree / "generator/optional-read-pin.test.mjs")], check=True)
         privacy_tests = []
         for name in ("editor", "csv", "protected-backup"):
