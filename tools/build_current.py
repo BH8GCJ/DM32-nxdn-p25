@@ -824,6 +824,8 @@ def prepare(tree, dstar=False):
 		shutil.copyfile(ROOT / 'integration/lang' / (lang + '.po'), tree / 'core/ui/lang' / (lang + '.po'))
 	# Signaling tones: air-framed modes can follow the P25 set, and a set start tone replaces the own permit sound.
 	git_apply(tree, 'digital-tones.patch')
+	# Upstream #1170: a refused PTT silences the broadcast station the radio was hearing.
+	git_apply(tree, 'fm-refused-ptt-silence.patch')
 
 	# The patches above moved where a key is first used, and a catalog lists its keys in that order: sync once more so
 	# the tree `tools/i18n.py --check` accepts is the tree that is built.

@@ -1,0 +1,49 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 2acec88b2..33b72cff9 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -787,7 +787,9 @@ static void outputs(radio_sm_t *sm)
+ 	bool bcast = false;
+ #if CONFIG_BCAST_FM
+ 	bcast = sm->view.bcast;
+-	bool bcast_play = bcast && !tx && bcast_listening(sm);
++	// A refused PTT silences the station as it closes an FM channel's open squelch (open above), unless a call goes on
++	// playing through it (deny_rx); Monitor still plays it (#1130)
++	bool bcast_play = bcast && !tx && bcast_listening(sm) && (sm->view.state != RS_TX_DENIED || sm->deny_rx);
+ 	if (sm->bcast_on && sm->bcast_audio_out != (int8_t)((open || bcast_play) && bcast)) {
+ 		sm->bcast_audio_out = (int8_t)((open || bcast_play) && bcast);
+ 		board.bcast->audio((open || bcast_play) && bcast);
+diff --git a/docs/spec/airband-and-broadcast.md b/docs/spec/airband-and-broadcast.md
+index 286e38d77..4e46c1821 100644
+--- a/docs/spec/airband-and-broadcast.md
++++ b/docs/spec/airband-and-broadcast.md
+@@ -126,7 +126,7 @@ push-pull SCL, no clock stretching).
+ |---|---|
+ | When | `CONFIG_BCAST_FM`, the board has `CAP_BCAST_FM` and `board.bcast`, and the channel's or the VFO's RX frequency is in the receiver's range, whatever its stored mode (3.1). `view.bcast` says the broadcast receiver plays |
+ | Tuning | the receiver is powered and tuned to the nearest point of its grid (`radio_bcast_khz`). Leaving the range powers it off. If the chip doesn't answer, `view.bcast_fault` is set and the radio stays idle |
+-| Transmit | refused with `TXDENY_BCAST` whenever `view.bcast`, and for any TX frequency in the range on a radio with the receiver (split channels, DMR channels, the VFO, the hotspot's frequencies) |
++| Transmit | refused with `TXDENY_BCAST` whenever `view.bcast`, and for any TX frequency in the range on a radio with the receiver (split channels, DMR channels, the VFO, the hotspot's frequencies). While PTT is refused the station is silent, as an open squelch closes on a receive-only FM channel; it plays again on release, and Monitor keeps it playing |
+ | Squelch | on the receiver's RSSI (about dBuV): noise = 97 - RSSI on the FM noise scale, so level 5 opens above 45 dBuV, 1 above 33, 9 above 57. Set from a receiver without an antenna (2026-10-22): empty frequencies read 22 to 37, stations 50 and up. The signal meter shows RSSI - 107 dBm. Only a scan uses it (to stop on stations): otherwise the state stays RX, the LED stays off (a station isn't a call), the screen shows the level and the audio plays whatever the signal (`bcast_listening()`) |
+ | Sub-audio | ignored (`tone_needed()` is false) |
+ | Volume | the radio's own volume where it has one (`radio_volume_soft`), mapped onto the receiver's 0-15; a fixed 12 where a knob after the amplifier sets the level |
+diff --git a/tests/host/radioListenBandsTest.c b/tests/host/radioListenBandsTest.c
+index feb7faba3..0b823d6f5 100644
+--- a/tests/host/radioListenBandsTest.c
++++ b/tests/host/radioListenBandsTest.c
+@@ -535,11 +535,14 @@ static void test_bcast_channel(void)
+ 	run(100);
+ 	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio && sm.view.rssi_dbm == 35 + RADIO_BCAST_DBUV_DBM);
+ 
+-	// Receive only, whatever the codeplug says
++	// Receive only, whatever the codeplug says. The refusal silences the station while PTT is held, as it silences an
++	// open squelch on a receive-only FM channel (#1130), and the station plays again after
+ 	ptt(true);
+ 	CHECK(sm.view.state == RS_TX_DENIED && sm.view.tx_deny == TXDENY_BCAST && hw.tx_calls == 0);
++	CHECK(!bc.audio && !hw.audio);
+ 	ptt(false);
+-	CHECK(!hw.audio);
++	run(100);
++	CHECK(sm.view.state == RS_RX && bc.audio && !hw.audio);
+ 
+ 	// A 2 m channel: the receiver is switched off and the channel receiver tuned again
+ 	req(RREQ_ZONE_POS, 2);
